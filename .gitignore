@@ -1,0 +1,6 @@
+_agents/
+target/
+*.blend1
+*.blend@
+.DS_Store
+Thumbs.db

@@ -1,0 +1,24 @@
+{
+  "nom": "FlightGlider",
+  "racine": "C:/Users/trufa/Documents/flight-glider",
+  "resume": "Projet FlightGlider — pile technique à définir (dossier encore vide). Profil créé le 2026-11-18 par nouveau-projet.mjs : l'agent le COMPLÈTE au fil du projet (stack, commandes de test, pièges, règles).",
+  "git": {
+    "commit_interdit": [
+      "_agents/"
+    ]
+  },
+  "modeles": {
+    "execution": "haiku",
+    "relecture": "sonnet",
+    "delicat": "sonnet",
+    "difficile": "opus"
+  },
+  "agents_regles": "Localise le code avec Cortex AVANT tout Grep/Glob/Read exploratoire : `cortex find \"<question>\" -p FlightGlider` puis `cortex card <id>` / `cortex read <id>`. Écris tes fichiers de travail dans _agents/<sujet>/ (jamais en temp). Le lourd passe par la file du projet si elle existe.",
+  "notes": [
+    "Outils détectés : git, gh, node, npm, python, pip, uv, cargo, rustc, java, ffmpeg, choco, cortex, codex, agy (inventaire complet et à jour : _agents/outils.md ; régénérer : node C:/Users/trufa/.claude/ateliers/outils.mjs --ecrire _agents/outils.md).",
+    "Cortex : nom d'index « FlightGlider ». Créer l'index dès qu'il y a du code : cortex index C:/Users/trufa/Documents/flight-glider --name FlightGlider (une seule fois) ; ensuite il se met à jour tout seul. Usage : cortex find / card / read / impact.",
+    "Spectra (navigateur piloté par CDP) disponible si le projet a une interface web : browser_launch, browser_navigate, browser_snapshot, browser_screenshot.",
+    "Installation : tu es libre d'installer les outils dont le projet a besoin (winget, npm, pip, cargo…) sans demander ; note chaque installation dans _agents/outils.md ; jamais d'identifiant ni de jeton ; pas de réglage système global sans le signaler.",
+    "Hiérarchie : Opus décide, Sonnet orchestre, Haiku exécute (voir routage.json) ; le profil peut préciser des modèles préférés dans « modeles »."
+  ]
+}

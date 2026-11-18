@@ -25,6 +25,7 @@ Le porteur a acheté un **Avialsa A60 Fauconnet** : monoplace français de 1960 
 - **Force de développement** : agents IA en hiérarchie (un orchestrateur, des orchestrateurs de lot, de nombreux exécutants) ; capacité de générer beaucoup de code, de tests, de scripts de données, d'assets via Blender.
 
 ## 4. Contraintes et préférences
+- **Précisions du porteur (18/11, après les prompts 3 et 4) :** (1) viser une **conception de A à Z de toute la pile**, pensée pour pouvoir **un jour être vendue comme produit ou service** (donc licences de données, marques et code propres dès le départ) ; (2) la cible d'exécution est **Windows uniquement** (tous les PC seront sous Windows : Linux/Mac ne sont pas des objectifs) ; (3) **la VR n'est pas prioritaire** : d'abord un rendu écran **parfait** (fluidité, fidélité de vol, stabilité), la VR vient après ; (4) deux chantiers parallèles : A = planeur(s) et cockpit parfaitement conçus, B = logiciel nettement supérieur à Condor 3.
 - **Rust** de préférence ; **Bevy** envisagé mais **non imposé** : à comparer honnêtement avec d'autres voies (moteur maison minimal sur wgpu, Unreal, Godot, Unity…).
 - La **physique** (aérodynamique, atmosphère) doit être **découplée du rendu**, déterministe, testable hors graphique, et **validée contre des vols réels** (traces IGC, polaires publiées).
 - Qualité visuelle moderne mais **la sensation de vol et la météo passent avant l'esthétique**.

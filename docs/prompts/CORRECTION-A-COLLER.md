@@ -1,0 +1,5 @@
+Correction importante sur le brief que je t'ai envoyé : le planeur que j'ai acheté est un **Avialsa A60 Fauconnet** (monoplace français de 1960, dérivé du Scheibe L-Spatz 55, ~170 exemplaires, plans quasi introuvables). Je ne le découpe PAS pour le mesurer : je vais en faire **le cœur d'un cockpit simulateur réel** (timonerie d'origine instrumentée avec capteurs à effet Hall et Arduino, retour d'efforts, vibrations, tableau de bord minimaliste, écran ou VR).
+
+Objectif n°1 : **construire NOTRE propre logiciel de simulation de vol à voile** — l'équivalent de Condor mais « 50 fois mieux » — dont le Fauconnet est le premier planeur phare. Aucun simulateur n'a ce planeur et Condor ne permet pas d'en créer un facilement. Le logiciel doit rester général (autres planeurs ajoutables par une méthode reproductible). X-Plane + sortie UDP ne serait qu'un prototype ou une référence de validation, pas le produit.
+
+Merci d'adapter ton analyse à ce cadre (données du Fauconnet, modèle de vol à partir de peu de données — fiche du L-Spatz 55, polaire, traces de vol —, architecture du logiciel, interface avec un cockpit matériel). Pose-moi tes questions.

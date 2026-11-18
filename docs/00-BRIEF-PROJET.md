@@ -7,10 +7,14 @@ Créer **notre propre simulateur de vol à voile de nouvelle génération**, ass
 
 Le porteur du projet est un pilote-joueur de Condor, ingénieur-amateur, qui construit déjà des jeux en Rust avec des agents IA (Claude, Codex, Gemini) comme force de développement. Le projet est **privé et d'abord personnel** ; l'ouverture commerciale ou open source n'est pas décidée **[À CLARIFIER]**.
 
-## 2. Le déclencheur : un vrai planeur à découper
-Le porteur vient d'**acheter un planeur** qu'il va **découper** pour en relever la structure réelle (géométrie, profils, répartition des masses, structure interne, commandes) et nourrir un modèle fidèle. **[À CLARIFIER]** : échelle (modèle réduit ou grandeur nature ?), type et référence, état, matériaux (composite, bois-toile…), ce qu'il compte mesurer et avec quel matériel (scanner 3D, photogrammétrie, balance, gabarits), s'il peut le voler avant de le découper.
+## 2. Le planeur : un Avialsa A60 Fauconnet (hyper niche) — CORRECTION du 18/11
+Le porteur a acheté un **Avialsa A60 Fauconnet** : monoplace français de 1960 (15 m d'envergure, 11,7 m², aile haute cantilever en bois et toile, fuselage en tubes d'acier soudés, aérofreins DFS, patin avant en frêne, roue centrale, 152 kg à vide, finesse ~29, chute mini ~0,58 m/s). Dérivé sous licence du Scheibe L-Spatz 55 ; ~170 exemplaires, dont ~47 encore immatriculés en 2019. Plans constructeur introuvables en ligne (liasse probablement au musée Espace Air Passion d'Angers) : voir `docs/sources/`.
 
-Idée directrice : **un planeur numérique issu de mesures réelles**, avec une méthode **reproductible** pour en ajouter d'autres (profils d'aile, polaire, inerties, flexibilité).
+**Il va le découper pour en faire le CŒUR D'UN POSTE DE PILOTAGE RÉEL (cockpit simulateur)** : timonerie d'origine conservée et instrumentée (capteurs à effet Hall + cartes Arduino/MobiFlight sur manche, palonnier, aérofreins, largage), retour d'efforts, vibrations (bass shakers), tableau de bord minimaliste, verrière démontable, écran ou casque VR. (Hypothèse à confirmer : on garde le fuselage/cockpit, pas les ailes.)
+
+**Conséquence sur le projet — l'objectif n°1 :** un planeur aussi rare n'existe dans AUCUN simulateur et Condor ne permet pas de le créer facilement. Donc on **construit NOTRE propre logiciel de simulation**, avec l'ambition de faire un « Condor 50 fois mieux » : le Fauconnet en est le premier planeur phare (et le cockpit physique le banc d'essai), mais le logiciel doit être général (autres planeurs ajoutables par une méthode reproductible). Les pistes X-Plane/Plane Maker + sortie UDP (proposées dans `docs/sources/A60-plans-et-simulateur.md`) sont à considérer comme **prototype ou référence de validation**, pas comme le produit.
+
+**[À CLARIFIER]** : on garde quoi du planeur (fuselage seul ?), le retour d'efforts voulu, le public (usage perso d'abord ? communauté vélivole ? clubs/écoles ?), l'état exact de la cellule, la possibilité de la voler/mesurer avant de la découper.
 
 ## 3. Ce que le porteur possède déjà
 - **Habitude de Condor** : dossier d'installation avec traces de vol IGC, points de virage, pilotes. Sert de référence de ressenti et de format de données.

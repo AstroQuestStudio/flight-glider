@@ -1,0 +1,18 @@
+* text=auto
+*.md text eol=lf
+*.rs text eol=lf
+*.toml text eol=lf
+*.json text eol=lf
+
+# Binaires : pas de fusion ni de diff texte
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.dds binary
+*.ktx2 binary
+*.glb binary
+*.gltf text
+*.blend binary
+*.tif binary
+*.tiff binary
+*.pdf binary

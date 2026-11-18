@@ -4,3 +4,15 @@ target/
 *.blend@
 .DS_Store
 Thumbs.db
+# Données et bruts : jamais dans le dépôt
+data/
+raw/
+fab-raw/
+*.env
+.env*
+*.pem
+*.key
+*.tif
+*.tiff
+*.laz
+*.las

@@ -1,0 +1,52 @@
+# TODO — flight-glider
+
+Une ligne = une tâche = une branche = une demande de fusion. Format : `- [ ] (qui) tâche — critère de fin`.
+Qui : `M` Mathis · `IA` agent IA (sur sa branche) · `Phys` groupe physique · `?` à attribuer. Mathis tient ce fichier à jour ; tout membre peut proposer une ligne par PR.
+La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-confrontation-chatgpt.md` §5.
+
+## 0. Fondations du dépôt (cette semaine)
+- [x] (IA) README, CONTRIBUTING, BIBLE, TODO, gabarits de demande de fusion, `.gitattributes` — relus par M
+- [ ] (M) Relire BIBLE.md et corriger ce qui est faux
+- [ ] (M) Créer le dépôt privé sur GitHub sous son compte, inviter les membres actifs un par un (accès « écriture », `main` protégée, fusion par M seul)
+- [ ] (M) Répondre aux questions Q1–Q14 de la BIBLE (§8)
+- [ ] (IA) Écrire les ADR 0002 (moteur et seuils de bascule), 0003 (zone, projection, altitudes, formats), 0004 (cœur, pas de temps, déterminisme) — M valide
+
+## 1. Décisions bloquantes
+- [ ] (M) Accès au dépôt Veystralis et liste des travaux moteur à reprendre (Q6)
+- [ ] (IA) Banc n°0 : Bevy Veystralis vs Bevy 0.20.1 amont sur le corridor Lyon–Pilat (images/s, temps d'image au 99e centile, mémoire) — tableau commité
+- [ ] (M) Convention écrite avec IPSA Flight (Q8) avant tout code commun ; vérification de marque (Q7)
+- [ ] (?) Licence de SoaringEVO clarifiée (Q9)
+
+## 2. Semaine « Lyon vole » (démarre après ADR 0002–0004 validés)
+- [ ] (IA) Espace de travail `fg-*` : `fg-core` (sans fenêtre), `fg-vol`, `fg-atmo`, `fg-terrain`, `fg-app`
+- [ ] (IA) `zonegen` : corridor Lyon–Pilat depuis RGE ALTI + BD ORTHO + BD TOPO, en tuiles versionnées
+- [ ] (IA) Visionneuse de terrain, banc n°1 : `bevytiles` contre terrain maison
+- [ ] (IA) `fg-vol` M0 : corps rigide ancré sur la polaire ASH 31 Mi 21 m (tests bloquants : finesse 56 ± 1,5 ; chute mini 0,47 ± 0,03 m/s)
+- [ ] (IA) Table climat mois × heure × régime (ERA5, 1991–2020) et thermiques d'Allen sans état
+- [ ] (IA) Instruments, export IGC, sortie NMEA vers XCSoar
+- [ ] (M) Démo J7 : go / no-go
+
+## 3. Codec, remorquage, difficulté
+- [ ] (IA) Format de tuile versionné + trait `TileDecoder` (référence simple : hauteurs 16 bits + zstd, imagerie BC7)
+- [ ] (IA) Banc n°2 codec : 4 candidats, 3 altitudes, mesures de `decisions/0005` §2
+- [ ] (IA) Veille technologique : DirectStorage, mesh shaders, work graphs, compression de textures neuronale, état dans wgpu/Bevy 0.20 — note dans `docs/recherche/`
+- [ ] (IA) Cœur multi-corps : liaison câble (masse-ressort-amortisseur), remorqueur à IA
+- [ ] (IA) Profils de difficulté par axes (aides hors du cœur)
+- [ ] (M/Phys) Relevés d'un vrai remorquage avec le club (tension du câble, vitesses) (Q4, Q5)
+
+## 4. Planeurs
+- [ ] (IA) ASH 31 Mi : récupérer profil, polaire détaillée, débattements, inerties (manquants dans `docs/recherche/04`)
+- [ ] (IA) Goat 4 : importer les DXF (domaine public), maillage de test du pipeline
+- [ ] (M) Fauconnet : fiche de vol et plans (Angers, DGAC, Scheibe, papiers du vendeur) ; accord de l'association avant toute découpe
+- [ ] (M) Message pour le musée d'Angers (rédigé par IA, envoyé par M)
+
+## 5. Actifs et images
+- [ ] (IA) `assets/REGISTRE.md` rempli pour chaque asset intégré (source, licence, acheteur, empreinte)
+- [ ] (M) Choisir sur Fab ce qui sert ; l'IA liste les licences ; pas d'achat avant contrôle de la mention « UE-Only »
+- [ ] (IA) Images (textures, identité visuelle, interface, ambiances) via le pipeline d'images ; jamais cockpit ni planeurs
+
+## 6. Plus tard
+Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
+
+## Fait
+- [x] Recherches 01–10, plan ultime, ADR 0005 (proposition)

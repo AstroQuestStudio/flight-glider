@@ -21,6 +21,10 @@ Construire. Les cinq analyses s'accordent : **Bevy 0.20.1 comme hôte d'affichag
 | Semaine | « Lyon vole » : **corridor Lyon–Pilat (~60×30 km) détaillé**, banc 100×100 km, ASH 31 Mi 21 m, thermiques de la table climat, pente simple, instruments, export IGC, NMEA vers XCSoar. ~65 % de chances d'être montrable ; ne prouve pas la supériorité sur Condor | `08` `09` |
 | Hors périmètre semaine | cockpit 3D, décollage/atterrissage, nuages volumétriques, onde, multijoueur, VR, matériel | tous |
 | Cockpit réel | Plus tard (après M3) ; retour d'efforts seulement avec arrêt d'urgence matériel, butées, limitation logicielle | `03` `00-SYNTHESE` |
+| Terrain : codec maison (décision du porteur 18/11) | Piste de recherche **sans bloquer la semaine** : format de tuile versionné + trait de décodage ; 3 classes de données (physique à erreur bornée / visuel vu de loin / détail synthétisé) ; adoption si ≥ 10× plus petit à qualité perceptuelle équivalente (banc n°2) | `decisions/0005` |
+| Remorquage | Priorité haute : cœur multi-corps et liaisons dès M0 ; câble élastique, remorqueur à IA, rupture, largage ; validé avec relevés du club | `decisions/0005` |
+| Niveaux de difficulté | Par axes (aide, remorquage assisté, météo, informations, pannes, règles) ; aides hors du cœur, la physique ne ment pas ; profils Découverte, Pilote, Compétition, Instructeur | `decisions/0005` |
+| Ressenti | Mesuré à l'aveugle contre Condor 3 par des pilotes (latence < 20 ms, bruit d'air, turbulence, flexion) | `decisions/0005` |
 | Gouvernance | Seuils go/no-go à J7, J30, J45, J90 ; un responsable unique d'intégration ; agents mesurés au taux de tâches intégrées | `10` (C2) |
 
 ## 3. Décisions à écrire (agents) puis valider (porteur)

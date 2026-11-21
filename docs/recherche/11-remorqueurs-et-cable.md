@@ -43,3 +43,14 @@ Autres variantes (Pawnee 150 et 260, Rallye 235, Super Cub, etc.) : **MANQUE**. 
 
 ## 5. Premier résultat de simulation et réserve (21/11/2026)
 Avec le Commodore 180 recalé sur la montée publiée de 3,85 m/s (à masse maximale, vitesse optimale) et un planeur de 540 kg à 110 km/h, la simulation donne une montée en remorquage d'environ **4 à 5 m/s** (câble de 60 m, tension médiane ≈ 0,95 kN, pic ≈ 2 kN). C'est **probablement trop optimiste** : un remorquage réel monte plutôt à quelques mètres par seconde (ordre de grandeur de praticiens, **non sourcé ici**). Causes possibles : la montée publiée est celle d'un moteur neuf à pleine puissance au meilleur taux, le rendement d'hélice à 110 km/h est plus faible, la traînée du câble et du sillage n'est pas modélisée, la masse d'exploitation (120 kg d'équipage et de carburant) est légère. **Ne pas présenter ce chiffre comme une performance du Commodore.** À remplacer par un relevé de remorquage du club (BIBLE Q4, Q5). La comparaison *relative* tient : à 80 s, le Commodore 150 est à 446 m et le 180 à 632 m dans la simulation.
+
+## 6. Remorqueurs ajoutés le 21/11/2026 (pages lues)
+
+| Type | Moteur / puissance | À vide | Masse max | Vitesse max | Montée | Surface | Envergure | Source |
+|---|---|---|---|---|---|---|---|---|
+| **Piper PA-18-150 Super Cub** | Lycoming O-320, 150 ch | 422 kg | 794 kg | 209 km/h | 4,9 m/s | 16,58 m² | 10,73 m | [Wikipédia](https://en.wikipedia.org/wiki/Piper_PA-18_Super_Cub) **[Fait]** ; la version 180 ch n'a pas de fiche sur la page |
+| **PZL-104 Wilga 35A** | Ivchenko AI-14RA (étoile), 260 ch | 900 kg | 1 300 kg | 195 km/h | 5,5 m/s | 15,5 m² | 11,12 m | [Wikipédia](https://en.wikipedia.org/wiki/PZL-104_Wilga) **[Fait]** ; crochet de remorquage d'origine depuis 1968, vitesse de croisière absente |
+| **Aviat Husky A-1C-180** | Lycoming O-360-A1P, 180 ch | 578 kg (train à roues) | 998 kg | 233 km/h | 7,6 m/s | 17,0 m² | 10,82 m | [Wikipédia](https://en.wikipedia.org/wiki/Aviat_Husky) **[Fait]** ; crochet de remorquage en option |
+| **Dornier Do 27A** | Lycoming GO-480-B1A6, 275 ch | 985 kg | 1 570 kg | 250 km/h | ≈ 6,4 m/s **[Estimation]** | 19,4 m² | 12,0 m | [Wikipédia](https://en.wikipedia.org/wiki/Dornier_Do_27) **[Fait]** ; la page ne donne pas le taux de montée mais « 1 000 m en 2 min 36 s » (1 000 / 156 s) ; elle ne mentionne pas le remorquage de planeurs |
+
+Autres variantes (Wilga 80, 2000, C ; Husky A-1B, A-1C-200 ; Super Cub 180 ch) : masses ou performances **MANQUENT**, elles ne sont pas dans le catalogue jouable. Les rendements d'hélice recalés sur ces montées publiées sont dans g-vol::tug (test le_recalage_retrouve_la_montee_publiee) ; la montée publiée d'un petit avion à pleine charge n'est pas la montée en remorquage réelle (voir §5).

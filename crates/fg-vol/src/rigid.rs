@@ -90,6 +90,64 @@ impl Airflow {
     }
 }
 
+/// Limites structurelles : vitesses (vitesses équivalentes, m/s) et facteurs de charge limites.
+/// Ce qui dépasse 1,5 fois la charge limite (charge ultime) ou la vitesse de flottement casse la cellule.
+#[derive(Clone, Copy, Debug)]
+pub struct StructuralLimits {
+    /// Vitesse de manœuvre V_A et vitesse à ne jamais dépasser V_NE (m/s).
+    pub v_a: f64,
+    pub vne: f64,
+    /// Facteurs de charge limites positif et négatif jusqu'à V_A, puis jusqu'à V_NE.
+    pub n_pos_a: f64,
+    pub n_neg_a: f64,
+    pub n_pos_ne: f64,
+    pub n_neg_ne: f64,
+    /// Coefficient de sécurité entre la charge limite et la charge de rupture (estimation courante : 1,5).
+    pub safety_factor: f64,
+    /// La vitesse de flottement vaut V_NE divisée par cette marge (V_NE ≤ 0,9·V_D) : 1/0,9.
+    pub flutter_margin: f64,
+}
+
+impl StructuralLimits {
+    /// ASH 31 Mi (TCDS p. 6, `docs/recherche/04`) : V_NE 270 km/h, V_A 200 km/h, +5,3/−2,65 g jusqu'à V_A,
+    /// +4,0/−1,5 g jusqu'à V_NE. [Fait] ; coefficient de sécurité 1,5 et marge de flottement : estimations.
+    pub fn ash31mi() -> Self {
+        Self {
+            v_a: 200.0 / 3.6,
+            vne: 270.0 / 3.6,
+            n_pos_a: 5.3,
+            n_neg_a: -2.65,
+            n_pos_ne: 4.0,
+            n_neg_ne: -1.5,
+            safety_factor: 1.5,
+            flutter_margin: 1.0 / 0.9,
+        }
+    }
+
+    /// Facteurs de charge limites (positif, négatif) à la vitesse équivalente `eas` : constants jusqu'à V_A, puis
+    /// décroissants linéairement jusqu'à V_NE.
+    pub fn limit_loads(&self, eas: f64) -> (f64, f64) {
+        let k = ((eas - self.v_a) / (self.vne - self.v_a)).clamp(0.0, 1.0);
+        (
+            self.n_pos_a + (self.n_pos_ne - self.n_pos_a) * k,
+            self.n_neg_a + (self.n_neg_ne - self.n_neg_a) * k,
+        )
+    }
+}
+
+/// Cause d'une destruction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// Impact trop violent avec le sol.
+    Impact,
+    /// Facteur de charge au-delà de la charge de rupture : les ailes cassent.
+    Overload,
+    /// Vitesse au-delà de la vitesse de flottement : les gouvernes ou les ailes se désintègrent.
+    Flutter,
+    /// Collision avec un autre appareil (remorqueur).
+    Collision,
+}
+
 /// Type de point de contact avec le sol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContactKind {
@@ -157,6 +215,8 @@ pub struct Airframe {
     pub gear_limit: f64,
     /// Vitesse d'impact (m/s) au-delà de laquelle un bout d'aile ou la queue casse (hypothèse).
     pub structure_limit: f64,
+    /// Limites de vitesse et de charge de la cellule.
+    pub limits: StructuralLimits,
 }
 
 impl Airframe {
@@ -262,6 +322,7 @@ impl Airframe {
             ],
             gear_limit: 4.5,
             structure_limit: 2.5,
+            limits: StructuralLimits::ash31mi(),
         }
     }
 
@@ -354,6 +415,8 @@ pub struct RigidGlider {
     pub last_impact: f64,
     /// Force (monde, N) appliquée au crochet de remorquage par le câble ; remise à jour à chaque pas par l'appelant.
     pub hook_force: DVec3,
+    /// Cause de la destruction, s'il y en a une.
+    pub failure: Option<Failure>,
     /// Poussée de l'hélice (N, le long de l'axe avant du corps) et surface de traînée ajoutée par le mât sorti (m²),
     /// remises à jour à chaque pas par l'appelant.
     pub thrust_n: f64,
@@ -376,6 +439,7 @@ impl RigidGlider {
             aero: Aero::default(),
             last_impact: 0.0,
             hook_force: DVec3::ZERO,
+            failure: None,
             thrust_n: 0.0,
             extra_drag_area: 0.0,
         }
@@ -650,7 +714,27 @@ impl RigidGlider {
         self.state = next;
         self.aero = aero;
         self.last_impact = self.last_impact.max(impact.max(i2).max(i3).max(i4));
+        self.judge_structure();
         self.judge_contacts(ground);
+    }
+
+    /// Rupture de la cellule : charge au-delà de 1,5 fois la limite, ou vitesse au-delà du flottement.
+    fn judge_structure(&mut self) {
+        if self.status != Status::Flying {
+            return;
+        }
+        let l = self.frame.limits;
+        let sigma = isa::density(self.state.pos.z.max(0.0)) / isa::RHO0;
+        let eas = self.aero.airspeed * sigma.sqrt();
+        let (n_pos, n_neg) = l.limit_loads(eas);
+        let n = self.aero.load_factor;
+        if eas > l.vne * l.flutter_margin {
+            self.status = Status::Crashed;
+            self.failure = Some(Failure::Flutter);
+        } else if n > n_pos * l.safety_factor || n < n_neg * l.safety_factor {
+            self.status = Status::Crashed;
+            self.failure = Some(Failure::Overload);
+        }
     }
 
     /// Décide si un contact est une pose normale, une pose dure ou un accident.
@@ -676,6 +760,7 @@ impl RigidGlider {
             || self.state.vel.z < -self.frame.gear_limit
         {
             self.status = Status::Crashed;
+            self.failure = Some(Failure::Impact);
         } else if touching_gear && horizontal < 0.5 {
             self.status = Status::Landed;
         }
@@ -996,6 +1081,160 @@ mod tests {
             (v - vs).abs() / vs < 0.15,
             "décrochage à {v} m/s, théorie {vs} m/s"
         );
+    }
+
+    /// Décrochage forcé (manche tiré progressivement) puis palonnier à fond : renvoie
+    /// (vitesse de lacet moyenne, vitesse de roulis moyenne, taux de chute moyen, fraction attachée moyenne) sur 8 s.
+    fn essai_de_vrille(rudder: f64, aileron: f64) -> (f64, f64, f64, f64) {
+        let frame = Airframe::ash31_21m_estimate();
+        let vs = frame.stall_speed_at(1.0, 2_000.0);
+        let (mut g, pull) =
+            RigidGlider::trimmed(frame, DVec3::new(0.0, 0.0, 2_000.0), 0.0, 1.3 * vs);
+        let mut c = Controls6 {
+            elevator: pull,
+            ..Default::default()
+        };
+        // 1) on tire jusqu'au décrochage ; 2) manche à fond arrière et palonnier à fond.
+        let mut decroche = false;
+        for _ in 0..(120.0 / DT) as usize {
+            if !decroche {
+                c.elevator = (c.elevator + 0.0004).min(1.0);
+                g.step(&c, DVec3::ZERO, &Plat);
+                decroche = g.aero.attached < 0.5;
+            } else {
+                break;
+            }
+        }
+        c.elevator = 1.0;
+        c.rudder = rudder;
+        c.aileron = aileron;
+        let z0 = g.state.pos.z;
+        let (mut r, mut p, mut att, mut n) = (0.0, 0.0, 0.0, 0.0);
+        let t = 8.0;
+        for _ in 0..(t / DT) as usize {
+            g.step(&c, DVec3::ZERO, &Plat);
+            r += g.state.omega.z.abs();
+            p += g.state.omega.x.abs();
+            att += g.aero.attached;
+            n += 1.0;
+            if g.status != Status::Flying {
+                break;
+            }
+        }
+        (r / n, p / n, (z0 - g.state.pos.z) / t, att / n)
+    }
+
+    #[test]
+    fn decrochage_avec_palonnier_a_fond_donne_un_mouvement_de_lacet_et_de_roulis_marque() {
+        let (lacet_pal, roulis_pal, chute, att) = essai_de_vrille(1.0, 0.0);
+        let (lacet_neutre, roulis_neutre, _, _) = essai_de_vrille(0.0, 0.0);
+        println!(
+            "vrille (palonnier à fond) : lacet {lacet_pal:.2} rad/s, roulis {roulis_pal:.2} rad/s, chute {chute:.1} m/s, attaché {att:.2} | neutre : lacet {lacet_neutre:.2}, roulis {roulis_neutre:.2}"
+        );
+        // Décroché : la chute est franche (bien au-delà du vol plané à 0,5 m/s).
+        assert!(att < 0.5, "l'écoulement reste décroché : {att}");
+        assert!(chute > 5.0, "chute {chute} m/s");
+        // Le palonnier à fond fait tourner et rouler le planeur nettement plus que le palonnier neutre.
+        assert!(
+            lacet_pal > lacet_neutre + 0.1,
+            "lacet {lacet_pal} contre {lacet_neutre}"
+        );
+        assert!(
+            roulis_pal > roulis_neutre,
+            "roulis {roulis_pal} contre {roulis_neutre}"
+        );
+    }
+
+    #[test]
+    fn les_limites_de_charge_suivent_le_certificat() {
+        let l = StructuralLimits::ash31mi();
+        // TCDS p. 6 : +5,3/−2,65 g jusqu'à V_A (200 km/h), +4,0/−1,5 g jusqu'à V_NE (270 km/h).
+        assert_eq!(l.limit_loads(30.0), (5.3, -2.65));
+        assert_eq!(l.limit_loads(200.0 / 3.6), (5.3, -2.65));
+        let (p, n) = l.limit_loads(270.0 / 3.6);
+        assert!((p - 4.0).abs() < 1e-9 && (n + 1.5).abs() < 1e-9);
+        let (pm, _) = l.limit_loads(235.0 / 3.6);
+        assert!((pm - 4.65).abs() < 0.01, "milieu : {pm}");
+        assert!((l.vne * 3.6 - 270.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn une_ressource_brutale_a_grande_vitesse_casse_les_ailes() {
+        // 72 m/s vrais à 800 m ≈ 68 m/s équivalents (au-dessus de V_A) : plein cabré, la portance dépasse 1,5 × la limite (≈ 6,9 g).
+        let (mut g, _) = RigidGlider::trimmed(
+            Airframe::ash31_21m_estimate(),
+            DVec3::new(0.0, 0.0, 800.0),
+            0.0,
+            72.0,
+        );
+        let c = Controls6 {
+            elevator: 1.0,
+            ..Default::default()
+        };
+        let mut nmax: f64 = 0.0;
+        for _ in 0..(8.0 / DT) as usize {
+            g.step(&c, DVec3::ZERO, &Plat);
+            nmax = nmax.max(g.aero.load_factor);
+            if g.status != Status::Flying {
+                break;
+            }
+        }
+        assert_eq!(g.status, Status::Crashed, "n max {nmax:.1} g");
+        assert_eq!(g.failure, Some(Failure::Overload), "cause {:?}", g.failure);
+        assert!(nmax > 6.0, "n max {nmax}");
+    }
+
+    #[test]
+    fn une_ressource_moderee_a_vitesse_de_croisiere_ne_casse_rien() {
+        let (mut g, _) = RigidGlider::trimmed(
+            Airframe::ash31_21m_estimate(),
+            DVec3::new(0.0, 0.0, 3_000.0),
+            0.0,
+            40.0,
+        );
+        let c = Controls6 {
+            elevator: 1.0,
+            ..Default::default()
+        };
+        for _ in 0..(10.0 / DT) as usize {
+            g.step(&c, DVec3::ZERO, &Plat);
+        }
+        assert_eq!(g.status, Status::Flying, "cause {:?}", g.failure);
+        assert_eq!(g.failure, None);
+    }
+
+    #[test]
+    fn au_dela_de_la_vitesse_de_flottement_la_cellule_se_desintegre() {
+        // V_NE/0,9 = 83,3 m/s équivalents ; à 800 m, 92 m/s vrais ≈ 87 m/s équivalents dépasse.
+        let (mut g, pull) = RigidGlider::trimmed(
+            Airframe::ash31_21m_estimate(),
+            DVec3::new(0.0, 0.0, 800.0),
+            0.0,
+            92.0,
+        );
+        let c = Controls6 {
+            elevator: pull,
+            ..Default::default()
+        };
+        g.step(&c, DVec3::ZERO, &Plat);
+        assert_eq!(g.status, Status::Crashed);
+        assert_eq!(g.failure, Some(Failure::Flutter));
+        // À V_NE (75 m/s) : on est dans le domaine interdit mais la cellule tient.
+        let (mut h, p2) = RigidGlider::trimmed(
+            Airframe::ash31_21m_estimate(),
+            DVec3::new(0.0, 0.0, 800.0),
+            0.0,
+            75.0,
+        );
+        h.step(
+            &Controls6 {
+                elevator: p2,
+                ..Default::default()
+            },
+            DVec3::ZERO,
+            &Plat,
+        );
+        assert_eq!(h.status, Status::Flying);
     }
 
     #[test]

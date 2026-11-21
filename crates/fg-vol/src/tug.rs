@@ -60,6 +60,10 @@ pub struct TugSpec {
 const WIKI_RALLYE: &str = "https://en.wikipedia.org/wiki/SOCATA_Rallye_family";
 const WIKI_DR400: &str = "https://en.wikipedia.org/wiki/Robin_DR400";
 const WIKI_PAWNEE: &str = "https://en.wikipedia.org/wiki/Piper_PA-25_Pawnee";
+const WIKI_SUPERCUB: &str = "https://en.wikipedia.org/wiki/Piper_PA-18_Super_Cub";
+const WIKI_WILGA: &str = "https://en.wikipedia.org/wiki/PZL-104_Wilga";
+const WIKI_HUSKY: &str = "https://en.wikipedia.org/wiki/Aviat_Husky";
+const WIKI_DO27: &str = "https://en.wikipedia.org/wiki/Dornier_Do_27";
 const ANNONCE_892: &str =
     "annonce de vente d'un MS.892A (docs/recherche/11), non relue à la source";
 
@@ -173,6 +177,55 @@ pub fn catalog() -> Vec<TugSpec> {
             260.0,
             WIKI_PAWNEE,
         ),
+        TugSpec {
+            id: "supercub-150",
+            name: "Piper PA-18-150 Super Cub",
+            engine: "Lycoming O-320",
+            power_hp: sv(150.0, Fait, WIKI_SUPERCUB),
+            empty_kg: Some(sv(422.0, Fait, WIKI_SUPERCUB)),
+            mtow_kg: Some(sv(794.0, Fait, WIKI_SUPERCUB)),
+            wing_area_m2: Some(sv(16.58, Fait, WIKI_SUPERCUB)),
+            span_m: Some(sv(10.732, Fait, WIKI_SUPERCUB)),
+            vmax_kmh: Some(sv(209.0, Fait, WIKI_SUPERCUB)),
+            climb_ms: Some(sv(4.9, Fait, WIKI_SUPERCUB)),
+        },
+        TugSpec {
+            id: "wilga-35a",
+            name: "PZL-104 Wilga 35A",
+            engine: "Ivchenko AI-14RA (radial)",
+            power_hp: sv(260.0, Fait, WIKI_WILGA),
+            empty_kg: Some(sv(900.0, Fait, WIKI_WILGA)),
+            mtow_kg: Some(sv(1_300.0, Fait, WIKI_WILGA)),
+            wing_area_m2: Some(sv(15.5, Fait, WIKI_WILGA)),
+            span_m: Some(sv(11.12, Fait, WIKI_WILGA)),
+            vmax_kmh: Some(sv(195.0, Fait, WIKI_WILGA)),
+            climb_ms: Some(sv(5.5, Fait, WIKI_WILGA)),
+        },
+        TugSpec {
+            id: "husky-a1c-180",
+            name: "Aviat Husky A-1C-180",
+            engine: "Lycoming O-360-A1P",
+            power_hp: sv(180.0, Fait, WIKI_HUSKY),
+            empty_kg: Some(sv(578.0, Fait, WIKI_HUSKY)),
+            mtow_kg: Some(sv(998.0, Fait, WIKI_HUSKY)),
+            wing_area_m2: Some(sv(17.0, Fait, WIKI_HUSKY)),
+            span_m: Some(sv(10.82, Fait, WIKI_HUSKY)),
+            vmax_kmh: Some(sv(233.0, Fait, WIKI_HUSKY)),
+            climb_ms: Some(sv(7.6, Fait, WIKI_HUSKY)),
+        },
+        TugSpec {
+            id: "do27a",
+            name: "Dornier Do 27A",
+            engine: "Lycoming GO-480-B1A6",
+            power_hp: sv(275.0, Fait, WIKI_DO27),
+            empty_kg: Some(sv(985.0, Fait, WIKI_DO27)),
+            mtow_kg: Some(sv(1_570.0, Fait, WIKI_DO27)),
+            wing_area_m2: Some(sv(19.4, Fait, WIKI_DO27)),
+            span_m: Some(sv(12.0, Fait, WIKI_DO27)),
+            vmax_kmh: Some(sv(250.0, Fait, WIKI_DO27)),
+            // La page ne donne pas de taux de montée mais « 1 000 m en 2 min 36 s » : 1 000 / 156 s ≈ 6,4 m/s en moyenne.
+            climb_ms: Some(sv(6.4, Estimation, WIKI_DO27)),
+        },
     ]
 }
 
@@ -354,14 +407,26 @@ pub enum TugKind {
     Dr400_180R = 2,
     /// Piper PA-25-235 Pawnee B : recalé sur la montée publiée.
     Pawnee235 = 3,
+    /// Piper PA-18-150 Super Cub : recalé sur la montée publiée.
+    SuperCub150 = 4,
+    /// PZL-104 Wilga 35A (moteur en étoile 260 ch, crochet de remorquage d'origine) : recalé sur la montée publiée.
+    Wilga35A = 5,
+    /// Aviat Husky A-1C-180 : recalé sur la montée publiée.
+    Husky180 = 6,
+    /// Dornier Do 27A : montée déduite du temps pour atteindre 1 000 m (estimation).
+    Do27A = 7,
 }
 
 impl TugKind {
-    pub const ALL: [TugKind; 4] = [
+    pub const ALL: [TugKind; 8] = [
         Self::Commodore180,
         Self::Commodore150,
         Self::Dr400_180R,
         Self::Pawnee235,
+        Self::SuperCub150,
+        Self::Wilga35A,
+        Self::Husky180,
+        Self::Do27A,
     ];
 
     pub fn from_u8(v: u8) -> Option<Self> {
@@ -375,6 +440,10 @@ impl TugKind {
             Self::Commodore150 => "rallye-commodore-150",
             Self::Dr400_180R => "dr400-180r",
             Self::Pawnee235 => "pawnee-235",
+            Self::SuperCub150 => "supercub-150",
+            Self::Wilga35A => "wilga-35a",
+            Self::Husky180 => "husky-a1c-180",
+            Self::Do27A => "do27a",
         }
     }
 
@@ -384,6 +453,10 @@ impl TugKind {
             Self::Commodore150 => "Rallye Commodore 150",
             Self::Dr400_180R => "Robin DR400/180R",
             Self::Pawnee235 => "Piper Pawnee 235",
+            Self::SuperCub150 => "Piper Super Cub 150",
+            Self::Wilga35A => "PZL Wilga 35A",
+            Self::Husky180 => "Aviat Husky 180",
+            Self::Do27A => "Dornier Do 27A",
         }
     }
 
@@ -402,6 +475,9 @@ impl TugKind {
             Self::Pawnee235 => {
                 TugModel::new(&find("pawnee-235").expect("catalogue")).expect("données du Pawnee")
             }
+            Self::SuperCub150 | Self::Wilga35A | Self::Husky180 | Self::Do27A => {
+                TugModel::new(&find(self.id()).expect("catalogue")).expect("données du remorqueur")
+            }
         }
     }
 }
@@ -413,6 +489,9 @@ pub enum TugPhase {
     Towing,
     /// Câble largué : le remorqueur vire à gauche et descend pour dégager, depuis l'instant `since` (s).
     Released { since: f64 },
+    /// Panne moteur du remorqueur depuis `since` (s) : il ne tire plus, ralentit et descend en plané. Le câble reste
+    /// attaché : si le planeur ne largue pas, il rattrape le remorqueur (câble mou, risque de collision).
+    EngineFailure { since: f64 },
 }
 
 /// Remorqueur piloté par une IA : un aéronef **cinématique** (sa trajectoire est imposée par un profil), mais dont les
@@ -491,11 +570,25 @@ impl TugAi {
         (self.pos + self.attitude() * self.hook, self.velocity())
     }
 
-    /// Largue le câble : le remorqueur dégage.
+    /// Largue le câble : le remorqueur dégage (même en panne moteur : il continue en plané).
     pub fn release(&mut self, time: f64) {
-        if self.phase == TugPhase::Towing {
+        if matches!(
+            self.phase,
+            TugPhase::Towing | TugPhase::EngineFailure { .. }
+        ) {
             self.phase = TugPhase::Released { since: time };
         }
+    }
+
+    /// Panne moteur : le remorqueur n'a plus de puissance (dès l'instant `time`).
+    pub fn fail_engine(&mut self, time: f64) {
+        if self.phase == TugPhase::Towing {
+            self.phase = TugPhase::EngineFailure { since: time };
+        }
+    }
+
+    pub fn engine_failed(&self) -> bool {
+        matches!(self.phase, TugPhase::EngineFailure { .. })
     }
 
     /// Avance de `dt` s. `cable_force` : force (monde, N) que le câble exerce **sur** le remorqueur. `ground_h` :
@@ -521,6 +614,14 @@ impl TugAi {
                 } else {
                     0.0
                 };
+            }
+            TugPhase::EngineFailure { .. } => {
+                // Moteur arrêté : le remorqueur pique pour garder sa vitesse de plané (≈ 26 m/s) et descend à ≈ 3 m/s.
+                // La traction du câble le freine encore.
+                let along = cable_force.dot(self.velocity().normalize_or_zero());
+                let accel = (26.0 - self.speed) / 4.0 + along / self.model.operating_kg;
+                self.speed = (self.speed + accel * dt).clamp(15.0, 60.0);
+                self.vz += (-3.0 - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);
             }
             TugPhase::Released { .. } => {
                 // Dégagement : virage à gauche à 35° d'inclinaison, descente douce, un peu plus vite.
@@ -615,7 +716,14 @@ mod tests {
 
     #[test]
     fn le_recalage_retrouve_la_montee_publiee() {
-        for (id, attendu) in [("rallye-commodore-180", 3.85), ("pawnee-235", 3.2)] {
+        for (id, attendu) in [
+            ("rallye-commodore-180", 3.85),
+            ("pawnee-235", 3.2),
+            ("supercub-150", 4.9),
+            ("wilga-35a", 5.5),
+            ("husky-a1c-180", 7.6),
+            ("do27a", 6.4),
+        ] {
             let spec = find(id).unwrap();
             let m = TugModel::new(&spec).unwrap();
             assert!(m.calibrated);

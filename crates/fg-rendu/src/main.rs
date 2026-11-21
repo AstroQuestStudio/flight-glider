@@ -112,7 +112,7 @@ pub struct Args {
     pub assist: bool,
     /// `--moto` : moto-planeur avec groupe motopropulseur rétractable (mât, moteur).
     pub powered: bool,
-    /// --remorque [commodore180|commodore150|dr400|pawnee] : départ en remorquage derrière ce remorqueur.
+    /// --remorque [commodore180|commodore150|dr400|pawnee|supercub|wilga|husky|do27] : départ en remorquage derrière ce remorqueur.
     pub tow: Option<fg_sim::fg_vol::tug::TugKind>,
 }
 
@@ -149,6 +149,10 @@ fn parse_args() -> Args {
                     Some("commodore150") => TugKind::Commodore150,
                     Some("dr400") => TugKind::Dr400_180R,
                     Some("pawnee") => TugKind::Pawnee235,
+                    Some("supercub") => TugKind::SuperCub150,
+                    Some("wilga") => TugKind::Wilga35A,
+                    Some("husky") => TugKind::Husky180,
+                    Some("do27") => TugKind::Do27A,
                     _ => TugKind::Commodore180,
                 };
                 a.tow = Some(kind);

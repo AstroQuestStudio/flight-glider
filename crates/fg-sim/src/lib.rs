@@ -9,7 +9,7 @@ use fg_atmo::{Air, Atmosphere, Conditions};
 use fg_base::{DQuat, DT, DVec3, Fingerprint, Ground};
 use fg_vol::Glider;
 use fg_vol::powerplant::{Alerts, EngineState, MastState, PowerCmd, Powerplant};
-use fg_vol::rigid::{Aero, Airflow, Airframe, Controls6, RigidGlider, RigidState};
+use fg_vol::rigid::{Aero, Airflow, Airframe, Controls6, Failure, RigidGlider, RigidState};
 use fg_zone::{AIRFIELD_ALT, ProcTerrain};
 
 pub mod difficulty;
@@ -68,6 +68,8 @@ pub struct Snapshot {
     /// Hauteur au-dessus du sol (m).
     pub agl: f64,
     pub status: Status,
+    /// Cause de la destruction (impact, surcharge, flottement), s'il y en a une.
+    pub failure: Option<Failure>,
     pub controls: Controls,
     /// Remorquage en cours (remorqueur, câble), s'il y en a un.
     pub tow: Option<TowSnapshot>,
@@ -321,7 +323,10 @@ impl Sim {
         let flow = Airflow::sample(&rg.frame, &rg.state, &|p| atmo.air(p, t, ground).wind);
         rg.step_flow(&c6, &flow, ground);
         // Niveaux sans conséquence (Découverte) : un impact violent ne détruit pas la machine.
-        if rg.status == Status::Crashed && !self.difficulty.hard_landing_is_fatal {
+        if rg.status == Status::Crashed
+            && rg.failure == Some(Failure::Impact)
+            && !self.difficulty.hard_landing_is_fatal
+        {
             rg.status = Status::Landed;
         }
         let aero = rg.aero;
@@ -356,6 +361,7 @@ impl Sim {
                     air_w: self.last_air.wind.z,
                     agl: rg.state.pos.z - self.ground.height(rg.state.pos.x, rg.state.pos.y),
                     status: rg.status,
+                    failure: rg.failure,
                     controls: self.controls,
                     tow: self.tow.as_ref().map(Tow::snapshot),
                     power: self.power.as_ref().map(power_snapshot),
@@ -385,6 +391,7 @@ impl Sim {
                     air_w: g.air_w,
                     agl: g.pos.z - self.ground.height(g.pos.x, g.pos.y),
                     status: g.status,
+                    failure: None,
                     controls: self.controls,
                     tow: None,
                     power: None,
@@ -844,6 +851,74 @@ mod tests {
             (s.pos - tow.tug_pos).length() > 150.0,
             "le remorqueur a dégagé : {} m",
             (s.pos - tow.tug_pos).length()
+        );
+    }
+
+    /// Remorquage dont le remorqueur perd son moteur à `at` secondes.
+    fn scenario_panne(at: f64) -> Scenario {
+        Scenario {
+            tow: Some(TowSetup {
+                tug_failure_at_s: Some(at),
+                ..TowSetup::commodore()
+            }),
+            ..scenario_remorque()
+        }
+    }
+
+    #[test]
+    fn la_panne_du_remorqueur_avec_largage_immediat_est_sans_danger() {
+        let mut sim = Sim::new(scenario_panne(20.0));
+        let mut dmin = f64::MAX;
+        for _ in 0..(90.0 / DT) as usize {
+            sim.set_controls(pilote_de_remorquage(&sim.snapshot())); // réagit : largue quand le remorqueur ralentit
+            sim.step();
+            let s = sim.snapshot();
+            let tow = s.tow.unwrap();
+            if s.time - 11.0 * 3600.0 > 20.0 {
+                dmin = dmin.min((s.pos - tow.tug_pos).length());
+            }
+        }
+        let s = sim.snapshot();
+        let tow = s.tow.unwrap();
+        assert!(tow.tug_failed || tow.status == TowStatus::Released);
+        assert_eq!(tow.status, TowStatus::Released, "le pilote a largué");
+        assert_eq!(s.status, Status::Flying, "{:?}", s.failure);
+        assert!(dmin > 12.0, "distance minimale au remorqueur {dmin:.1} m");
+    }
+
+    #[test]
+    fn sans_reaction_la_panne_du_remorqueur_mene_au_cable_mou_puis_a_l_accident() {
+        let mut sim = Sim::new(scenario_panne(20.0));
+        let mut tension_min_apres: f64 = f64::MAX;
+        let mut vu_mou = false;
+        let mut panne_vue = false;
+        for i in 0..(150.0 / DT) as usize {
+            // Le pilote ne réagit pas : il continue de suivre le remorqueur.
+            sim.set_controls(tow::autopilot_with(&sim.snapshot(), false));
+            sim.step();
+            let s = sim.snapshot();
+            let tow = s.tow.unwrap();
+            panne_vue |= tow.tug_failed;
+            if i as f64 * DT > 25.0 && tow.status == TowStatus::Attached {
+                tension_min_apres = tension_min_apres.min(tow.tension);
+                vu_mou |= tow.tension < 5.0;
+            }
+            if s.status != Status::Flying {
+                break;
+            }
+        }
+        let s = sim.snapshot();
+        let tow = s.tow.unwrap();
+        println!(
+            "sans réaction : statut {:?} cause {:?} câble {:?} tension min {:.0} N, mou vu : {vu_mou}",
+            s.status, s.failure, tow.status, tension_min_apres
+        );
+        assert!(panne_vue, "le remorqueur est bien tombé en panne");
+        let danger = s.status == Status::Crashed || tow.status == TowStatus::Broken || vu_mou;
+        assert!(
+            danger,
+            "ne rien faire doit finir mal : {:?} {:?}",
+            s.status, tow.status
         );
     }
 

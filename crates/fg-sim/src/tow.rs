@@ -1,0 +1,208 @@
+//! Remorquage : un remorqueur à IA, un câble élastique, le planeur à 6 degrés de liberté au bout.
+//!
+//! Boucle d'un pas : le câble reçoit la position et la vitesse des deux crochets, rend la force sur chacun ; la force
+//! sur le planeur s'applique à son crochet de nez (avec son bras de levier : la traction cabre ou pique le planeur) ;
+//! la force sur le remorqueur le ralentit. Le faible maillon casse au-delà de sa tension de rupture, le pilote peut
+//! larguer, et le remorqueur largue lui-même s'il monte trop haut. Après le largage ou la rupture, le câble reste
+//! accroché au remorqueur et pend librement.
+//!
+//! Tous les paramètres du câble et du crochet sont des **hypothèses** tant qu'aucun relevé de remorquage réel n'existe
+//! (BIBLE Q4, Q5) ; les performances du remorqueur viennent du catalogue (`fg_vol::tug`).
+
+use fg_base::{DQuat, DT, DVec3, Ground};
+use fg_vol::cable::{Cable, CableLoad, CableParams};
+use fg_vol::rigid::{Airframe, RigidGlider, RigidState};
+use fg_vol::tug::{TugAi, TugKind};
+
+/// Nombre de nœuds du câble (16 segments + 1).
+pub const TOW_NODES: usize = 17;
+/// Vitesse de remorquage de travail (m/s) : 110 km/h. Hypothèse, à relever auprès du club (Q5).
+pub const TOW_SPEED: f64 = 110.0 / 3.6;
+
+/// Réglages d'un remorquage.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TowSetup {
+    pub tug: TugKind,
+    /// Longueur du câble (m) : 40 à 60 m en pratique (`docs/recherche/11`).
+    pub rope_m: f64,
+    /// Hauteur (m au-dessus du sol) au-delà de laquelle le remorqueur largue lui-même, après 150 m de grâce.
+    pub release_agl: f64,
+    /// Tension de rupture du faible maillon (N). Hypothèse : 6 kN ≈ 1,1 fois le poids du planeur.
+    pub weak_link_n: f64,
+}
+
+impl TowSetup {
+    /// Commodore 180, câble de 60 m, largage automatique vers 600 m.
+    pub fn commodore() -> Self {
+        Self {
+            tug: TugKind::Commodore180,
+            rope_m: 60.0,
+            release_agl: 600.0,
+            weak_link_n: 6_000.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TowStatus {
+    /// Câble en place : il peut tirer (ou être mou).
+    Attached,
+    /// Largué volontairement par le pilote ou par le remorqueur.
+    Released,
+    /// Faible maillon cassé.
+    Broken,
+}
+
+/// Ce que le rendu doit savoir du remorquage.
+#[derive(Clone, Copy, Debug)]
+pub struct TowSnapshot {
+    pub tug_pos: DVec3,
+    pub tug_vel: DVec3,
+    pub tug_quat: DQuat,
+    pub tug_kind: TugKind,
+    /// Tension au crochet du planeur (N), 0 si largué, rompu ou mou.
+    pub tension: f64,
+    pub status: TowStatus,
+    pub nodes: [DVec3; TOW_NODES],
+}
+
+/// Pilote automatique de remorquage : garde le planeur derrière le remorqueur, un peu au-dessus de son sillage
+/// (remorquage « haut »). Sert aux tests, aux captures d'écran et au banc de performances ; le joueur, lui, pilote.
+///
+/// Dès que le câble est largué ou rompu, il lâche les commandes : le planeur vole libre, il ne suit pas le
+/// remorqueur qui dégage.
+pub fn autopilot(s: &crate::Snapshot) -> fg_vol::Controls {
+    let Some(tow) = s.tow.filter(|t| t.status == TowStatus::Attached) else {
+        return fg_vol::Controls::default();
+    };
+    let rel = s.pos - tow.tug_pos;
+    // Hauteur : 1,5 m au-dessus du centre du remorqueur, et on amortit la vitesse verticale relative.
+    let pitch = -(0.02 * (rel.z - 1.5) + 0.2 * (s.vel.z - tow.tug_vel.z));
+    // Latéral : le remorqueur vole plein est. Un écart au nord (y > 0) ou un cap trop au nord se corrigent en virant
+    // à droite (inclinaison positive), qui fait tourner le cap vers le sud.
+    let bank_cible = (0.012 * rel.y + 0.8 * s.heading).clamp(-0.5, 0.5);
+    let roll = (2.5 * (bank_cible - s.bank)).clamp(-1.0, 1.0);
+    fg_vol::Controls {
+        roll,
+        pitch: pitch.clamp(-0.6, 0.6),
+        ..Default::default()
+    }
+}
+
+pub struct Tow {
+    pub setup: TowSetup,
+    pub tug: TugAi,
+    pub cable: Cable,
+    pub status: TowStatus,
+    load: CableLoad,
+}
+
+impl Tow {
+    /// Place le remorqueur en vol à la vitesse de remorquage en `start`, et le planeur 60 m derrière, un mètre plus haut
+    /// (remorquage « haut »), à l'incidence d'équilibre, câble tendu. Renvoie le remorquage, le planeur et la manche de
+    /// compensation de vol libre.
+    pub fn start(setup: TowSetup, start: DVec3, frame: Airframe) -> (Self, RigidGlider, f64) {
+        let mut tug = TugAi::new(setup.tug.model(), start, 0.0, TOW_SPEED, frame.mass);
+        // Les deux appareils partent déjà en montée stabilisée : pas d'à-coup de câble au départ.
+        tug.start_climbing();
+        let (ht, _) = tug.hook_world();
+
+        let (mut g, pull) = RigidGlider::trimmed(frame, start, 0.0, TOW_SPEED);
+        // Incidence d'équilibre déduite du vol plané calé : assiette moins pente de la trajectoire.
+        let horiz = g.state.vel.truncate().length();
+        let path = g.state.vel.z.atan2(horiz);
+        let alpha = g.state.euler().1 - path;
+        // Le planeur monte avec le remorqueur : son assiette = pente de montée + incidence.
+        let tug_v = tug.velocity();
+        let climb_path = tug_v.z.atan2(tug_v.truncate().length());
+        let q = RigidState::attitude(0.0, climb_path + alpha, 0.0);
+        let hook_target = ht + DVec3::new(-setup.rope_m, 0.0, 1.0);
+        g.state = RigidState {
+            pos: hook_target - q * g.frame.hook,
+            vel: tug.velocity(),
+            q,
+            omega: DVec3::ZERO,
+        };
+
+        let params = CableParams {
+            length: setup.rope_m,
+            weak_link: setup.weak_link_n,
+            ..CableParams::default()
+        };
+        let (hg, _) = g.hook_world();
+        let cable = Cable::between(ht, hg, params);
+        let tow = Self {
+            setup,
+            tug,
+            cable,
+            status: TowStatus::Attached,
+            load: CableLoad::default(),
+        };
+        (tow, g, pull)
+    }
+
+    /// Tension au crochet du planeur (N).
+    pub fn tension(&self) -> f64 {
+        if self.cable.is_attached() {
+            self.load.on_b.length()
+        } else {
+            0.0
+        }
+    }
+
+    fn release(&mut self, t: f64) {
+        self.cable.release();
+        self.tug.release(t);
+        self.status = TowStatus::Released;
+    }
+
+    /// Avance d'un pas. `release` : la poignée de largage est tirée. `wind` : vent moyen pour la traînée du câble.
+    pub fn step(
+        &mut self,
+        rg: &mut RigidGlider,
+        release: bool,
+        ground: &dyn Ground,
+        wind: DVec3,
+        t: f64,
+    ) {
+        if release && self.status == TowStatus::Attached {
+            self.release(t);
+        }
+        let (hg, vg) = rg.hook_world();
+        let (ht, vt) = self.tug.hook_world();
+        let load = self.cable.step(DT, (ht, vt), (hg, vg), wind);
+        self.load = load;
+        if self.status == TowStatus::Attached && self.cable.is_broken() {
+            self.status = TowStatus::Broken;
+            self.tug.release(t);
+        }
+        let live = self.cable.is_attached();
+        rg.hook_force = if live { load.on_b } else { DVec3::ZERO };
+
+        let tug_ground = ground.height(self.tug.pos.x, self.tug.pos.y);
+        // Le remorqueur largue lui-même s'il est monté bien au-delà de la hauteur prévue.
+        if self.status == TowStatus::Attached
+            && self.tug.pos.z - tug_ground > self.setup.release_agl + 150.0
+        {
+            self.release(t);
+        }
+        let on_tug = if live { load.on_a } else { DVec3::ZERO };
+        self.tug.step(DT, on_tug, tug_ground, t);
+    }
+
+    pub fn snapshot(&self) -> TowSnapshot {
+        let mut nodes = [DVec3::ZERO; TOW_NODES];
+        for (slot, p) in nodes.iter_mut().zip(self.cable.node_positions()) {
+            *slot = p;
+        }
+        TowSnapshot {
+            tug_pos: self.tug.pos,
+            tug_vel: self.tug.velocity(),
+            tug_quat: self.tug.attitude(),
+            tug_kind: self.setup.tug,
+            tension: self.tension(),
+            status: self.status,
+            nodes,
+        }
+    }
+}

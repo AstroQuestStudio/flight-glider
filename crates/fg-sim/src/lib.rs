@@ -13,12 +13,14 @@ use fg_zone::{AIRFIELD_ALT, ProcTerrain};
 
 pub mod difficulty;
 pub mod replay;
+pub mod tow;
 
 pub use difficulty::Difficulty;
 pub use fg_atmo;
 pub use fg_base;
 pub use fg_vol;
 pub use fg_vol::{Controls, Status};
+pub use tow::{TOW_NODES, Tow, TowSetup, TowSnapshot, TowStatus};
 
 /// Version du format d'instantané (ADR 0003 : tout format porte un champ `schema`).
 /// Schéma 2 : ajout de l'orientation exacte (quaternion), de l'incidence, du facteur de charge et de l'écoulement attaché.
@@ -66,6 +68,8 @@ pub struct Snapshot {
     pub agl: f64,
     pub status: Status,
     pub controls: Controls,
+    /// Remorquage en cours (remorqueur, câble), s'il y en a un.
+    pub tow: Option<TowSnapshot>,
 }
 
 pub struct Sim {
@@ -86,6 +90,8 @@ pub struct Sim {
     last_aero: Aero,
     prev_airspeed: f64,
     te_vario: f64,
+    /// Remorquage : remorqueur à IA et câble (corps rigide seulement).
+    pub tow: Option<Tow>,
 }
 
 /// Réglages d'un scénario.
@@ -99,6 +105,8 @@ pub struct Scenario {
     pub start_time: f64,
     pub difficulty: Difficulty,
     pub model: FlightModel,
+    /// Départ en remorquage (corps rigide seulement) ; `None` = vol libre.
+    pub tow: Option<TowSetup>,
 }
 
 impl Scenario {
@@ -112,6 +120,7 @@ impl Scenario {
             start_time: 11.0 * 3600.0,
             difficulty: Difficulty::pilote(),
             model: FlightModel::PointMass,
+            tow: None,
         }
     }
 
@@ -130,6 +139,15 @@ impl Scenario {
             ..Self::demo()
         }
     }
+
+    /// Départ en remorquage derrière un Commodore 180, à 60 m au-dessus de l'aérodrome d'essai, corps rigide.
+    pub fn remorque() -> Self {
+        Self {
+            start_agl: 60.0,
+            tow: Some(TowSetup::commodore()),
+            ..Self::rigid()
+        }
+    }
 }
 
 /// Vitesse de départ en vol d'équilibre (m/s), proche de la finesse maximale.
@@ -145,12 +163,17 @@ impl Sim {
         let z = ground.height(0.0, 0.0).max(AIRFIELD_ALT) + sc.start_agl;
         let start = DVec3::new(0.0, 0.0, z);
         let glider = Glider::airborne(start, 0.0, START_SPEED);
-        let (rigid, trim_pull) = match sc.model {
-            FlightModel::PointMass => (None, 0.0),
-            FlightModel::Rigid => {
+        let (rigid, trim_pull, tow) = match (sc.model, sc.tow) {
+            (FlightModel::PointMass, _) => (None, 0.0, None),
+            // Remorquage : le planeur et le remorqueur sont placés l'un par rapport à l'autre.
+            (FlightModel::Rigid, Some(setup)) => {
+                let (tow, g, pull) = Tow::start(setup, start, Airframe::ash31_21m_estimate());
+                (Some(g), pull, Some(tow))
+            }
+            (FlightModel::Rigid, None) => {
                 let (g, pull) =
                     RigidGlider::trimmed(Airframe::ash31_21m_estimate(), start, 0.0, START_SPEED);
-                (Some(g), pull)
+                (Some(g), pull, None)
             }
         };
         let mut sim = Self {
@@ -167,6 +190,7 @@ impl Sim {
             last_aero: Aero::default(),
             prev_airspeed: START_SPEED,
             te_vario: 0.0,
+            tow,
         };
         sim.tick = (sc.start_time / DT).round() as u64;
         sim
@@ -228,6 +252,17 @@ impl Sim {
         // Vent différent sur chaque aile et à la queue : un bord de thermique ou une rafale fait rouler et tanguer.
         let ground = self.ground.as_ref();
         let atmo = &self.atmo;
+        // Remorquage : le câble tire sur le crochet du planeur (force posée avant le pas) et ralentit le remorqueur.
+        if let Some(tow) = self.tow.as_mut() {
+            let (wx, wy) = atmo.mean_wind(0.5 * atmo.cond.zi);
+            tow.step(
+                rg,
+                self.controls.release > 0.5,
+                ground,
+                DVec3::new(wx, wy, 0.0),
+                t,
+            );
+        }
         let flow = Airflow::sample(&rg.frame, &rg.state, &|p| atmo.air(p, t, ground).wind);
         rg.step_flow(&c6, &flow, ground);
         // Niveaux sans conséquence (Découverte) : un impact violent ne détruit pas la machine.
@@ -267,6 +302,7 @@ impl Sim {
                     agl: rg.state.pos.z - self.ground.height(rg.state.pos.x, rg.state.pos.y),
                     status: rg.status,
                     controls: self.controls,
+                    tow: self.tow.as_ref().map(Tow::snapshot),
                 }
             }
             _ => {
@@ -294,6 +330,7 @@ impl Sim {
                     agl: g.pos.z - self.ground.height(g.pos.x, g.pos.y),
                     status: g.status,
                     controls: self.controls,
+                    tow: None,
                 }
             }
         }
@@ -311,6 +348,25 @@ impl Sim {
                     fp.push_f64(v);
                 }
                 fp.push_u64(rg.status as u64);
+                // Le remorquage fait partie de l'état : remorqueur, câble (tension et nœuds), situation du câble.
+                if let Some(tow) = &self.tow {
+                    for v in [
+                        tow.tug.pos.x,
+                        tow.tug.pos.y,
+                        tow.tug.pos.z,
+                        tow.tug.speed,
+                        tow.tug.vz,
+                        tow.tension(),
+                    ] {
+                        fp.push_f64(v);
+                    }
+                    for p in tow.cable.node_positions() {
+                        fp.push_f64(p.x);
+                        fp.push_f64(p.y);
+                        fp.push_f64(p.z);
+                    }
+                    fp.push_u64(tow.status as u64);
+                }
             }
             _ => self.glider.fingerprint(fp),
         }
@@ -340,6 +396,7 @@ impl Recording {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fg_vol::tug::TugKind;
 
     /// Séquence de commandes déterministe, sans aléa système : virages alternés, vitesse variable, aérofreins.
     fn vol_scripte(secondes: f64) -> Recording {
@@ -352,6 +409,7 @@ mod tests {
                     pitch: ((t / 25.0) % 2.0 - 1.0) * 0.5,
                     airbrake: if (t / 90.0) as u64 % 3 == 2 { 0.5 } else { 0.0 },
                     rudder: ((t / 33.0) % 2.0 - 1.0) * 0.2,
+                    release: 0.0,
                 }
             })
             .collect();
@@ -555,6 +613,215 @@ mod tests {
         );
     }
 
+    /// Pilote automatique de remorquage : voir la fonction `autopilot` du module `tow`.
+    fn pilote_de_remorquage(s: &Snapshot) -> Controls {
+        tow::autopilot(s)
+    }
+
+    /// Fait voler un remorquage `secondes` avec le pilote automatique ; renvoie la simulation et les commandes jouées.
+    fn vole_en_remorque(
+        sc: Scenario,
+        secondes: f64,
+        largue_a: Option<f64>,
+    ) -> (Sim, Vec<Controls>) {
+        let mut sim = Sim::new(sc);
+        let mut jouees = Vec::new();
+        for i in 0..(secondes / DT) as usize {
+            let mut c = pilote_de_remorquage(&sim.snapshot());
+            if largue_a.is_some_and(|t| i as f64 * DT >= t) {
+                c.release = 1.0;
+            }
+            sim.set_controls(c);
+            sim.step();
+            jouees.push(c);
+        }
+        (sim, jouees)
+    }
+
+    /// Remorquage avec coordination automatique du palonnier (le pilote automatique ne commande pas les pédales).
+    fn scenario_remorque() -> Scenario {
+        Scenario {
+            difficulty: Difficulty {
+                auto_rudder: true,
+                ..Difficulty::pilote()
+            },
+            ..Scenario::remorque()
+        }
+    }
+
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-sim diag_remorquage -- --ignored --nocapture"]
+    fn diag_remorquage() {
+        let mut sim = Sim::new(scenario_remorque());
+        for k in 0..=45 {
+            let s = sim.snapshot();
+            let tow = s.tow.unwrap();
+            println!(
+                "t={:>5.1}s tension={:>7.0} N dist={:>6.1} m vG={:>5.1} vT={:>5.1} zG={:>6.1} zT={:>6.1} pitch={:>5.1}° bank={:>5.1}° y={:>6.1} cap={:>6.1}° {:?} {:?}",
+                k as f64 * 2.0,
+                tow.tension,
+                (s.pos - tow.tug_pos).length(),
+                s.vel.length(),
+                tow.tug_vel.length(),
+                s.pos.z,
+                tow.tug_pos.z,
+                s.pitch.to_degrees(),
+                s.bank.to_degrees(),
+                s.pos.y - tow.tug_pos.y,
+                s.heading.to_degrees(),
+                tow.status,
+                s.status
+            );
+            for _ in 0..(2.0 / DT) as usize {
+                sim.set_controls(pilote_de_remorquage(&sim.snapshot()));
+                sim.step();
+            }
+        }
+    }
+
+    #[test]
+    fn le_remorquage_monte_et_le_cable_tire() {
+        let mut sim = Sim::new(scenario_remorque());
+        let z0 = sim.snapshot().agl;
+        let mut tensions = Vec::new();
+        let mut dist_max: f64 = 0.0;
+        for _ in 0..(90.0 / DT) as usize {
+            sim.set_controls(pilote_de_remorquage(&sim.snapshot()));
+            sim.step();
+            let s = sim.snapshot();
+            let tow = s.tow.expect("remorquage");
+            tensions.push(tow.tension);
+            dist_max = dist_max.max((s.pos - tow.tug_pos).length());
+            assert_eq!(s.status, Status::Flying, "t = {:.1} s : {:?}", s.time, s);
+            assert_eq!(
+                tow.status,
+                TowStatus::Attached,
+                "le câble ne doit pas casser"
+            );
+        }
+        let s = sim.snapshot();
+        assert!(s.agl > z0 + 80.0, "gain de hauteur : {:.0} m", s.agl - z0);
+        tensions.sort_by(f64::total_cmp);
+        let mediane = tensions[tensions.len() / 2];
+        println!(
+            "remorquage : +{:.0} m en 90 s, tension médiane {mediane:.0} N, max {:.0} N, distance max {dist_max:.0} m",
+            s.agl - z0,
+            tensions.last().unwrap()
+        );
+        assert!(
+            (150.0..3_000.0).contains(&mediane),
+            "tension médiane {mediane} N"
+        );
+        assert!(
+            tensions.last().unwrap() < &6_000.0,
+            "sous le faible maillon"
+        );
+        assert!(
+            (30.0..130.0).contains(&dist_max),
+            "distance remorqueur-planeur max {dist_max} m"
+        );
+    }
+
+    #[test]
+    fn un_faible_maillon_trop_faible_casse_et_le_planeur_continue_en_vol_libre() {
+        let mut sc = scenario_remorque();
+        sc.tow = Some(TowSetup {
+            weak_link_n: 150.0,
+            ..TowSetup::commodore()
+        });
+        let (sim, _) = vole_en_remorque(sc, 40.0, None);
+        let s = sim.snapshot();
+        let tow = s.tow.unwrap();
+        assert_eq!(
+            tow.status,
+            TowStatus::Broken,
+            "150 N < tension de remorquage"
+        );
+        assert_eq!(tow.tension, 0.0);
+        assert_eq!(
+            s.status,
+            Status::Flying,
+            "le planeur ne doit pas s'écraser à la rupture"
+        );
+        // Le câble pend sous le remorqueur : son bout libre reste près du remorqueur, pas du planeur.
+        let bout = tow.nodes[TOW_NODES - 1];
+        assert!(
+            (bout - tow.tug_pos).length() < 70.0,
+            "le câble reste au remorqueur : {}",
+            (bout - tow.tug_pos).length()
+        );
+    }
+
+    #[test]
+    fn le_largage_libere_le_planeur_et_le_remorqueur_degage() {
+        let (sim, _) = vole_en_remorque(scenario_remorque(), 60.0, Some(30.0));
+        let s = sim.snapshot();
+        let tow = s.tow.unwrap();
+        assert_eq!(tow.status, TowStatus::Released);
+        assert_eq!(tow.tension, 0.0);
+        assert_eq!(s.status, Status::Flying);
+        assert!(
+            (s.pos - tow.tug_pos).length() > 150.0,
+            "le remorqueur a dégagé : {} m",
+            (s.pos - tow.tug_pos).length()
+        );
+    }
+
+    #[test]
+    fn le_commodore_150_monte_moins_vite_que_le_180() {
+        let altitude = |kind| {
+            let sc = Scenario {
+                tow: Some(TowSetup {
+                    tug: kind,
+                    ..TowSetup::commodore()
+                }),
+                ..scenario_remorque()
+            };
+            let (sim, _) = vole_en_remorque(sc, 80.0, None);
+            sim.snapshot().tow.unwrap().tug_pos.z
+        };
+        let (z150, z180) = (
+            altitude(TugKind::Commodore150),
+            altitude(TugKind::Commodore180),
+        );
+        println!("altitude du remorqueur après 80 s : Commodore 150 {z150:.0} m, 180 {z180:.0} m");
+        assert!(z150 < z180, "150 ch : {z150:.0} m ; 180 ch : {z180:.0} m");
+    }
+
+    #[test]
+    fn le_remorquage_se_rejoue_exactement() {
+        let sc = scenario_remorque();
+        let (sim, jouees) = vole_en_remorque(sc, 30.0, None);
+        let mut fp = Fingerprint::default();
+        sim.fingerprint(&mut fp);
+        let rec = Recording { controls: jouees };
+        assert_eq!(
+            rec.replay(sc),
+            fp.0,
+            "le rejeu doit redonner l'état final du vol joué"
+        );
+        assert_eq!(rec.replay(sc), rec.replay(sc));
+    }
+
+    #[test]
+    fn l_instantane_de_remorquage_est_coherent() {
+        let sim = Sim::new(scenario_remorque());
+        let s = sim.snapshot();
+        let tow = s.tow.unwrap();
+        assert_eq!(tow.nodes.len(), TOW_NODES);
+        assert!(tow.nodes.iter().all(|n| n.is_finite()));
+        // Le câble part du crochet de queue du remorqueur et finit au crochet de nez du planeur, derrière lui.
+        assert!(
+            tow.nodes[0].x < tow.tug_pos.x,
+            "crochet de queue derrière le remorqueur"
+        );
+        assert!(
+            tow.nodes[TOW_NODES - 1].x < tow.nodes[0].x - 50.0,
+            "le planeur est ~60 m derrière"
+        );
+        assert!(Sim::new(Scenario::rigid()).snapshot().tow.is_none());
+    }
+
     /// Vitesse de roulis efficace (°/s) et écart type de l'inclinaison (°) en vol mains lâchées, d'après la météo.
     /// La vitesse de roulis efficace suit l'intensité de la turbulence ; l'écart type de l'inclinaison est dominé par
     /// la lente dérive en spirale et ne la suit pas de façon monotone.
@@ -620,6 +887,10 @@ mod tests {
         for (nom, sc) in [
             ("point-masse", Scenario::demo()),
             ("corps rigide 6 ddl", Scenario::rigid()),
+            (
+                "remorquage (corps rigide + remorqueur + câble)",
+                Scenario::remorque(),
+            ),
         ] {
             let mut sim = Sim::new(sc);
             let n = 240 * 60;

@@ -7,6 +7,7 @@ mod hud;
 mod scene;
 mod sky;
 mod terrain;
+mod tow_view;
 
 use std::sync::Arc;
 
@@ -79,6 +80,8 @@ pub struct Stick {
     pub pitch: f64,
     pub brake: f64,
     pub rudder: f64,
+    /// Poignée de largage du câble de remorquage.
+    pub release: f64,
 }
 
 /// Pilote automatique d'inclinaison (captures et banc) : commande de roulis qui tient l'inclinaison visée (rad).
@@ -102,6 +105,8 @@ pub struct Args {
     pub legacy: bool,
     /// `--aide` : niveau Découverte (protection de décrochage, palonnier automatique…).
     pub assist: bool,
+    /// --remorque [commodore180|commodore150|dr400|pawnee] : départ en remorquage derrière ce remorqueur.
+    pub tow: Option<fg_sim::fg_vol::tug::TugKind>,
 }
 
 fn parse_args() -> Args {
@@ -115,8 +120,9 @@ fn parse_args() -> Args {
         res: (1280, 720),
         legacy: false,
         assist: false,
+        tow: None,
     };
-    let mut it = std::env::args().skip(1);
+    let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
         match k.as_str() {
             "--capture" => a.capture = it.next(),
@@ -127,6 +133,17 @@ fn parse_args() -> Args {
             "--bench" => a.bench = it.next().and_then(|v| v.parse().ok()),
             "--ancien" => a.legacy = true,
             "--aide" => a.assist = true,
+            // Le nom du remorqueur est facultatif : sans lui, le Commodore 180.
+            "--remorque" => {
+                use fg_sim::fg_vol::tug::TugKind;
+                let kind = match it.next_if(|v| !v.starts_with("--")).as_deref() {
+                    Some("commodore150") => TugKind::Commodore150,
+                    Some("dr400") => TugKind::Dr400_180R,
+                    Some("pawnee") => TugKind::Pawnee235,
+                    _ => TugKind::Commodore180,
+                };
+                a.tow = Some(kind);
+            }
             "--res" => {
                 if let Some((w, h)) = it.next().as_deref().and_then(|v| v.split_once('x')) {
                     if let (Ok(w), Ok(h)) = (w.parse(), h.parse()) {
@@ -148,6 +165,17 @@ fn main() {
     } else {
         Scenario::rigid()
     };
+    if let Some(kind) = args.tow {
+        sc = Scenario {
+            tow: Some(fg_sim::TowSetup {
+                tug: kind,
+                ..fg_sim::TowSetup::commodore()
+            }),
+            start_agl: 60.0,
+            ..sc
+        };
+        sc.model = fg_sim::FlightModel::Rigid;
+    }
     if args.assist {
         sc.difficulty = fg_sim::Difficulty::decouverte();
     }
@@ -161,11 +189,17 @@ fn main() {
     let steps = (args.warp / DT) as u64;
     let target_bank = args.bank * 60f64.to_radians();
     for _ in 0..steps {
-        let roll = bank_hold(clock.sim.snapshot().bank, target_bank);
-        clock.sim.set_controls(Controls {
-            roll,
-            ..Default::default()
-        });
+        let snap = clock.sim.snapshot();
+        // En remorquage, le pilote automatique tient le planeur derrière le remorqueur.
+        let c = if snap.tow.is_some() {
+            fg_sim::tow::autopilot(&snap)
+        } else {
+            Controls {
+                roll: bank_hold(snap.bank, target_bank),
+                ..Default::default()
+            }
+        };
+        clock.sim.set_controls(c);
         clock.sim.step();
     }
     clock.prev = clock.sim.snapshot();
@@ -205,7 +239,10 @@ fn main() {
         .init_resource::<hud::HudState>()
         .init_resource::<scene::CamMode>()
         .insert_resource(TerrainSeed { ground, seed })
-        .add_systems(Startup, (scene::setup, hud::setup, sky::setup))
+        .add_systems(
+            Startup,
+            (scene::setup, hud::setup, sky::setup, tow_view::setup),
+        )
         .add_systems(
             Update,
             (
@@ -215,6 +252,7 @@ fn main() {
                 scene::update_glider,
                 scene::update_camera,
                 sky::update,
+                tow_view::update,
                 terrain::stream_terrain,
                 terrain::place_chunks,
                 hud::update,
@@ -245,6 +283,7 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
         pitch: stick.pitch,
         airbrake: stick.brake,
         rudder: stick.rudder,
+        release: stick.release,
     };
     clock.sim.set_controls(c);
     let mut n = 0;

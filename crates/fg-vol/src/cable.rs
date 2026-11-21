@@ -149,10 +149,15 @@ impl Cable {
                 pos: a.0 + a.1 * t,
                 vel: a.1,
             };
-            self.nodes[n] = Node {
-                pos: b.0 + b.1 * t,
-                vel: b.1,
-            };
+            // Câble largué ou rompu : l'extrémité B (côté planeur) devient libre et pend sous l'effet de la pesanteur ;
+            // l'extrémité A reste accrochée au remorqueur.
+            let free_end = !self.is_attached();
+            if !free_end {
+                self.nodes[n] = Node {
+                    pos: b.0 + b.1 * t,
+                    vel: b.1,
+                };
+            }
 
             let mut f = vec![DVec3::ZERO; n + 1];
             let mut max_t: f64 = 0.0;
@@ -180,7 +185,8 @@ impl Cable {
             // Pesanteur et traînée sur les nœuds libres.
             let drag_k = 0.5 * 1.225 * self.p.cd * self.p.diameter * self.seg_len;
             let weight = DVec3::new(0.0, 0.0, -G * self.node_mass);
-            for (node, force) in self.nodes[1..n].iter_mut().zip(&mut f[1..n]) {
+            let upper = if free_end { n + 1 } else { n };
+            for (node, force) in self.nodes[1..upper].iter_mut().zip(&mut f[1..upper]) {
                 let rel = node.vel - wind;
                 *force += weight - rel * (drag_k * rel.length());
                 node.vel += *force / self.node_mass * h;
@@ -345,6 +351,33 @@ mod tests {
             a += v / 240.0;
             b += v / 240.0;
         }
+    }
+
+    #[test]
+    fn apres_le_largage_le_bout_libre_pend_et_le_cote_remorqueur_reste_accroche() {
+        let p = CableParams::default();
+        let (a, b) = (
+            DVec3::new(0.0, 0.0, 500.0),
+            DVec3::new(p.length * 1.02, 0.0, 500.0),
+        );
+        let mut c = Cable::between(a, b, p);
+        laisser_se_stabiliser(&mut c, a, b, 1.0);
+        c.release();
+        // Le remorqueur ne bouge pas ; le planeur s'éloigne : le câble ne doit pas le suivre.
+        let loin = DVec3::new(500.0, 0.0, 500.0);
+        for _ in 0..(10.0 * 240.0) as usize {
+            c.step(1.0 / 240.0, fixe(a), fixe(loin), DVec3::ZERO);
+        }
+        let nodes: Vec<DVec3> = c.node_positions().collect();
+        assert!((nodes[0] - a).length() < 1e-9, "côté remorqueur accroché");
+        let bout = *nodes.last().unwrap();
+        assert!(bout.z < 500.0 - 20.0, "le bout libre pend : z = {}", bout.z);
+        assert!(
+            bout.x < 120.0,
+            "le bout libre ne suit pas le planeur : x = {}",
+            bout.x
+        );
+        assert!(nodes.iter().all(|n| n.is_finite()));
     }
 
     #[test]

@@ -228,6 +228,18 @@ pub fn input(
         roll_t = crate::bank_hold(clock.cur.bank, target);
     }
     let rudder_t = axis(&[KeyCode::KeyQ], &[KeyCode::KeyE]);
+    // Largage du câble : L (maintenir). Banc et captures en remorquage : le pilote automatique tient la position.
+    let release_t = if keys.pressed(KeyCode::KeyL) {
+        1.0
+    } else {
+        0.0
+    };
+    let auto_tow = (args.bench.is_some() || args.capture.is_some()) && clock.cur.tow.is_some();
+    if auto_tow {
+        let c = fg_sim::tow::autopilot(&clock.cur);
+        roll_t = c.roll;
+        pitch_t = c.pitch;
+    }
 
     let mut analog = false;
     for pad in &pads {
@@ -261,6 +273,7 @@ pub fn input(
     stick.pitch = ramp(stick.pitch, pitch_t);
     stick.brake = ramp(stick.brake, brake_t);
     stick.rudder = ramp(stick.rudder, rudder_t);
+    stick.release = release_t;
 
     if keys.just_pressed(KeyCode::KeyC) {
         *mode = mode.next();
@@ -311,12 +324,16 @@ pub fn interpolate(prev: &Snapshot, cur: &Snapshot, alpha: f64) -> Pose {
 /// Repère de rendu : x est, y haut, z sud ; modèle : nez vers −Z, aile droite vers +X, dessus vers +Y.
 /// Le passage monde → rendu envoie (x, y, z) sur (x, z, −y) (rotation propre, déterminant +1).
 pub fn glider_rotation(p: &Pose) -> Quat {
+    quat_to_render(p.quat)
+}
+
+/// Convertit une orientation du cœur (corps avant-droite-bas vers monde est-nord-haut) en rotation de rendu.
+pub fn quat_to_render(q: DQuat) -> Quat {
     let m = |v: DVec3| Vec3::new(v.x as f32, v.z as f32, -v.y as f32);
-    let (front, right, down) = (p.quat * DVec3::X, p.quat * DVec3::Y, p.quat * DVec3::Z);
+    let (front, right, down) = (q * DVec3::X, q * DVec3::Y, q * DVec3::Z);
     // Colonnes : droite du modèle (+X), dessus (+Y) et arrière (+Z = −avant).
     Quat::from_mat3(&Mat3::from_cols(m(right), m(-down), m(-front))).normalize()
 }
-
 pub fn update_glider(
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,

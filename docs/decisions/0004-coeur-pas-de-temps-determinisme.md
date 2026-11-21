@@ -1,6 +1,6 @@
-# 0004 — PROPOSITION : cœur de simulation, pas de temps, déterminisme, instantané (21/11/2026)
+# 0004 — cœur de simulation, pas de temps, déterminisme, instantané (21/11/2026)
 
-Statut : **PROPOSITION**, à valider par Mathis. Sources : `docs/recherche/08` §2.1–2.2 et §5, `09` §3, `10` §2, `decisions/0005` §4. Les durées sont des estimations tant qu'elles ne sont pas mesurées.
+Statut : **ACCEPTÉ le 21/11/2026** par délégation de Mathis (« c'est toi qui gères à 100 % le repo »). Ce qui reste explicitement ouvert est listé en fin de document ; Mathis peut rouvrir cette décision à tout moment.
 
 ## 1. Contexte
 « Le rendu ne doit jamais changer la physique » : sensation de vol, rejeu et tests ne doivent pas dépendre des images par seconde (défaut que le manuel de Condor avoue). Le **remorquage est une priorité haute** : le cœur gère plusieurs corps et des liaisons dès M0, pas un planeur codé en dur.

@@ -12,7 +12,7 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [ ] (M) Protéger `main` (réglage GitHub, peut exiger une offre payante pour un dépôt privé personnel), inviter les membres actifs un par un (accès « écriture », `main` protégée, fusion par M seul)
 - [ ] (M) Répondre aux questions Q1–Q14 de la BIBLE (§8)
 - [x] (IA) Écrire les ADR 0002 (moteur et seuils de bascule), 0003 (zone, projection, altitudes, formats), 0004 (cœur, pas de temps, déterminisme) — propositions rédigées le 21/11, voir `docs/decisions/`
-- [ ] (M) Valider ou corriger les ADR 0002, 0003, 0004 (chacun finit par une liste « À décider par Mathis ») ; sans validation, pas de code d'architecture
+- [x] (IA) ADR 0002, 0003, 0004 acceptés le 21/11 par délégation de Mathis ; questions encore ouvertes pour lui : Q2, Q3, Q6, Q13
 
 ## 1. Décisions bloquantes
 - [ ] (M) Accès au dépôt Veystralis et liste des travaux moteur à reprendre (Q6)

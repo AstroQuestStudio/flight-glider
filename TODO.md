@@ -7,7 +7,9 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 ## 0. Fondations du dépôt (cette semaine)
 - [x] (IA) README, CONTRIBUTING, BIBLE, TODO, gabarits de demande de fusion, `.gitattributes` — relus par M
 - [ ] (M) Relire BIBLE.md et corriger ce qui est faux
-- [ ] (M) Créer le dépôt privé sur GitHub sous son compte, inviter les membres actifs un par un (accès « écriture », `main` protégée, fusion par M seul)
+- [x] (IA) Dépôt privé créé et poussé : AstroQuestStudio/flight-glider (21/11)
+- [ ] (M) Cloner le dépôt sur l'autre PC (`gh repo clone AstroQuestStudio/flight-glider`) et y travailler par branches
+- [ ] (M) Protéger `main` (réglage GitHub, peut exiger une offre payante pour un dépôt privé personnel), inviter les membres actifs un par un (accès « écriture », `main` protégée, fusion par M seul)
 - [ ] (M) Répondre aux questions Q1–Q14 de la BIBLE (§8)
 - [ ] (IA) Écrire les ADR 0002 (moteur et seuils de bascule), 0003 (zone, projection, altitudes, formats), 0004 (cœur, pas de temps, déterminisme) — M valide
 

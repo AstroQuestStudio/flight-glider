@@ -8,7 +8,8 @@ Statuts : **DÉCIDÉ** (porteur) · **PROPOSÉ** (écrit, à valider) · **OUVER
 
 ## 1. Qui et pourquoi
 - Le projet **appartient à l'association IPSA Flight (Lyon)**. Chef de projet : **Mathis**, qui fusionne (merge) toutes les demandes de fusion. DÉCIDÉ.
-- Dépôt hébergé pour l'instant sous le compte de Mathis (plus simple) ; la propriété reste à l'association. À transférer à une organisation de l'association plus tard. DÉCIDÉ.
+- Dépôt privé : https://github.com/AstroQuestStudio/flight-glider (compte de Mathis, plus simple) ; la propriété reste à l'association. À transférer à une organisation de l'association plus tard. DÉCIDÉ. Créé et poussé le 21/11/2026.
+- **Le logiciel du simulateur (code) est développé par Mathis sur un autre PC** ; ce PC-ci sert à la recherche, aux décisions et aux documents. On synchronise par le dépôt (branches + PR). DÉCIDÉ.
 - Ambition interne : un simulateur de vol à voile meilleur que Condor 3 (« 50× mieux » reste une ambition interne, jamais une promesse commerciale). DÉCIDÉ.
 - Usage : d'abord l'association, puis les meetings, puis possiblement le grand public (produit vendable un jour). DÉCIDÉ.
 - Cible : **Windows uniquement**. VR non prioritaire. DÉCIDÉ.
@@ -81,4 +82,5 @@ Mesuré à l'aveugle par des pilotes de planeur (club de Corbas, si accord) : 5 
 - 18/11 : ASH 31 Mi puis Goat 4 ; Fauconnet après fiche de vol et accord.
 - 18/11 : moteur « tout est permis » ; tourner partout, très belle qualité sur bons PC.
 - 18/11 : codec de terrain maison, remorquage soigné, niveaux de difficulté, ressenti naturel, anticiper les technologies prometteuses.
+- 21/11 : dépôt GitHub privé créé et poussé ; développement du logiciel sur l'autre PC de Mathis.
 - 18/11 : dépôt privé réservé aux membres actifs ; branches + PR, Mathis fusionne ; Fab compte perso ; on n'intègre que le nécessaire, optimisé ; **ne pas sous-estimer le Bevy modifié de Veystralis**.

@@ -69,3 +69,7 @@ Même méthode avec --remorque commodore180 (le pilote automatique de remorquage
 | 1920 × 1080 | 9,15 ms (**109 i/s**) | 9,14 | 10,39 | **11,51 ms** | 18,42 ms | 917 Mo |
 
 Coût de simulation par pas (profil elease) : point-masse 2,8 µs ; corps rigide avec turbulence 18,8 µs ; **remorquage complet (corps rigide + remorqueur + câble) 21,3 µs** pour une cible inférieure à 200 µs.
+
+## Mise à jour : moto-planeur (mât, hélice, moteur) (21/11/2026)
+
+Avec `--moto` (pilote automatique de montée, mât sorti, hélice en disque flou) en 1280 × 720 : **152 i/s**, moyenne 6,56 ms, p50 6,46, p95 7,75, **p99 10,31 ms**, max 18,83 ms, pic de RAM 889 Mo.

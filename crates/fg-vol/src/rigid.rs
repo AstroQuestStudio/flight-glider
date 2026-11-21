@@ -118,6 +118,9 @@ pub struct Airframe {
     pub tail_arm: f64,
     /// Crochet de remorquage (déclencheur de nez) dans le repère corps (m, z vers le bas). Estimation.
     pub hook: DVec3,
+    /// Point d'application de la poussée de l'hélice dans le repère corps (m, z vers le bas). Estimation : l'hélice du
+    /// mât sort au-dessus du fuselage derrière la verrière, donc au-dessus du centre de gravité (la puissance fait piquer).
+    pub thrust_point: DVec3,
     /// Moments d'inertie Ixx, Iyy, Izz (kg·m²). Estimation.
     pub inertia: DVec3,
     pub cl_alpha: f64,
@@ -203,6 +206,8 @@ impl Airframe {
             tail_arm: arm,
             // Crochet de nez : 1,9 m en avant du centre de gravité, 0,35 m sous lui (NON VÉRIFIÉ, relevé à faire).
             hook: DVec3::new(1.9, 0.0, 0.35),
+            // Hélice à 0,8 m derrière le centre de gravité et 0,6 m au-dessus (NON VÉRIFIÉ, relevé à faire).
+            thrust_point: DVec3::new(-0.8, 0.0, -0.6),
             // Rayons de giration estimés : kx = 0,145 b, ky = 1,4 m, kz = √(kx²+ky²).
             inertia: DVec3::new(
                 mass * (0.145 * b) * (0.145 * b),
@@ -349,6 +354,10 @@ pub struct RigidGlider {
     pub last_impact: f64,
     /// Force (monde, N) appliquée au crochet de remorquage par le câble ; remise à jour à chaque pas par l'appelant.
     pub hook_force: DVec3,
+    /// Poussée de l'hélice (N, le long de l'axe avant du corps) et surface de traînée ajoutée par le mât sorti (m²),
+    /// remises à jour à chaque pas par l'appelant.
+    pub thrust_n: f64,
+    pub extra_drag_area: f64,
 }
 
 struct Deriv {
@@ -367,6 +376,8 @@ impl RigidGlider {
             aero: Aero::default(),
             last_impact: 0.0,
             hook_force: DVec3::ZERO,
+            thrust_n: 0.0,
+            extra_drag_area: 0.0,
         }
     }
 
@@ -478,7 +489,8 @@ impl RigidGlider {
         // Forces dans le repère corps : traînée opposée à la vitesse air, portance dans le plan de symétrie.
         let vhat = vb / v;
         let lift_dir = DVec3::new(alpha.sin(), 0.0, -alpha.cos());
-        let aero_force_b = -vhat * (qd * sref * cd)
+        // Le mât sorti ajoute de la traînée (surface équivalente CD·S), dans le sens opposé à la vitesse air.
+        let aero_force_b = -vhat * (qd * (sref * cd + self.extra_drag_area))
             + lift_dir * (qd * sref * cl)
             + DVec3::new(0.0, qd * sref * cy, 0.0);
         let moment_b = DVec3::new(
@@ -538,6 +550,13 @@ impl RigidGlider {
             moment += s.q.inverse() * rw.cross(fc);
             worst_impact = worst_impact.max(-vn);
             // Rotation du corps due aux forces de contact : déjà dans `moment` ci-dessus.
+        }
+
+        // Poussée de l'hélice : force le long de l'axe avant, appliquée au-dessus du centre de gravité.
+        if self.thrust_n != 0.0 {
+            let thrust_b = DVec3::new(self.thrust_n, 0.0, 0.0);
+            force_w += s.q * thrust_b;
+            moment += f.thrust_point.cross(thrust_b);
         }
 
         // Câble de remorquage : force au crochet de nez, avec son bras de levier (la traction du câble tire le nez et

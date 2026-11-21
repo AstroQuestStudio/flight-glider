@@ -147,6 +147,9 @@ mod tests {
             airbrake: 0.3,
             rudder: 0.0,
             release: 0.0,
+            mast: 0.0,
+            ignition: 0.0,
+            throttle: 0.0,
         };
         assert_eq!(Difficulty::pilote().assist(c, 18.0), c);
     }
@@ -159,6 +162,9 @@ mod tests {
             airbrake: 0.0,
             rudder: 0.0,
             release: 0.0,
+            mast: 0.0,
+            ignition: 0.0,
+            throttle: 0.0,
         };
         let a = Difficulty::decouverte().assist(c, 30.0);
         assert!(
@@ -228,6 +234,9 @@ mod tests {
                             airbrake: 0.0,
                             rudder: 0.0,
                             release: 0.0,
+                            mast: 0.0,
+                            ignition: 0.0,
+                            throttle: 0.0,
                         },
                         v,
                     );

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use fg_atmo::{Air, Atmosphere, Conditions};
 use fg_base::{DQuat, DT, DVec3, Fingerprint, Ground};
 use fg_vol::Glider;
+use fg_vol::powerplant::{Alerts, EngineState, MastState, PowerCmd, Powerplant};
 use fg_vol::rigid::{Aero, Airflow, Airframe, Controls6, RigidGlider, RigidState};
 use fg_zone::{AIRFIELD_ALT, ProcTerrain};
 
@@ -70,6 +71,22 @@ pub struct Snapshot {
     pub controls: Controls,
     /// Remorquage en cours (remorqueur, câble), s'il y en a un.
     pub tow: Option<TowSnapshot>,
+    /// Groupe motopropulseur (moto-planeur), s'il y en a un.
+    pub power: Option<PowerSnapshot>,
+}
+
+/// État du groupe motopropulseur pour l'affichage et les instruments.
+#[derive(Clone, Copy, Debug)]
+pub struct PowerSnapshot {
+    /// Position du mât : 0 = rentré, 1 = sorti.
+    pub mast: f64,
+    pub mast_state: MastState,
+    pub engine: EngineState,
+    pub rpm: f64,
+    pub throttle: f64,
+    pub fuel_l: f64,
+    pub temp_c: f64,
+    pub alerts: Alerts,
 }
 
 pub struct Sim {
@@ -92,6 +109,8 @@ pub struct Sim {
     te_vario: f64,
     /// Remorquage : remorqueur à IA et câble (corps rigide seulement).
     pub tow: Option<Tow>,
+    /// Groupe motopropulseur (corps rigide seulement).
+    pub power: Option<Powerplant>,
 }
 
 /// Réglages d'un scénario.
@@ -107,6 +126,8 @@ pub struct Scenario {
     pub model: FlightModel,
     /// Départ en remorquage (corps rigide seulement) ; `None` = vol libre.
     pub tow: Option<TowSetup>,
+    /// Moto-planeur : le planeur emporte son groupe motopropulseur rétractable (corps rigide seulement).
+    pub powered: bool,
 }
 
 impl Scenario {
@@ -121,6 +142,7 @@ impl Scenario {
             difficulty: Difficulty::pilote(),
             model: FlightModel::PointMass,
             tow: None,
+            powered: false,
         }
     }
 
@@ -140,6 +162,14 @@ impl Scenario {
         }
     }
 
+    /// Moto-planeur en vol à 800 m au-dessus de l'aérodrome d'essai : mât rentré, moteur arrêté, corps rigide.
+    pub fn motoplaneur() -> Self {
+        Self {
+            powered: true,
+            ..Self::rigid()
+        }
+    }
+
     /// Départ en remorquage derrière un Commodore 180, à 60 m au-dessus de l'aérodrome d'essai, corps rigide.
     pub fn remorque() -> Self {
         Self {
@@ -152,6 +182,19 @@ impl Scenario {
 
 /// Vitesse de départ en vol d'équilibre (m/s), proche de la finesse maximale.
 const START_SPEED: f64 = 29.0;
+
+fn power_snapshot(p: &Powerplant) -> PowerSnapshot {
+    PowerSnapshot {
+        mast: p.mast,
+        mast_state: p.mast_state,
+        engine: p.engine,
+        rpm: p.rpm,
+        throttle: p.throttle,
+        fuel_l: p.fuel_l,
+        temp_c: p.temp_c,
+        alerts: p.alerts,
+    }
+}
 
 impl Sim {
     pub fn new(sc: Scenario) -> Self {
@@ -191,6 +234,7 @@ impl Sim {
             prev_airspeed: START_SPEED,
             te_vario: 0.0,
             tow,
+            power: (sc.model == FlightModel::Rigid && sc.powered).then(Powerplant::ash31mi),
         };
         sim.tick = (sc.start_time / DT).round() as u64;
         sim
@@ -252,6 +296,17 @@ impl Sim {
         // Vent différent sur chaque aile et à la queue : un bord de thermique ou une rafale fait rouler et tanguer.
         let ground = self.ground.as_ref();
         let atmo = &self.atmo;
+        // Groupe motopropulseur : poussée de l'hélice et traînée du mât sorti, d'après les interrupteurs du pilote.
+        if let Some(pp) = self.power.as_mut() {
+            let cmd = PowerCmd {
+                mast_extend: self.controls.mast > 0.5,
+                ignition: self.controls.ignition > 0.5,
+                throttle: self.controls.throttle,
+            };
+            let out = pp.step(DT, cmd, v, rg.state.pos.z);
+            rg.thrust_n = out.thrust_n;
+            rg.extra_drag_area = out.drag_area_m2;
+        }
         // Remorquage : le câble tire sur le crochet du planeur (force posée avant le pas) et ralentit le remorqueur.
         if let Some(tow) = self.tow.as_mut() {
             let (wx, wy) = atmo.mean_wind(0.5 * atmo.cond.zi);
@@ -303,6 +358,7 @@ impl Sim {
                     status: rg.status,
                     controls: self.controls,
                     tow: self.tow.as_ref().map(Tow::snapshot),
+                    power: self.power.as_ref().map(power_snapshot),
                 }
             }
             _ => {
@@ -331,6 +387,7 @@ impl Sim {
                     status: g.status,
                     controls: self.controls,
                     tow: None,
+                    power: None,
                 }
             }
         }
@@ -348,6 +405,12 @@ impl Sim {
                     fp.push_f64(v);
                 }
                 fp.push_u64(rg.status as u64);
+                if let Some(pp) = &self.power {
+                    for v in [pp.mast, pp.rpm, pp.throttle, pp.fuel_l, pp.temp_c] {
+                        fp.push_f64(v);
+                    }
+                    fp.push_u64(pp.mast_state as u64);
+                }
                 // Le remorquage fait partie de l'état : remorqueur, câble (tension et nœuds), situation du câble.
                 if let Some(tow) = &self.tow {
                     for v in [
@@ -373,6 +436,20 @@ impl Sim {
     }
 }
 
+/// Pilote automatique de montée au moteur (captures, banc, démonstrations) : sort le mât, met le contact, plein gaz,
+/// et tient la vitesse de meilleure montée (≈ 28 m/s vraie) au manche. La dérivée de la vitesse se déduit de l'écart entre
+/// le variomètre à énergie totale et le variomètre brut : dV/dt = g·(TE − vario)/V.
+pub fn moto_autopilot(s: &Snapshot) -> Controls {
+    let v = s.airspeed.max(5.0);
+    let dv = fg_base::G * (s.te_vario - s.vario) / v;
+    Controls {
+        pitch: (0.12 * (v - 27.0) + 0.5 * dv).clamp(-1.0, 1.0),
+        mast: 1.0,
+        ignition: 1.0,
+        throttle: 1.0,
+        ..Default::default()
+    }
+}
 /// Enregistrement des commandes, un pas à la fois : de quoi rejouer un vol (ADR 0004 §2.7).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Recording {
@@ -410,6 +487,9 @@ mod tests {
                     airbrake: if (t / 90.0) as u64 % 3 == 2 { 0.5 } else { 0.0 },
                     rudder: ((t / 33.0) % 2.0 - 1.0) * 0.2,
                     release: 0.0,
+                    mast: 0.0,
+                    ignition: 0.0,
+                    throttle: 0.0,
                 }
             })
             .collect();
@@ -820,6 +900,169 @@ mod tests {
             "le planeur est ~60 m derrière"
         );
         assert!(Sim::new(Scenario::rigid()).snapshot().tow.is_none());
+    }
+
+    #[test]
+    fn le_moteur_sorti_fait_monter_le_planeur() {
+        let plein_gaz = Controls {
+            mast: 1.0,
+            ignition: 1.0,
+            throttle: 1.0,
+            ..Default::default()
+        };
+        let mut sc = Scenario::motoplaneur();
+        sc.conditions = Conditions::air_calme();
+        sc.start_agl = 600.0;
+        let mut sim = Sim::new(sc);
+        // Le pilote tient la vitesse de meilleure montée au manche (97 km/h indiqués ≈ 27 m/s) : cabrer si trop vite.
+        let mut v_prec = 28.0;
+        let mut tient_vy = |sim: &Sim| {
+            let v = sim.snapshot().airspeed;
+            let dv = (v - v_prec) / DT;
+            v_prec = v;
+            (0.04 * (v - 28.0) + 0.5 * dv).clamp(-1.0, 1.0)
+        };
+        // Le mât sort en 12 s, le démarreur tourne 3 s : le moteur tourne vers 15 s.
+        for _ in 0..(25.0 / DT) as usize {
+            sim.set_controls(Controls {
+                pitch: tient_vy(&sim),
+                ..plein_gaz
+            });
+            sim.step();
+        }
+        let p = sim.snapshot().power.expect("groupe motopropulseur");
+        assert!(
+            matches!(p.engine, EngineState::Running),
+            "moteur : {:?}",
+            p.engine
+        );
+        let z0 = sim.snapshot().pos.z;
+        for _ in 0..(40.0 / DT) as usize {
+            sim.set_controls(Controls {
+                pitch: tient_vy(&sim),
+                ..plein_gaz
+            });
+            sim.step();
+        }
+        let s = sim.snapshot();
+        let montee = (s.pos.z - z0) / 40.0;
+        println!(
+            "moteur : montée moyenne {montee:.2} m/s, vitesse {:.0} km/h, régime {:.0} tr/min",
+            s.airspeed * 3.6,
+            s.power.unwrap().rpm
+        );
+        assert_eq!(s.status, Status::Flying);
+        assert!(
+            montee > 2.0,
+            "montée moyenne {montee} m/s (publiée : 3,6 m/s à 700 kg)"
+        );
+        assert!(s.power.unwrap().fuel_l < 15.3, "du carburant a été brûlé");
+    }
+
+    #[test]
+    fn le_mat_sorti_moteur_arrete_fait_chuter_plus_vite() {
+        // Même vol libre, mât rentré ou sorti (moteur arrêté) : la chute moyenne augmente.
+        let chute = |mat: f64| {
+            let c = Controls {
+                mast: mat,
+                ..Default::default()
+            };
+            let mut sc = Scenario::motoplaneur();
+            sc.conditions = Conditions::air_calme();
+            sc.start_agl = 1_200.0;
+            let mut sim = Sim::new(sc);
+            sim.set_controls(c);
+            for _ in 0..(30.0 / DT) as usize {
+                sim.step();
+            }
+            let z0 = sim.snapshot().pos.z;
+            for _ in 0..(60.0 / DT) as usize {
+                sim.step();
+            }
+            (z0 - sim.snapshot().pos.z) / 60.0
+        };
+        let (rentre, sorti) = (chute(0.0), chute(1.0));
+        println!("chute moyenne : mât rentré {rentre:.2} m/s, mât sorti {sorti:.2} m/s");
+        assert!(
+            sorti > rentre + 0.2 && sorti < rentre + 1.2,
+            "rentré {rentre:.2} ; sorti {sorti:.2} m/s"
+        );
+    }
+
+    #[test]
+    fn sortir_le_mat_en_piquant_trop_vite_coince_le_verin() {
+        let mut sc = Scenario::motoplaneur();
+        sc.conditions = Conditions::air_calme();
+        sc.start_agl = 1_500.0;
+        let mut sim = Sim::new(sc);
+        // Piqué jusqu'à dépasser V_PO (120 km/h = 33 m/s) : on le constate à la vitesse vraie.
+        sim.set_controls(Controls {
+            pitch: -1.0,
+            ..Default::default()
+        });
+        let mut v = 0.0;
+        for _ in 0..(40.0 / DT) as usize {
+            sim.step();
+            v = sim.snapshot().airspeed;
+            if v > 36.0 {
+                break;
+            }
+        }
+        assert!(v > 36.0, "il faut dépasser V_PO : {v} m/s");
+        sim.set_controls(Controls {
+            pitch: -1.0,
+            mast: 1.0,
+            ..Default::default()
+        });
+        for _ in 0..(1.0 / DT) as usize {
+            sim.step();
+        }
+        let p = sim.snapshot().power.unwrap();
+        assert_eq!(p.mast_state, MastState::Jammed, "vitesse {v:.1} m/s");
+        assert!(p.alerts.mast_jammed);
+    }
+
+    #[test]
+    fn la_panne_seche_arrete_le_moteur() {
+        let mut sc = Scenario::motoplaneur();
+        sc.conditions = Conditions::air_calme();
+        sc.start_agl = 600.0;
+        let mut sim = Sim::new(sc);
+        sim.set_controls(Controls {
+            mast: 1.0,
+            ignition: 1.0,
+            throttle: 1.0,
+            ..Default::default()
+        });
+        for _ in 0..(20.0 / DT) as usize {
+            sim.step();
+        }
+        sim.power.as_mut().unwrap().fuel_l = 0.02;
+        for _ in 0..(15.0 / DT) as usize {
+            sim.step();
+        }
+        let p = sim.snapshot().power.unwrap();
+        assert!(p.alerts.fuel_out, "alerte panne sèche");
+        assert!(!matches!(p.engine, EngineState::Running), "{:?}", p.engine);
+    }
+
+    #[test]
+    fn le_moto_planeur_se_rejoue_exactement() {
+        let cmd = |t: f64| Controls {
+            mast: if t > 2.0 { 1.0 } else { 0.0 },
+            ignition: if t > 8.0 { 1.0 } else { 0.0 },
+            throttle: if t > 20.0 { 0.8 } else { 0.3 },
+            roll: 0.2,
+            ..Default::default()
+        };
+        let controls: Vec<Controls> = (0..(40.0 / DT) as usize)
+            .map(|i| cmd(i as f64 * DT))
+            .collect();
+        let rec = Recording { controls };
+        let sc = Scenario::motoplaneur();
+        assert_eq!(rec.replay(sc), rec.replay(sc));
+        // Le groupe fait partie de l'état : sans lui, l'empreinte change.
+        assert_ne!(rec.replay(sc), rec.replay(Scenario::rigid()));
     }
 
     /// Vitesse de roulis efficace (°/s) et écart type de l'inclinaison (°) en vol mains lâchées, d'après la météo.

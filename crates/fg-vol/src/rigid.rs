@@ -152,8 +152,11 @@ pub enum Failure {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContactKind {
     Wheel,
+    /// Roulette de queue : roule comme la roue principale (frottement de roulement faible), moins guidée latéralement.
+    TailWheel,
     Skid,
     WingTip,
+    /// Arrière du fuselage (patin de queue, dérive) : un contact ici est une faute de pilotage.
     Tail,
 }
 
@@ -308,7 +311,13 @@ impl Airframe {
                     kind: ContactKind::Skid,
                 },
                 ContactPoint {
-                    pos: DVec3::new(-3.6, 0.0, 0.25),
+                    // Roulette de queue haute : assiette de roulage ≈ 8° cabré, d'où une portance suffisante pour décoller
+                    // vers 90 km/h sans volets (NON VÉRIFIÉ : relevé de la géométrie du train à faire).
+                    pos: DVec3::new(-3.6, 0.0, 0.0),
+                    kind: ContactKind::TailWheel,
+                },
+                ContactPoint {
+                    pos: DVec3::new(-4.4, 0.0, -0.3),
                     kind: ContactKind::Tail,
                 },
                 ContactPoint {
@@ -417,6 +426,9 @@ pub struct RigidGlider {
     pub hook_force: DVec3,
     /// Cause de la destruction, s'il y en a une.
     pub failure: Option<Failure>,
+    /// Vrai pendant un roulage tracté : le planeur arrêté sur ses roues ne passe pas en « posé » (immobile) tant que
+    /// le câble le retient.
+    pub keep_active: bool,
     /// Poussée de l'hélice (N, le long de l'axe avant du corps) et surface de traînée ajoutée par le mât sorti (m²),
     /// remises à jour à chaque pas par l'appelant.
     pub thrust_n: f64,
@@ -440,9 +452,37 @@ impl RigidGlider {
             last_impact: 0.0,
             hook_force: DVec3::ZERO,
             failure: None,
+            keep_active: false,
             thrust_n: 0.0,
             extra_drag_area: 0.0,
         }
+    }
+
+    /// Planeur posé sur ses roues en `(x, y)`, cap `heading`, à l'arrêt : on le lâche de 0,3 m puis on le laisse se
+    /// poser deux secondes (ressorts et amortisseurs) pour qu'il prenne son assiette de roulage.
+    pub fn on_ground(frame: Airframe, x: f64, y: f64, heading: f64, ground: &dyn Ground) -> Self {
+        let mut g = Self::new(
+            frame,
+            RigidState {
+                pos: DVec3::new(x, y, ground.height(x, y) + 2.0),
+                vel: DVec3::ZERO,
+                q: RigidState::attitude(heading, 0.0, 0.0),
+                omega: DVec3::ZERO,
+            },
+        );
+        // Monter ou descendre jusqu'à 0,3 m de garde au point le plus bas.
+        g.state.pos.z -= g.clearance(ground) - 0.3;
+        g.keep_active = true;
+        let c = Controls6::default();
+        for _ in 0..(2.0 / DT) as usize {
+            g.step(&c, DVec3::ZERO, ground);
+        }
+        g.state.vel = DVec3::ZERO;
+        g.state.omega = DVec3::ZERO;
+        g.last_impact = 0.0;
+        g.status = Status::Flying;
+        g.keep_active = false;
+        g
     }
 
     /// Position (monde) et vitesse (monde) du crochet de remorquage.
@@ -582,6 +622,7 @@ impl RigidGlider {
             let vn = vp.dot(n);
             let (k, cdamp, mu) = match cp.kind {
                 ContactKind::Wheel => (6.0e4, 4.0e3, 0.03),
+                ContactKind::TailWheel => (3.0e4, 2.5e3, 0.03),
                 ContactKind::Skid => (4.0e4, 3.0e3, 0.35),
                 ContactKind::Tail => (3.0e4, 2.5e3, 0.35),
                 ContactKind::WingTip => (2.0e4, 2.0e3, 0.5),
@@ -589,7 +630,7 @@ impl RigidGlider {
             let fnorm = (k * depth - cdamp * vn).max(0.0);
             let vt = vp - n * vn;
             let vt_len = vt.length();
-            let friction = if cp.kind == ContactKind::Wheel {
+            let friction = if matches!(cp.kind, ContactKind::Wheel | ContactKind::TailWheel) {
                 // La roue roule librement le long du corps et résiste fortement latéralement : c'est ce qui donne à un
                 // planeur au sol sa stabilité de route. Frottement de roulement 0,03, frottement latéral 0,8.
                 let fwd = s.q * DVec3::X;
@@ -597,9 +638,20 @@ impl RigidGlider {
                 let v_long = vt.dot(roll_dir);
                 let lateral = vt - roll_dir * v_long;
                 let l_len = lateral.length();
-                let along = -roll_dir * (mu * fnorm * (v_long / 0.2).tanh());
+                // Frein de roue sur la manette d'aérofreins : actif en fin de course (au-delà de 85 %), jusqu'à 0,4.
+                let brake = if cp.kind == ContactKind::Wheel {
+                    0.4 * ((c.airbrake - 0.85) / 0.15).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let along = -roll_dir * ((mu + brake) * fnorm * (v_long / 0.2).tanh());
+                let side = if cp.kind == ContactKind::Wheel {
+                    0.8
+                } else {
+                    0.5
+                };
                 let across = if l_len > 1e-9 {
-                    -lateral / l_len * (0.8 * fnorm * (l_len / 0.2).tanh())
+                    -lateral / l_len * (side * fnorm * (l_len / 0.2).tanh())
                 } else {
                     DVec3::ZERO
                 };
@@ -745,7 +797,9 @@ impl RigidGlider {
             let pw = self.state.pos + self.state.q * cp.pos;
             if pw.z <= ground.height(pw.x, pw.y) + 0.02 {
                 match cp.kind {
-                    ContactKind::Wheel | ContactKind::Skid => touching_gear = true,
+                    ContactKind::Wheel | ContactKind::TailWheel | ContactKind::Skid => {
+                        touching_gear = true
+                    }
                     ContactKind::WingTip | ContactKind::Tail => hit_structure = true,
                 }
             }
@@ -761,7 +815,7 @@ impl RigidGlider {
         {
             self.status = Status::Crashed;
             self.failure = Some(Failure::Impact);
-        } else if touching_gear && horizontal < 0.5 {
+        } else if touching_gear && horizontal < 0.5 && !self.keep_active {
             self.status = Status::Landed;
         }
     }
@@ -1143,6 +1197,42 @@ mod tests {
             roulis_pal > roulis_neutre,
             "roulis {roulis_pal} contre {roulis_neutre}"
         );
+    }
+
+    #[test]
+    fn le_planeur_pose_reste_sur_ses_roues_sans_s_enfoncer_ni_rebondir() {
+        let mut g = RigidGlider::on_ground(Airframe::ash31_21m_estimate(), 0.0, 0.0, 0.0, &Plat);
+        let (_, pitch, bank) = g.state.euler();
+        println!(
+            "au repos : z {:.3} m, assiette {:.1}°, inclinaison {:.1}°, garde {:.3} m",
+            g.state.pos.z,
+            pitch.to_degrees(),
+            bank.to_degrees(),
+            g.clearance(&Plat)
+        );
+        assert_eq!(g.status, Status::Flying);
+        assert!(
+            g.clearance(&Plat).abs() < 0.1,
+            "garde {}",
+            g.clearance(&Plat)
+        );
+        assert!(
+            bank.abs() < 0.05,
+            "il ne penche pas : {}",
+            bank.to_degrees()
+        );
+        // Sans câble ni commande, il reste immobile pendant 10 s (« posé » ne gèle pas ici : on vérifie la position).
+        g.keep_active = true;
+        let p0 = g.state.pos;
+        for _ in 0..(10.0 / DT) as usize {
+            g.step(&Controls6::default(), DVec3::ZERO, &Plat);
+        }
+        assert!(
+            (g.state.pos - p0).length() < 0.05,
+            "dérive {}",
+            (g.state.pos - p0).length()
+        );
+        assert_eq!(g.status, Status::Flying);
     }
 
     #[test]

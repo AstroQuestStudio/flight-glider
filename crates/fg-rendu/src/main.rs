@@ -114,6 +114,8 @@ pub struct Args {
     pub powered: bool,
     /// --remorque [commodore180|commodore150|dr400|pawnee|supercub|wilga|husky|do27] : départ en remorquage derrière ce remorqueur.
     pub tow: Option<fg_sim::fg_vol::tug::TugKind>,
+    /// `--sol` : le remorquage commence au sol (roulage de décollage) au lieu d'en l'air.
+    pub ground: bool,
 }
 
 fn parse_args() -> Args {
@@ -129,6 +131,7 @@ fn parse_args() -> Args {
         assist: false,
         powered: false,
         tow: None,
+        ground: false,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -142,6 +145,7 @@ fn parse_args() -> Args {
             "--ancien" => a.legacy = true,
             "--aide" => a.assist = true,
             "--moto" => a.powered = true,
+            "--sol" => a.ground = true,
             // Le nom du remorqueur est facultatif : sans lui, le Commodore 180.
             "--remorque" => {
                 use fg_sim::fg_vol::tug::TugKind;
@@ -182,9 +186,10 @@ fn main() {
         sc = Scenario {
             tow: Some(fg_sim::TowSetup {
                 tug: kind,
+                ground_start: args.ground,
                 ..fg_sim::TowSetup::commodore()
             }),
-            start_agl: 60.0,
+            start_agl: if args.ground { 0.0 } else { 60.0 },
             ..sc
         };
         sc.model = fg_sim::FlightModel::Rigid;

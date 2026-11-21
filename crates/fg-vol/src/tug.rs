@@ -489,6 +489,9 @@ pub enum TugPhase {
     Towing,
     /// Câble largué : le remorqueur vire à gauche et descend pour dégager, depuis l'instant `since` (s).
     Released { since: f64 },
+    /// Roulage de décollage : le remorqueur accélère sur la piste en tirant le câble, puis décolle à `v_lof` et passe
+    /// en montée remorquée.
+    GroundRoll,
     /// Panne moteur du remorqueur depuis `since` (s) : il ne tire plus, ralentit et descend en plané. Le câble reste
     /// attaché : si le planeur ne largue pas, il rattrape le remorqueur (câble mou, risque de collision).
     EngineFailure { since: f64 },
@@ -514,6 +517,8 @@ pub struct TugAi {
     pub tow_speed: f64,
     model: TugModel,
     glider_kg: f64,
+    /// Garde minimale au-dessus du sol (m) : hauteur de l'axe sur ses roues au sol, 3 m en vol (il ne s'écrase pas).
+    min_agl: f64,
     /// Crochet de queue dans le repère corps (m, z vers le bas). Estimation.
     hook: DVec3,
 }
@@ -521,6 +526,9 @@ pub struct TugAi {
 /// Constante de temps de la vitesse et de la montée du remorqueur (s). Hypothèse de travail. La vitesse est régulée\n/// vite : un pilote de remorqueur remet de la puissance quand le câble tire, il ne se laisse pas ralentir de 10 m/s.
 const TUG_SPEED_TAU: f64 = 0.8;
 const TUG_CLIMB_TAU: f64 = 2.0;
+/// Hauteur de l'axe du remorqueur sur ses roues (m) et assiette de roulage (rad). Estimations.
+const TUG_GEAR_H: f64 = 1.2;
+const TUG_GROUND_PITCH: f64 = 0.04;
 
 impl TugAi {
     /// Remorqueur en vol, déjà à la vitesse de remorquage, avec un planeur de `glider_kg` au bout du câble.
@@ -537,8 +545,55 @@ impl TugAi {
             tow_speed,
             model,
             glider_kg,
+            min_agl: 3.0,
             hook: DVec3::new(-3.5, 0.0, 0.3),
         }
+    }
+
+    /// Remorqueur à l'arrêt sur la piste en `(x, y)`, cap `heading` : il roule, décolle, puis monte en remorquage.
+    pub fn on_ground(
+        model: TugModel,
+        x: f64,
+        y: f64,
+        ground_h: f64,
+        heading: f64,
+        tow_speed: f64,
+        glider_kg: f64,
+    ) -> Self {
+        let mut t = Self::new(
+            model,
+            DVec3::new(x, y, ground_h + TUG_GEAR_H),
+            heading,
+            tow_speed,
+            glider_kg,
+        );
+        t.phase = TugPhase::GroundRoll;
+        t.speed = 0.0;
+        t.pitch = TUG_GROUND_PITCH;
+        t.min_agl = TUG_GEAR_H;
+        t
+    }
+
+    /// Le remorqueur est encore au sol (roulage de décollage).
+    pub fn on_runway(&self) -> bool {
+        self.phase == TugPhase::GroundRoll
+    }
+
+    /// Vitesse de décollage (m/s) : 1,15 fois la vitesse de décrochage avec volets de décollage (CL max 1,9, estimation).
+    pub fn lift_off_speed(&self) -> f64 {
+        let m = self.model.operating_kg;
+        let vs = (2.0 * m * G / (isa::RHO0 * self.model.wing_area * 1.9)).sqrt();
+        (1.15 * vs).clamp(20.0, 32.0)
+    }
+
+    /// Poussée de l'hélice (N) à la vitesse `v` (m/s) au niveau du sol : poussée statique estimée 11 N par cheval,
+    /// qui décroît en `η P / v` (hélice à vitesse constante). NON VÉRIFIÉ : à recaler sur une distance de roulage publiée.
+    fn thrust(&self, v: f64) -> f64 {
+        let p = self.model.eta * self.model.power_w;
+        let t_static = 11.0 * self.model.power_w / HP;
+        // Minimum lissé (exposant 4) entre la poussée statique et la limite de puissance η P / v.
+        let t_power = p / v.max(0.5);
+        (t_static.powi(-4) + t_power.powi(-4)).powf(-0.25)
     }
 
     /// Démarre déjà en montée stabilisée (la montée que le modèle donne à l'altitude courante), pour éviter un à-coup
@@ -615,6 +670,27 @@ impl TugAi {
                     0.0
                 };
             }
+            TugPhase::GroundRoll => {
+                // Bilan de forces sur la piste : poussée, traînée, roulement (0,04 du poids), traction du câble.
+                let h = ground_h.max(0.0);
+                let rho = isa::density(h);
+                let drag = 0.5 * rho * self.speed * self.speed * self.model.cd0s;
+                let roll = 0.04 * self.model.operating_kg * G;
+                let along =
+                    cable_force.dot(DVec3::new(self.heading.cos(), self.heading.sin(), 0.0));
+                let a = (self.thrust(self.speed) - drag - roll + along) / self.model.operating_kg;
+                self.speed = (self.speed + a * dt).max(0.0);
+                self.vz = 0.0;
+                let v_lof = self.lift_off_speed();
+                self.pitch = if self.speed > 0.9 * v_lof {
+                    0.12
+                } else {
+                    TUG_GROUND_PITCH
+                };
+                if self.speed >= v_lof {
+                    self.phase = TugPhase::Towing;
+                }
+            }
             TugPhase::EngineFailure { .. } => {
                 // Moteur arrêté : le remorqueur pique pour garder sa vitesse de plané (≈ 26 m/s) et descend à ≈ 3 m/s.
                 // La traction du câble le freine encore.
@@ -632,10 +708,14 @@ impl TugAi {
             }
         }
         self.pos += self.velocity() * dt;
-        // Le sol : jamais en dessous de 3 m (le remorqueur à IA ne s'écrase pas, il s'arrête de descendre).
-        if self.pos.z < ground_h + 3.0 {
-            self.pos.z = ground_h + 3.0;
+        // Le sol : le remorqueur à IA ne s'écrase pas, il s'arrête de descendre.
+        if self.pos.z < ground_h + self.min_agl {
+            self.pos.z = ground_h + self.min_agl;
             self.vz = self.vz.max(0.0);
+        }
+        if self.phase == TugPhase::GroundRoll {
+            self.pos.z = ground_h + TUG_GEAR_H;
+            return;
         }
         let gamma = (self.vz / self.speed.max(1.0)).clamp(-0.5, 0.5).asin();
         self.pitch = gamma + 0.05;
@@ -945,5 +1025,38 @@ mod tests {
             "crochet {h:?}"
         );
         assert!((v - t.velocity()).length() < 1e-9);
+    }
+
+    #[test]
+    fn le_remorqueur_au_sol_roule_puis_decolle_a_une_vitesse_plausible() {
+        for kind in TugKind::ALL {
+            let mut t = TugAi::on_ground(kind.model(), 0.0, 0.0, 0.0, 0.0, 110.0 / 3.6, 540.0);
+            assert!(t.on_runway());
+            let v_lof = t.lift_off_speed();
+            let (mut time, mut x_lof) = (0.0, None);
+            while time < 60.0 {
+                t.step(0.004, DVec3::ZERO, 0.0, time);
+                time += 0.004;
+                if x_lof.is_none() && !t.on_runway() {
+                    x_lof = Some((time, t.pos.x));
+                }
+            }
+            let (tl, xl) = x_lof.unwrap_or_else(|| panic!("{} ne décolle pas", kind.name()));
+            println!(
+                "{} : décolle à {:.0} km/h après {:.0} s et {:.0} m de roulage",
+                kind.name(),
+                v_lof * 3.6,
+                tl,
+                xl
+            );
+            assert!(
+                (60.0..140.0).contains(&(v_lof * 3.6)),
+                "{}: {}",
+                kind.name(),
+                v_lof * 3.6
+            );
+            assert!(xl > 40.0 && xl < 900.0, "{}: {xl} m", kind.name());
+            assert!(t.pos.z > 20.0, "{} monte ensuite", kind.name());
+        }
     }
 }

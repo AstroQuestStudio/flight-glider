@@ -9,7 +9,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 139 tests automatiques verts. |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 149 tests automatiques verts. |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
 | **Provisoire** | Les planeurs et le remorqueur affichés sont des **formes simples** (Mathis les remplacera), le terrain est un **terrain d'essai** (pas encore Lyon). |
@@ -38,6 +38,13 @@ Un **remorqueur à intelligence artificielle**, un **câble élastique** entre l
 
 ![Remorquage vu de derrière le planeur](docs/images/05-remorquage-poursuite.jpg)
 
+### Décollage au sol remorqué
+Les deux appareils **partent arrêtés sur la piste**, câble tendu. Le remorqueur accélère (poussée statique puis limite de puissance), le planeur roule derrière lui sur sa roue principale et sa roulette de queue, décolle **le premier** et reste bas jusqu'à ce que le remorqueur décolle à son tour (`--remorque --sol`). Mesure du test : remorqueur en l'air à 22 s (290 m), planeur à 24 s (350 m), tension maximale 2 kN pour un faible maillon à 6 kN.
+
+![Roulage : les deux appareils sont encore au sol](docs/images/08-decollage-roulage.jpg)
+
+![Le planeur vient de décoller derrière le remorqueur](docs/images/09-decollage-envol.jpg)
+
 ### Moto-planeur (ASH 31 Mi)
 Le moteur reste dans le fuselage ; seul le **mât avec l'hélice sort par un vérin électrique** (touche `M`). On voit le mât et le disque de l'hélice à 7 750 tr/min. Le cycle complet est simulé, **pannes comprises** : vérin coincé si on sort le mât au-dessus de 120 km/h, surchauffe, grippage, panne sèche.
 
@@ -60,7 +67,7 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Instruments et échanges** | ✅ MacCready, plané final, export **IGC**, sorties **NMEA** vers XCSoar, **rejeu exact** d'un vol | rejeu identique bit à bit |
 | **Terrain** | 🟡 terrain d'essai à niveaux de détail ; format de tuile versionné prêt pour l'IGN | pas encore le vrai relief de Lyon |
 | **Modèles 3D** | 🟡 formes simples, à remplacer d'après des plans et des photos réels | — |
-| **Remorquage au sol (décollage)** | ⏳ à faire | — |
+| **Remorquage au sol (décollage)** | ✅ roulage des deux appareils, décollage du remorqueur puis du planeur, câble tendu dès l'arrêt | roulage ≈ 350 m, décollage du planeur à ≈ 95 km/h en 24 s (Commodore 180) ; poussée statique et géométrie du train **estimées** |
 | **Terrain réel Lyon–Pilat, climat sur 30 ans** | ⏳ à faire | — |
 
 ## Ce que le simulateur ne sait pas encore faire (à lire)
@@ -93,6 +100,7 @@ target\debug\fg-rendu.exe                       # vol libre, corps rigide
 target\debug\fg-rendu.exe --aide                # niveau Découverte (aides actives)
 target\debug\fg-rendu.exe --remorque            # départ en remorquage (Commodore 180)
 target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee, supercub, wilga, husky, do27
+target\debug\fg-rendu.exe --remorque --sol        # décollage au sol remorqué
 target\debug\fg-rendu.exe --moto                # moto-planeur : mât, moteur
 target\debug\fg-rendu.exe --capture image.png --warp 25 --bank 0.5 --view chase   # prend une photo
 target\debug\fg-rendu.exe --bench 30 --res 1920x1080                              # mesure les performances

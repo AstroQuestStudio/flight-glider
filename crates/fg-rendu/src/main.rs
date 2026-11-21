@@ -123,6 +123,12 @@ pub struct Args {
     pub lyon: Option<String>,
     /// --pos x y : départ à cette position (m, repère local : x est, y nord ; (0, 0) = l'aérodrome).
     pub pos: Option<(f64, f64)>,
+    /// `--mois M`, `--heure H` (heure légale), `--journee mediocre|moyenne|bonne|excellente` : conditions tirées du climat
+    /// ERA5 de Lyon (`--climat fichier`, par défaut `data/climat/era5-lyon.csv`). Une seule de ces options suffit.
+    pub month: Option<u32>,
+    pub hour: Option<f64>,
+    pub day_class: Option<String>,
+    pub climate: Option<String>,
 }
 
 fn parse_args() -> Args {
@@ -141,6 +147,10 @@ fn parse_args() -> Args {
         ground: false,
         lyon: None,
         pos: None,
+        month: None,
+        hour: None,
+        day_class: None,
+        climate: None,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -155,6 +165,10 @@ fn parse_args() -> Args {
             "--aide" => a.assist = true,
             "--moto" => a.powered = true,
             "--sol" => a.ground = true,
+            "--mois" => a.month = it.next().and_then(|v| v.parse().ok()),
+            "--heure" => a.hour = it.next().and_then(|v| v.parse().ok()),
+            "--journee" => a.day_class = it.next(),
+            "--climat" => a.climate = it.next(),
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());
                 let y = it.next().and_then(|v| v.parse().ok());
@@ -228,6 +242,54 @@ fn main() {
     }
     if let Some(p) = args.pos {
         sc.start_xy = p;
+    }
+    if args.month.is_some()
+        || args.hour.is_some()
+        || args.day_class.is_some()
+        || args.climate.is_some()
+    {
+        use fg_sim::fg_atmo::climate::{Climate, DayClass};
+        let path = args
+            .climate
+            .clone()
+            .unwrap_or_else(|| "data/climat/era5-lyon.csv".into());
+        let (month, hour) = (
+            args.month.unwrap_or(7).clamp(1, 12),
+            args.hour.unwrap_or(14.0),
+        );
+        let class = args
+            .day_class
+            .as_deref()
+            .and_then(DayClass::parse)
+            .unwrap_or(DayClass::Bonne);
+        match Climate::load(std::path::Path::new(&path)) {
+            Ok(c) => match c.conditions(month, hour, class) {
+                Some(cond) => {
+                    eprintln!(
+                        "climat ERA5 {}–{} ({} jours) : mois {month}, {hour:.0} h, journée {} ({:.0} % des jours) : zi {:.0} m, w* {:.2} m/s, base des cumulus {:.0} m, vent {:.1} / {:.1} m/s",
+                        c.years.0,
+                        c.years.1,
+                        c.days,
+                        class.name(),
+                        100.0 * c.probability(month, class),
+                        cond.zi,
+                        cond.wstar,
+                        cond.lcl,
+                        cond.wind.0,
+                        cond.wind.1
+                    );
+                    sc.conditions = cond;
+                    sc.start_time = hour * 3600.0;
+                }
+                None => eprintln!(
+                    "climat : aucune journée {} en mois {month} dans l'échantillon : conditions par défaut",
+                    class.name()
+                ),
+            },
+            Err(e) => eprintln!(
+                "climat indisponible ({e}) : conditions par défaut. Lancer tools\\telecharger-climat.ps1 d'abord."
+            ),
+        }
     }
     // Relief : terrain d'essai, ou tuiles IGN de la région de Lyon si `--lyon` (et que les données sont là).
     let sim = match &args.lyon {

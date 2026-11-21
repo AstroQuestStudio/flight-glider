@@ -9,7 +9,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 153 tests automatiques verts. |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 157 tests automatiques verts. |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
 | **Provisoire** | Les planeurs et le remorqueur affichés sont des **formes simples** (Mathis les remplacera), le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
@@ -45,6 +45,13 @@ Le relief vient du **RGE ALTI® de l'IGN** (Licence Ouverte, mention « Source :
 
 ![Décollage remorqué à Lyon-Corbas, relief réel](docs/images/11-corbas-remorquage-relief-reel.jpg)
 
+### Le climat de Lyon sur 30 ans
+Les conditions du jour peuvent venir de **30 ans de réanalyse ERA5** (1995–2024) : `--mois 7 --heure 15 --journee excellente`. La hauteur de couche limite, le point de rosée (donc la base des cumulus), le rayonnement (donc `w*`) et le vent viennent de la table. Juillet, journée excellente : **ciel bleu**, thermiques secs (base des cumulus au-dessus de la couche convective). Janvier, journée médiocre : couche de 460 m, petits cumulus. **`w*` est une estimation** : méthode, mesures et limites dans [`docs/recherche/13`](docs/recherche/13-climat-era5.md).
+
+![Juillet, journée excellente : ciel bleu](docs/images/13-climat-juillet-excellente.jpg)
+
+![Janvier, journée médiocre : couche basse et cumulus](docs/images/12-climat-janvier-mediocre.jpg)
+
 ### Décollage au sol remorqué
 Les deux appareils **partent arrêtés sur la piste**, câble tendu. Le remorqueur accélère (poussée statique puis limite de puissance), le planeur roule derrière lui sur sa roue principale et sa roulette de queue, décolle **le premier** et reste bas jusqu'à ce que le remorqueur décolle à son tour (`--remorque --sol`). Mesure du test : remorqueur en l'air à 22 s (290 m), planeur à 24 s (350 m), tension maximale 2 kN pour un faible maillon à 6 kN.
 
@@ -75,7 +82,7 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Terrain** | 🟡 **relief réel** Lyon–Pilat (IGN, 132 tuiles de 25 m, 65 × 70 km) ; terrain d'essai si les données ne sont pas téléchargées | altitudes 125 à 1 428 m (Crêt de la Perdrix : 1 432 m) ; **pas d'imagerie** : couleurs procédurales |
 | **Modèles 3D** | 🟡 formes simples, à remplacer d'après des plans et des photos réels | — |
 | **Remorquage au sol (décollage)** | ✅ roulage des deux appareils, décollage du remorqueur puis du planeur, câble tendu dès l'arrêt | roulage ≈ 350 m, décollage du planeur à ≈ 95 km/h en 24 s (Commodore 180) ; poussée statique et géométrie du train **estimées** |
-| **Climat sur 30 ans (ERA5)** | ⏳ à faire | — |
+| **Climat sur 30 ans (ERA5)** | 🟡 table mois × classe de journée × heure tirée de 10 776 jours ; **w\* estimé** (flux de chaleur non fourni) | juillet : 76 % de journées bonnes ou excellentes, janvier : 5 % ; **non calé** sur des vols réels |
 | **Imagerie et bâti (BD ORTHO, BD TOPO)** | ⏳ à faire | — |
 
 ## Ce que le simulateur ne sait pas encore faire (à lire)
@@ -112,7 +119,9 @@ target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee
 target\debug\fg-rendu.exe --remorque --sol        # décollage au sol remorqué
 target\debug\fg-rendu.exe --moto                # moto-planeur : mât, moteur
 powershell -ExecutionPolicy Bypass -File tools\telecharger-mnt.ps1   # télécharge le relief IGN (≈ 35 Mo, une seule fois)
+powershell -ExecutionPolicy Bypass -File tools\telecharger-climat.ps1   # télécharge 30 ans d'ERA5 (≈ 13 Mo)
 target\debug\fg-rendu.exe --lyon                # relief réel, départ à Lyon-Corbas
+target\debug\fg-rendu.exe --lyon --mois 7 --heure 15 --journee excellente   # conditions tirées du climat
 target\debug\fg-rendu.exe --lyon --pos -31000 -32500 --agl 1000   # vers le Pilat
 target\debug\fg-rendu.exe --capture image.png --warp 25 --bank 0.5 --view chase   # prend une photo
 target\debug\fg-rendu.exe --bench 30 --res 1920x1080                              # mesure les performances

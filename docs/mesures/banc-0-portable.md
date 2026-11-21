@@ -49,3 +49,13 @@ Même méthode, même scène, avec le corps rigide à la place du point-masse (m
 | 1920 × 1080 | 8,07 ms (**124 i/s**) | 8,05 | 9,36 | **9,95 ms** | 16,39 ms | 902 Mo |
 
 Coût de simulation par pas de 1/240 s (profil elease, cargo test -p fg-sim --release -- --ignored --nocapture) : **point-masse 2,3 µs, corps rigide 10,4 µs** pour une cible de l'ADR 0004 inférieure à 200 µs. La physique ne pèse donc pas sur la fluidité : le temps d'image est entièrement du rendu.
+
+## Mise à jour : ciel dégradé et cumulus issus des thermiques (21/11/2026)
+Ajout d'un dôme de ciel (dégradé, halo solaire, couleur d'horizon = brouillard) et d'un parc de 256 cumulus réutilisés (7 boules chacun, jusqu'à 22 km), alimentés par les thermiques réels de l'atmosphère. Même méthode, même trajectoire.
+
+| Résolution | Moyenne | p50 | p95 | **p99** | max | Pic de RAM | Coût du ciel |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1280 × 720 | 6,39 ms (**156 i/s**) | 6,35 | 7,44 | **7,96 ms** | 12,69 ms | 884 Mo | +0,95 ms |
+| 1920 × 1080 | 9,57 ms (**104 i/s**) | 9,55 | 11,06 | **11,71 ms** | 15,05 ms | 912 Mo | +1,50 ms |
+
+Le ciel et les nuages coûtent environ 1 à 1,5 ms par image sur cette carte intégrée ; il reste de la marge sur le seuil de 60 i/s (16,6 ms). Toujours : pas d'ombres, pas de textures, profil dev.

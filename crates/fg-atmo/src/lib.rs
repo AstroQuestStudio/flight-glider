@@ -67,6 +67,8 @@ pub struct Air {
 /// Un thermique vivant à l'instant demandé.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Thermal {
+    /// Identité stable (hachage de la cellule et du créneau de naissance) : la même pendant toute la vie du thermique.
+    pub id: u64,
     /// Position du centre dans le plan (m), dérive comprise.
     pub x: f64,
     pub y: f64,
@@ -82,6 +84,8 @@ pub struct Thermal {
 /// Un cumulus au-dessus d'un thermique mûr.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cloud {
+    /// Identité du thermique qui l'alimente (stable pendant la vie du nuage).
+    pub id: u64,
     pub x: f64,
     pub y: f64,
     /// Hauteur de la base au-dessus du sol (m) et épaisseur (m).
@@ -194,6 +198,7 @@ impl Atmosphere {
                     }
                     let a = age / life;
                     f(&Thermal {
+                        id: h,
                         x: px,
                         y: py,
                         age,
@@ -225,6 +230,7 @@ impl Atmosphere {
                 // Plus la couche dépasse le niveau de condensation, plus le cumulus est épais (hypothèse).
                 let depth = ((c.zi - c.lcl) / c.zi).clamp(0.0, 0.5);
                 out.push(Cloud {
+                    id: th.id,
                     x: th.x,
                     y: th.y,
                     base_agl: c.lcl,
@@ -435,5 +441,38 @@ mod tests {
             },
         );
         assert!(bleu.cumulus_in(rect, 9_000.0).is_empty());
+    }
+
+    #[test]
+    fn l_identite_d_un_nuage_est_stable_et_unique() {
+        let atm = Atmosphere::new(9, Conditions::belle_journee());
+        let rect = (-30_000.0, -30_000.0, 30_000.0, 30_000.0);
+        let a = atm.cumulus_in(rect, 9_000.0);
+        let b = atm.cumulus_in(rect, 9_030.0);
+        // Pas deux nuages de même identité à un instant donné.
+        let mut ids: Vec<u64> = a.iter().map(|c| c.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), a.len());
+        // Trente secondes plus tard, la plupart des nuages sont les mêmes (ils dérivent, ils ne sont pas retirés).
+        let communs = b.iter().filter(|c| a.iter().any(|d| d.id == c.id)).count();
+        assert!(
+            communs * 10 >= a.len() * 8,
+            "{communs} nuages communs sur {}",
+            a.len()
+        );
+        // Et un nuage qui persiste s'est déplacé avec le vent, pas téléporté.
+        let (x0, y0) = a
+            .iter()
+            .find(|c| b.iter().any(|d| d.id == c.id))
+            .map(|c| (c.x, c.y))
+            .unwrap();
+        let id = a.iter().find(|c| (c.x, c.y) == (x0, y0)).unwrap().id;
+        let d = b.iter().find(|c| c.id == id).unwrap();
+        assert!(
+            ((d.x - x0).powi(2) + (d.y - y0).powi(2)).sqrt() < 200.0,
+            "dérive en 30 s : {} m",
+            ((d.x - x0).powi(2) + (d.y - y0).powi(2)).sqrt()
+        );
     }
 }

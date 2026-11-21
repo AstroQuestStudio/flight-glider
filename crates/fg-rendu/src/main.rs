@@ -5,6 +5,7 @@
 
 mod hud;
 mod scene;
+mod sky;
 mod terrain;
 
 use std::sync::Arc;
@@ -204,7 +205,7 @@ fn main() {
         .init_resource::<hud::HudState>()
         .init_resource::<scene::CamMode>()
         .insert_resource(TerrainSeed { ground, seed })
-        .add_systems(Startup, (scene::setup, hud::setup))
+        .add_systems(Startup, (scene::setup, hud::setup, sky::setup))
         .add_systems(
             Update,
             (
@@ -213,6 +214,7 @@ fn main() {
                 recenter_origin,
                 scene::update_glider,
                 scene::update_camera,
+                sky::update,
                 terrain::stream_terrain,
                 terrain::place_chunks,
                 hud::update,

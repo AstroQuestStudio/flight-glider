@@ -1,0 +1,287 @@
+//! Ciel et cumulus.
+//!
+//! * Un **dôme** dégradé (zénith bleu profond → horizon qui se fond dans la brume de distance, halo autour du soleil)
+//!   qui suit la caméra. Sans éclairage, sans brouillard : sa couleur d'horizon est celle du brouillard, de sorte que le
+//!   terrain lointain s'y dissout sans ligne dure.
+//! * Un **parc de cumulus** réutilisés. Chaque nuage vient d'un thermique réel de l'atmosphère (`Atmosphere::cumulus_in`) :
+//!   il apparaît au-dessus de l'ascendance, dérive avec elle et disparaît quand elle meurt. Ce que le pilote voit dans le
+//!   ciel est donc l'état réel de l'air, pas un décor.
+//!
+//! Simplification assumée : la base du nuage est à `niveau de condensation` au-dessus du sol local, donc elle suit le relief.
+
+use std::collections::HashMap;
+
+use bevy::{
+    asset::RenderAssetUsages, mesh::Indices, prelude::*, render::render_resource::PrimitiveTopology,
+};
+use fg_sim::fg_base::{DVec3, hash_cell, unit};
+
+use crate::{Clock, RenderOrigin, scene::MainCamera, to_render};
+
+const DOME_RADIUS: f32 = 330_000.0;
+/// Nombre maximal de nuages affichés en même temps, et boules par nuage.
+const POOL: usize = 256;
+const PUFFS: usize = 7;
+/// Distance (m) au-delà de laquelle on n'affiche plus de nuage.
+const CLOUD_RANGE: f64 = 22_000.0;
+
+/// Direction du soleil (vers le soleil), la même que celle de la lumière directionnelle de la scène.
+pub fn sun_direction() -> Vec3 {
+    Vec3::new(-0.35, 0.75, 0.55).normalize()
+}
+
+#[derive(Component)]
+pub struct SkyDome;
+
+#[derive(Component)]
+pub struct CloudSlot;
+
+/// Correspondance entre l'identité d'un nuage et l'emplacement du parc qui l'affiche.
+#[derive(Resource, Default)]
+pub struct CloudPool {
+    map: HashMap<u64, usize>,
+    free: Vec<usize>,
+    slots: Vec<Entity>,
+}
+
+fn lerp3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [
+        a[0] + (b[0] - a[0]) * t,
+        a[1] + (b[1] - a[1]) * t,
+        a[2] + (b[2] - a[2]) * t,
+    ]
+}
+
+fn srgb_to_linear(c: [f32; 3]) -> [f32; 4] {
+    let l = Color::srgb(c[0], c[1], c[2]).to_linear();
+    [l.red, l.green, l.blue, 1.0]
+}
+
+/// Couleur du ciel dans la direction `d` (vecteur unitaire de rendu, y vers le haut), en sRGB.
+fn sky_color(d: Vec3) -> [f32; 3] {
+    let horizon = [0.70, 0.80, 0.92]; // = brouillard de la scène
+    let mid = [0.38, 0.60, 0.90];
+    let zenith = [0.15, 0.34, 0.76];
+    let e = d.y.max(0.0);
+    let base = lerp3(
+        lerp3(horizon, mid, (e / 0.22).sqrt()),
+        zenith,
+        ((e - 0.2) / 0.8).max(0.0).sqrt(),
+    );
+    // Halo du soleil : blanc chaud, étroit près du disque, large autour.
+    let cos = d.dot(sun_direction()).clamp(-1.0, 1.0);
+    let glow = (-(1.0 - cos) * 60.0).exp() * 0.55 + (-(1.0 - cos) * 6.0).exp() * 0.12;
+    let sun = [1.0, 0.96, 0.85];
+    let c = lerp3(base, sun, glow.min(0.95));
+    // Sous l'horizon on garde la teinte de brume pour ne jamais voir de couture.
+    if d.y < 0.0 { horizon } else { c }
+}
+
+fn build_dome() -> Mesh {
+    let (rings, segs) = (40usize, 72usize);
+    let mut pos = Vec::new();
+    let mut nrm = Vec::new();
+    let mut col = Vec::new();
+    for i in 0..=rings {
+        // De −90° (nadir) à +90° (zénith), plus dense près de l'horizon où les couleurs changent vite.
+        let t = i as f32 / rings as f32;
+        let lat = (t * 2.0 - 1.0) * std::f32::consts::FRAC_PI_2;
+        let lat = lat.signum() * lat.abs().powf(1.35) * (std::f32::consts::FRAC_PI_2).powf(-0.35);
+        for j in 0..=segs {
+            let lon = j as f32 / segs as f32 * std::f32::consts::TAU;
+            let d = Vec3::new(lat.cos() * lon.cos(), lat.sin(), lat.cos() * lon.sin());
+            pos.push((d * DOME_RADIUS).to_array());
+            nrm.push((-d).to_array());
+            col.push(srgb_to_linear(sky_color(d)));
+        }
+    }
+    let mut idx = Vec::new();
+    let w = (segs + 1) as u32;
+    for i in 0..rings as u32 {
+        for j in 0..segs as u32 {
+            let a = i * w + j;
+            idx.extend_from_slice(&[a, a + 1, a + w, a + 1, a + w + 1, a + w]);
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, nrm)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+    .with_inserted_indices(Indices::U32(idx))
+}
+
+pub fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    // Dôme : sans éclairage, sans brouillard, visible des deux côtés.
+    let dome_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        unlit: true,
+        fog_enabled: false,
+        cull_mode: None,
+        double_sided: true,
+        ..default()
+    });
+    commands.spawn((
+        Mesh3d(meshes.add(build_dome())),
+        MeshMaterial3d(dome_mat),
+        Transform::default(),
+        SkyDome,
+    ));
+
+    // Parc de nuages : chaque emplacement est un parent invisible portant quelques boules aplaties.
+    let puff = meshes.add(Sphere::new(1.0).mesh().ico(2).expect("sphère de détail 2"));
+    let cloud_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 1.0,
+        reflectance: 0.0,
+        // Un peu d'émission pour que le dessous ne soit jamais noir (diffusion du ciel).
+        emissive: LinearRgba::rgb(0.42, 0.44, 0.48),
+        ..default()
+    });
+    let mut slots = Vec::with_capacity(POOL);
+    for i in 0..POOL {
+        let parent = commands
+            .spawn((Transform::default(), Visibility::Hidden, CloudSlot))
+            .with_children(|p| {
+                for k in 0..PUFFS {
+                    let h = |n: i64| unit(hash_cell(77, i as i64, k as i64, n)) as f32;
+                    // Boules réparties dans un disque, plus grosses et plus basses au centre : un chou-fleur aplati.
+                    let a = h(0) * std::f32::consts::TAU;
+                    let r = h(1).sqrt() * 0.72;
+                    let height = h(2) * 0.55 * (1.0 - 0.6 * r);
+                    let size = 0.50 - 0.22 * height - 0.10 * r;
+                    p.spawn((
+                        Mesh3d(puff.clone()),
+                        MeshMaterial3d(cloud_mat.clone()),
+                        Transform::from_xyz(a.cos() * r, height + size * 0.55, a.sin() * r)
+                            .with_scale(Vec3::new(size, size * 0.72, size)),
+                    ));
+                }
+            })
+            .id();
+        slots.push(parent);
+    }
+    commands.insert_resource(CloudPool {
+        map: HashMap::new(),
+        free: (0..POOL).rev().collect(),
+        slots,
+    });
+}
+
+pub fn update(
+    clock: Res<Clock>,
+    origin: Res<RenderOrigin>,
+    mut pool: ResMut<CloudPool>,
+    cam: Query<&Transform, (With<MainCamera>, Without<SkyDome>, Without<CloudSlot>)>,
+    mut dome: Query<&mut Transform, (With<SkyDome>, Without<MainCamera>, Without<CloudSlot>)>,
+    mut slots: Query<
+        (&mut Transform, &mut Visibility),
+        (With<CloudSlot>, Without<SkyDome>, Without<MainCamera>),
+    >,
+) {
+    // Le dôme suit la caméra : on ne s'en approche jamais.
+    if let (Ok(c), Ok(mut d)) = (cam.single(), dome.single_mut()) {
+        d.translation = c.translation;
+    }
+
+    // Nuages autour du planeur, d'après l'état réel de l'air.
+    let g = clock.cur.pos;
+    let rect = (
+        g.x - CLOUD_RANGE,
+        g.y - CLOUD_RANGE,
+        g.x + CLOUD_RANGE,
+        g.y + CLOUD_RANGE,
+    );
+    let mut clouds = clock.sim.atmo.cumulus_in(rect, clock.sim.time());
+    clouds.retain(|c| ((c.x - g.x).powi(2) + (c.y - g.y).powi(2)).sqrt() < CLOUD_RANGE);
+    // S'il y en a plus que d'emplacements, on garde les plus proches.
+    if clouds.len() > POOL {
+        clouds.sort_by(|a, b| {
+            let da = (a.x - g.x).powi(2) + (a.y - g.y).powi(2);
+            let db = (b.x - g.x).powi(2) + (b.y - g.y).powi(2);
+            da.total_cmp(&db)
+        });
+        clouds.truncate(POOL);
+    }
+
+    // Libère les emplacements dont le nuage a disparu.
+    let present: std::collections::HashSet<u64> = clouds.iter().map(|c| c.id).collect();
+    let gone: Vec<u64> = pool
+        .map
+        .keys()
+        .copied()
+        .filter(|id| !present.contains(id))
+        .collect();
+    for id in gone {
+        if let Some(slot) = pool.map.remove(&id) {
+            pool.free.push(slot);
+            if let Ok((_, mut v)) = slots.get_mut(pool.slots[slot]) {
+                *v = Visibility::Hidden;
+            }
+        }
+    }
+
+    for c in &clouds {
+        let slot = match pool.map.get(&c.id) {
+            Some(&s) => s,
+            None => {
+                let Some(s) = pool.free.pop() else { continue };
+                pool.map.insert(c.id, s);
+                s
+            }
+        };
+        let Ok((mut t, mut v)) = slots.get_mut(pool.slots[slot]) else {
+            continue;
+        };
+        let base = clock.sim.ground.height(c.x, c.y) + c.base_agl;
+        t.translation = to_render(DVec3::new(c.x, c.y, base), origin.0);
+        // Nuage plus large que le thermique : le chou-fleur déborde de la colonne d'air qui le nourrit.
+        let radius = (c.radius * 1.6).max(60.0) as f32;
+        t.scale = Vec3::new(radius, (c.thickness.max(60.0)) as f32, radius);
+        *v = Visibility::Visible;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn l_horizon_a_la_couleur_de_la_brume() {
+        let h = sky_color(Vec3::new(1.0, 0.0, 0.0));
+        // Brouillard de la scène : (0.66, 0.78, 0.92) ; l'horizon est un peu plus clair mais de même teinte.
+        assert!(
+            (h[2] - 0.92).abs() < 0.05 && (h[1] - 0.80).abs() < 0.05,
+            "{h:?}"
+        );
+        // Le zénith est plus sombre et plus bleu que l'horizon.
+        let z = sky_color(Vec3::Y);
+        assert!(z[0] < h[0] - 0.4 && z[2] < h[2], "{z:?}");
+        // Sous l'horizon : même teinte que l'horizon.
+        assert_eq!(sky_color(Vec3::new(0.0, -1.0, 0.0)), h);
+    }
+
+    #[test]
+    fn le_soleil_eclaircit_le_ciel_autour_de_lui() {
+        let s = sun_direction();
+        let loin = sky_color(Vec3::new(-s.x, s.y, -s.z).normalize());
+        assert!(sky_color(s)[0] > loin[0] + 0.2);
+    }
+
+    #[test]
+    fn le_dome_est_un_maillage_valide() {
+        let m = build_dome();
+        let n = m.count_vertices();
+        let Some(Indices::U32(idx)) = m.indices() else {
+            panic!("indices u32 attendus")
+        };
+        assert!(idx.iter().all(|&i| (i as usize) < n) && idx.len() % 3 == 0);
+    }
+}

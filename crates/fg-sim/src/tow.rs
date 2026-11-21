@@ -29,6 +29,8 @@ pub struct TowSetup {
     pub release_agl: f64,
     /// Tension de rupture du faible maillon (N). Hypothèse : 6 kN ≈ 1,1 fois le poids du planeur.
     pub weak_link_n: f64,
+    /// Panne moteur du remorqueur à cet instant (s depuis le début du remorquage) ; `None` = pas de panne.
+    pub tug_failure_at_s: Option<f64>,
 }
 
 impl TowSetup {
@@ -39,6 +41,7 @@ impl TowSetup {
             rope_m: 60.0,
             release_agl: 600.0,
             weak_link_n: 6_000.0,
+            tug_failure_at_s: None,
         }
     }
 }
@@ -59,6 +62,8 @@ pub struct TowSnapshot {
     pub tug_pos: DVec3,
     pub tug_vel: DVec3,
     pub tug_quat: DQuat,
+    /// Le remorqueur a perdu son moteur.
+    pub tug_failed: bool,
     pub tug_kind: TugKind,
     /// Tension au crochet du planeur (N), 0 si largué, rompu ou mou.
     pub tension: f64,
@@ -72,9 +77,16 @@ pub struct TowSnapshot {
 /// Dès que le câble est largué ou rompu, il lâche les commandes : le planeur vole libre, il ne suit pas le
 /// remorqueur qui dégage.
 pub fn autopilot(s: &crate::Snapshot) -> fg_vol::Controls {
+    autopilot_with(s, true)
+}
+
+/// Comme [`autopilot`]. Si `reacts` est vrai, le pilote largue dès que le remorqueur ralentit ou descend anormalement
+/// (panne moteur) ; sinon il continue à le suivre : c'est ce qui mène au câble mou, puis à la collision.
+pub fn autopilot_with(s: &crate::Snapshot, reacts: bool) -> fg_vol::Controls {
     let Some(tow) = s.tow.filter(|t| t.status == TowStatus::Attached) else {
         return fg_vol::Controls::default();
     };
+    let anomaly = tow.tug_vel.truncate().length() < 25.0 || tow.tug_vel.z < -1.0;
     let rel = s.pos - tow.tug_pos;
     // Hauteur : 1,5 m au-dessus du centre du remorqueur, et on amortit la vitesse verticale relative.
     let pitch = -(0.02 * (rel.z - 1.5) + 0.2 * (s.vel.z - tow.tug_vel.z));
@@ -85,6 +97,7 @@ pub fn autopilot(s: &crate::Snapshot) -> fg_vol::Controls {
     fg_vol::Controls {
         roll,
         pitch: pitch.clamp(-0.6, 0.6),
+        release: if reacts && anomaly { 1.0 } else { 0.0 },
         ..Default::default()
     }
 }
@@ -95,6 +108,8 @@ pub struct Tow {
     pub cable: Cable,
     pub status: TowStatus,
     load: CableLoad,
+    /// Instant du premier pas de remorquage (s), pour dater la panne.
+    first_t: Option<f64>,
 }
 
 impl Tow {
@@ -137,6 +152,7 @@ impl Tow {
             cable,
             status: TowStatus::Attached,
             load: CableLoad::default(),
+            first_t: None,
         };
         (tow, g, pull)
     }
@@ -165,6 +181,13 @@ impl Tow {
         wind: DVec3,
         t: f64,
     ) {
+        let t0 = *self.first_t.get_or_insert(t);
+        // Panne moteur du remorqueur programmée.
+        if let Some(at) = self.setup.tug_failure_at_s
+            && t - t0 >= at
+        {
+            self.tug.fail_engine(t);
+        }
         if release && self.status == TowStatus::Attached {
             self.release(t);
         }
@@ -188,6 +211,12 @@ impl Tow {
         }
         let on_tug = if live { load.on_a } else { DVec3::ZERO };
         self.tug.step(DT, on_tug, tug_ground, t);
+
+        // Collision : le planeur qui rattrape un remorqueur ralenti le percute (câble mou, 7 m de l'un à l'autre).
+        if rg.status == fg_vol::Status::Flying && (rg.state.pos - self.tug.pos).length() < 7.0 {
+            rg.status = fg_vol::Status::Crashed;
+            rg.failure = Some(fg_vol::rigid::Failure::Collision);
+        }
     }
 
     pub fn snapshot(&self) -> TowSnapshot {
@@ -199,6 +228,7 @@ impl Tow {
             tug_pos: self.tug.pos,
             tug_vel: self.tug.velocity(),
             tug_quat: self.tug.attitude(),
+            tug_failed: self.tug.engine_failed(),
             tug_kind: self.setup.tug,
             tension: self.tension(),
             status: self.status,

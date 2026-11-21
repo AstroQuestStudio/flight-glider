@@ -52,9 +52,9 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 
 | Domaine | État | Vérifié par |
 |---|---|---|
-| **Modèle de vol 6 degrés de liberté** | ✅ stabilité, décrochage, autorotation, aérofreins, contacts avec le sol, rupture sur impact | finesse mesurée 56 ± 4, inversion de virage 45° → −45° en moins de 7 s, décrochage à ±15 % de la théorie |
+| **Modèle de vol 6 degrés de liberté** | ✅ stabilité, décrochage, autorotation (vrille approchée), aérofreins, contacts avec le sol, rupture sur impact, **rupture des ailes par surcharge, flottement au-delà de la vitesse limite** | finesse mesurée 56 ± 4, inversion de virage 45° → −45° en moins de 7 s, décrochage à ±15 % de la théorie |
 | **Atmosphère** | ✅ thermiques à cycle de vie sans état, portance de pente, **turbulence de von Kármán** (roulis sur chaque aile) | loi des deux tiers de Kolmogorov, divergence nulle, roulis efficace 0 °/s en air calme, 2,7 °/s en conditions convectives |
-| **Remorquage** | ✅ remorqueur, câble, rupture, largage, câble qui pend après largage | tension médiane 0,95 kN, maximum 2,1 kN pour un faible maillon à 6 kN ; Commodore 150 à 446 m contre 632 m pour le 180 après 80 s |
+| **Remorquage** | ✅ remorqueur, câble, rupture, largage, câble qui pend après largage, **panne moteur du remorqueur**, câble mou, collision | tension médiane 0,95 kN, maximum 2,1 kN pour un faible maillon à 6 kN ; Commodore 150 à 446 m contre 632 m pour le 180 après 80 s |
 | **Moto-planeur** | ✅ mât, démarrage, poussée, consommation, échauffement, pannes | montée publiée de 3,6 m/s retrouvée à ±15 %, chute de 1,0 m/s mât sorti retrouvée à 2 % |
 | **Niveaux de difficulté** | ✅ Découverte, Pilote, Compétition, Instructeur (la physique ne ment jamais : seules les aides changent) | tests des aides |
 | **Instruments et échanges** | ✅ MacCready, plané final, export **IGC**, sorties **NMEA** vers XCSoar, **rejeu exact** d'un vol | rejeu identique bit à bit |
@@ -64,6 +64,7 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Terrain réel Lyon–Pilat, climat sur 30 ans** | ⏳ à faire | — |
 
 ## Ce que le simulateur ne sait pas encore faire (à lire)
+- La **vrille** est **approchée** : le modèle entre en autorotation après un décrochage (lacet 0,7 rad/s, chute de 16 m/s mesurés), mais moins vive qu'une vraie vrille ; le décrochage différentiel des deux ailes est prévu (marche M1).
 - Les **valeurs du modèle de vol** (inerties, dérivées de stabilité…) sont des **estimations d'avant-projet**, marquées *NON VÉRIFIÉ*. Seules deux sont calées sur des chiffres publiés : la **finesse 56** et la **chute minimale 0,47 m/s** de l'ASH 31 Mi 21 m. Aucun pilote d'ASH 31 n'a encore jugé le comportement : le planeur est dit **« approché »**.
 - La **montée en remorquage** (4 à 5 m/s) est **probablement surestimée**, voir [`docs/recherche/11`](docs/recherche/11-remorqueurs-et-cable.md) §5. Ne pas la présenter comme une performance du Commodore.
 - Les **paramètres du câble** sont des hypothèses : il n'existe encore aucun relevé d'un vrai remorquage (questions Q4 et Q5 de la [BIBLE](BIBLE.md)).
@@ -91,7 +92,7 @@ cargo build -j 1 -p fg-rendu
 target\debug\fg-rendu.exe                       # vol libre, corps rigide
 target\debug\fg-rendu.exe --aide                # niveau Découverte (aides actives)
 target\debug\fg-rendu.exe --remorque            # départ en remorquage (Commodore 180)
-target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee
+target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee, supercub, wilga, husky, do27
 target\debug\fg-rendu.exe --moto                # moto-planeur : mât, moteur
 target\debug\fg-rendu.exe --capture image.png --warp 25 --bank 0.5 --view chase   # prend une photo
 target\debug\fg-rendu.exe --bench 30 --res 1920x1080                              # mesure les performances
@@ -123,6 +124,11 @@ Le catalogue (`crates/fg-vol/src/tug.rs`) ne contient que des valeurs **lues sur
 | Rallye **Commodore 180** (MS.893) | Lycoming O-360 | 180 ch | référence (recalée sur la montée publiée) |
 | Robin DR400/180R | Lycoming O-360 | 180 ch | — |
 | Piper Pawnee 235 | Lycoming O-540 | 235 ch | — |
+
+| Piper **Super Cub** 150 | Lycoming O-320 | 150 ch | recalée sur la montée publiée (4,9 m/s) |
+| PZL **Wilga** 35A | Ivchenko AI-14RA (étoile) | 260 ch | recalée sur la montée publiée (5,5 m/s) |
+| Aviat **Husky** A-1C-180 | Lycoming O-360 | 180 ch | recalée sur la montée publiée (7,6 m/s) |
+| **Dornier Do 27**A | Lycoming GO-480 | 275 ch | montée déduite du temps pour atteindre 1 000 m (estimation) |
 
 D'autres existent au catalogue sans modèle (Rallye 235, Waco Minerva 220 ch, Remo 212, Pawnee 150 et 260) : leurs masses ne sont pas encore trouvées.
 

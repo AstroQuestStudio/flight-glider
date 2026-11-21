@@ -92,7 +92,15 @@ pub fn update(
         let ias = s.airspeed * sigma.sqrt();
         let etat = match s.status {
             fg_sim::fg_vol::Status::Landed => "   POSE",
-            fg_sim::fg_vol::Status::Crashed => "   ACCIDENT - R pour recommencer",
+            fg_sim::fg_vol::Status::Crashed => match s.failure {
+                Some(fg_sim::fg_vol::rigid::Failure::Overload) => {
+                    "   RUPTURE DES AILES (surcharge) - R pour recommencer"
+                }
+                Some(fg_sim::fg_vol::rigid::Failure::Flutter) => {
+                    "   FLOTTEMENT (survitesse) - R pour recommencer"
+                }
+                _ => "   ACCIDENT - R pour recommencer",
+            },
             fg_sim::fg_vol::Status::Flying if s.attached < 0.5 => "   DECROCHAGE !",
             fg_sim::fg_vol::Status::Flying if s.attached < 0.9 => "   ALERTE DECROCHAGE",
             fg_sim::fg_vol::Status::Flying => "",

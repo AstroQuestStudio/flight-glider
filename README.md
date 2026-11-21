@@ -1,33 +1,186 @@
 # flight-glider (nom provisoire : Gliderium)
 
-Simulateur de vol à voile **nouvelle génération** d'**IPSA Flight** (Lyon). Dépôt **privé**, réservé aux membres actifs de l'association.
-Ambition : dépasser Condor 3 sur le terrain réel, l'atmosphère locale (climat sur 30 ans), la fidélité des planeurs, le remorquage et le ressenti de vol. Cible : Windows.
+Simulateur de vol à voile **nouvelle génération** d'**IPSA Flight** (Lyon), en **Rust** et **Bevy**. Dépôt **privé**, réservé aux membres actifs de l'association.
+Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en tournant sur un PC modeste. Cible : Windows.
 
-**Statut : phase 0, cadrage et décisions d'architecture. Aucun code avant les décisions écrites et validées.**
+> **Honnêteté d'abord.** Tout ce qui est chiffré ici est **mesuré ou sourcé**. Ce qui est provisoire est dit « provisoire », ce qui n'est pas vérifié est dit « NON VÉRIFIÉ ». Aucune comparaison avec Condor n'a encore été mesurée : on ne prétend donc pas faire mieux, on le **démontrera**.
+
+## En un coup d'œil
+
+| | |
+|---|---|
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 139 tests automatiques verts. |
+| **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
+| **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
+| **Provisoire** | Les planeurs et le remorqueur affichés sont des **formes simples** (Mathis les remplacera), le terrain est un **terrain d'essai** (pas encore Lyon). |
+| **Suivre à distance** | Ce README, [`docs/ROADMAP.md`](docs/ROADMAP.md), [`TODO.md`](TODO.md) et les [pull requests](../../pulls?q=is%3Apr). |
+
+## Galerie
+
+*Captures prises par le simulateur lui-même (`fg-rendu --capture`), sur l'ordinateur portable ci-dessus.*
+
+### Vol, ciel et nuages
+Le ciel est un dégradé qui se fond dans la brume à l'horizon. Les **cumulus sont issus des vrais thermiques** de l'atmosphère : un nuage apparaît au-dessus d'une ascendance, dérive avec le vent et disparaît quand elle meurt.
+
+![Vol en poursuite avec des cumulus](docs/images/01-vol-et-nuages.jpg)
+
+### Cockpit et virage
+L'horizon penche avec l'avion (ici un virage à droite). L'affichage donne la vitesse indiquée, le variomètre à énergie totale, l'incidence, le facteur de charge et les alertes de décrochage.
+
+![Cockpit en virage à droite](docs/images/02-cockpit-virage.jpg)
+
+![Virage vu de derrière](docs/images/03-virage-poursuite.jpg)
+
+### Remorquage
+Un **remorqueur à intelligence artificielle**, un **câble élastique** entre les deux crochets (couleur selon la tension : ici vert, 26 % du faible maillon), un faible maillon qui peut casser, une poignée de largage (touche `L`). Remorqueurs disponibles : Rallye **Commodore 150** et **180**, Robin DR400/180R, Piper Pawnee 235.
+
+![Remorquage en vue large](docs/images/04-remorquage-vue-large.jpg)
+
+![Remorquage vu de derrière le planeur](docs/images/05-remorquage-poursuite.jpg)
+
+### Moto-planeur (ASH 31 Mi)
+Le moteur reste dans le fuselage ; seul le **mât avec l'hélice sort par un vérin électrique** (touche `M`). On voit le mât et le disque de l'hélice à 7 750 tr/min. Le cycle complet est simulé, **pannes comprises** : vérin coincé si on sort le mât au-dessus de 120 km/h, surchauffe, grippage, panne sèche.
+
+![Moto-planeur, mât sorti, moteur en marche](docs/images/06-moto-planeur-mat-sorti.jpg)
+
+### Accidents
+La physique ne triche pas : un planeur lâché sans pilote finit par entrer en spirale et s'écraser. L'affichage signale l'**accident** et propose de recommencer (`R`). Au niveau *Découverte*, des aides empêchent le décrochage et l'impact n'est pas fatal.
+
+![Accident après une spirale](docs/images/07-accident-spirale.jpg)
+
+## Ce qui marche aujourd'hui
+
+| Domaine | État | Vérifié par |
+|---|---|---|
+| **Modèle de vol 6 degrés de liberté** | ✅ stabilité, décrochage, autorotation, aérofreins, contacts avec le sol, rupture sur impact | finesse mesurée 56 ± 4, inversion de virage 45° → −45° en moins de 7 s, décrochage à ±15 % de la théorie |
+| **Atmosphère** | ✅ thermiques à cycle de vie sans état, portance de pente, **turbulence de von Kármán** (roulis sur chaque aile) | loi des deux tiers de Kolmogorov, divergence nulle, roulis efficace 0 °/s en air calme, 2,7 °/s en conditions convectives |
+| **Remorquage** | ✅ remorqueur, câble, rupture, largage, câble qui pend après largage | tension médiane 0,95 kN, maximum 2,1 kN pour un faible maillon à 6 kN ; Commodore 150 à 446 m contre 632 m pour le 180 après 80 s |
+| **Moto-planeur** | ✅ mât, démarrage, poussée, consommation, échauffement, pannes | montée publiée de 3,6 m/s retrouvée à ±15 %, chute de 1,0 m/s mât sorti retrouvée à 2 % |
+| **Niveaux de difficulté** | ✅ Découverte, Pilote, Compétition, Instructeur (la physique ne ment jamais : seules les aides changent) | tests des aides |
+| **Instruments et échanges** | ✅ MacCready, plané final, export **IGC**, sorties **NMEA** vers XCSoar, **rejeu exact** d'un vol | rejeu identique bit à bit |
+| **Terrain** | 🟡 terrain d'essai à niveaux de détail ; format de tuile versionné prêt pour l'IGN | pas encore le vrai relief de Lyon |
+| **Modèles 3D** | 🟡 formes simples, à remplacer d'après des plans et des photos réels | — |
+| **Remorquage au sol (décollage)** | ⏳ à faire | — |
+| **Terrain réel Lyon–Pilat, climat sur 30 ans** | ⏳ à faire | — |
+
+## Ce que le simulateur ne sait pas encore faire (à lire)
+- Les **valeurs du modèle de vol** (inerties, dérivées de stabilité…) sont des **estimations d'avant-projet**, marquées *NON VÉRIFIÉ*. Seules deux sont calées sur des chiffres publiés : la **finesse 56** et la **chute minimale 0,47 m/s** de l'ASH 31 Mi 21 m. Aucun pilote d'ASH 31 n'a encore jugé le comportement : le planeur est dit **« approché »**.
+- La **montée en remorquage** (4 à 5 m/s) est **probablement surestimée**, voir [`docs/recherche/11`](docs/recherche/11-remorqueurs-et-cable.md) §5. Ne pas la présenter comme une performance du Commodore.
+- Les **paramètres du câble** sont des hypothèses : il n'existe encore aucun relevé d'un vrai remorquage (questions Q4 et Q5 de la [BIBLE](BIBLE.md)).
+
+## Performances mesurées
+
+Ordinateur portable, carte graphique intégrée, **sans** synchronisation verticale, profil de compilation `dev`. Méthode complète et limites : [`docs/mesures/banc-0-portable.md`](docs/mesures/banc-0-portable.md).
+
+| Scène | 1280 × 720 | 1920 × 1080 | Mémoire |
+|---|---|---|---|
+| Terrain d'essai, planeur seul | **184 i/s** (p99 6,9 ms) | **124 i/s** (p99 10,0 ms) | ~0,9 Go |
+| + ciel et 256 cumulus | **156 i/s** (p99 8,0 ms) | **104 i/s** (p99 11,7 ms) | ~0,9 Go |
+| + remorquage (remorqueur et câble) | **167 i/s** (p99 7,5 ms) | **109 i/s** (p99 11,5 ms) | ~0,9 Go |
+| + moto-planeur (mât, hélice) | **152 i/s** (p99 10,3 ms) | — | ~0,9 Go |
+
+Un pas de simulation (1/240 s) coûte **de 2,8 à 21 µs** selon le modèle, pour une cible de moins de 200 µs : la physique ne pèse pas sur la fluidité.
+**À retenir** : la scène est encore *simple* (pas d'ombres, pas de textures, pas de végétation). Ces chiffres seront refaits à chaque ajout visuel.
+
+## Essayer le simulateur
+
+Prérequis : Windows, [Rust](https://rustup.rs/) stable. Compiler Bevy demande **beaucoup de mémoire** : fermer les autres programmes et limiter à une tâche à la fois.
+
+```powershell
+cargo build -j 1 -p fg-rendu
+target\debug\fg-rendu.exe                       # vol libre, corps rigide
+target\debug\fg-rendu.exe --aide                # niveau Découverte (aides actives)
+target\debug\fg-rendu.exe --remorque            # départ en remorquage (Commodore 180)
+target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee
+target\debug\fg-rendu.exe --moto                # moto-planeur : mât, moteur
+target\debug\fg-rendu.exe --capture image.png --warp 25 --bank 0.5 --view chase   # prend une photo
+target\debug\fg-rendu.exe --bench 30 --res 1920x1080                              # mesure les performances
+```
+
+| Touche | Action |
+|---|---|
+| `A` / `D` | inclinaison (ailerons) |
+| `W` / `S` | piquer / cabrer |
+| `Q` / `E` | palonnier |
+| `Espace` | aérofreins |
+| `L` | larguer le câble |
+| `M` | sortir ou rentrer le mât (moto-planeur) |
+| `I` | contact moteur |
+| `U` / `J` | gaz plus / moins |
+| `C` | changer de caméra (poursuite, cockpit, bout d'aile, lointaine) |
+| `P` | pause |
+| `+` / `-` | vitesse du temps |
+| `R` | recommencer |
+| `H` | masquer l'affichage |
+
+## Remorqueurs et leurs chiffres
+
+Le catalogue (`crates/fg-vol/src/tug.rs`) ne contient que des valeurs **lues sur une page identifiée** (sources et trous dans [`docs/recherche/11`](docs/recherche/11-remorqueurs-et-cable.md)). Une valeur introuvable reste **absente**, jamais inventée.
+
+| Remorqueur | Moteur | Puissance | Montée en remorquage (simulation) |
+|---|---|---|---|
+| Rallye **Commodore 150** (MS.892) | Lycoming O-320 | 150 ch | la plus faible des quatre |
+| Rallye **Commodore 180** (MS.893) | Lycoming O-360 | 180 ch | référence (recalée sur la montée publiée) |
+| Robin DR400/180R | Lycoming O-360 | 180 ch | — |
+| Piper Pawnee 235 | Lycoming O-540 | 235 ch | — |
+
+D'autres existent au catalogue sans modèle (Rallye 235, Waco Minerva 220 ch, Remo 212, Pawnee 150 et 260) : leurs masses ne sont pas encore trouvées.
+
+## Comment c'est construit
+
+Un **cœur de simulation sans fenêtre** (testable sans carte graphique, déterministe) et **un seul programme qui dépend de Bevy**, le client d'affichage.
+
+```mermaid
+flowchart LR
+  subgraph cœur["Cœur (Rust, f64, sans Bevy, déterministe)"]
+    base["fg-base<br/>repère Lambert-93, atmosphère OACI"] --> zone["fg-zone<br/>terrain, tuiles"]
+    base --> atmo["fg-atmo<br/>thermiques, turbulence, nuages"]
+    base --> vol["fg-vol<br/>6 ddl, câble, remorqueurs, moteur"]
+    zone --> sim["fg-sim<br/>pas fixe 240 Hz, aides, rejeu"]
+    atmo --> sim
+    vol --> sim
+    avio["fg-avionique<br/>MacCready, plané final"]
+    es["fg-es<br/>IGC, NMEA"]
+  end
+  sim -- "instantanés versionnés" --> rendu["fg-rendu (Bevy 0.20.1)<br/>terrain, ciel, nuages, planeur, affichage"]
+```
+
+Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 0005). Le moteur graphique ne modifie jamais la physique ; le cœur avance à pas fixe, quel que soit le nombre d'images par seconde.
+
+## Journal d'avancement (pull requests)
+
+| PR | Sujet |
+|---|---|
+| #1 | Décisions d'architecture (moteur, zone et altitudes, cœur et pas de temps) |
+| #2 | Socle du simulateur : cœur testé, 6 ddl, remorqueurs, client Bevy, premier banc |
+| #3 | Corps rigide branché dans le jeu : palonnier, aides, orientation exacte |
+| #4 | Ciel dégradé et cumulus issus des thermiques |
+| #5 | Turbulence de von Kármán avec gradients sur les ailes et la queue |
+| #6 | Remorquage complet : remorqueur, câble, rupture, largage |
+| #7 | Moto-planeur : mât à vérin, moteur, pannes |
 
 ## Par où commencer
+
 | Tu es… | Lis |
 |---|---|
 | Nouveau dans le projet | `BIBLE.md` (ce qui est décidé), puis `TODO.md` (ce qu'il y a à faire) |
 | Développeur ou agent IA | `CONTRIBUTING.md`, puis `CLAUDE.md` |
-| Physicien | `docs/recherche/` (surtout 02, 04, 06), `CONTRIBUTING.md` §Physique |
-| Pressé | `docs/PLAN-ULTIME.md` (une page de verdict et d'arbitrages) |
+| Physicien | `docs/recherche/` (surtout 02, 04, 06, 11), `CONTRIBUTING.md` §Physique |
+| Pressé | `docs/ROADMAP.md` (feuille de route et blocages) |
 
 ## Dossiers
-- `BIBLE.md` — référence unique des décisions, statuts et questions ouvertes
-- `TODO.md` — tâches, une ligne = une branche
-- `docs/00-BRIEF-PROJET.md` — vision et contraintes
-- `docs/PLAN-ULTIME.md` — plan fusionné issu des analyses
-- `docs/decisions/` — décisions d'architecture (ADR), une par fichier, datées ; **le code suit ces décisions**
-- `docs/recherche/` — recherches sourcées (01 marché … 10 confrontation)
-- `docs/sources/` — sources documentaires (Fauconnet A60, etc.)
-- `docs/prompts/` — demandes d'analyse envoyées aux IA
-- `assets/` — modèles, textures, données **optimisés** et leur `REGISTRE.md` (source, licence)
-- `tools/` — scripts de conversion, d'import de données, de mesure
-- `_agents/` — travail jetable des agents (jamais commité)
+- `crates/` : le code Rust (`fg-base`, `fg-zone`, `fg-atmo`, `fg-vol`, `fg-sim`, `fg-avionique`, `fg-es`, `fg-rendu`)
+- `BIBLE.md` : référence unique des décisions, statuts et questions ouvertes
+- `TODO.md` : tâches, une ligne = une branche
+- `docs/ROADMAP.md` : état, axes de différenciation mesurables, paquets de travail
+- `docs/decisions/` : décisions d'architecture (ADR), le code les suit
+- `docs/recherche/` : recherches sourcées (marché, physique, données, remorqueurs et câble)
+- `docs/mesures/` : mesures de performance, avec leur méthode
+- `docs/images/` : captures de ce README
+- `assets/` : modèles, textures, données **optimisés** et leur `REGISTRE.md` (source, licence)
 
 ## Règles essentielles
-1. Branche + demande de fusion ; **Mathis fusionne**. Rien sur `main` directement.
+1. Branche + demande de fusion ; **Mathis fusionne** (il a délégué la gestion du dépôt à l'agent le 21/11/2026). Rien sur `main` directement.
 2. Toute valeur physique chiffrée cite sa **source** ou sa **mesure**.
 3. Aucun asset sans ligne dans `assets/REGISTRE.md` ; aucun fichier brut de Fab dans le dépôt.
 4. Aucun identifiant, jeton ou donnée personnelle (traces de vol de tiers sans consentement).

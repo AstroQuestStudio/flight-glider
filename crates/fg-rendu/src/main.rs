@@ -9,6 +9,7 @@ mod scene;
 mod sky;
 mod terrain;
 mod tow_view;
+mod vario_audio;
 
 use std::sync::Arc;
 
@@ -370,13 +371,20 @@ fn main() {
         .insert_resource(args)
         .init_resource::<RenderOrigin>()
         .init_resource::<CameraSim>()
+        .add_plugins(vario_audio::plugin)
         .init_resource::<Stick>()
         .init_resource::<hud::HudState>()
         .init_resource::<scene::CamMode>()
         .insert_resource(TerrainSeed { ground, seed })
         .add_systems(
             Startup,
-            (scene::setup, hud::setup, sky::setup, tow_view::setup),
+            (
+                scene::setup,
+                hud::setup,
+                sky::setup,
+                tow_view::setup,
+                vario_audio::setup,
+            ),
         )
         // Le mât et l'hélice s'accrochent au planeur : il doit déjà exister.
         .add_systems(PostStartup, power_view::setup)
@@ -391,6 +399,7 @@ fn main() {
                 sky::update,
                 tow_view::update,
                 power_view::update,
+                vario_audio::update,
                 terrain::stream_terrain,
                 terrain::place_chunks,
                 hud::update,

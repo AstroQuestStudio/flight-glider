@@ -1,0 +1,103 @@
+//! Variomètre sonore : le générateur (`fg_avionique::audio`) branché sur la sortie audio de Bevy.
+//!
+//! Le son est calculé échantillon par échantillon dans le fil audio (source `Decodable` infinie) à partir de la vitesse
+//! verticale d'énergie totale, partagée par un entier atomique. `V` coupe ou rétablit le son. Désactivé en capture et en
+//! banc (pas de périphérique audio nécessaire).
+
+use std::num::NonZero;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use bevy::audio::{AddAudioSource, AudioPlayer, Decodable};
+use bevy::prelude::*;
+use fg_avionique::audio::VarioVoice;
+use fg_sim::Status;
+
+use crate::{Args, Clock};
+
+const SAMPLE_RATE: u32 = 44_100;
+
+/// Source audio infinie : le variomètre.
+#[derive(Asset, TypePath, Clone)]
+pub struct VarioTone {
+    vz: Arc<AtomicU64>,
+}
+
+pub struct VarioDecoder {
+    vz: Arc<AtomicU64>,
+    voice: VarioVoice,
+}
+
+impl Iterator for VarioDecoder {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        let vz = f64::from_bits(self.vz.load(Ordering::Relaxed));
+        Some(self.voice.sample(vz, SAMPLE_RATE as f64))
+    }
+}
+
+impl rodio::Source for VarioDecoder {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> rodio::ChannelCount {
+        NonZero::new(1).expect("un canal")
+    }
+    fn sample_rate(&self) -> rodio::SampleRate {
+        NonZero::new(SAMPLE_RATE).expect("fréquence non nulle")
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+impl Decodable for VarioTone {
+    type Decoder = VarioDecoder;
+
+    fn decoder(&self) -> VarioDecoder {
+        VarioDecoder {
+            vz: self.vz.clone(),
+            voice: VarioVoice::new(),
+        }
+    }
+}
+
+/// Vitesse verticale envoyée au fil audio, et interrupteur du son.
+#[derive(Resource)]
+pub struct VarioAudio {
+    vz: Arc<AtomicU64>,
+    pub on: bool,
+}
+
+pub fn plugin(app: &mut App) {
+    app.add_audio_source::<VarioTone>();
+}
+
+pub fn setup(mut commands: Commands, mut tones: ResMut<Assets<VarioTone>>, args: Res<Args>) {
+    let vz = Arc::new(AtomicU64::new(0f64.to_bits()));
+    // Pas de son pendant les captures et le banc.
+    if args.capture.is_none() && args.bench.is_none() {
+        let handle = tones.add(VarioTone { vz: vz.clone() });
+        commands.spawn(AudioPlayer::<VarioTone>(handle));
+    }
+    commands.insert_resource(VarioAudio { vz, on: true });
+}
+
+pub fn update(
+    mut audio: ResMut<VarioAudio>,
+    clock: Res<Clock>,
+    keys: Res<ButtonInput<KeyCode>>,
+) {
+    if keys.just_pressed(KeyCode::KeyV) {
+        audio.on = !audio.on;
+    }
+    let s = &clock.cur;
+    let vz = if audio.on && !clock.paused && s.status == Status::Flying {
+        s.te_vario
+    } else {
+        0.0
+    };
+    audio.vz.store(vz.to_bits(), Ordering::Relaxed);
+}

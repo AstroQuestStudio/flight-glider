@@ -78,7 +78,7 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Remorquage** | ✅ remorqueur, câble, rupture, largage, câble qui pend après largage, **panne moteur du remorqueur**, câble mou, collision | tension médiane 0,95 kN, maximum 2,1 kN pour un faible maillon à 6 kN ; Commodore 150 à 446 m contre 632 m pour le 180 après 80 s |
 | **Moto-planeur** | ✅ mât, démarrage, poussée, consommation, échauffement, pannes | montée publiée de 3,6 m/s retrouvée à ±15 %, chute de 1,0 m/s mât sorti retrouvée à 2 % |
 | **Niveaux de difficulté** | ✅ Découverte, Pilote, Compétition, Instructeur (la physique ne ment jamais : seules les aides changent) | tests des aides |
-| **Instruments et échanges** | ✅ MacCready, plané final, export **IGC**, sorties **NMEA** vers XCSoar, **rejeu exact** d'un vol | rejeu identique bit à bit |
+| **Instruments et échanges** | ✅ MacCready, plané final, export **IGC**, sorties **NMEA** vers XCSoar, **rejeu exact** d'un vol, **variomètre sonore** (bips en montée, son grave en descente forte ; touche `V`) | rejeu identique bit à bit ; tests du générateur (cadence, hauteur, continuité) ; lois de réglage **à ajuster avec des pilotes** |
 | **Terrain** | 🟡 **relief réel** Lyon–Pilat (IGN, 132 tuiles de 25 m, 65 × 70 km) ; terrain d'essai si les données ne sont pas téléchargées | altitudes 125 à 1 428 m (Crêt de la Perdrix : 1 432 m) ; **pas d'imagerie** : couleurs procédurales |
 | **Modèles 3D** | 🟡 formes simples, à remplacer d'après des plans et des photos réels | — |
 | **Remorquage au sol (décollage)** | ✅ roulage des deux appareils, décollage du remorqueur puis du planeur, câble tendu dès l'arrêt | roulage ≈ 350 m, décollage du planeur à ≈ 95 km/h en 24 s (Commodore 180) ; poussée statique et géométrie du train **estimées** |
@@ -86,7 +86,7 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Imagerie et bâti (BD ORTHO, BD TOPO)** | ⏳ à faire | — |
 
 ## Ce que le simulateur ne sait pas encore faire (à lire)
-- La **vrille** est **approchée** : le modèle entre en autorotation après un décrochage (lacet 0,7 rad/s, chute de 16 m/s mesurés), mais moins vive qu'une vraie vrille ; le décrochage différentiel des deux ailes est prévu (marche M1).
+- La **vrille** est **approchée** : le modèle entre en autorotation après un décrochage (lacet 0,7 rad/s, chute de 16 m/s mesurés), mais moins vive qu'une vraie vrille. Un essai de **décrochage différentiel par demi-ailes** (21/11/2026) n'a **pas été conservé** : stable après correction d'un signe, mais sans vrille entretenue avec des commandes modérées, et il a mis en évidence que le **moment de tangage après décrochage** est trop cabreur (le nez bascule au-delà de 90° avec le manche tiré à fond). À reprendre avec ce moment de tangage (marche M1).
 - Les **valeurs du modèle de vol** (inerties, dérivées de stabilité…) sont des **estimations d'avant-projet**, marquées *NON VÉRIFIÉ*. Seules deux sont calées sur des chiffres publiés : la **finesse 56** et la **chute minimale 0,47 m/s** de l'ASH 31 Mi 21 m. Aucun pilote d'ASH 31 n'a encore jugé le comportement : le planeur est dit **« approché »**.
 - La **montée en remorquage** (4 à 5 m/s) est **probablement surestimée**, voir [`docs/recherche/11`](docs/recherche/11-remorqueurs-et-cable.md) §5. Ne pas la présenter comme une performance du Commodore.
 - Les **paramètres du câble** sont des hypothèses : il n'existe encore aucun relevé d'un vrai remorquage (questions Q4 et Q5 de la [BIBLE](BIBLE.md)).

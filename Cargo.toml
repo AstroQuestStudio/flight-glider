@@ -28,7 +28,9 @@ fg-avionique = { path = "crates/fg-avionique" }
 fg-es = { path = "crates/fg-es" }
 
 # Bevy épinglé (ADR 0002). Seul fg-rendu en dépend.
-bevy = { version = "=0.20.1", default-features = false, features = ["3d", "ui"] }
+bevy = { version = "=0.20.1", default-features = false, features = ["3d", "ui", "bevy_audio"] }
+# Le trait `Source` de rodio (version de Bevy) pour le variomètre sonore ; aucune fonction de lecture ni de format.
+rodio = { version = "=0.22.2", default-features = false }
 
 [profile.dev]
 opt-level = 1

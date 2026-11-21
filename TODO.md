@@ -11,7 +11,8 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [ ] (M) Cloner le dépôt sur l'autre PC (`gh repo clone AstroQuestStudio/flight-glider`) et y travailler par branches
 - [ ] (M) Protéger `main` (réglage GitHub, peut exiger une offre payante pour un dépôt privé personnel), inviter les membres actifs un par un (accès « écriture », `main` protégée, fusion par M seul)
 - [ ] (M) Répondre aux questions Q1–Q14 de la BIBLE (§8)
-- [ ] (IA) Écrire les ADR 0002 (moteur et seuils de bascule), 0003 (zone, projection, altitudes, formats), 0004 (cœur, pas de temps, déterminisme) — M valide
+- [x] (IA) Écrire les ADR 0002 (moteur et seuils de bascule), 0003 (zone, projection, altitudes, formats), 0004 (cœur, pas de temps, déterminisme) — propositions rédigées le 21/11, voir `docs/decisions/`
+- [ ] (M) Valider ou corriger les ADR 0002, 0003, 0004 (chacun finit par une liste « À décider par Mathis ») ; sans validation, pas de code d'architecture
 
 ## 1. Décisions bloquantes
 - [ ] (M) Accès au dépôt Veystralis et liste des travaux moteur à reprendre (Q6)

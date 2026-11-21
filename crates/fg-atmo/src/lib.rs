@@ -9,6 +9,8 @@
 
 use fg_base::{DVec3, Ground, hash_cell, splitmix64, unit};
 
+pub mod turbulence;
+
 /// Durée d'un créneau de naissance (s) et durée de vie maximale d'un thermique (s).
 const SLOT: f64 = 600.0;
 const MAX_LIFE: f64 = 1_500.0;
@@ -28,6 +30,8 @@ pub struct Conditions {
     pub trigger: f64,
     /// Niveau de condensation (m au-dessus du sol) : des cumulus se forment quand `zi` le dépasse.
     pub lcl: f64,
+    /// Multiplicateur de l'intensité de la turbulence (0 = air lisse, 1 = convective normale, 2 = très agité).
+    pub turbulence: f64,
 }
 
 impl Conditions {
@@ -39,6 +43,7 @@ impl Conditions {
             wind: (3.0, 1.0),
             trigger: 0.75,
             lcl: 1_700.0,
+            turbulence: 1.0,
         }
     }
     /// Air calme, sans thermique ni vent : sert aux tests de polaire.
@@ -49,6 +54,7 @@ impl Conditions {
             wind: (0.0, 0.0),
             trigger: 0.0,
             lcl: 1.0e9,
+            turbulence: 0.0,
         }
     }
 }
@@ -62,6 +68,8 @@ pub struct Air {
     pub thermal_w: f64,
     /// Part de pente (m/s).
     pub slope_w: f64,
+    /// Rafale de turbulence (m/s), déjà incluse dans `wind`.
+    pub gust: DVec3,
 }
 
 /// Un thermique vivant à l'instant demandé.
@@ -94,10 +102,12 @@ pub struct Cloud {
     pub radius: f64,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Atmosphere {
     pub seed: u64,
     pub cond: Conditions,
+    /// Champ de turbulence, construit une fois depuis la graine.
+    turb: turbulence::Turbulence,
 }
 
 /// Profil vertical d'Allen (2006) normalisé à 1 au maximum : (s)^(1/3) · (1 − 1,1 s) / 0,4576, s = z/zi.
@@ -116,7 +126,18 @@ fn allen_radius(s: f64, zi: f64) -> f64 {
 
 impl Atmosphere {
     pub fn new(seed: u64, cond: Conditions) -> Self {
-        Self { seed, cond }
+        // Échelle d'intégrale de la turbulence convective ≈ un tiers de la hauteur de couche (estimation).
+        let turb = turbulence::Turbulence::new(seed ^ 0x5EED, (0.35 * cond.zi).max(150.0));
+        Self { seed, cond, turb }
+    }
+
+    /// Écart type (m/s) de la turbulence à `agl` mètres du sol : convective (Lenschow) et mécanique près du sol
+    /// (10 % du vent moyen, décroissant sur 300 m ; estimation).
+    fn gust_sigma(&self, agl: f64, wind_speed: f64) -> f64 {
+        let c = &self.cond;
+        let convective = turbulence::sigma_w(c.wstar, agl, c.zi);
+        let mechanical = 0.10 * wind_speed * libm::exp(-agl.max(0.0) / 300.0);
+        c.turbulence * (convective * convective + mechanical * mechanical).sqrt()
     }
 
     /// Vent horizontal moyen à la hauteur `agl` : cisaillement linéaire simple (+50 % à 3 000 m).
@@ -141,10 +162,19 @@ impl Atmosphere {
             0.0
         };
 
+        // Turbulence : champ figé advecté par le vent moyen ; au sol (agl ≤ 0) la rafale est nulle.
+        let gust = if agl > 0.0 {
+            let sigma = self.gust_sigma(agl, (wx * wx + wy * wy).sqrt());
+            self.turb.sample(pos, t, DVec3::new(wx, wy, 0.0), sigma)
+        } else {
+            DVec3::ZERO
+        };
+
         Air {
-            wind: DVec3::new(wx, wy, thermal_w + slope_w),
+            wind: DVec3::new(wx, wy, thermal_w + slope_w) + gust,
             thermal_w,
             slope_w,
+            gust,
         }
     }
 

@@ -48,6 +48,48 @@ impl Controls6 {
     }
 }
 
+/// Écoulement d'air autour du planeur pendant un pas : vent au centre de gravité, plus les rotations apparentes de
+/// l'air dues aux gradients de vent. Un thermique dont le bord traverse l'envergure soulève une aile plus que
+/// l'autre : l'aile entrante voit une incidence plus forte, ce qui fait rouler le planeur (`p_gust`) ; une rafale qui
+/// frappe l'aile avant la queue le fait tanguer (`q_gust`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Airflow {
+    /// Vent au centre de gravité (m/s, monde).
+    pub wind: DVec3,
+    /// Vitesse de roulis apparente de l'air (rad/s) : 2·(w_haut_droite − w_haut_gauche)/envergure.
+    pub p_gust: f64,
+    /// Vitesse de tangage apparente de l'air (rad/s) : (w_haut_queue − w_haut_cg)/bras de levier de l'empennage.
+    pub q_gust: f64,
+}
+
+impl Airflow {
+    /// Vent uniforme : pas de gradient.
+    pub fn uniform(wind: DVec3) -> Self {
+        Self {
+            wind,
+            p_gust: 0.0,
+            q_gust: 0.0,
+        }
+    }
+
+    /// Écoulement déduit du vent en quatre points : centre de gravité, bouts de demi-ailes (±b/4) et queue.
+    /// `wind_at` donne le vent (monde) en un point du monde. Les composantes « vers le haut du corps » servent
+    /// aux gradients.
+    pub fn sample(frame: &Airframe, s: &RigidState, wind_at: &dyn Fn(DVec3) -> DVec3) -> Self {
+        let up_body = |w: DVec3| -(s.q.inverse() * w).z;
+        let b4 = frame.span / 4.0;
+        let cg = wind_at(s.pos);
+        let right = wind_at(s.pos + s.q * DVec3::new(0.0, b4, 0.0));
+        let left = wind_at(s.pos + s.q * DVec3::new(0.0, -b4, 0.0));
+        let tail = wind_at(s.pos + s.q * DVec3::new(-frame.tail_arm, 0.0, 0.0));
+        Self {
+            wind: cg,
+            p_gust: 2.0 * (up_body(right) - up_body(left)) / frame.span,
+            q_gust: (up_body(tail) - up_body(cg)) / frame.tail_arm,
+        }
+    }
+}
+
 /// Type de point de contact avec le sol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContactKind {
@@ -72,6 +114,8 @@ pub struct Airframe {
     pub span: f64,
     /// Corde moyenne (m).
     pub chord: f64,
+    /// Bras de levier de l'empennage par rapport au centre de gravité (m). Estimation.
+    pub tail_arm: f64,
     /// Moments d'inertie Ixx, Iyy, Izz (kg·m²). Estimation.
     pub inertia: DVec3,
     pub cl_alpha: f64,
@@ -154,6 +198,7 @@ impl Airframe {
             wing_area: s,
             span: b,
             chord,
+            tail_arm: arm,
             // Rayons de giration estimés : kx = 0,145 b, ky = 1,4 m, kz = √(kx²+ky²).
             inertia: DVec3::new(
                 mass * (0.145 * b) * (0.145 * b),
@@ -364,11 +409,11 @@ impl RigidGlider {
         &self,
         s: &RigidState,
         c: &Controls6,
-        wind: DVec3,
+        flow: &Airflow,
         ground: &dyn Ground,
     ) -> (DVec3, DVec3, Aero, f64) {
         let f = &self.frame;
-        let vb = s.q.inverse() * (s.vel - wind);
+        let vb = s.q.inverse() * (s.vel - flow.wind);
         let v = vb.length().max(0.5);
         let alpha = vb.z.atan2(vb.x);
         let beta = (vb.y / v).clamp(-1.0, 1.0).asin();
@@ -392,9 +437,11 @@ impl RigidGlider {
             c.rudder.clamp(-1.0, 1.0),
         );
         let (p, q, r) = (s.omega.x, s.omega.y, s.omega.z);
+        // Les gradients de vent sur l'envergure et le long du fuselage agissent comme une rotation de l'air :
+        // vitesses de rotation RELATIVES à l'air, utilisées pour les termes d'amortissement aérodynamique.
         let (ph, qh, rh) = (
-            p * f.span / (2.0 * v),
-            q * f.chord / (2.0 * v),
+            (p + flow.p_gust) * f.span / (2.0 * v),
+            (q + flow.q_gust) * f.chord / (2.0 * v),
             r * f.span / (2.0 * v),
         );
 
@@ -478,10 +525,10 @@ impl RigidGlider {
         &self,
         s: &RigidState,
         c: &Controls6,
-        wind: DVec3,
+        flow: &Airflow,
         ground: &dyn Ground,
     ) -> (Deriv, Aero, f64) {
-        let (force_w, moment, aero, impact) = self.loads(s, c, wind, ground);
+        let (force_w, moment, aero, impact) = self.loads(s, c, flow, ground);
         let i = self.frame.inertia;
         let w = s.omega;
         // Équations d'Euler (inertie diagonale) : I ω̇ = M − ω × (I ω).
@@ -515,8 +562,14 @@ impl RigidGlider {
         }
     }
 
-    /// Avance d'un pas fixe `DT` (RK4). `wind` : vent local (monde), figé pendant le pas.
+    /// Avance d'un pas fixe `DT` (RK4) dans un vent uniforme `wind` (monde), figé pendant le pas.
     pub fn step(&mut self, c: &Controls6, wind: DVec3, ground: &dyn Ground) {
+        self.step_flow(c, &Airflow::uniform(wind), ground);
+    }
+
+    /// Avance d'un pas fixe dans un écoulement non uniforme : vent au centre de gravité et gradients sur l'envergure
+    /// et le long du fuselage (rafales, bords de thermique).
+    pub fn step_flow(&mut self, c: &Controls6, flow: &Airflow, ground: &dyn Ground) {
         if self.status != Status::Flying {
             // Une machine posée ou détruite ne bouge plus : l'arrêt et le roulage fin viendront avec M1.
             self.state.vel = DVec3::ZERO;
@@ -524,10 +577,10 @@ impl RigidGlider {
             return;
         }
         let s0 = self.state;
-        let (k1, aero, impact) = self.deriv(&s0, c, wind, ground);
-        let (k2, _, i2) = self.deriv(&Self::advanced(&s0, &k1, DT / 2.0), c, wind, ground);
-        let (k3, _, i3) = self.deriv(&Self::advanced(&s0, &k2, DT / 2.0), c, wind, ground);
-        let (k4, _, i4) = self.deriv(&Self::advanced(&s0, &k3, DT), c, wind, ground);
+        let (k1, aero, impact) = self.deriv(&s0, c, flow, ground);
+        let (k2, _, i2) = self.deriv(&Self::advanced(&s0, &k1, DT / 2.0), c, flow, ground);
+        let (k3, _, i3) = self.deriv(&Self::advanced(&s0, &k2, DT / 2.0), c, flow, ground);
+        let (k4, _, i4) = self.deriv(&Self::advanced(&s0, &k3, DT), c, flow, ground);
         let comb = |a: DVec3, b: DVec3, c3: DVec3, d: DVec3| (a + 2.0 * b + 2.0 * c3 + d) / 6.0;
         let d = Deriv {
             pos: comb(k1.pos, k2.pos, k3.pos, k4.pos),

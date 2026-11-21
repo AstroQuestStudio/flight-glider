@@ -8,7 +8,7 @@ use std::sync::Arc;
 use fg_atmo::{Air, Atmosphere, Conditions};
 use fg_base::{DQuat, DT, DVec3, Fingerprint, Ground};
 use fg_vol::Glider;
-use fg_vol::rigid::{Aero, Airframe, Controls6, RigidGlider, RigidState};
+use fg_vol::rigid::{Aero, Airflow, Airframe, Controls6, RigidGlider, RigidState};
 use fg_zone::{AIRFIELD_ALT, ProcTerrain};
 
 pub mod difficulty;
@@ -225,7 +225,11 @@ impl Sim {
             rudder: c.rudder,
             airbrake: c.airbrake,
         };
-        rg.step(&c6, air.wind, self.ground.as_ref());
+        // Vent différent sur chaque aile et à la queue : un bord de thermique ou une rafale fait rouler et tanguer.
+        let ground = self.ground.as_ref();
+        let atmo = &self.atmo;
+        let flow = Airflow::sample(&rg.frame, &rg.state, &|p| atmo.air(p, t, ground).wind);
+        rg.step_flow(&c6, &flow, ground);
         // Niveaux sans conséquence (Découverte) : un impact violent ne détruit pas la machine.
         if rg.status == Status::Crashed && !self.difficulty.hard_landing_is_fatal {
             rg.status = Status::Landed;
@@ -549,6 +553,65 @@ mod tests {
             avec < sans,
             "dérapage max : {avec:.2}° avec l'aide, {sans:.2}° sans"
         );
+    }
+
+    /// Vitesse de roulis efficace (°/s) et écart type de l'inclinaison (°) en vol mains lâchées, d'après la météo.
+    /// La vitesse de roulis efficace suit l'intensité de la turbulence ; l'écart type de l'inclinaison est dominé par
+    /// la lente dérive en spirale et ne la suit pas de façon monotone.
+    fn agitation(conditions: Conditions, secondes: f64) -> (f64, f64) {
+        let mut sc = Scenario::rigid();
+        sc.conditions = conditions;
+        sc.start_agl = 1_500.0;
+        let mut sim = Sim::new(sc);
+        let (mut p2, mut somme, mut carres, mut n) = (0.0, 0.0, 0.0, 0.0);
+        for _ in 0..(secondes / DT) as usize {
+            sim.step();
+            if let Some(rg) = &sim.rigid {
+                let b = rg.state.euler().2.to_degrees();
+                somme += b;
+                carres += b * b;
+                p2 += rg.state.omega.x.to_degrees().powi(2);
+                n += 1.0;
+            }
+        }
+        let m = somme / n;
+        ((p2 / n).sqrt(), (carres / n - m * m).max(0.0).sqrt())
+    }
+
+    #[test]
+    fn la_turbulence_fait_rouler_le_planeur_et_l_air_calme_non() {
+        let (p_calme, b_calme) = agitation(Conditions::air_calme(), 120.0);
+        let (p_agite, _) = agitation(Conditions::belle_journee(), 120.0);
+        let (p_fort, b_fort) = agitation(
+            Conditions {
+                turbulence: 2.0,
+                ..Conditions::belle_journee()
+            },
+            120.0,
+        );
+        println!(
+            "roulis efficace : calme {p_calme:.3}, agité {p_agite:.2}, fort {p_fort:.2} °/s ; σ inclinaison fort {b_fort:.1}°"
+        );
+        assert!(
+            p_calme < 0.1 && b_calme < 0.5,
+            "air calme : roulis {p_calme:.3}°/s, σ inclinaison {b_calme:.2}°"
+        );
+        assert!(
+            p_agite > p_calme + 0.5,
+            "air agité : roulis efficace {p_agite:.2}°/s contre {p_calme:.3}°/s"
+        );
+        assert!(
+            p_fort > p_agite,
+            "plus de turbulence, plus de roulis : {p_fort:.2}°/s contre {p_agite:.2}°/s"
+        );
+        // Garde-fou physique : même très agité, un planeur stable reste dans le domaine de vol (pas de retournement).
+        assert!(b_fort < 45.0, "σ inclinaison {b_fort:.1}°");
+    }
+    #[test]
+    fn le_vol_turbulent_reste_deterministe() {
+        let rec = vol_scripte(60.0);
+        let sc = Scenario::rigid();
+        assert_eq!(rec.replay(sc), rec.replay(sc));
     }
 
     #[test]

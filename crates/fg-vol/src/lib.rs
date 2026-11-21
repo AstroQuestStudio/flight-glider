@@ -11,6 +11,8 @@
 use fg_base::{DT, DVec3, Fingerprint, G, Ground};
 
 pub mod cable;
+pub mod rigid;
+pub mod tug;
 
 /// Vitesse de chute mini visée (m/s) et finesse max visée.
 pub const MIN_SINK: f64 = 0.47;

@@ -6,10 +6,7 @@ use bevy::{
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
 };
-use fg_sim::{
-    Snapshot,
-    fg_base::{DVec3, Ground},
-};
+use fg_sim::{Snapshot, fg_base::DVec3};
 
 use crate::{
     Args, CameraSim, Clock, RenderOrigin, Stick, TerrainSeed, make_terrain, terrain::Terrain,
@@ -77,7 +74,7 @@ pub fn setup(
     commands.spawn((
         DirectionalLight {
             illuminance: lux::AMBIENT_DAYLIGHT * 1.2,
-            shadows_enabled: false,
+            shadow_maps_enabled: false,
             color: Color::srgb(1.0, 0.96, 0.88),
             ..default()
         },
@@ -201,6 +198,7 @@ pub fn input(
     mut clock: ResMut<Clock>,
     mut mode: ResMut<CamMode>,
     mut hud: ResMut<crate::hud::HudState>,
+    args: Res<Args>,
 ) {
     let axis = |neg: &[KeyCode], pos: &[KeyCode]| {
         let n = neg.iter().any(|k| keys.pressed(*k));
@@ -215,11 +213,16 @@ pub fn input(
         &[KeyCode::KeyW, KeyCode::ArrowUp],
         &[KeyCode::KeyS, KeyCode::ArrowDown],
     );
-    let mut brake_t = if keys.pressed(KeyCode::Space) {
+    let mut brake_t: f64 = if keys.pressed(KeyCode::Space) {
         1.0
     } else {
         0.0
     };
+
+    // Banc : virages en S automatiques pour que la caméra bouge et que le terrain défile.
+    if args.bench.is_some() {
+        roll_t = 0.5 * (time.elapsed_secs_f64() / 12.0).sin();
+    }
 
     let mut analog = false;
     for pad in &pads {
@@ -382,6 +385,7 @@ pub fn capture(
     args: Res<Args>,
     terrain: Option<Res<Terrain>>,
     mut frames: Local<u32>,
+    mut ready_frames: Local<u32>,
     mut state: Local<u8>,
 ) {
     let Some(path) = &args.capture else { return };
@@ -389,7 +393,14 @@ pub fn capture(
     *frames += 1;
     match *state {
         0 => {
-            if terrain.pending() == 0 && terrain.ready() > 0 && *frames > 90 {
+            // On compte les images écoulées DEPUIS que tout le terrain est construit : photographier plus tôt donnait
+            // des images vides (le maillage n'était pas encore extrait vers le rendu).
+            if terrain.pending() == 0 && terrain.ready() > 0 {
+                *ready_frames += 1;
+            } else {
+                *ready_frames = 0;
+            }
+            if *ready_frames >= 60 {
                 commands
                     .spawn(Screenshot::primary_window())
                     .observe(save_to_disk(path.clone()));
@@ -419,5 +430,42 @@ pub fn capture(
                 std::process::exit(3);
             }
         }
+    }
+}
+
+/// Mode banc (`--bench <secondes>`) : fait voler un virage en S, mesure les temps d'image après 3 s d'échauffement,
+/// affiche moyenne, p50, p95, p99 et max, puis quitte.
+pub fn bench(
+    args: Res<Args>,
+    time: Res<Time>,
+    terrain: Option<Res<Terrain>>,
+    mut samples: Local<Vec<f64>>,
+    mut elapsed: Local<f64>,
+) {
+    let Some(duration) = args.bench else { return };
+    let dt = time.delta_secs_f64();
+    *elapsed += dt;
+    if *elapsed < 3.0 {
+        return;
+    }
+    samples.push(dt * 1000.0);
+    if *elapsed - 3.0 >= duration {
+        let mut s = samples.clone();
+        s.sort_by(f64::total_cmp);
+        let pct = |p: f64| s[((s.len() - 1) as f64 * p).round() as usize];
+        let mean = s.iter().sum::<f64>() / s.len() as f64;
+        println!(
+            "BANC : {} images en {:.1} s | moyenne {:.2} ms ({:.0} i/s) | p50 {:.2} | p95 {:.2} | p99 {:.2} | max {:.2} ms | terrain : {} morceaux",
+            s.len(),
+            duration,
+            mean,
+            1000.0 / mean,
+            pct(0.50),
+            pct(0.95),
+            pct(0.99),
+            s[s.len() - 1],
+            terrain.map(|t| t.ready()).unwrap_or(0)
+        );
+        std::process::exit(0);
     }
 }

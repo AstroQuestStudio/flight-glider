@@ -6,7 +6,7 @@
 
 pub mod geo;
 
-pub use glam::DVec3;
+pub use glam::{DMat3, DQuat, DVec3};
 
 /// Pesanteur normale (m/s²). Source : valeur conventionnelle de la CGPM (1901).
 pub const G: f64 = 9.806_65;

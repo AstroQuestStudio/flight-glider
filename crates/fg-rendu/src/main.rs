@@ -87,6 +87,10 @@ pub struct Args {
     pub view: Option<String>,
     pub bank: f64,
     pub agl: Option<f64>,
+    /// Durée du banc de performances en secondes (`--bench`).
+    pub bench: Option<f64>,
+    /// Résolution de la fenêtre (`--res 1920x1080`).
+    pub res: (u32, u32),
 }
 
 fn parse_args() -> Args {
@@ -96,6 +100,8 @@ fn parse_args() -> Args {
         view: None,
         bank: 0.0,
         agl: None,
+        bench: None,
+        res: (1280, 720),
     };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
@@ -105,6 +111,14 @@ fn parse_args() -> Args {
             "--view" => a.view = it.next(),
             "--bank" => a.bank = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0),
             "--agl" => a.agl = it.next().and_then(|v| v.parse().ok()),
+            "--bench" => a.bench = it.next().and_then(|v| v.parse().ok()),
+            "--res" => {
+                if let Some((w, h)) = it.next().as_deref().and_then(|v| v.split_once('x')) {
+                    if let (Ok(w), Ok(h)) = (w.parse(), h.parse()) {
+                        a.res = (w, h);
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -133,13 +147,15 @@ fn main() {
 
     let ground = clock.sim.ground.clone();
     let seed = sc.seed;
-    let capture_mode = args.capture.is_some();
+    // Capture et banc tournent sans synchronisation verticale : on veut mesurer la machine, pas l'écran.
+    let capture_mode = args.capture.is_some() || args.bench.is_some();
+    let res = args.res;
 
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "flight-glider (nom provisoire)".into(),
-                resolution: (1280, 720).into(),
+                resolution: res.into(),
                 present_mode: if capture_mode {
                     PresentMode::AutoNoVsync
                 } else {
@@ -176,6 +192,7 @@ fn main() {
                 terrain::place_chunks,
                 hud::update,
                 scene::capture,
+                scene::bench,
             )
                 .chain(),
         )

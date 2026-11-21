@@ -1,0 +1,439 @@
+//! Atmosphère : `air(position, temps) → vent 3D`.
+//!
+//! Les thermiques sont tirés **sans état** depuis (graine, cellule, créneau) : on peut interroger n'importe quel
+//! point à n'importe quel instant, dans n'importe quel ordre, et on retrouve la même réponse (ADR 0004 §2.5).
+//!
+//! État des chiffres : le profil vertical vient d'Allen (2006) tel que cité dans `docs/recherche/08` §4.1 (non relu à la
+//! source ici). La forme horizontale (gaussienne + anneau de compensation), l'amplitude de cœur (1,3 w*) et
+//! l'espacement des cellules (1,5 zi) sont des **hypothèses** de ce premier jet, à caler sur des traces IGC (Q4).
+
+use fg_base::{DVec3, Ground, hash_cell, splitmix64, unit};
+
+/// Durée d'un créneau de naissance (s) et durée de vie maximale d'un thermique (s).
+const SLOT: f64 = 600.0;
+const MAX_LIFE: f64 = 1_500.0;
+/// Un thermique dérive à cette fraction du vent moyen de la couche (hypothèse).
+const DRIFT: f64 = 0.8;
+
+/// Conditions du jour. Valeurs d'essai ; la table de climat par zone (ERA5) les remplacera.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Conditions {
+    /// Hauteur de la couche convective (m au-dessus du sol).
+    pub zi: f64,
+    /// Vitesse convective w* (m/s).
+    pub wstar: f64,
+    /// Vent moyen à 10 m (m/s), composantes est, nord.
+    pub wind: (f64, f64),
+    /// Part des cellules qui produisent un thermique (0..1), liée au potentiel de déclenchement.
+    pub trigger: f64,
+    /// Niveau de condensation (m au-dessus du sol) : des cumulus se forment quand `zi` le dépasse.
+    pub lcl: f64,
+}
+
+impl Conditions {
+    /// Belle journée d'été de plaine, thermiques à 2 m/s environ, cumulus à 1 700 m.
+    pub fn belle_journee() -> Self {
+        Self {
+            zi: 1_800.0,
+            wstar: 2.0,
+            wind: (3.0, 1.0),
+            trigger: 0.75,
+            lcl: 1_700.0,
+        }
+    }
+    /// Air calme, sans thermique ni vent : sert aux tests de polaire.
+    pub fn air_calme() -> Self {
+        Self {
+            zi: 1_000.0,
+            wstar: 0.0,
+            wind: (0.0, 0.0),
+            trigger: 0.0,
+            lcl: 1.0e9,
+        }
+    }
+}
+
+/// Air en un point.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Air {
+    /// Vent total (m/s) : horizontal + vertical (z > 0 = ascendance).
+    pub wind: DVec3,
+    /// Part thermique de l'ascendance (m/s), pour l'affichage et la mise au point.
+    pub thermal_w: f64,
+    /// Part de pente (m/s).
+    pub slope_w: f64,
+}
+
+/// Un thermique vivant à l'instant demandé.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Thermal {
+    /// Position du centre dans le plan (m), dérive comprise.
+    pub x: f64,
+    pub y: f64,
+    /// Âge et durée de vie (s).
+    pub age: f64,
+    pub life: f64,
+    /// Intensité de référence (m/s) avant enveloppe de vie et profil vertical.
+    pub strength: f64,
+    /// Enveloppe de vie, 0 → 1 → 0.
+    pub envelope: f64,
+}
+
+/// Un cumulus au-dessus d'un thermique mûr.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cloud {
+    pub x: f64,
+    pub y: f64,
+    /// Hauteur de la base au-dessus du sol (m) et épaisseur (m).
+    pub base_agl: f64,
+    pub thickness: f64,
+    pub radius: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Atmosphere {
+    pub seed: u64,
+    pub cond: Conditions,
+}
+
+/// Profil vertical d'Allen (2006) normalisé à 1 au maximum : (s)^(1/3) · (1 − 1,1 s) / 0,4576, s = z/zi.
+fn allen_profile(s: f64) -> f64 {
+    if s <= 0.0 || s >= 1.1 {
+        return 0.0;
+    }
+    libm::cbrt(s) * (1.0 - 1.1 * s) / 0.4576
+}
+
+/// Rayon du thermique à la hauteur relative s (Allen 2006, cité en `08` §4.1).
+fn allen_radius(s: f64, zi: f64) -> f64 {
+    let s = s.clamp(0.02, 1.0);
+    (0.102 * libm::cbrt(s) * (1.0 - 0.25 * s) * zi).max(10.0)
+}
+
+impl Atmosphere {
+    pub fn new(seed: u64, cond: Conditions) -> Self {
+        Self { seed, cond }
+    }
+
+    /// Vent horizontal moyen à la hauteur `agl` : cisaillement linéaire simple (+50 % à 3 000 m).
+    pub fn mean_wind(&self, agl: f64) -> (f64, f64) {
+        let f = 1.0 + 0.5 * (agl / 3_000.0).clamp(0.0, 1.5);
+        (self.cond.wind.0 * f, self.cond.wind.1 * f)
+    }
+
+    /// Air au point `pos` (z = altitude absolue) à l'instant `t` (s depuis le début du scénario).
+    pub fn air(&self, pos: DVec3, t: f64, ground: &dyn Ground) -> Air {
+        let gh = ground.height(pos.x, pos.y);
+        let agl = pos.z - gh;
+        let (wx, wy) = self.mean_wind(agl.max(0.0));
+
+        let thermal_w = self.thermal_w(pos.x, pos.y, agl, t);
+
+        // Portance de pente : composante du vent normale au relief, qui décroît avec la hauteur sol.
+        let (gx, gy) = ground.gradient(pos.x, pos.y, 25.0);
+        let slope_w = if agl > 0.0 {
+            (wx * gx + wy * gy) * libm::exp(-agl / 250.0)
+        } else {
+            0.0
+        };
+
+        Air {
+            wind: DVec3::new(wx, wy, thermal_w + slope_w),
+            thermal_w,
+            slope_w,
+        }
+    }
+
+    /// Appelle `f` pour chaque thermique vivant à l'instant `t` dont le centre est dans le rectangle.
+    ///
+    /// Un thermique naît dans une cellule puis dérive : on cherche donc ses cellules de naissance en remontant le
+    /// vent de la dérive maximale, pas seulement autour du rectangle (sinon les thermiques disparaîtraient en route).
+    pub fn for_each_thermal(
+        &self,
+        (xmin, ymin, xmax, ymax): (f64, f64, f64, f64),
+        t: f64,
+        mut f: impl FnMut(&Thermal),
+    ) {
+        let c = &self.cond;
+        if c.wstar <= 0.0 || c.trigger <= 0.0 {
+            return;
+        }
+        let cell = 1.5 * c.zi;
+        let (wx, wy) = self.mean_wind(0.5 * c.zi);
+        let (dx, dy) = (DRIFT * wx * MAX_LIFE, DRIFT * wy * MAX_LIFE);
+        // Les origines possibles sont le rectangle décalé de 0 à −dérive maximale.
+        let (ox0, ox1) = (xmin - dx.max(0.0), xmax - dx.min(0.0));
+        let (oy0, oy1) = (ymin - dy.max(0.0), ymax - dy.min(0.0));
+        let (cx0, cx1) = ((ox0 / cell).floor() as i64, (ox1 / cell).floor() as i64);
+        let (cy0, cy1) = ((oy0 / cell).floor() as i64, (oy1 / cell).floor() as i64);
+        let slot_now = (t / SLOT).floor() as i64;
+        let slots_back = (MAX_LIFE / SLOT).ceil() as i64;
+
+        for cy in cy0..=cy1 {
+            for cx in cx0..=cx1 {
+                for slot in slot_now - slots_back..=slot_now {
+                    let h = hash_cell(self.seed, cx, cy, slot);
+                    if unit(h) > c.trigger {
+                        continue;
+                    }
+                    let h2 = splitmix64(h);
+                    let birth = (slot as f64 + unit(h2)) * SLOT;
+                    let h3 = splitmix64(h2);
+                    let life = 600.0 + (MAX_LIFE - 600.0) * unit(h3);
+                    let age = t - birth;
+                    if !(0.0..life).contains(&age) {
+                        continue;
+                    }
+                    let h4 = splitmix64(h3);
+                    let h5 = splitmix64(h4);
+                    let ox = (cx as f64 + unit(h4)) * cell;
+                    let oy = (cy as f64 + unit(h5)) * cell;
+                    let (px, py) = (ox + DRIFT * wx * age, oy + DRIFT * wy * age);
+                    if px < xmin || px > xmax || py < ymin || py > ymax {
+                        continue;
+                    }
+                    let a = age / life;
+                    f(&Thermal {
+                        x: px,
+                        y: py,
+                        age,
+                        life,
+                        strength: c.wstar * (0.7 + 0.8 * unit(splitmix64(h5))),
+                        envelope: 4.0 * a * (1.0 - a),
+                    });
+                }
+            }
+        }
+    }
+
+    /// Liste des thermiques vivants dans un rectangle (pour les nuages, les cartes de mise au point, l'aide au centrage).
+    pub fn thermals_in(&self, rect: (f64, f64, f64, f64), t: f64) -> Vec<Thermal> {
+        let mut v = Vec::new();
+        self.for_each_thermal(rect, t, |th| v.push(*th));
+        v
+    }
+
+    /// Cumulus visibles dans un rectangle : un par thermique assez mûr, seulement si la couche dépasse le niveau de condensation.
+    pub fn cumulus_in(&self, rect: (f64, f64, f64, f64), t: f64) -> Vec<Cloud> {
+        let c = &self.cond;
+        if c.zi <= c.lcl {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        self.for_each_thermal(rect, t, |th| {
+            if th.envelope > 0.3 {
+                // Plus la couche dépasse le niveau de condensation, plus le cumulus est épais (hypothèse).
+                let depth = ((c.zi - c.lcl) / c.zi).clamp(0.0, 0.5);
+                out.push(Cloud {
+                    x: th.x,
+                    y: th.y,
+                    base_agl: c.lcl,
+                    thickness: (150.0 + 1_800.0 * depth) * th.envelope,
+                    radius: (0.10 + 0.5 * depth)
+                        * c.zi
+                        * th.envelope.sqrt()
+                        * (0.6 + 0.4 * th.strength / c.wstar.max(0.1)),
+                });
+            }
+        });
+        out
+    }
+
+    fn thermal_w(&self, x: f64, y: f64, agl: f64, t: f64) -> f64 {
+        let c = &self.cond;
+        if c.wstar <= 0.0 || c.trigger <= 0.0 || agl <= 0.0 || agl >= 1.1 * c.zi {
+            return 0.0;
+        }
+        let s = agl / c.zi;
+        let prof = allen_profile(s);
+        if prof <= 0.0 {
+            return 0.0;
+        }
+        let r = allen_radius(s, c.zi);
+        // L'anneau de compensation s'étend à 2r ; au-delà de 5r la contribution est négligeable.
+        let reach = 5.0 * r;
+        let mut w = 0.0;
+        self.for_each_thermal((x - reach, y - reach, x + reach, y + reach), t, |th| {
+            let d2 = (x - th.x) * (x - th.x) + (y - th.y) * (y - th.y);
+            let q = d2 / (r * r);
+            // Cœur gaussien moins anneau de compensation (intégrale nulle : coefficient 1/k² pour k = 2).
+            let shape = libm::exp(-q) - 0.25 * libm::exp(-q / 4.0);
+            w += th.strength * 1.3 * th.envelope * prof * shape;
+        });
+        w
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Plat;
+    impl Ground for Plat {
+        fn height(&self, _x: f64, _y: f64) -> f64 {
+            0.0
+        }
+    }
+
+    #[test]
+    fn profil_vertical_normalise() {
+        let max = (1..1000)
+            .map(|i| allen_profile(i as f64 / 1000.0))
+            .fold(0.0, f64::max);
+        assert!((max - 1.0).abs() < 0.01, "max={max}");
+        assert_eq!(allen_profile(0.0), 0.0);
+        assert_eq!(allen_profile(1.2), 0.0);
+    }
+
+    #[test]
+    fn sans_etat_meme_reponse_dans_tout_ordre() {
+        let atm = Atmosphere::new(5, Conditions::belle_journee());
+        let pts: Vec<(DVec3, f64)> = (0..200)
+            .map(|i| {
+                (
+                    DVec3::new(
+                        i as f64 * 311.0 % 20_000.0,
+                        i as f64 * 197.0 % 20_000.0,
+                        600.0 + i as f64,
+                    ),
+                    900.0 + i as f64 * 13.0,
+                )
+            })
+            .collect();
+        let a: Vec<Air> = pts.iter().map(|&(p, t)| atm.air(p, t, &Plat)).collect();
+        let b: Vec<Air> = pts
+            .iter()
+            .rev()
+            .map(|&(p, t)| atm.air(p, t, &Plat))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn air_calme_sans_ascendance() {
+        let atm = Atmosphere::new(5, Conditions::air_calme());
+        let air = atm.air(DVec3::new(100.0, 100.0, 800.0), 1000.0, &Plat);
+        assert_eq!(air.wind, DVec3::ZERO);
+    }
+
+    #[test]
+    fn il_existe_des_ascendances_et_des_descendances_plausibles() {
+        let atm = Atmosphere::new(11, Conditions::belle_journee());
+        let (mut wmax, mut wmin, mut montants) = (f64::MIN, f64::MAX, 0usize);
+        let n = 60_000;
+        for i in 0..n {
+            let p = DVec3::new((i % 300) as f64 * 100.0, (i / 300) as f64 * 100.0, 700.0);
+            let w = atm.air(p, 3_600.0, &Plat).thermal_w;
+            wmax = wmax.max(w);
+            wmin = wmin.min(w);
+            if w > 0.5 {
+                montants += 1;
+            }
+        }
+        // Hypothèses de ce premier jet : cœur de 1 à 4 m/s, descendances faibles, ascendances rares (< 20 % de la surface).
+        assert!((1.0..5.0).contains(&wmax), "wmax={wmax}");
+        assert!(wmin > -1.5, "wmin={wmin}");
+        let part = montants as f64 / n as f64;
+        assert!((0.005..0.20).contains(&part), "part montante={part}");
+    }
+
+    #[test]
+    fn ascendance_nulle_hors_couche() {
+        let atm = Atmosphere::new(11, Conditions::belle_journee());
+        assert_eq!(atm.thermal_w(0.0, 0.0, 2_500.0, 3_600.0), 0.0);
+        assert_eq!(atm.thermal_w(0.0, 0.0, -5.0, 3_600.0), 0.0);
+    }
+
+    #[test]
+    fn pente_au_vent_monte_sous_le_vent_descend() {
+        struct Crete;
+        impl Ground for Crete {
+            // Pente de 20 % montant vers l'est.
+            fn height(&self, x: f64, _y: f64) -> f64 {
+                0.2 * x
+            }
+        }
+        let atm = Atmosphere::new(
+            1,
+            Conditions {
+                wstar: 0.0,
+                trigger: 0.0,
+                wind: (8.0, 0.0),
+                ..Conditions::air_calme()
+            },
+        );
+        let p = DVec3::new(1_000.0, 0.0, 0.2 * 1_000.0 + 80.0);
+        let au_vent = atm.air(p, 0.0, &Crete);
+        assert!(au_vent.slope_w > 0.5, "{}", au_vent.slope_w);
+        struct Dos;
+        impl Ground for Dos {
+            fn height(&self, x: f64, _y: f64) -> f64 {
+                -0.2 * x
+            }
+        }
+        let sous_le_vent = atm.air(DVec3::new(1_000.0, 0.0, -200.0 + 80.0), 0.0, &Dos);
+        assert!(sous_le_vent.slope_w < -0.5);
+    }
+
+    #[test]
+    fn un_thermique_n_est_jamais_perdu_en_derivant() {
+        // Régression : la première version ne cherchait que les cellules voisines du point, et perdait un thermique
+        // dès qu'il avait dérivé de plus d'une cellule. On suit un thermique de sa naissance à sa mort.
+        let atm = Atmosphere::new(3, Conditions::belle_journee());
+        let t0 = 7_200.0;
+        let vus = atm.thermals_in((-50_000.0, -50_000.0, 50_000.0, 50_000.0), t0);
+        assert!(vus.len() > 20, "{} thermiques", vus.len());
+        let ref_th = vus
+            .iter()
+            .find(|th| th.age > 100.0 && th.life - th.age > 500.0)
+            .copied()
+            .expect("un thermique en cours");
+        // 400 s plus tard, il doit toujours être là, déplacé par le vent (à 0,8 × le vent moyen de la couche).
+        let (wx, wy) = atm.mean_wind(0.5 * atm.cond.zi);
+        let (ex, ey) = (ref_th.x + DRIFT * wx * 400.0, ref_th.y + DRIFT * wy * 400.0);
+        let plus_tard = atm.thermals_in((ex - 1.0, ey - 1.0, ex + 1.0, ey + 1.0), t0 + 400.0);
+        assert_eq!(plus_tard.len(), 1, "le thermique a disparu en dérivant");
+        assert!((plus_tard[0].age - ref_th.age - 400.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn la_liste_et_le_champ_sont_coherents() {
+        // Au centre d'un thermique mûr, l'ascendance est franchement positive.
+        let atm = Atmosphere::new(9, Conditions::belle_journee());
+        let t = 9_000.0;
+        let ths = atm.thermals_in((-30_000.0, -30_000.0, 30_000.0, 30_000.0), t);
+        let mur = ths
+            .iter()
+            .filter(|th| th.envelope > 0.9)
+            .copied()
+            .next()
+            .expect("un thermique mûr");
+        let w = atm.thermal_w(mur.x, mur.y, 0.25 * atm.cond.zi, t);
+        assert!(w > 0.8, "w au cœur = {w}");
+    }
+
+    #[test]
+    fn cumulus_seulement_au_dessus_du_niveau_de_condensation() {
+        let rect = (-30_000.0, -30_000.0, 30_000.0, 30_000.0);
+        let belle = Atmosphere::new(9, Conditions::belle_journee());
+        let nuages = belle.cumulus_in(rect, 9_000.0);
+        assert!(!nuages.is_empty());
+        assert!(
+            nuages
+                .iter()
+                .all(|c| c.base_agl == 1_700.0 && c.thickness > 0.0 && c.radius > 0.0)
+        );
+        // Ciel bleu : couche sèche, aucun cumulus.
+        let bleu = Atmosphere::new(
+            9,
+            Conditions {
+                lcl: 3_000.0,
+                ..Conditions::belle_journee()
+            },
+        );
+        assert!(bleu.cumulus_in(rect, 9_000.0).is_empty());
+    }
+}

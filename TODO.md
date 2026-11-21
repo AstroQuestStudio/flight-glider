@@ -12,7 +12,7 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [ ] (M) Protéger `main` (réglage GitHub, peut exiger une offre payante pour un dépôt privé personnel), inviter les membres actifs un par un (accès « écriture », `main` protégée, fusion par M seul)
 - [ ] (M) Répondre aux questions Q1–Q14 de la BIBLE (§8)
 - [x] (IA) Écrire les ADR 0002 (moteur et seuils de bascule), 0003 (zone, projection, altitudes, formats), 0004 (cœur, pas de temps, déterminisme) — propositions rédigées le 21/11, voir `docs/decisions/`
-- [ ] (M) Valider ou corriger les ADR 0002, 0003, 0004 (chacun finit par une liste « À décider par Mathis ») ; sans validation, pas de code d'architecture
+- [x] (IA) ADR 0002, 0003, 0004 acceptés le 21/11 par délégation de Mathis ; questions encore ouvertes pour lui : Q2, Q3, Q6, Q13
 
 ## 1. Décisions bloquantes
 - [ ] (M) Accès au dépôt Veystralis et liste des travaux moteur à reprendre (Q6)
@@ -53,3 +53,7 @@ Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, tre
 
 ## Fait
 - [x] Recherches 01–10, plan ultime, ADR 0005 (proposition)
+- [x] (IA) Socle Rust du 21/11 : `fg-base` (Lambert-93, atmosphère OACI), `fg-zone` (terrain d'essai, tuile versionnée CRC-32, mosaïque), `fg-atmo` (thermiques sans état, pente, cumulus), `fg-vol` (point-masse provisoire, câble de remorquage), `fg-sim` (pas fixe, difficulté par axes, rejeu), `fg-avionique` (MacCready, plané final), `fg-es` (IGC, NMEA) — tests verts hors Bevy
+- [x] (IA) `fg-rendu` (client Bevy) compilé et vérifié à l'écran le 21/11 sur le portable (Iris Xe) ; mesures dans `docs/mesures/banc-0-portable.md` : 184 i/s en 720p, 123 i/s en 1080p, scène minimale
+- [x] (IA) Catalogue de remorqueurs sourcé (Commodore 150/180, DR400, Pawnee…) et modèle 6 ddl M0 (stabilité, décrochage, contacts sol, rupture) : tests verts, paramètres estimés NON VÉRIFIÉ\n- [ ] (IA) Brancher le modèle 6 ddl dans le simulateur à la place du point-masse, avec accidents visibles et aides (niveau Découverte)\n- [ ] (IA) Turbulence de Dryden, systèmes à actionneurs (mât moteur à vérins), remorqueur à IA\n- [ ] (IA) Brancher le câble de remorquage sur deux corps (remorqueur à IA + planeur) dès que le cœur 6 ddl existe
+- [ ] (M) Modèle de CI : `docs/ci/ci.yml.modele` à copier dans `.github/workflows/` (le jeton de l'agent n'a pas la portée `workflow`)

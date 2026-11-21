@@ -1,6 +1,6 @@
-# 0003 — PROPOSITION : zone, projection, altitudes et formats (21/11/2026)
+# 0003 — zone, projection, altitudes et formats (21/11/2026)
 
-Statut : **PROPOSITION**, à valider par Mathis. Sources : `docs/recherche/08` §2–3, `09` §3–4, `10` §2, `06`, `decisions/0001`, `0005`. Chiffres = estimations de ces documents sauf mention.
+Statut : **ACCEPTÉ le 21/11/2026** par délégation de Mathis (« c'est toi qui gères à 100 % le repo »). Ce qui reste explicitement ouvert est listé en fin de document ; Mathis peut rouvrir cette décision à tout moment.
 
 ## 1. Contexte
 Chaque élément (relief, thermiques, vent, sol) est adapté aux données locales d'une zone ; on construit donc un **paquet de zone** reproductible, Lyon d'abord, puis d'autres régions sans modifier le code (critère de `0001`). Données 100 % locales, aucun streaming réseau.

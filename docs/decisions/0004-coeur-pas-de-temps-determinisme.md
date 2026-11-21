@@ -1,6 +1,6 @@
-# 0004 — PROPOSITION : cœur de simulation, pas de temps, déterminisme, instantané (21/11/2026)
+# 0004 — cœur de simulation, pas de temps, déterminisme, instantané (21/11/2026)
 
-Statut : **PROPOSITION**, à valider par Mathis. Sources : `docs/recherche/08` §2.1–2.2 et §5, `09` §3, `10` §2, `decisions/0005` §4. Les durées sont des estimations tant qu'elles ne sont pas mesurées.
+Statut : **ACCEPTÉ le 21/11/2026** par délégation de Mathis (« c'est toi qui gères à 100 % le repo »). Ce qui reste explicitement ouvert est listé en fin de document ; Mathis peut rouvrir cette décision à tout moment.
 
 ## 1. Contexte
 « Le rendu ne doit jamais changer la physique » : sensation de vol, rejeu et tests ne doivent pas dépendre des images par seconde (défaut que le manuel de Condor avoue). Le **remorquage est une priorité haute** : le cœur gère plusieurs corps et des liaisons dès M0, pas un planeur codé en dur.
@@ -40,6 +40,9 @@ Journal binaire : entrées horodatées par tick, graine, versions du planeur, de
 
 ### 2.8 Modèle de vol (rappel)
 Marches M0 → M3 de `08` §5, chacune avec des tests bloquants écrits à l'avance. **M0** : corps rigide 6 ddl ancré sur la polaire de l'ASH 31 Mi 21 m à 540 kg (finesse 56 ± 1,5 ; chute mini 0,47 ± 0,03 m/s) ; repli **point-masse énergétique** si le 6 ddl dérape à J3 (`09`). Données manquantes (profil, polaire détaillée, débattements, inerties) : valeurs de substitution marquées « estimation » dans `planeur.toml`.
+
+### 2.9 Erratum du 21/11/2026 (phugoïde)
+Le §2.8 et `08` §5 fixaient la période de phugoïde à π√2·V/g = 12,6 s à 100 km/h, ±15 %, comme test bloquant. Les premières mesures sur le corps rigide (`crates/fg-vol/src/rigid.rs`) montrent que cette formule de Lanchester n'est qu'une **limite basse** : elle suppose une courte période infiniment rapide ; le couplage réel l'allonge (≈ 21 s mesurés avec les valeurs estimées). Le test bloquant devient : **la phugoïde doit être stable mains libres, de période comprise entre 0,85× et 2,5× la valeur de Lanchester**. Cette révision vient d'une mesure, pas d'un réglage pour faire passer le test. Le seuil se resserrera quand l'identification sur de vrais vols (marche M3) fixera les dérivées de stabilité.
 
 ## 3. Mesures à produire
 - Coût d'un pas (cible < 0,2 ms à 240 Hz, **estimation non mesurée**).

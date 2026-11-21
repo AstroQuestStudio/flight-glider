@@ -84,3 +84,4 @@ Mesuré à l'aveugle par des pilotes de planeur (club de Corbas, si accord) : 5 
 - 18/11 : codec de terrain maison, remorquage soigné, niveaux de difficulté, ressenti naturel, anticiper les technologies prometteuses.
 - 21/11 : dépôt GitHub privé créé et poussé ; développement du logiciel sur l'autre PC de Mathis.
 - 18/11 : dépôt privé réservé aux membres actifs ; branches + PR, Mathis fusionne ; Fab compte perso ; on n'intègre que le nécessaire, optimisé ; **ne pas sous-estimer le Bevy modifié de Veystralis**.
+- 21/11 : Mathis délègue la gestion complète du dépôt à l'agent (« c'est toi qui gères à 100 % le repo »). ADR 0002, 0003, 0004 **acceptés** par cette délégation ; restent ouverts pour Mathis : Q2 (PC minimal), Q3 (moitié de la France), Q6 (accès Veystralis), Q13 (responsable d'intégration). Démarrage du logiciel (workspace Rust, cœur sans fenêtre, client Bevy) : le modèle de vol, le planeur affiché et le terrain sont provisoires.

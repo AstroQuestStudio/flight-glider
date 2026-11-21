@@ -1,0 +1,290 @@
+//! Fichier de rejeu (ADR 0004 §2.7) : le scénario, les commandes de chaque pas (compressées par plages) et
+//! l'empreinte de l'état final. Rejouer le fichier avec le même binaire doit redonner exactement cette empreinte.
+//!
+//! Format (petit-boutiste) : magie `FGR1`, schéma u16, graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
+//! déclenchement) + lcl f64, départ (hauteur sol f64, heure f64), difficulté (7 octets), nombre de pas u64,
+//! nombre de plages u32, plages (3 × f64 de commandes + u32 de répétitions), empreinte u64, CRC-32 u32 de tout ce qui précède.
+
+use fg_atmo::Conditions;
+use fg_vol::Controls;
+use fg_zone::tile::crc32;
+
+use crate::{Difficulty, Recording, Scenario};
+
+const MAGIC: [u8; 4] = *b"FGR1";
+const SCHEMA: u16 = 1;
+
+#[derive(Debug, PartialEq)]
+pub enum ReplayError {
+    TooShort,
+    BadMagic,
+    UnsupportedSchema(u16),
+    BadCrc,
+    Inconsistent,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Replay {
+    pub scenario: Scenario,
+    pub controls: Recording,
+    /// Empreinte de l'état final, calculée à l'enregistrement.
+    pub fingerprint: u64,
+}
+
+impl Replay {
+    /// Enregistre : rejoue les commandes une fois pour obtenir l'empreinte de référence.
+    pub fn record(scenario: Scenario, controls: Recording) -> Self {
+        let fingerprint = controls.replay(scenario);
+        Self {
+            scenario,
+            controls,
+            fingerprint,
+        }
+    }
+
+    /// Rejoue et compare à l'empreinte enregistrée.
+    pub fn verify(&self) -> bool {
+        self.controls.replay(self.scenario) == self.fingerprint
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let sc = &self.scenario;
+        let mut o = Vec::new();
+        o.extend_from_slice(&MAGIC);
+        o.extend_from_slice(&SCHEMA.to_le_bytes());
+        o.extend_from_slice(&sc.seed.to_le_bytes());
+        let c = &sc.conditions;
+        for v in [
+            c.zi,
+            c.wstar,
+            c.wind.0,
+            c.wind.1,
+            c.trigger,
+            c.lcl,
+            sc.start_agl,
+            sc.start_time,
+        ] {
+            o.extend_from_slice(&v.to_le_bytes());
+        }
+        let d = &sc.difficulty;
+        o.extend_from_slice(&[
+            d.stall_protection as u8,
+            d.overspeed_protection as u8,
+            d.bank_limit_deg.is_some() as u8,
+            d.show_hints as u8,
+            d.hard_landing_is_fatal as u8,
+        ]);
+        o.extend_from_slice(&d.bank_limit_deg.unwrap_or(0.0).to_le_bytes());
+        o.extend_from_slice(&d.thermal_scale.to_le_bytes());
+
+        // Plages de commandes identiques consécutives.
+        let mut runs: Vec<(Controls, u32)> = Vec::new();
+        for c in &self.controls.controls {
+            match runs.last_mut() {
+                Some((last, n)) if last == c && *n < u32::MAX => *n += 1,
+                _ => runs.push((*c, 1)),
+            }
+        }
+        o.extend_from_slice(&(self.controls.controls.len() as u64).to_le_bytes());
+        o.extend_from_slice(&(runs.len() as u32).to_le_bytes());
+        for (c, n) in &runs {
+            for v in [c.roll, c.pitch, c.airbrake] {
+                o.extend_from_slice(&v.to_le_bytes());
+            }
+            o.extend_from_slice(&n.to_le_bytes());
+        }
+        o.extend_from_slice(&self.fingerprint.to_le_bytes());
+        let crc = crc32(&o);
+        o.extend_from_slice(&crc.to_le_bytes());
+        o
+    }
+
+    pub fn from_bytes(b: &[u8]) -> Result<Self, ReplayError> {
+        if b.len() < 10 {
+            return Err(ReplayError::TooShort);
+        }
+        if b[..4] != MAGIC {
+            return Err(ReplayError::BadMagic);
+        }
+        let body = &b[..b.len() - 4];
+        let stored = u32::from_le_bytes(
+            b[b.len() - 4..]
+                .try_into()
+                .map_err(|_| ReplayError::TooShort)?,
+        );
+        if crc32(body) != stored {
+            return Err(ReplayError::BadCrc);
+        }
+        let mut r = Reader { b: body, p: 4 };
+        let schema = r.u16()?;
+        if schema != SCHEMA {
+            return Err(ReplayError::UnsupportedSchema(schema));
+        }
+        let seed = r.u64()?;
+        let conditions = Conditions {
+            zi: r.f64()?,
+            wstar: r.f64()?,
+            wind: (r.f64()?, r.f64()?),
+            trigger: r.f64()?,
+            lcl: r.f64()?,
+        };
+        let (start_agl, start_time) = (r.f64()?, r.f64()?);
+        let flags = [r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u8()?];
+        let bank = r.f64()?;
+        let thermal_scale = r.f64()?;
+        let difficulty = Difficulty {
+            stall_protection: flags[0] != 0,
+            overspeed_protection: flags[1] != 0,
+            bank_limit_deg: (flags[2] != 0).then_some(bank),
+            thermal_scale,
+            show_hints: flags[3] != 0,
+            hard_landing_is_fatal: flags[4] != 0,
+        };
+        let total = r.u64()? as usize;
+        let n_runs = r.u32()? as usize;
+        let mut controls = Vec::with_capacity(total.min(100_000_000));
+        for _ in 0..n_runs {
+            let c = Controls {
+                roll: r.f64()?,
+                pitch: r.f64()?,
+                airbrake: r.f64()?,
+            };
+            let n = r.u32()? as usize;
+            if controls.len() + n > total {
+                return Err(ReplayError::Inconsistent);
+            }
+            controls.extend(std::iter::repeat_n(c, n));
+        }
+        if controls.len() != total {
+            return Err(ReplayError::Inconsistent);
+        }
+        let fingerprint = r.u64()?;
+        Ok(Self {
+            scenario: Scenario {
+                seed,
+                conditions,
+                start_agl,
+                start_time,
+                difficulty,
+            },
+            controls: Recording { controls },
+            fingerprint,
+        })
+    }
+}
+
+struct Reader<'a> {
+    b: &'a [u8],
+    p: usize,
+}
+
+impl Reader<'_> {
+    fn take(&mut self, n: usize) -> Result<&[u8], ReplayError> {
+        let s = self
+            .b
+            .get(self.p..self.p + n)
+            .ok_or(ReplayError::TooShort)?;
+        self.p += n;
+        Ok(s)
+    }
+    fn u8(&mut self) -> Result<u8, ReplayError> {
+        Ok(self.take(1)?[0])
+    }
+    fn u16(&mut self) -> Result<u16, ReplayError> {
+        Ok(u16::from_le_bytes(
+            self.take(2)?
+                .try_into()
+                .map_err(|_| ReplayError::TooShort)?,
+        ))
+    }
+    fn u32(&mut self) -> Result<u32, ReplayError> {
+        Ok(u32::from_le_bytes(
+            self.take(4)?
+                .try_into()
+                .map_err(|_| ReplayError::TooShort)?,
+        ))
+    }
+    fn u64(&mut self) -> Result<u64, ReplayError> {
+        Ok(u64::from_le_bytes(
+            self.take(8)?
+                .try_into()
+                .map_err(|_| ReplayError::TooShort)?,
+        ))
+    }
+    fn f64(&mut self) -> Result<f64, ReplayError> {
+        Ok(f64::from_le_bytes(
+            self.take(8)?
+                .try_into()
+                .map_err(|_| ReplayError::TooShort)?,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fg_base::DT;
+
+    fn vol(secondes: f64) -> Recording {
+        let n = (secondes / DT) as usize;
+        Recording {
+            controls: (0..n)
+                .map(|i| {
+                    let t = i as f64 * DT;
+                    // Des plages constantes (comme un vrai pilote) avec quelques changements.
+                    Controls {
+                        roll: ((t / 20.0) as i64 % 3 - 1) as f64 * 0.5,
+                        pitch: if t > 30.0 { 0.2 } else { 0.0 },
+                        airbrake: 0.0,
+                    }
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn aller_retour_et_verification() {
+        let r = Replay::record(Scenario::demo(), vol(60.0));
+        let b = r.to_bytes();
+        let relu = Replay::from_bytes(&b).expect("relisible");
+        assert_eq!(relu, r);
+        assert!(
+            relu.verify(),
+            "le rejeu du fichier relu doit redonner l'empreinte enregistrée"
+        );
+    }
+
+    #[test]
+    fn compression_par_plages() {
+        let r = Replay::record(Scenario::demo(), vol(60.0));
+        let brut = r.controls.controls.len() * 24;
+        assert!(
+            r.to_bytes().len() * 50 < brut,
+            "{} octets contre {brut} bruts",
+            r.to_bytes().len()
+        );
+    }
+
+    #[test]
+    fn une_empreinte_truquee_est_detectee() {
+        let mut r = Replay::record(Scenario::demo(), vol(10.0));
+        r.fingerprint ^= 1;
+        let relu = Replay::from_bytes(&r.to_bytes()).unwrap();
+        assert!(!relu.verify());
+    }
+
+    #[test]
+    fn fichier_corrompu_ou_inconnu() {
+        let r = Replay::record(Scenario::decouverte(), vol(5.0));
+        let mut b = r.to_bytes();
+        b[20] ^= 0xFF;
+        assert_eq!(Replay::from_bytes(&b), Err(ReplayError::BadCrc));
+        assert_eq!(Replay::from_bytes(&b[..5]), Err(ReplayError::TooShort));
+        let mut m = r.to_bytes();
+        m[0] = b'Z';
+        assert_eq!(Replay::from_bytes(&m), Err(ReplayError::BadMagic));
+        // La difficulté Découverte survit à l'aller-retour (limite d'inclinaison comprise).
+        let ok = Replay::from_bytes(&r.to_bytes()).unwrap();
+        assert_eq!(ok.scenario.difficulty, Difficulty::decouverte());
+    }
+}

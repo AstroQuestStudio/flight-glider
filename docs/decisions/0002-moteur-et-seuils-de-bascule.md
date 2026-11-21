@@ -1,6 +1,6 @@
-# 0002 — PROPOSITION : moteur et seuils de bascule (21/11/2026)
+# 0002 — moteur et seuils de bascule (21/11/2026)
 
-Statut : **PROPOSITION**, à valider par Mathis. Aucun code d'architecture avant validation (`CONTRIBUTING.md` §3).
+Statut : **ACCEPTÉ le 21/11/2026** par délégation de Mathis (« c'est toi qui gères à 100 % le repo »). Ce qui reste explicitement ouvert est listé en fin de document ; Mathis peut rouvrir cette décision à tout moment.
 Sources : `docs/recherche/08` §1, `09` §1, `10` §2, `BIBLE.md` §4. Les chiffres viennent de ces documents ; ceux qui sont des estimations le restent ici.
 
 ## 1. Contexte

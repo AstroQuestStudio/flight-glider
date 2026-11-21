@@ -1,0 +1,471 @@
+//! Scène : lumière, ciel, caméra, planeur de substitution, entrées, capture d'écran.
+
+use bevy::{
+    camera::Exposure,
+    light::light_consts::lux,
+    prelude::*,
+    render::view::screenshot::{Screenshot, save_to_disk},
+};
+use fg_sim::{Snapshot, fg_base::DVec3};
+
+use crate::{
+    Args, CameraSim, Clock, RenderOrigin, Stick, TerrainSeed, make_terrain, terrain::Terrain,
+    to_render,
+};
+
+/// Couleur du ciel d'essai (en attendant l'atmosphère de Bevy ou la nôtre).
+pub const SKY: Color = Color::srgb(0.42, 0.62, 0.90);
+const HAZE: Color = Color::srgb(0.66, 0.78, 0.92);
+
+#[derive(Component)]
+pub struct GliderRoot;
+
+#[derive(Component)]
+pub struct MainCamera;
+
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CamMode {
+    #[default]
+    Chase,
+    Cockpit,
+    Wing,
+    Far,
+}
+
+impl CamMode {
+    fn next(self) -> Self {
+        match self {
+            Self::Chase => Self::Cockpit,
+            Self::Cockpit => Self::Wing,
+            Self::Wing => Self::Far,
+            Self::Far => Self::Chase,
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Chase => "poursuite",
+            Self::Cockpit => "cockpit",
+            Self::Wing => "bout d'aile",
+            Self::Far => "lointaine",
+        }
+    }
+}
+
+pub fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    ts: Res<TerrainSeed>,
+    args: Res<Args>,
+    mut mode: ResMut<CamMode>,
+) {
+    // Terrain : un matériau unique, couleurs par sommet.
+    let ground_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 1.0,
+        reflectance: 0.04,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    });
+    commands.insert_resource(make_terrain(&ts, ground_mat));
+
+    // Soleil : pas d'ombres tant que le banc n°0 n'a pas fixé le budget (iGPU visé).
+    commands.spawn((
+        DirectionalLight {
+            illuminance: lux::AMBIENT_DAYLIGHT * 1.2,
+            shadow_maps_enabled: false,
+            color: Color::srgb(1.0, 0.96, 0.88),
+            ..default()
+        },
+        Transform::from_xyz(-0.35, 0.75, 0.55).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
+
+    commands.spawn((
+        Camera3d::default(),
+        Projection::Perspective(PerspectiveProjection {
+            fov: 62f32.to_radians(),
+            near: 0.4,
+            far: 420_000.0,
+            ..default()
+        }),
+        Msaa::Off,
+        Exposure { ev100: 11.0 },
+        DistanceFog {
+            color: HAZE,
+            falloff: FogFalloff::Linear {
+                start: 6_000.0,
+                end: 150_000.0,
+            },
+            ..default()
+        },
+        Transform::default(),
+        MainCamera,
+    ));
+
+    spawn_glider(&mut commands, &mut meshes, &mut materials);
+
+    if let Some(v) = &args.view {
+        *mode = match v.as_str() {
+            "cockpit" => CamMode::Cockpit,
+            "wing" => CamMode::Wing,
+            "far" => CamMode::Far,
+            _ => CamMode::Chase,
+        };
+    }
+}
+
+/// Planeur de substitution : formes simples aux dimensions d'un 21 m d'envergure. Ce n'est PAS le modèle du planeur
+/// (règle du projet : les planeurs et cockpits viennent de la réalité, jamais inventés) ; il matérialise la position.
+fn spawn_glider(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    let white = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.96, 0.96, 0.94),
+        perceptual_roughness: 0.35,
+        ..default()
+    });
+    let red = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.78, 0.10, 0.10),
+        perceptual_roughness: 0.4,
+        ..default()
+    });
+    let glass = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.10, 0.14, 0.20),
+        perceptual_roughness: 0.1,
+        metallic: 0.3,
+        ..default()
+    });
+
+    let fuselage = meshes.add(Capsule3d::new(0.32, 5.4));
+    let wing = meshes.add(Cuboid::new(10.4, 0.07, 0.85));
+    let tip = meshes.add(Cuboid::new(0.06, 0.7, 0.35));
+    let tailplane = meshes.add(Cuboid::new(1.9, 0.04, 0.4));
+    let fin = meshes.add(Cuboid::new(0.05, 1.3, 0.9));
+    let canopy = meshes.add(Sphere::new(0.34));
+
+    commands
+        .spawn((Transform::default(), Visibility::default(), GliderRoot))
+        .with_children(|p| {
+            // Fuselage : la capsule est le long de Y, on la couche le long de Z (nez vers -Z).
+            p.spawn((
+                Mesh3d(fuselage),
+                MeshMaterial3d(white.clone()),
+                Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            ));
+            // Deux demi-ailes, légèrement relevées (dièdre de 2,5°).
+            for s in [-1.0f32, 1.0] {
+                p.spawn((
+                    Mesh3d(wing.clone()),
+                    MeshMaterial3d(white.clone()),
+                    Transform::from_xyz(s * 5.2, 0.08 + 0.2, -0.3)
+                        .with_rotation(Quat::from_rotation_z(-s * 2.5f32.to_radians())),
+                ));
+                p.spawn((
+                    Mesh3d(tip.clone()),
+                    MeshMaterial3d(red.clone()),
+                    Transform::from_xyz(s * 10.35, 0.5, -0.3),
+                ));
+            }
+            // Empennage en T.
+            p.spawn((
+                Mesh3d(fin),
+                MeshMaterial3d(red),
+                Transform::from_xyz(0.0, 0.85, 2.7),
+            ));
+            p.spawn((
+                Mesh3d(tailplane),
+                MeshMaterial3d(white),
+                Transform::from_xyz(0.0, 1.5, 2.9),
+            ));
+            // Verrière.
+            p.spawn((
+                Mesh3d(canopy),
+                MeshMaterial3d(glass),
+                Transform::from_xyz(0.0, 0.25, -1.4).with_scale(Vec3::new(0.9, 0.7, 2.6)),
+            ));
+        });
+}
+
+/// Clavier et manette vers manche lissé. Pousser (W / haut) = piqué = plus vite ; tirer (S / bas) = cabré = plus lent.
+pub fn input(
+    keys: Res<ButtonInput<KeyCode>>,
+    pads: Query<&Gamepad>,
+    time: Res<Time>,
+    mut stick: ResMut<Stick>,
+    mut clock: ResMut<Clock>,
+    mut mode: ResMut<CamMode>,
+    mut hud: ResMut<crate::hud::HudState>,
+    args: Res<Args>,
+) {
+    let axis = |neg: &[KeyCode], pos: &[KeyCode]| {
+        let n = neg.iter().any(|k| keys.pressed(*k));
+        let p = pos.iter().any(|k| keys.pressed(*k));
+        (p as i32 - n as i32) as f64
+    };
+    let mut roll_t = axis(
+        &[KeyCode::KeyA, KeyCode::ArrowLeft],
+        &[KeyCode::KeyD, KeyCode::ArrowRight],
+    );
+    let mut pitch_t = axis(
+        &[KeyCode::KeyW, KeyCode::ArrowUp],
+        &[KeyCode::KeyS, KeyCode::ArrowDown],
+    );
+    let mut brake_t: f64 = if keys.pressed(KeyCode::Space) {
+        1.0
+    } else {
+        0.0
+    };
+
+    // Banc : virages en S automatiques pour que la caméra bouge et que le terrain défile.
+    if args.bench.is_some() {
+        roll_t = 0.5 * (time.elapsed_secs_f64() / 12.0).sin();
+    }
+
+    let mut analog = false;
+    for pad in &pads {
+        let (x, y) = (
+            pad.get(GamepadAxis::LeftStickX).unwrap_or(0.0),
+            pad.get(GamepadAxis::LeftStickY).unwrap_or(0.0),
+        );
+        let dead = |v: f32| if v.abs() < 0.08 { 0.0 } else { v as f64 };
+        if x.abs() > 0.08 || y.abs() > 0.08 {
+            roll_t = dead(x);
+            pitch_t = -dead(y);
+            analog = true;
+        }
+        if let Some(t) = pad.get(GamepadButton::RightTrigger2) {
+            brake_t = brake_t.max(t as f64);
+        }
+    }
+
+    // Lissage : le clavier est tout ou rien, on rampe ; la manette passe presque telle quelle.
+    let dt = time.delta_secs_f64();
+    let rate = if analog { 12.0 } else { 2.2 };
+    let ramp = |cur: f64, tgt: f64| {
+        let step = rate * dt;
+        if (tgt - cur).abs() <= step {
+            tgt
+        } else {
+            cur + step * (tgt - cur).signum()
+        }
+    };
+    stick.roll = ramp(stick.roll, roll_t);
+    stick.pitch = ramp(stick.pitch, pitch_t);
+    stick.brake = ramp(stick.brake, brake_t);
+
+    if keys.just_pressed(KeyCode::KeyC) {
+        *mode = mode.next();
+    }
+    if keys.just_pressed(KeyCode::KeyP) {
+        clock.paused = !clock.paused;
+    }
+    if keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::NumpadAdd) {
+        clock.speed = (clock.speed * 2.0).min(16.0);
+    }
+    if keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::NumpadSubtract) {
+        clock.speed = (clock.speed / 2.0).max(0.125);
+    }
+    if keys.just_pressed(KeyCode::KeyR) {
+        let sc = clock.scenario;
+        *clock = Clock::new(sc);
+    }
+    if keys.just_pressed(KeyCode::KeyH) {
+        hud.visible = !hud.visible;
+    }
+}
+
+fn lerp_angle(a: f64, b: f64, t: f64) -> f64 {
+    let d = (b - a + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+    a + d * t
+}
+
+/// Pose interpolée du planeur entre les deux derniers instantanés : position, cap, assiette, inclinaison.
+pub struct Pose {
+    pub pos: DVec3,
+    pub heading: f64,
+    pub pitch: f64,
+    pub bank: f64,
+}
+
+pub fn interpolate(prev: &Snapshot, cur: &Snapshot, alpha: f64) -> Pose {
+    Pose {
+        pos: prev.pos.lerp(cur.pos, alpha),
+        heading: lerp_angle(prev.heading, cur.heading, alpha),
+        pitch: prev.pitch + (cur.pitch - prev.pitch) * alpha,
+        bank: prev.bank + (cur.bank - prev.bank) * alpha,
+    }
+}
+
+/// Rotation de rendu du planeur : nez vers −Z local, aile droite vers +X local.
+pub fn glider_rotation(p: &Pose) -> Quat {
+    let (ch, sh) = (p.heading.cos(), p.heading.sin());
+    let (cp, sp) = (p.pitch.cos(), p.pitch.sin());
+    // Cap du cœur (est/nord) vers le repère de rendu (x est, z = −nord).
+    let fwd = Vec3::new((ch * cp) as f32, sp as f32, (-sh * cp) as f32).normalize();
+    let look = Transform::default().looking_to(fwd, Vec3::Y).rotation;
+    Quat::from_axis_angle(fwd, p.bank as f32) * look
+}
+
+pub fn update_glider(
+    clock: Res<Clock>,
+    origin: Res<RenderOrigin>,
+    mut q: Query<&mut Transform, With<GliderRoot>>,
+) {
+    let pose = interpolate(&clock.prev, &clock.cur, clock.alpha());
+    for mut t in &mut q {
+        t.translation = to_render(pose.pos, origin.0);
+        t.rotation = glider_rotation(&pose);
+    }
+}
+
+pub fn update_camera(
+    clock: Res<Clock>,
+    origin: Res<RenderOrigin>,
+    mode: Res<CamMode>,
+    time: Res<Time>,
+    terrain: Option<Res<Terrain>>,
+    mut cam_sim: ResMut<CameraSim>,
+    mut yaw: Local<Option<f64>>,
+    mut q: Query<&mut Transform, With<MainCamera>>,
+) {
+    let pose = interpolate(&clock.prev, &clock.cur, clock.alpha());
+    let target = to_render(pose.pos, origin.0);
+    let rot = glider_rotation(&pose);
+    let Ok(mut t) = q.single_mut() else { return };
+
+    // Cap de la caméra de poursuite : suit le cap du planeur avec une constante de temps de 0,7 s.
+    let cy = yaw.get_or_insert(pose.heading);
+    let k = 1.0 - (-time.delta_secs_f64() / 0.7).exp();
+    *cy = lerp_angle(*cy, pose.heading, k);
+    let behind = Vec3::new(-(*cy).cos() as f32, 0.0, ((*cy).sin()) as f32);
+
+    let (pos, look_at) = match *mode {
+        CamMode::Chase => (
+            target + behind * 26.0 + Vec3::Y * 7.0,
+            target + Vec3::Y * 1.5,
+        ),
+        CamMode::Far => (target + behind * 90.0 + Vec3::Y * 28.0, target),
+        CamMode::Wing => (
+            target + rot * Vec3::new(11.5, 1.6, 3.0),
+            target + rot * Vec3::new(0.0, 0.2, -2.0),
+        ),
+        CamMode::Cockpit => {
+            let eye = target + rot * Vec3::new(0.0, 0.42, -0.9);
+            (eye, eye + rot * Vec3::NEG_Z * 10.0)
+        }
+    };
+    // En cockpit l'horizon penche avec le planeur ; ailleurs la caméra reste à plat.
+    let up = if *mode == CamMode::Cockpit {
+        rot * Vec3::Y
+    } else {
+        Vec3::Y
+    };
+    *t = Transform::from_translation(pos).looking_at(look_at, up);
+
+    // La caméra ne passe jamais sous le terrain.
+    if let Some(terrain) = terrain {
+        let sim_x = pos.x as f64 + origin.0.x;
+        let sim_y = -(pos.z as f64) + origin.0.y;
+        let gh = terrain.ground.height(sim_x, sim_y) as f32;
+        if t.translation.y < gh + 2.0 {
+            t.translation.y = gh + 2.0;
+        }
+        cam_sim.pos = DVec3::new(sim_x, sim_y, t.translation.y as f64);
+    } else {
+        cam_sim.pos = pose.pos;
+    }
+}
+
+/// Mode capture : attend que le terrain soit construit, enregistre une image, quitte.
+pub fn capture(
+    mut commands: Commands,
+    args: Res<Args>,
+    terrain: Option<Res<Terrain>>,
+    mut frames: Local<u32>,
+    mut ready_frames: Local<u32>,
+    mut state: Local<u8>,
+) {
+    let Some(path) = &args.capture else { return };
+    let Some(terrain) = terrain else { return };
+    *frames += 1;
+    match *state {
+        0 => {
+            // On compte les images écoulées DEPUIS que tout le terrain est construit : photographier plus tôt donnait
+            // des images vides (le maillage n'était pas encore extrait vers le rendu).
+            if terrain.pending() == 0 && terrain.ready() > 0 {
+                *ready_frames += 1;
+            } else {
+                *ready_frames = 0;
+            }
+            if *ready_frames >= 60 {
+                commands
+                    .spawn(Screenshot::primary_window())
+                    .observe(save_to_disk(path.clone()));
+                *state = 1;
+                *frames = 0;
+            } else if *frames > 3_000 {
+                eprintln!(
+                    "capture : terrain jamais prêt ({} en attente)",
+                    terrain.pending()
+                );
+                std::process::exit(2);
+            }
+        }
+        _ => {
+            if *frames > 30
+                && std::fs::metadata(path)
+                    .map(|m| m.len() > 0)
+                    .unwrap_or(false)
+            {
+                println!(
+                    "capture enregistrée : {path} ({} morceaux de terrain)",
+                    terrain.ready()
+                );
+                std::process::exit(0);
+            } else if *frames > 600 {
+                eprintln!("capture : fichier jamais écrit");
+                std::process::exit(3);
+            }
+        }
+    }
+}
+
+/// Mode banc (`--bench <secondes>`) : fait voler un virage en S, mesure les temps d'image après 3 s d'échauffement,
+/// affiche moyenne, p50, p95, p99 et max, puis quitte.
+pub fn bench(
+    args: Res<Args>,
+    time: Res<Time>,
+    terrain: Option<Res<Terrain>>,
+    mut samples: Local<Vec<f64>>,
+    mut elapsed: Local<f64>,
+) {
+    let Some(duration) = args.bench else { return };
+    let dt = time.delta_secs_f64();
+    *elapsed += dt;
+    if *elapsed < 3.0 {
+        return;
+    }
+    samples.push(dt * 1000.0);
+    if *elapsed - 3.0 >= duration {
+        let mut s = samples.clone();
+        s.sort_by(f64::total_cmp);
+        let pct = |p: f64| s[((s.len() - 1) as f64 * p).round() as usize];
+        let mean = s.iter().sum::<f64>() / s.len() as f64;
+        println!(
+            "BANC : {} images en {:.1} s | moyenne {:.2} ms ({:.0} i/s) | p50 {:.2} | p95 {:.2} | p99 {:.2} | max {:.2} ms | terrain : {} morceaux",
+            s.len(),
+            duration,
+            mean,
+            1000.0 / mean,
+            pct(0.50),
+            pct(0.95),
+            pct(0.99),
+            s[s.len() - 1],
+            terrain.map(|t| t.ready()).unwrap_or(0)
+        );
+        std::process::exit(0);
+    }
+}

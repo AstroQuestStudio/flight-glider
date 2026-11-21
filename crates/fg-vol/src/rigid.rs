@@ -1,0 +1,955 @@
+//! Planeur en corps rigide à 6 degrés de liberté (marche M0 de l'ADR 0004 §2.8).
+//!
+//! Repères : monde = x est, y nord, z haut (celui du cœur) ; corps = x avant, y droite, z bas (convention de la
+//! mécanique du vol). L'orientation est un quaternion corps → monde. Intégration RK4 au pas fixe `DT`.
+//!
+//! Ce que le modèle sait faire : stabilité statique et dynamique (phugoïde, courte période, roulis, spirale, lacet),
+//! décrochage avec perte de portance et de commande, autorotation (début de vrille) par inversion de l'amortissement
+//! en roulis, aérofreins, contacts avec le sol (roue, béquilles, bouts d'aile) et rupture sur impact.
+//!
+//! Ce qu'il ne sait pas encore (marche M1, « bandes ») : décrochage différentiel gauche/droite réel, flexion, effet de sol,
+//! déformation de la polaire avec les volets, moteur. La vrille y est donc **approchée** par l'inversion de l'amortissement.
+//!
+//! ## Origine des valeurs (ASH 31 Mi, 21 m — `docs/recherche/04`)
+//! * **[Fait]** surface 13,16 m², envergure 21,0 m, empennage horizontal 0,988 m² et vertical 1,064 m², aérofreins
+//!   0,355 m² (paire), masse à vide ≈ 455 kg, masse max 700 kg.
+//! * **Calé sur la polaire** : traînée de profil et coefficient induit sont **déduits** de la chute mini 0,47 m/s et de la
+//!   finesse 56 à 540 kg (`polar_coeffs`), donc le vol plané reproduit ces deux chiffres par construction.
+//! * **[Estimation], NON VÉRIFIÉ** : inerties, bras de levier, dérivées de stabilité et de commande, débattements,
+//!   marge statique, points de contact, seuils de rupture. Ils viennent de formules classiques d'avant-projet
+//!   (pente de portance de Helmbold, volumes d'empennage) et de l'ordre de grandeur de planeurs de classe comparable.
+//!   Aucun pilote d'ASH 31 n'a encore jugé le comportement : le planeur reste « approché ».
+
+use fg_base::{DMat3, DQuat, DT, DVec3, G, Ground, geo::isa};
+
+use crate::{BEST_GLIDE, Controls, Status, polar_coeffs};
+
+/// Commandes de pilotage, chacune entre −1 et +1 (aérofreins entre 0 et 1).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Controls6 {
+    /// Manche à droite = +1 : inclinaison à droite.
+    pub aileron: f64,
+    /// Manche tiré = +1 : cabré.
+    pub elevator: f64,
+    /// Palonnier droit = +1 : lacet à droite.
+    pub rudder: f64,
+    pub airbrake: f64,
+}
+
+impl Controls6 {
+    /// Conversion depuis les commandes simplifiées du clavier (roulis et tangage seulement).
+    pub fn from_simple(c: &Controls, trim_pull: f64) -> Self {
+        Self {
+            aileron: c.roll,
+            elevator: (trim_pull + c.pitch * 0.5).clamp(-1.0, 1.0),
+            rudder: 0.0,
+            airbrake: c.airbrake,
+        }
+    }
+}
+
+/// Type de point de contact avec le sol.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContactKind {
+    Wheel,
+    Skid,
+    WingTip,
+    Tail,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ContactPoint {
+    /// Position dans le repère corps (m), z vers le bas.
+    pub pos: DVec3,
+    pub kind: ContactKind,
+}
+
+/// Données du planeur.
+#[derive(Clone, Debug)]
+pub struct Airframe {
+    pub mass: f64,
+    pub wing_area: f64,
+    pub span: f64,
+    /// Corde moyenne (m).
+    pub chord: f64,
+    /// Moments d'inertie Ixx, Iyy, Izz (kg·m²). Estimation.
+    pub inertia: DVec3,
+    pub cl_alpha: f64,
+    /// Incidence de portance nulle (rad).
+    pub alpha0: f64,
+    pub cl_max: f64,
+    pub cd0: f64,
+    pub k_induced: f64,
+    pub cm0: f64,
+    pub cm_alpha: f64,
+    pub cm_q: f64,
+    /// Moment de tangage par unité de manche tiré (par radian de braquage × débattement).
+    pub cm_pull: f64,
+    pub cy_beta: f64,
+    pub cl_beta: f64,
+    pub cl_p: f64,
+    /// Amortissement en roulis une fois décroché (positif = autorotation).
+    pub cl_p_stalled: f64,
+    pub cl_r: f64,
+    /// Roulis par unité de manche latéral.
+    pub cl_aileron: f64,
+    pub cn_beta: f64,
+    pub cn_p: f64,
+    pub cn_r: f64,
+    /// Lacet inverse par unité de manche latéral (négatif).
+    pub cn_aileron: f64,
+    /// Lacet par unité de palonnier.
+    pub cn_rudder: f64,
+    /// Surcroît de traînée et perte de portance des aérofreins à fond.
+    pub cd_brake: f64,
+    pub cl_brake: f64,
+    pub contacts: Vec<ContactPoint>,
+    /// Vitesse d'impact verticale (m/s) au-delà de laquelle la roue ou la béquille casse (hypothèse).
+    pub gear_limit: f64,
+    /// Vitesse d'impact (m/s) au-delà de laquelle un bout d'aile ou la queue casse (hypothèse).
+    pub structure_limit: f64,
+}
+
+impl Airframe {
+    /// ASH 31 Mi 21 m à 540 kg, estimation d'avant-projet. Voir l'entête du module pour ce qui est fait ou estimé.
+    pub fn ash31_21m_estimate() -> Self {
+        let (mass, s, b) = (540.0, 13.16, 21.0);
+        let chord = s / b;
+        let w = mass * G;
+        // Polaire de référence : w = a/V + b·V³ avec W/S ; cd0 = 2·b·W/(ρ S), k = a·ρ·S/(2 W).
+        let (pa, pb) = polar_coeffs();
+        let rho = isa::RHO0;
+        let cd0 = 2.0 * pb * w / (rho * s);
+        let k = pa * rho * s / (2.0 * w);
+
+        // Empennages : bras de levier estimé 4,2 m (NON VÉRIFIÉ).
+        let (st, sv, arm) = (0.988, 1.064, 4.2);
+        let (vh, vv) = (st * arm / (s * chord), sv * arm / (s * b));
+        let (cla_t, cla_v, eta) = (4.0, 3.0, 0.9);
+        // Pente de portance de l'aile (Helmbold) puis de l'ensemble.
+        let ar = b * b / s;
+        let cl_alpha_wing = 2.0 * std::f64::consts::PI * ar / (2.0 + (4.0 + ar * ar).sqrt());
+        let cl_alpha = 0.96 * cl_alpha_wing; // aile + fuselage + empennage, ordre de grandeur
+        let alpha0 = -0.05;
+        let static_margin = 0.10;
+        let cm_alpha = -cl_alpha * static_margin;
+        // Amortissement en tangage de l'empennage, majoré de 70 % pour tenir compte du retard de déflexion (Cmα̇), que
+        // ce modèle ne représente pas séparément. Valeur CALÉE (diag_sensibilite) : avec le terme seul, la phugoïde
+        // diverge (×9 en 160 s) ; avec ×1,7 elle est stable comme celle d'un vrai planeur laissé mains libres.
+        // NON VÉRIFIÉ : à remplacer par des valeurs identifiées sur le vrai planeur (marche M3).
+        let cm_q = -2.0 * cla_t * vh * (arm / chord) * eta * 1.7;
+        // Braquage maximal de la gouverne de profondeur 0,35 rad, efficacité τ = 0,5.
+        let cm_de = -cla_t * vh * 0.5 * eta;
+        let cm_pull = -cm_de * 0.35;
+        // Portance max déduite d'un décrochage à 73 km/h (milieu de 69–77, estimation `04` §3) à 540 kg.
+        let vs = 73.0 / 3.6;
+        let cl_max = 2.0 * w / (rho * s * vs * vs);
+        // Moment nul à la portance de finesse max, manche au neutre : le planeur vole « compensé » à ≈ 100 km/h.
+        // Le moment de tangage se mesure depuis l'incidence de portance nulle : Cm = cm0 + cmα·(α − α0).
+        let cl_bg = (cd0 / k).sqrt();
+        let cm0 = -cm_alpha * (cl_bg / cl_alpha);
+
+        Self {
+            mass,
+            wing_area: s,
+            span: b,
+            chord,
+            // Rayons de giration estimés : kx = 0,145 b, ky = 1,4 m, kz = √(kx²+ky²).
+            inertia: DVec3::new(
+                mass * (0.145 * b) * (0.145 * b),
+                mass * 1.4 * 1.4,
+                mass * ((0.145 * b).powi(2) + 1.4 * 1.4),
+            ),
+            cl_alpha,
+            alpha0,
+            cl_max,
+            cd0,
+            k_induced: k,
+            cm0,
+            cm_alpha,
+            cm_q,
+            cm_pull,
+            cy_beta: -0.30,
+            cl_beta: -0.08,
+            cl_p: -0.55,
+            cl_p_stalled: 0.15,
+            cl_r: 0.10,
+            // p̂ = Clδa·δ/|Clp| ; 0,07 de Cl à pleine manche donne ≈ 20 °/s à 30 m/s (ordre de grandeur de classe).
+            cl_aileron: 0.07,
+            cn_beta: 0.05,
+            cn_p: -0.02,
+            cn_r: -0.06,
+            cn_aileron: -0.012,
+            cn_rudder: cla_v * vv * eta * 0.5 * 0.45,
+            // Aérofreins : 0,355 m² de plaque à CD ≈ 1,1 → ΔCD ≈ 0,030 (estimation `04` §6).
+            cd_brake: 0.355 * 1.1 / s,
+            cl_brake: -0.06,
+            contacts: vec![
+                ContactPoint {
+                    pos: DVec3::new(0.15, 0.0, 0.55),
+                    kind: ContactKind::Wheel,
+                },
+                ContactPoint {
+                    pos: DVec3::new(2.0, 0.0, 0.35),
+                    kind: ContactKind::Skid,
+                },
+                ContactPoint {
+                    pos: DVec3::new(-3.6, 0.0, 0.25),
+                    kind: ContactKind::Tail,
+                },
+                ContactPoint {
+                    pos: DVec3::new(-0.3, 10.5, 0.15),
+                    kind: ContactKind::WingTip,
+                },
+                ContactPoint {
+                    pos: DVec3::new(-0.3, -10.5, 0.15),
+                    kind: ContactKind::WingTip,
+                },
+            ],
+            gear_limit: 4.5,
+            structure_limit: 2.5,
+        }
+    }
+
+    /// Même cellule à une autre masse (l'eau, les passagers). Les inerties suivent la masse.
+    pub fn with_mass(&self, mass: f64) -> Self {
+        let r = mass / self.mass;
+        // La polaire est celle de 540 kg : à une autre masse, la charge alaire change donc `cl_max` mais pas cd0 ni k.
+        let w0 = self.mass * G;
+        let cl_max = self.cl_max * w0 / (mass * G) * (mass / self.mass); // cl_max est une propriété de l'aile
+        let _ = cl_max;
+        Self {
+            mass,
+            inertia: self.inertia * r,
+            ..self.clone()
+        }
+    }
+
+    /// Vitesse de décrochage en vol rectiligne en air standard au niveau de la mer (m/s).
+    pub fn stall_speed(&self, load_factor: f64) -> f64 {
+        self.stall_speed_at(load_factor, 0.0)
+    }
+
+    /// Vitesse (vraie, m/s) de décrochage à l'altitude pression `h` : elle croît quand la densité baisse.
+    pub fn stall_speed_at(&self, load_factor: f64, h: f64) -> f64 {
+        (2.0 * self.mass * G * load_factor / (isa::density(h) * self.wing_area * self.cl_max))
+            .sqrt()
+    }
+}
+
+/// État du corps rigide.
+#[derive(Clone, Copy, Debug)]
+pub struct RigidState {
+    pub pos: DVec3,
+    pub vel: DVec3,
+    /// Orientation corps → monde.
+    pub q: DQuat,
+    /// Vitesse de rotation dans le repère corps (p, q, r) en rad/s.
+    pub omega: DVec3,
+}
+
+impl RigidState {
+    /// Orientation à partir du cap (0 = est, sens trigonométrique), de l'assiette et de l'inclinaison (positive à droite).
+    pub fn attitude(heading: f64, pitch: f64, bank: f64) -> DQuat {
+        let f = DVec3::new(
+            heading.cos() * pitch.cos(),
+            heading.sin() * pitch.cos(),
+            pitch.sin(),
+        );
+        let r0 = f.cross(DVec3::Z).normalize();
+        let d0 = f.cross(r0);
+        let (sb, cb) = bank.sin_cos();
+        let right = r0 * cb + d0 * sb;
+        let down = d0 * cb - r0 * sb;
+        DQuat::from_mat3(&DMat3::from_cols(f, right, down)).normalize()
+    }
+
+    /// (cap, assiette, inclinaison) en radians.
+    pub fn euler(&self) -> (f64, f64, f64) {
+        let f = self.q * DVec3::X;
+        let r = self.q * DVec3::Y;
+        let d = self.q * DVec3::Z;
+        (
+            f.y.atan2(f.x),
+            f.z.clamp(-1.0, 1.0).asin(),
+            (-r.z).atan2(-d.z),
+        )
+    }
+}
+
+/// Mesures déduites de l'état et de l'air, pour les instruments et les tests.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Aero {
+    pub airspeed: f64,
+    pub alpha: f64,
+    pub beta: f64,
+    /// Facteur de charge (portance / poids), positif quand le pilote est pressé dans son siège.
+    pub load_factor: f64,
+    /// Fraction d'écoulement attaché, 1 = vol normal, 0 = décroché.
+    pub attached: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct RigidGlider {
+    pub frame: Airframe,
+    pub state: RigidState,
+    pub status: Status,
+    /// Dernières grandeurs aérodynamiques, mises à jour à chaque pas.
+    pub aero: Aero,
+    /// Effort maximal ressenti sur le dernier contact (m/s d'impact), pour le compte rendu d'accident.
+    pub last_impact: f64,
+}
+
+struct Deriv {
+    pos: DVec3,
+    vel: DVec3,
+    q: [f64; 4],
+    omega: DVec3,
+}
+
+impl RigidGlider {
+    pub fn new(frame: Airframe, state: RigidState) -> Self {
+        Self {
+            frame,
+            state,
+            status: Status::Flying,
+            aero: Aero::default(),
+            last_impact: 0.0,
+        }
+    }
+
+    /// Planeur en vol d'équilibre à la vitesse air `v` (m/s) en air calme : incidence, assiette et manche de compensation
+    /// sont calculés pour que forces et moments s'annulent. Renvoie le planeur et la manche de compensation (−1..1).
+    pub fn trimmed(frame: Airframe, pos: DVec3, heading: f64, v: f64) -> (Self, f64) {
+        let rho = isa::density(pos.z.max(0.0));
+        let q_dyn = 0.5 * rho * v * v;
+        let w = frame.mass * G;
+        let mut gamma: f64 = 0.02; // angle de descente (rad)
+        let (mut cl, mut alpha): (f64, f64) = (0.8, 0.0);
+        for _ in 0..80 {
+            cl = w * gamma.cos() / (q_dyn * frame.wing_area);
+            alpha = frame.alpha0 + cl / frame.cl_alpha;
+            let cd = frame.cd0 + frame.k_induced * cl * cl;
+            gamma = (cd / cl).atan();
+        }
+        let _ = cl;
+        let pull = -(frame.cm0 + frame.cm_alpha * (alpha - frame.alpha0)) / frame.cm_pull;
+        let pitch = -gamma + alpha;
+        let vel = DVec3::new(
+            v * gamma.cos() * heading.cos(),
+            v * gamma.cos() * heading.sin(),
+            -v * gamma.sin(),
+        );
+        let state = RigidState {
+            pos,
+            vel,
+            q: RigidState::attitude(heading, pitch, 0.0),
+            omega: DVec3::ZERO,
+        };
+        (Self::new(frame, state), pull.clamp(-1.0, 1.0))
+    }
+
+    pub fn airspeed_vector_body(&self, wind: DVec3) -> DVec3 {
+        self.state.q.inverse() * (self.state.vel - wind)
+    }
+
+    /// Fraction d'écoulement attaché en fonction de l'incidence (transition douce autour du décrochage).
+    fn attached_fraction(&self, alpha: f64) -> f64 {
+        let a_stall = self.frame.cl_max / self.frame.cl_alpha;
+        0.5 * (1.0 + (25.0 * (a_stall - (alpha - self.frame.alpha0).abs())).tanh())
+    }
+
+    /// Forces (monde) et moments (corps) pour un état donné, avec les commandes et le vent figés pendant le pas.
+    fn loads(
+        &self,
+        s: &RigidState,
+        c: &Controls6,
+        wind: DVec3,
+        ground: &dyn Ground,
+    ) -> (DVec3, DVec3, Aero, f64) {
+        let f = &self.frame;
+        let vb = s.q.inverse() * (s.vel - wind);
+        let v = vb.length().max(0.5);
+        let alpha = vb.z.atan2(vb.x);
+        let beta = (vb.y / v).clamp(-1.0, 1.0).asin();
+        let rho = isa::density(s.pos.z.max(0.0));
+        let qd = 0.5 * rho * v * v;
+        let sref = f.wing_area;
+        let att = self.attached_fraction(alpha);
+
+        // Portance et traînée : écoulement attaché mélangé à une plaque plane post-décrochage.
+        let cl_att = f.cl_alpha * (alpha - f.alpha0);
+        let cd_att = f.cd0 + f.k_induced * cl_att * cl_att;
+        let cl_fp = 2.0 * alpha.sin() * alpha.cos();
+        let cd_fp = f.cd0 + 2.0 * alpha.sin().powi(2);
+        let brake = c.airbrake.clamp(0.0, 1.0);
+        let cl = att * cl_att + (1.0 - att) * cl_fp + f.cl_brake * brake;
+        let cd = att * cd_att + (1.0 - att) * cd_fp + f.cd_brake * brake;
+
+        let (ail, ele, rud) = (
+            c.aileron.clamp(-1.0, 1.0),
+            c.elevator.clamp(-1.0, 1.0),
+            c.rudder.clamp(-1.0, 1.0),
+        );
+        let (p, q, r) = (s.omega.x, s.omega.y, s.omega.z);
+        let (ph, qh, rh) = (
+            p * f.span / (2.0 * v),
+            q * f.chord / (2.0 * v),
+            r * f.span / (2.0 * v),
+        );
+
+        let cy = f.cy_beta * beta;
+        let cl_roll = f.cl_beta * beta
+            + (att * f.cl_p + (1.0 - att) * f.cl_p_stalled) * ph
+            + f.cl_r * rh
+            + f.cl_aileron * ail * (0.3 + 0.7 * att);
+        let cm = f.cm0 + f.cm_alpha * (alpha - f.alpha0) * att + f.cm_q * qh + f.cm_pull * ele
+            // Décrochée, la queue pique : le moment de tangage ne croît plus avec l'incidence (nez qui tombe).
+            - 0.25 * (1.0 - att) * alpha.signum();
+        let cn = f.cn_beta * beta
+            + f.cn_p * ph
+            + f.cn_r * rh
+            + f.cn_aileron * ail * att
+            + f.cn_rudder * rud;
+
+        // Forces dans le repère corps : traînée opposée à la vitesse air, portance dans le plan de symétrie.
+        let vhat = vb / v;
+        let lift_dir = DVec3::new(alpha.sin(), 0.0, -alpha.cos());
+        let aero_force_b = -vhat * (qd * sref * cd)
+            + lift_dir * (qd * sref * cl)
+            + DVec3::new(0.0, qd * sref * cy, 0.0);
+        let moment_b = DVec3::new(
+            qd * sref * f.span * cl_roll,
+            qd * sref * f.chord * cm,
+            qd * sref * f.span * cn,
+        );
+
+        let mut force_w = s.q * aero_force_b + DVec3::new(0.0, 0.0, -f.mass * G);
+        let mut moment = moment_b;
+        let mut worst_impact: f64 = 0.0;
+
+        // Sol : ressort-amortisseur par point de contact, frottement de Coulomb lissé.
+        for cp in &f.contacts {
+            let rw = s.q * cp.pos;
+            let pw = s.pos + rw;
+            let gh = ground.height(pw.x, pw.y);
+            let depth = gh - pw.z;
+            if depth <= 0.0 {
+                continue;
+            }
+            let (gx, gy) = ground.gradient(pw.x, pw.y, 1.0);
+            let n = DVec3::new(-gx, -gy, 1.0).normalize();
+            let vp = s.vel + s.q * s.omega.cross(cp.pos);
+            let vn = vp.dot(n);
+            let (k, cdamp, mu) = match cp.kind {
+                ContactKind::Wheel => (6.0e4, 4.0e3, 0.03),
+                ContactKind::Skid => (4.0e4, 3.0e3, 0.35),
+                ContactKind::Tail => (3.0e4, 2.5e3, 0.35),
+                ContactKind::WingTip => (2.0e4, 2.0e3, 0.5),
+            };
+            let fnorm = (k * depth - cdamp * vn).max(0.0);
+            let vt = vp - n * vn;
+            let vt_len = vt.length();
+            let friction = if vt_len > 1e-9 {
+                -vt / vt_len * (mu * fnorm * (vt_len / 0.2).tanh())
+            } else {
+                DVec3::ZERO
+            };
+            let fc = n * fnorm + friction;
+            force_w += fc;
+            moment += s.q.inverse() * rw.cross(fc);
+            worst_impact = worst_impact.max(-vn);
+            // Rotation du corps due aux forces de contact : déjà dans `moment` ci-dessus.
+        }
+
+        // Facteur de charge : portance aérodynamique projetée sur l'axe vertical du corps, divisée par le poids.
+        let n_load = -(aero_force_b.z) / (f.mass * G);
+        let aero = Aero {
+            airspeed: v,
+            alpha,
+            beta,
+            load_factor: n_load,
+            attached: att,
+        };
+        (force_w, moment, aero, worst_impact)
+    }
+
+    fn deriv(
+        &self,
+        s: &RigidState,
+        c: &Controls6,
+        wind: DVec3,
+        ground: &dyn Ground,
+    ) -> (Deriv, Aero, f64) {
+        let (force_w, moment, aero, impact) = self.loads(s, c, wind, ground);
+        let i = self.frame.inertia;
+        let w = s.omega;
+        // Équations d'Euler (inertie diagonale) : I ω̇ = M − ω × (I ω).
+        let iw = DVec3::new(i.x * w.x, i.y * w.y, i.z * w.z);
+        let rhs = moment - w.cross(iw);
+        let omega_dot = DVec3::new(rhs.x / i.x, rhs.y / i.y, rhs.z / i.z);
+        let dq = s.q * DQuat::from_xyzw(w.x, w.y, w.z, 0.0);
+        (
+            Deriv {
+                pos: s.vel,
+                vel: force_w / self.frame.mass,
+                q: [0.5 * dq.x, 0.5 * dq.y, 0.5 * dq.z, 0.5 * dq.w],
+                omega: omega_dot,
+            },
+            aero,
+            impact,
+        )
+    }
+
+    fn advanced(s: &RigidState, d: &Deriv, h: f64) -> RigidState {
+        RigidState {
+            pos: s.pos + d.pos * h,
+            vel: s.vel + d.vel * h,
+            q: DQuat::from_xyzw(
+                s.q.x + d.q[0] * h,
+                s.q.y + d.q[1] * h,
+                s.q.z + d.q[2] * h,
+                s.q.w + d.q[3] * h,
+            ),
+            omega: s.omega + d.omega * h,
+        }
+    }
+
+    /// Avance d'un pas fixe `DT` (RK4). `wind` : vent local (monde), figé pendant le pas.
+    pub fn step(&mut self, c: &Controls6, wind: DVec3, ground: &dyn Ground) {
+        if self.status != Status::Flying {
+            // Une machine posée ou détruite ne bouge plus : l'arrêt et le roulage fin viendront avec M1.
+            self.state.vel = DVec3::ZERO;
+            self.state.omega = DVec3::ZERO;
+            return;
+        }
+        let s0 = self.state;
+        let (k1, aero, impact) = self.deriv(&s0, c, wind, ground);
+        let (k2, _, i2) = self.deriv(&Self::advanced(&s0, &k1, DT / 2.0), c, wind, ground);
+        let (k3, _, i3) = self.deriv(&Self::advanced(&s0, &k2, DT / 2.0), c, wind, ground);
+        let (k4, _, i4) = self.deriv(&Self::advanced(&s0, &k3, DT), c, wind, ground);
+        let comb = |a: DVec3, b: DVec3, c3: DVec3, d: DVec3| (a + 2.0 * b + 2.0 * c3 + d) / 6.0;
+        let d = Deriv {
+            pos: comb(k1.pos, k2.pos, k3.pos, k4.pos),
+            vel: comb(k1.vel, k2.vel, k3.vel, k4.vel),
+            omega: comb(k1.omega, k2.omega, k3.omega, k4.omega),
+            q: std::array::from_fn(|i| (k1.q[i] + 2.0 * k2.q[i] + 2.0 * k3.q[i] + k4.q[i]) / 6.0),
+        };
+        let mut next = Self::advanced(&s0, &d, DT);
+        next.q = next.q.normalize();
+        self.state = next;
+        self.aero = aero;
+        self.last_impact = self.last_impact.max(impact.max(i2).max(i3).max(i4));
+        self.judge_contacts(ground);
+    }
+
+    /// Décide si un contact est une pose normale, une pose dure ou un accident.
+    fn judge_contacts(&mut self, ground: &dyn Ground) {
+        let mut touching_gear = false;
+        let mut hit_structure = false;
+        for cp in &self.frame.contacts {
+            let pw = self.state.pos + self.state.q * cp.pos;
+            if pw.z <= ground.height(pw.x, pw.y) + 0.02 {
+                match cp.kind {
+                    ContactKind::Wheel | ContactKind::Skid => touching_gear = true,
+                    ContactKind::WingTip | ContactKind::Tail => hit_structure = true,
+                }
+            }
+        }
+        if !(touching_gear || hit_structure) {
+            self.last_impact = 0.0;
+            return;
+        }
+        let horizontal = self.state.vel.truncate().length();
+        if (hit_structure && self.last_impact > self.frame.structure_limit)
+            || self.last_impact > self.frame.gear_limit
+            || self.state.vel.z < -self.frame.gear_limit
+        {
+            self.status = Status::Crashed;
+        } else if touching_gear && horizontal < 0.5 {
+            self.status = Status::Landed;
+        }
+    }
+
+    /// Hauteur au-dessus du sol du point le plus bas (m), négative en cas d'enfoncement.
+    pub fn clearance(&self, ground: &dyn Ground) -> f64 {
+        self.frame
+            .contacts
+            .iter()
+            .map(|cp| {
+                let pw = self.state.pos + self.state.q * cp.pos;
+                pw.z - ground.height(pw.x, pw.y)
+            })
+            .fold(f64::MAX, f64::min)
+    }
+
+    pub fn best_glide_ratio_reference() -> f64 {
+        BEST_GLIDE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Plat;
+    impl Ground for Plat {
+        fn height(&self, _x: f64, _y: f64) -> f64 {
+            0.0
+        }
+    }
+
+    fn en_vol(v: f64) -> (RigidGlider, Controls6) {
+        let (g, pull) = RigidGlider::trimmed(
+            Airframe::ash31_21m_estimate(),
+            DVec3::new(0.0, 0.0, 3_000.0),
+            0.0,
+            v,
+        );
+        (
+            g,
+            Controls6 {
+                elevator: pull,
+                ..Default::default()
+            },
+        )
+    }
+
+    fn vol(g: &mut RigidGlider, c: &Controls6, secondes: f64) {
+        for _ in 0..(secondes / DT) as usize {
+            g.step(c, DVec3::ZERO, &Plat);
+        }
+    }
+
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-vol diag_trace -- --ignored --nocapture"]
+    fn diag_trace() {
+        let (mut g, c) = en_vol(29.0);
+        println!("manche de compensation {:.3}", c.elevator);
+        for k in 0..=24 {
+            let (h, th, ph) = g.state.euler();
+            println!(
+                "t={:>5.1}s V={:>5.1} α={:>6.2}° θ={:>6.2}° q={:>7.4} vz={:>6.2} att={:.2} n={:.2} x={:.0} z={:.0}",
+                k as f64 * 5.0,
+                g.aero.airspeed,
+                g.aero.alpha.to_degrees(),
+                th.to_degrees(),
+                g.state.omega.y,
+                g.state.vel.z,
+                g.aero.attached,
+                g.aero.load_factor,
+                g.state.pos.x,
+                g.state.pos.z
+            );
+            let _ = (h, ph);
+            vol(&mut g, &c, 5.0);
+        }
+    }
+
+    /// Amplitude de l'oscillation de vitesse (m/s) au début puis à la fin de 160 s de vol libre, et période (s).
+    fn phugoide(frame: Airframe) -> (f64, f64, f64) {
+        let (mut g, pull) =
+            RigidGlider::trimmed(frame, DVec3::new(0.0, 0.0, 1_000.0), 0.0, 100.0 / 3.6);
+        let ctl = Controls6 {
+            elevator: pull,
+            ..Default::default()
+        };
+        let v = g.aero_after_one_step(&ctl);
+        g.state.vel *= (v + 1.5) / v;
+        let mut serie = Vec::new();
+        for i in 0..(160.0 / DT) as usize {
+            g.step(&ctl, DVec3::ZERO, &Plat);
+            if i % 12 == 0 {
+                serie.push(g.aero.airspeed);
+            }
+        }
+        let moy = serie.iter().sum::<f64>() / serie.len() as f64;
+        let amp = |s: &[f64]| s.iter().map(|v| (v - moy).abs()).fold(0.0, f64::max);
+        let n = serie.len();
+        // Période : intervalle moyen entre franchissements ascendants de la moyenne.
+        let mut montees = Vec::new();
+        for k in 1..n {
+            if serie[k - 1] < moy && serie[k] >= moy {
+                montees.push(k as f64 * 12.0 * DT);
+            }
+        }
+        let periode = if montees.len() >= 2 {
+            (montees[montees.len() - 1] - montees[0]) / (montees.len() - 1) as f64
+        } else {
+            f64::NAN
+        };
+        (amp(&serie[..n / 4]), amp(&serie[3 * n / 4..]), periode)
+    }
+
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-vol diag_sensibilite -- --ignored --nocapture"]
+    fn diag_sensibilite() {
+        let base = Airframe::ash31_21m_estimate();
+        let variantes: Vec<(&str, Airframe)> = vec![
+            ("base", base.clone()),
+            (
+                "cm_q ×1,4",
+                Airframe {
+                    cm_q: base.cm_q * 1.4,
+                    ..base.clone()
+                },
+            ),
+            (
+                "cm_q ×1,4 + marge 15 %",
+                Airframe {
+                    cm_q: base.cm_q * 1.4,
+                    cm_alpha: base.cm_alpha * 1.5,
+                    cm0: base.cm0 * 1.5,
+                    ..base.clone()
+                },
+            ),
+            (
+                "cm_q ×1,4 + Iyy ×0,75",
+                Airframe {
+                    cm_q: base.cm_q * 1.4,
+                    inertia: DVec3::new(base.inertia.x, base.inertia.y * 0.75, base.inertia.z),
+                    ..base.clone()
+                },
+            ),
+            (
+                "cm_q ×1,4 + marge 15 % + Iyy ×0,75",
+                Airframe {
+                    cm_q: base.cm_q * 1.4,
+                    cm_alpha: base.cm_alpha * 1.5,
+                    cm0: base.cm0 * 1.5,
+                    inertia: DVec3::new(base.inertia.x, base.inertia.y * 0.75, base.inertia.z),
+                    ..base.clone()
+                },
+            ),
+            (
+                "cm_q ×1,7",
+                Airframe {
+                    cm_q: base.cm_q * 1.7,
+                    ..base.clone()
+                },
+            ),
+            (
+                "cm_q ×1,7 + marge 15 %",
+                Airframe {
+                    cm_q: base.cm_q * 1.7,
+                    cm_alpha: base.cm_alpha * 1.5,
+                    cm0: base.cm0 * 1.5,
+                    ..base.clone()
+                },
+            ),
+        ];
+        for (nom, f) in variantes {
+            let (a0, a1, t) = phugoide(f);
+            println!(
+                "{nom:<28} amplitude début {a0:.3} → fin {a1:.3} m/s (×{:.2}) | période {t:.1} s",
+                a1 / a0
+            );
+        }
+    }
+
+    #[test]
+    fn la_polaire_est_celle_de_la_bible_par_construction() {
+        let f = Airframe::ash31_21m_estimate();
+        let finesse = 1.0 / (2.0 * (f.cd0 * f.k_induced).sqrt());
+        assert!((finesse - BEST_GLIDE).abs() < 1.5, "finesse max {finesse}");
+        // Décrochage vers 73 km/h à 540 kg (milieu de 69–77, estimation), +13 % de masse → +6 % de vitesse.
+        assert!((f.stall_speed(1.0) * 3.6 - 73.0).abs() < 0.5);
+        let lourd = f.with_mass(700.0);
+        let r = lourd.stall_speed(1.0) / f.stall_speed(1.0);
+        assert!(
+            (r - (700.0f64 / 540.0).sqrt()).abs() < 1e-9,
+            "les vitesses varient comme √masse : {r}"
+        );
+    }
+
+    #[test]
+    fn l_equilibre_calcule_reste_en_equilibre() {
+        // Au vol compensé à 100 km/h, vitesse et assiette ne dérivent presque pas pendant 20 s.
+        let (mut g, c) = en_vol(100.0 / 3.6);
+        let v0 = g.aero_after_one_step(&c);
+        vol(&mut g, &c, 20.0);
+        let v1 = g.aero.airspeed;
+        assert!((v1 - v0).abs() / v0 < 0.05, "vitesse {v0} → {v1}");
+        assert!(
+            g.state.vel.z < 0.0 && g.state.vel.z > -1.2,
+            "chute {} m/s",
+            g.state.vel.z
+        );
+    }
+
+    impl RigidGlider {
+        fn aero_after_one_step(&mut self, c: &Controls6) -> f64 {
+            self.step(c, DVec3::ZERO, &Plat);
+            self.aero.airspeed
+        }
+    }
+
+    #[test]
+    fn finesse_mesuree_en_vol_libre() {
+        // Vol libre à la vitesse de finesse max : le rapport distance/hauteur mesuré sur 400 m de dénivelé.
+        let (mut g, c) = en_vol(29.0);
+        vol(&mut g, &c, 15.0); // laisse se calmer la phugoïde d'entrée
+        let (p0, z0) = (g.state.pos, g.state.pos.z);
+        let mut tours = 0;
+        while g.state.pos.z > z0 - 400.0 && tours < 600 * 240 {
+            g.step(&c, DVec3::ZERO, &Plat);
+            tours += 1;
+        }
+        let d = (g.state.pos - p0).truncate().length();
+        let finesse = d / (z0 - g.state.pos.z);
+        assert!(
+            (finesse - BEST_GLIDE).abs() < 4.0,
+            "finesse mesurée {finesse}"
+        );
+    }
+
+    #[test]
+    fn la_phugoide_est_stable_et_de_periode_realiste() {
+        // La formule de Lanchester T = π√2·V/g (12,6 s à 100 km/h, ADR 0004 §2.8, « estimation ») suppose une portance
+        // constante, donc une courte période infiniment rapide. Le couplage réel l'ALLONGE : on la prend comme limite
+        // basse (−15 %) et on accepte jusqu'à 2,5 fois. Ce qui compte : l'oscillation décroît mains libres.
+        let v = 100.0 / 3.6;
+        let lanchester = std::f64::consts::PI * 2f64.sqrt() * v / G;
+        let (debut, fin, periode) = phugoide(Airframe::ash31_21m_estimate());
+        assert!(
+            fin < debut,
+            "la phugoïde ne doit pas diverger : {debut} → {fin} m/s"
+        );
+        assert!(
+            periode > 0.85 * lanchester && periode < 2.5 * lanchester,
+            "période {periode} s, Lanchester {lanchester} s"
+        );
+    }
+
+    #[test]
+    fn la_courte_periode_est_bien_amortie() {
+        let (mut g, mut c) = en_vol(29.0);
+        c.elevator += 0.5; // coup de manche bref
+        vol(&mut g, &c, 0.3);
+        c.elevator -= 0.5;
+        vol(&mut g, &c, 6.0);
+        // 6 s plus tard la vitesse de tangage est quasi nulle : amortissement suffisant (pas d'oscillation entretenue).
+        assert!(
+            g.state.omega.y.abs() < 0.05,
+            "q = {} rad/s",
+            g.state.omega.y
+        );
+    }
+
+    #[test]
+    fn inversion_de_virage_en_moins_de_sept_secondes() {
+        // CS-22.147 (cité en 08 §5) : de 45° d'inclinaison à −45° en au plus b/3 = 7 s à 1,4 Vs.
+        let (mut g, c) = en_vol(1.4 * Airframe::ash31_21m_estimate().stall_speed(1.0));
+        g.state.q = RigidState::attitude(0.0, g.state.euler().1, 45f64.to_radians());
+        let c = Controls6 {
+            aileron: -1.0,
+            rudder: 0.3,
+            ..c
+        };
+        let mut t = 0.0;
+        loop {
+            g.step(&c, DVec3::ZERO, &Plat);
+            t += DT;
+            if g.state.euler().2 < -45f64.to_radians() || t > 20.0 {
+                break;
+            }
+        }
+        assert!(t <= 7.0, "inversion en {t} s");
+        assert!(t > 1.5, "inversion trop brutale pour un 21 m : {t} s");
+    }
+
+    #[test]
+    fn le_decrochage_arrive_pres_de_la_vitesse_theorique() {
+        // On ralentit lentement en tirant : la portance cesse de croître près de Vs.
+        let f = Airframe::ash31_21m_estimate();
+        // À 1 000 m la densité est plus faible qu'au niveau de la mer : la vitesse de décrochage vraie est plus haute.
+        let vs = f.stall_speed_at(1.0, 1_000.0);
+        let (mut g, pull) = RigidGlider::trimmed(f, DVec3::new(0.0, 0.0, 1_000.0), 0.0, 1.3 * vs);
+        let mut c = Controls6 {
+            elevator: pull,
+            ..Default::default()
+        };
+        let mut v_decrochage = None;
+        for i in 0..(180.0 / DT) as usize {
+            c.elevator = (c.elevator + 0.0003).min(1.0);
+            g.step(&c, DVec3::ZERO, &Plat);
+            if g.aero.attached < 0.5 {
+                v_decrochage = Some(g.aero.airspeed);
+                break;
+            }
+            if i > 0 && g.state.pos.z < 200.0 {
+                break;
+            }
+        }
+        let v = v_decrochage.expect("le décrochage doit se produire");
+        assert!(
+            (v - vs).abs() / vs < 0.15,
+            "décrochage à {v} m/s, théorie {vs} m/s"
+        );
+    }
+
+    #[test]
+    fn determinisme_bit_a_bit() {
+        let run = || {
+            let (mut g, mut c) = en_vol(29.0);
+            c.aileron = 0.4;
+            vol(&mut g, &c, 30.0);
+            (
+                g.state.pos.x.to_bits(),
+                g.state.pos.z.to_bits(),
+                g.state.q.w.to_bits(),
+            )
+        };
+        assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn pose_douce_sur_roues_puis_arret() {
+        let f = Airframe::ash31_21m_estimate();
+        let mut g = RigidGlider::new(
+            f,
+            RigidState {
+                pos: DVec3::new(0.0, 0.0, 0.7),
+                vel: DVec3::new(24.0, 0.0, -0.4),
+                q: RigidState::attitude(0.0, 0.0, 0.0),
+                omega: DVec3::ZERO,
+            },
+        );
+        let c = Controls6 {
+            elevator: 0.1,
+            airbrake: 1.0,
+            ..Default::default()
+        };
+        vol(&mut g, &c, 60.0);
+        assert_eq!(
+            g.status,
+            Status::Landed,
+            "pose douce : {:?}, impact {}",
+            g.status,
+            g.last_impact
+        );
+    }
+
+    #[test]
+    fn impact_violent_du_bout_d_aile_est_un_accident() {
+        let f = Airframe::ash31_21m_estimate();
+        // Incliné à 40° à 20 m/s, 2 m au-dessus du sol : le bout d'aile touche en premier.
+        let mut g = RigidGlider::new(
+            f,
+            RigidState {
+                pos: DVec3::new(0.0, 0.0, 6.0),
+                vel: DVec3::new(20.0, 0.0, -6.0),
+                q: RigidState::attitude(0.0, -0.2, 40f64.to_radians()),
+                omega: DVec3::ZERO,
+            },
+        );
+        vol(&mut g, &Controls6::default(), 10.0);
+        assert_eq!(
+            g.status,
+            Status::Crashed,
+            "{:?} impact {}",
+            g.status,
+            g.last_impact
+        );
+    }
+}

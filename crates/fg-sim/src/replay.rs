@@ -1,18 +1,20 @@
 //! Fichier de rejeu (ADR 0004 §2.7) : le scénario, les commandes de chaque pas (compressées par plages) et
 //! l'empreinte de l'état final. Rejouer le fichier avec le même binaire doit redonner exactement cette empreinte.
 //!
-//! Format (petit-boutiste) : magie `FGR1`, schéma u16, graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
-//! déclenchement) + lcl f64, départ (hauteur sol f64, heure f64), difficulté (7 octets), nombre de pas u64,
-//! nombre de plages u32, plages (3 × f64 de commandes + u32 de répétitions), empreinte u64, CRC-32 u32 de tout ce qui précède.
+//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (2), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
+//! déclenchement) + lcl f64, départ (hauteur sol f64, heure f64), difficulté (6 octets de drapeaux + limite
+//! d'inclinaison f64 + échelle thermique f64), modèle de vol u8, nombre de pas u64, nombre de plages u32,
+//! plages (4 × f64 de commandes : roulis, tangage, aérofreins, palonnier + u32 de répétitions), empreinte u64,
+//! CRC-32 u32 de tout ce qui précède. Le schéma 1 (sans palonnier ni modèle de vol) n'est plus lu.
 
 use fg_atmo::Conditions;
 use fg_vol::Controls;
 use fg_zone::tile::crc32;
 
-use crate::{Difficulty, Recording, Scenario};
+use crate::{Difficulty, FlightModel, Recording, Scenario};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 1;
+const SCHEMA: u16 = 2;
 
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
@@ -73,9 +75,11 @@ impl Replay {
             d.bank_limit_deg.is_some() as u8,
             d.show_hints as u8,
             d.hard_landing_is_fatal as u8,
+            d.auto_rudder as u8,
         ]);
         o.extend_from_slice(&d.bank_limit_deg.unwrap_or(0.0).to_le_bytes());
         o.extend_from_slice(&d.thermal_scale.to_le_bytes());
+        o.push(sc.model as u8);
 
         // Plages de commandes identiques consécutives.
         let mut runs: Vec<(Controls, u32)> = Vec::new();
@@ -88,7 +92,7 @@ impl Replay {
         o.extend_from_slice(&(self.controls.controls.len() as u64).to_le_bytes());
         o.extend_from_slice(&(runs.len() as u32).to_le_bytes());
         for (c, n) in &runs {
-            for v in [c.roll, c.pitch, c.airbrake] {
+            for v in [c.roll, c.pitch, c.airbrake, c.rudder] {
                 o.extend_from_slice(&v.to_le_bytes());
             }
             o.extend_from_slice(&n.to_le_bytes());
@@ -129,7 +133,7 @@ impl Replay {
             lcl: r.f64()?,
         };
         let (start_agl, start_time) = (r.f64()?, r.f64()?);
-        let flags = [r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u8()?];
+        let flags = [r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u8()?];
         let bank = r.f64()?;
         let thermal_scale = r.f64()?;
         let difficulty = Difficulty {
@@ -139,6 +143,12 @@ impl Replay {
             thermal_scale,
             show_hints: flags[3] != 0,
             hard_landing_is_fatal: flags[4] != 0,
+            auto_rudder: flags[5] != 0,
+        };
+        let model = match r.u8()? {
+            0 => FlightModel::PointMass,
+            1 => FlightModel::Rigid,
+            _ => return Err(ReplayError::Inconsistent),
         };
         let total = r.u64()? as usize;
         let n_runs = r.u32()? as usize;
@@ -148,6 +158,7 @@ impl Replay {
                 roll: r.f64()?,
                 pitch: r.f64()?,
                 airbrake: r.f64()?,
+                rudder: r.f64()?,
             };
             let n = r.u32()? as usize;
             if controls.len() + n > total {
@@ -166,6 +177,7 @@ impl Replay {
                 start_agl,
                 start_time,
                 difficulty,
+                model,
             },
             controls: Recording { controls },
             fingerprint,
@@ -236,10 +248,19 @@ mod tests {
                         roll: ((t / 20.0) as i64 % 3 - 1) as f64 * 0.5,
                         pitch: if t > 30.0 { 0.2 } else { 0.0 },
                         airbrake: 0.0,
+                        rudder: if t > 45.0 { -0.1 } else { 0.0 },
                     }
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn le_modele_6_ddl_survit_a_l_aller_retour() {
+        let r = Replay::record(Scenario::rigid(), vol(30.0));
+        let relu = Replay::from_bytes(&r.to_bytes()).expect("relisible");
+        assert_eq!(relu.scenario.model, FlightModel::Rigid);
+        assert!(relu.verify(), "le rejeu du corps rigide doit être exact");
     }
 
     #[test]
@@ -257,7 +278,7 @@ mod tests {
     #[test]
     fn compression_par_plages() {
         let r = Replay::record(Scenario::demo(), vol(60.0));
-        let brut = r.controls.controls.len() * 24;
+        let brut = r.controls.controls.len() * 32;
         assert!(
             r.to_bytes().len() * 50 < brut,
             "{} octets contre {brut} bruts",

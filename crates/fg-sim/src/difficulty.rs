@@ -19,6 +19,9 @@ pub struct Difficulty {
     pub show_hints: bool,
     /// Un atterrissage dur détruit-il la machine ? (Découverte : non, on rebondit sans conséquence.)
     pub hard_landing_is_fatal: bool,
+    /// Palonnier automatique : annule le dérapage et le lacet inverse (virage coordonné assisté).
+    /// Au niveau Pilote c'est le pilote qui coordonne avec les pédales.
+    pub auto_rudder: bool,
 }
 
 impl Difficulty {
@@ -31,6 +34,7 @@ impl Difficulty {
             thermal_scale: 1.0,
             show_hints: true,
             hard_landing_is_fatal: false,
+            auto_rudder: true,
         }
     }
     /// Pilote : pas d'aide au pilotage, informations de bord habituelles.
@@ -42,6 +46,7 @@ impl Difficulty {
             thermal_scale: 1.0,
             show_hints: false,
             hard_landing_is_fatal: true,
+            auto_rudder: false,
         }
     }
     /// Compétition : comme Pilote, météo identique pour tous (les classements ne se comparent qu'à niveau égal).
@@ -66,7 +71,19 @@ impl Difficulty {
 
     /// Filtre les commandes du pilote. Ne peut jamais en ajouter plus que demandé en amplitude de commande :
     /// une aide limite, elle ne pilote pas à la place du pilote.
+    ///
+    /// `airspeed` est la vitesse **équivalente** (celle que lit le pilote), pas la vitesse vraie : le décrochage et la
+    /// vitesse à ne pas dépasser sont des vitesses indiquées, qui ne changent pas avec l'altitude.
     pub fn assist(&self, raw: Controls, airspeed: f64) -> Controls {
+        // Sans mesure d'incidence (point-masse), on déduit le rapport portance / portance max de la vitesse : CL ∝ 1/V².
+        let cl_ratio = (V_STALL / airspeed.max(1.0)).powi(2);
+        self.assist_cl(raw, airspeed, cl_ratio)
+    }
+
+    /// Comme [`assist`](Self::assist), avec le rapport portance / portance maximale mesuré (1 = au décrochage).
+    /// La protection de décrochage agit sur ce rapport, pas sur la vitesse : elle tient aussi en virage serré et en
+    /// ressource, où le décrochage arrive à une vitesse plus élevée.
+    pub fn assist_cl(&self, raw: Controls, airspeed: f64, cl_ratio: f64) -> Controls {
         let mut c = raw;
         if let Some(limit) = self.bank_limit_deg {
             // Consigne de roulis ±1 = ±60° dans le modèle ; on borne la consigne.
@@ -74,11 +91,11 @@ impl Difficulty {
             c.roll = c.roll.clamp(-max, max);
         }
         if self.stall_protection {
-            // Marge de 10 % : au-dessous, on interdit de cabrer davantage, et on pique légèrement.
-            let marge = V_STALL * 1.10;
-            if airspeed < marge && c.pitch > -0.1 {
-                let k = ((airspeed - V_STALL) / (marge - V_STALL)).clamp(0.0, 1.0);
-                c.pitch = c.pitch.min(0.5 * k - 0.1 * (1.0 - k));
+            // À partir de 70 % de la portance maximale, la limite de cabré décroît jusqu'à devenir un léger piqué
+            // à 95 % : le pilote peut tirer, pas décrocher.
+            let s = ((cl_ratio - 0.70) / 0.25).clamp(0.0, 1.0);
+            if s > 0.0 {
+                c.pitch = c.pitch.min(1.0 - 1.2 * s);
             }
         }
         if self.overspeed_protection {
@@ -91,6 +108,23 @@ impl Difficulty {
             }
         }
         c
+    }
+
+    /// Coordination automatique : ajoute au palonnier de quoi annuler le dérapage `beta` (rad) et le lacet inverse
+    /// dû à la commande de roulis. Sans effet quand `auto_rudder` est faux. Ne remplace pas le pilote : sa propre
+    /// consigne de palonnier est conservée et la correction s'y ajoute, bornée.
+    pub fn coordinate(&self, c: Controls, beta: f64) -> Controls {
+        if !self.auto_rudder {
+            return c;
+        }
+        // Un dérapage à droite (beta > 0 : le vent relatif vient de la droite du nez) demande du palonnier à droite ;
+        // le lacet inverse d'un roulis à droite (nez qui part à gauche) aussi. Gain de 6 par radian de dérapage
+        // (≈ 0,1 de pédale pour 1°) et 0,25 de pédale par unité de manche latéral.
+        let correction = (6.0 * beta + 0.25 * c.roll).clamp(-0.6, 0.6);
+        Controls {
+            rudder: (c.rudder + correction).clamp(-1.0, 1.0),
+            ..c
+        }
     }
 }
 
@@ -111,6 +145,7 @@ mod tests {
             roll: 1.0,
             pitch: 1.0,
             airbrake: 0.3,
+            rudder: 0.0,
         };
         assert_eq!(Difficulty::pilote().assist(c, 18.0), c);
     }
@@ -121,6 +156,7 @@ mod tests {
             roll: 1.0,
             pitch: 0.0,
             airbrake: 0.0,
+            rudder: 0.0,
         };
         let a = Difficulty::decouverte().assist(c, 30.0);
         assert!(
@@ -188,6 +224,7 @@ mod tests {
                             roll,
                             pitch,
                             airbrake: 0.0,
+                            rudder: 0.0,
                         },
                         v,
                     );

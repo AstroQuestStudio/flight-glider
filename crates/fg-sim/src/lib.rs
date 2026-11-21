@@ -5,9 +5,10 @@
 
 use std::sync::Arc;
 
-use fg_atmo::{Atmosphere, Conditions};
-use fg_base::{DT, DVec3, Fingerprint, Ground};
+use fg_atmo::{Air, Atmosphere, Conditions};
+use fg_base::{DQuat, DT, DVec3, Fingerprint, Ground};
 use fg_vol::Glider;
+use fg_vol::rigid::{Aero, Airframe, Controls6, RigidGlider, RigidState};
 use fg_zone::{AIRFIELD_ALT, ProcTerrain};
 
 pub mod difficulty;
@@ -20,7 +21,18 @@ pub use fg_vol;
 pub use fg_vol::{Controls, Status};
 
 /// Version du format d'instantané (ADR 0003 : tout format porte un champ `schema`).
-pub const SNAPSHOT_SCHEMA: u32 = 1;
+/// Schéma 2 : ajout de l'orientation exacte (quaternion), de l'incidence, du facteur de charge et de l'écoulement attaché.
+pub const SNAPSHOT_SCHEMA: u32 = 2;
+
+/// Modèle de vol utilisé par la simulation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FlightModel {
+    /// Point-masse énergétique provisoire : simple, jamais décroché, ne vrille pas.
+    PointMass = 0,
+    /// Corps rigide à 6 degrés de liberté : décrochage, vrille amorcée, contacts avec le sol, accidents.
+    Rigid = 1,
+}
 
 /// Ce que le monde extérieur (rendu, instruments, réseau) a le droit de voir du cœur.
 #[derive(Clone, Copy, Debug)]
@@ -31,17 +43,24 @@ pub struct Snapshot {
     pub time: f64,
     pub pos: DVec3,
     pub vel: DVec3,
-    /// Route, rad, 0 = est, sens trigonométrique.
+    /// Cap du nez (corps rigide) ou route (point-masse), rad, 0 = est, sens trigonométrique.
     pub heading: f64,
     /// Inclinaison, rad, positive à droite.
     pub bank: f64,
-    /// Assiette, rad, positive cabré (déduite de la trajectoire, vu qu'il n'y a pas encore de 6 ddl).
+    /// Assiette, rad, positive cabré.
     pub pitch: f64,
+    /// Orientation exacte, corps (avant, droite, bas) vers monde (est, nord, haut).
+    pub quat: DQuat,
+    /// Vitesse air (m/s).
     pub airspeed: f64,
+    /// Incidence (rad), facteur de charge, fraction d'écoulement attaché (1 = normal, 0 = décroché).
+    pub alpha: f64,
+    pub load_factor: f64,
+    pub attached: f64,
     /// Variomètre brut et à énergie totale (m/s).
     pub vario: f64,
     pub te_vario: f64,
-    /// Vitesse verticale de l'air sous le planeur (m/s), et sa part thermique.
+    /// Vitesse verticale de l'air sous le planeur (m/s).
     pub air_w: f64,
     /// Hauteur au-dessus du sol (m).
     pub agl: f64,
@@ -51,12 +70,22 @@ pub struct Snapshot {
 
 pub struct Sim {
     pub tick: u64,
+    /// Point-masse provisoire (utilisé si le modèle est `PointMass`).
     pub glider: Glider,
+    /// Corps rigide (utilisé si le modèle est `Rigid`).
+    pub rigid: Option<RigidGlider>,
     pub atmo: Atmosphere,
     pub ground: Arc<dyn Ground>,
     /// Aides au pilotage : filtrent les commandes avant le cœur, sans jamais toucher à la physique.
     pub difficulty: Difficulty,
+    pub model: FlightModel,
     controls: Controls,
+    /// Manche de compensation (−1..1) qui tient le vol d'équilibre du corps rigide.
+    trim_pull: f64,
+    last_air: Air,
+    last_aero: Aero,
+    prev_airspeed: f64,
+    te_vario: f64,
 }
 
 /// Réglages d'un scénario.
@@ -69,10 +98,12 @@ pub struct Scenario {
     /// Heure de départ dans la journée (s depuis minuit), pour que l'envelope des thermiques soit déjà en place.
     pub start_time: f64,
     pub difficulty: Difficulty,
+    pub model: FlightModel,
 }
 
 impl Scenario {
-    /// Démo : belle journée, départ à 800 m au-dessus de l'aérodrome d'essai, sans aide (niveau Pilote).
+    /// Démo : belle journée, départ à 800 m au-dessus de l'aérodrome d'essai, sans aide (niveau Pilote),
+    /// avec le point-masse provisoire.
     pub fn demo() -> Self {
         Self {
             seed: 2026,
@@ -80,17 +111,29 @@ impl Scenario {
             start_agl: 800.0,
             start_time: 11.0 * 3600.0,
             difficulty: Difficulty::pilote(),
+            model: FlightModel::PointMass,
         }
     }
 
-    /// Même démo au niveau Découverte : aides au pilotage actives.
+    /// Même démo au niveau Découverte : aides au pilotage actives (point-masse).
     pub fn decouverte() -> Self {
         Self {
             difficulty: Difficulty::decouverte(),
             ..Self::demo()
         }
     }
+
+    /// Même démo avec le corps rigide à 6 degrés de liberté, niveau Pilote.
+    pub fn rigid() -> Self {
+        Self {
+            model: FlightModel::Rigid,
+            ..Self::demo()
+        }
+    }
 }
+
+/// Vitesse de départ en vol d'équilibre (m/s), proche de la finesse maximale.
+const START_SPEED: f64 = 29.0;
 
 impl Sim {
     pub fn new(sc: Scenario) -> Self {
@@ -100,14 +143,30 @@ impl Sim {
 
     pub fn with_ground(sc: Scenario, ground: Arc<dyn Ground>) -> Self {
         let z = ground.height(0.0, 0.0).max(AIRFIELD_ALT) + sc.start_agl;
-        let glider = Glider::airborne(DVec3::new(0.0, 0.0, z), 0.0, 29.0);
+        let start = DVec3::new(0.0, 0.0, z);
+        let glider = Glider::airborne(start, 0.0, START_SPEED);
+        let (rigid, trim_pull) = match sc.model {
+            FlightModel::PointMass => (None, 0.0),
+            FlightModel::Rigid => {
+                let (g, pull) =
+                    RigidGlider::trimmed(Airframe::ash31_21m_estimate(), start, 0.0, START_SPEED);
+                (Some(g), pull)
+            }
+        };
         let mut sim = Self {
             tick: 0,
             glider,
+            rigid,
             atmo: Atmosphere::new(sc.seed, sc.difficulty.apply_to_conditions(sc.conditions)),
             ground,
             difficulty: sc.difficulty,
+            model: sc.model,
             controls: Controls::default(),
+            trim_pull,
+            last_air: Air::default(),
+            last_aero: Aero::default(),
+            prev_airspeed: START_SPEED,
+            te_vario: 0.0,
         };
         sim.tick = (sc.start_time / DT).round() as u64;
         sim
@@ -124,40 +183,133 @@ impl Sim {
 
     /// Avance d'un pas fixe.
     pub fn step(&mut self) {
-        let air = self
-            .atmo
-            .air(self.glider.pos, self.time(), self.ground.as_ref());
-        let c = self.difficulty.assist(self.controls, self.glider.airspeed);
-        self.glider.step(&c, air.wind, self.ground.as_ref());
+        match self.model {
+            FlightModel::PointMass => {
+                let air = self
+                    .atmo
+                    .air(self.glider.pos, self.time(), self.ground.as_ref());
+                let c = self.difficulty.assist(self.controls, self.glider.airspeed);
+                self.glider.step(&c, air.wind, self.ground.as_ref());
+                self.last_air = air;
+            }
+            FlightModel::Rigid => self.step_rigid(),
+        }
         self.tick += 1;
     }
 
+    fn step_rigid(&mut self) {
+        let t = self.time();
+        let Some(rg) = self.rigid.as_mut() else {
+            return;
+        };
+        let air = self.atmo.air(rg.state.pos, t, self.ground.as_ref());
+        // Vitesse air et dérapage vus par le corps, pour les aides.
+        let vb = rg.airspeed_vector_body(air.wind);
+        let v = vb.length().max(0.5);
+        let beta = (vb.y / v).clamp(-1.0, 1.0).asin();
+
+        // Aides (hors du cœur) : limites de manche, puis coordination automatique du palonnier. Les seuils de
+        // décrochage et de survitesse sont des vitesses équivalentes : on convertit la vitesse vraie.
+        let eas = v
+            * (fg_base::geo::isa::density(rg.state.pos.z.max(0.0)) / fg_base::geo::isa::RHO0)
+                .sqrt();
+        // Rapport portance / portance maximale d'après l'incidence mesurée au pas précédent.
+        let alpha_stall = rg.frame.cl_max / rg.frame.cl_alpha;
+        let cl_ratio = (rg.aero.alpha - rg.frame.alpha0) / alpha_stall;
+        let c = self.difficulty.assist_cl(self.controls, eas, cl_ratio);
+        let c = self.difficulty.coordinate(c, beta);
+        let c6 = Controls6 {
+            aileron: c.roll,
+            // Manche au neutre = vol compensé ; la consigne de tangage s'ajoute autour de la compensation.
+            elevator: (self.trim_pull + 0.5 * c.pitch).clamp(-1.0, 1.0),
+            rudder: c.rudder,
+            airbrake: c.airbrake,
+        };
+        rg.step(&c6, air.wind, self.ground.as_ref());
+        // Niveaux sans conséquence (Découverte) : un impact violent ne détruit pas la machine.
+        if rg.status == Status::Crashed && !self.difficulty.hard_landing_is_fatal {
+            rg.status = Status::Landed;
+        }
+        let aero = rg.aero;
+        let dv = (aero.airspeed - self.prev_airspeed) / DT;
+        // Énergie totale : on retire de la vitesse verticale la part venant d'un échange vitesse-hauteur au manche.
+        self.te_vario = rg.state.vel.z + aero.airspeed * dv / fg_base::G;
+        self.prev_airspeed = aero.airspeed;
+        self.last_air = air;
+        self.last_aero = aero;
+    }
+
     pub fn snapshot(&self) -> Snapshot {
-        let g = &self.glider;
-        let horiz = g.vel.truncate().length().max(1e-6);
-        Snapshot {
-            schema: SNAPSHOT_SCHEMA,
-            tick: self.tick,
-            time: self.time(),
-            pos: g.pos,
-            vel: g.vel,
-            heading: g.heading,
-            bank: g.bank,
-            // Champ d'affichage : n'entre jamais dans l'état intégré ni dans l'empreinte, donc `std` suffit.
-            pitch: g.vel.z.atan2(horiz),
-            airspeed: g.airspeed,
-            vario: g.climb_rate(),
-            te_vario: g.te_vario(),
-            air_w: g.air_w,
-            agl: g.pos.z - self.ground.height(g.pos.x, g.pos.y),
-            status: g.status,
-            controls: self.controls,
+        match (&self.rigid, self.model) {
+            (Some(rg), FlightModel::Rigid) => {
+                let (heading, pitch, bank) = rg.state.euler();
+                Snapshot {
+                    schema: SNAPSHOT_SCHEMA,
+                    tick: self.tick,
+                    time: self.time(),
+                    pos: rg.state.pos,
+                    vel: rg.state.vel,
+                    heading,
+                    bank,
+                    pitch,
+                    quat: rg.state.q,
+                    airspeed: self.last_aero.airspeed,
+                    alpha: self.last_aero.alpha,
+                    load_factor: self.last_aero.load_factor,
+                    attached: self.last_aero.attached,
+                    vario: rg.state.vel.z,
+                    te_vario: self.te_vario,
+                    air_w: self.last_air.wind.z,
+                    agl: rg.state.pos.z - self.ground.height(rg.state.pos.x, rg.state.pos.y),
+                    status: rg.status,
+                    controls: self.controls,
+                }
+            }
+            _ => {
+                let g = &self.glider;
+                let horiz = g.vel.truncate().length().max(1e-6);
+                // Champ d'affichage : n'entre jamais dans l'état intégré ni dans l'empreinte, donc `std` suffit.
+                let pitch = g.vel.z.atan2(horiz);
+                Snapshot {
+                    schema: SNAPSHOT_SCHEMA,
+                    tick: self.tick,
+                    time: self.time(),
+                    pos: g.pos,
+                    vel: g.vel,
+                    heading: g.heading,
+                    bank: g.bank,
+                    pitch,
+                    quat: RigidState::attitude(g.heading, pitch, g.bank),
+                    airspeed: g.airspeed,
+                    alpha: 0.0,
+                    load_factor: 1.0,
+                    attached: 1.0,
+                    vario: g.climb_rate(),
+                    te_vario: g.te_vario(),
+                    air_w: g.air_w,
+                    agl: g.pos.z - self.ground.height(g.pos.x, g.pos.y),
+                    status: g.status,
+                    controls: self.controls,
+                }
+            }
         }
     }
 
     pub fn fingerprint(&self, fp: &mut Fingerprint) {
         fp.push_u64(self.tick);
-        self.glider.fingerprint(fp);
+        match (&self.rigid, self.model) {
+            (Some(rg), FlightModel::Rigid) => {
+                let s = &rg.state;
+                for v in [
+                    s.pos.x, s.pos.y, s.pos.z, s.vel.x, s.vel.y, s.vel.z, s.q.x, s.q.y, s.q.z,
+                    s.q.w, s.omega.x, s.omega.y, s.omega.z,
+                ] {
+                    fp.push_f64(v);
+                }
+                fp.push_u64(rg.status as u64);
+            }
+            _ => self.glider.fingerprint(fp),
+        }
     }
 }
 
@@ -195,6 +347,7 @@ mod tests {
                     roll: ((t / 40.0) % 2.0 - 1.0).signum() * 0.6,
                     pitch: ((t / 25.0) % 2.0 - 1.0) * 0.5,
                     airbrake: if (t / 90.0) as u64 % 3 == 2 { 0.5 } else { 0.0 },
+                    rudder: ((t / 33.0) % 2.0 - 1.0) * 0.2,
                 }
             })
             .collect();
@@ -248,18 +401,173 @@ mod tests {
         assert!(sim.snapshot().vario < 0.0);
     }
 
+    fn vol(sim: &mut Sim, c: Controls, secondes: f64) {
+        sim.set_controls(c);
+        for _ in 0..(secondes / DT) as usize {
+            sim.step();
+        }
+    }
+
+    #[test]
+    fn le_corps_rigide_vole_stable_et_descend_comme_la_polaire() {
+        let mut sc = Scenario::rigid();
+        sc.conditions = Conditions::air_calme();
+        let mut sim = Sim::new(sc);
+        vol(&mut sim, Controls::default(), 60.0);
+        let s = sim.snapshot();
+        assert_eq!(s.status, Status::Flying);
+        assert!((s.airspeed - 29.0).abs() < 3.0, "vitesse {}", s.airspeed);
+        assert!(s.vario < 0.0 && s.vario > -1.5, "vario {}", s.vario);
+        assert!(s.attached > 0.9 && s.alpha > 0.0 && (0.8..1.2).contains(&s.load_factor));
+        assert_eq!(s.schema, 2);
+    }
+
+    #[test]
+    fn rejeu_exact_du_corps_rigide() {
+        let rec = vol_scripte(120.0);
+        let sc = Scenario::rigid();
+        assert_eq!(rec.replay(sc), rec.replay(sc));
+        let mut rec2 = rec.clone();
+        rec2.controls[500].roll += 0.02;
+        assert_ne!(rec.replay(sc), rec2.replay(sc));
+        // Les deux modèles ne donnent pas la même empreinte pour les mêmes commandes.
+        assert_ne!(rec.replay(sc), rec.replay(Scenario::demo()));
+    }
+
+    /// Cabre à fond jusqu'à ce que le planeur décroche ou que 90 s s'écoulent ; renvoie (a décroché, vitesse mini).
+    fn tire_a_fond(sc: Scenario) -> (bool, f64) {
+        let mut sc = sc;
+        sc.start_agl = 3_000.0;
+        sc.conditions = Conditions::air_calme();
+        let mut sim = Sim::new(sc);
+        sim.set_controls(Controls {
+            pitch: 1.0,
+            ..Default::default()
+        });
+        let (mut decroche, mut vmin) = (false, f64::MAX);
+        for _ in 0..(90.0 / DT) as usize {
+            sim.step();
+            let s = sim.snapshot();
+            vmin = vmin.min(s.airspeed);
+            decroche |= s.attached < 0.5;
+        }
+        (decroche, vmin)
+    }
+
+    #[test]
+    fn le_pilote_peut_decrocher_la_decouverte_l_en_empeche() {
+        let (decroche_pilote, v_pilote) = tire_a_fond(Scenario::rigid());
+        assert!(
+            decroche_pilote,
+            "tirer à fond sans aide doit décrocher (vmin {v_pilote})"
+        );
+        let decouverte = Scenario {
+            difficulty: Difficulty::decouverte(),
+            ..Scenario::rigid()
+        };
+        let (decroche, vmin) = tire_a_fond(decouverte);
+        assert!(
+            !decroche,
+            "la protection de décrochage doit tenir (vmin {vmin})"
+        );
+    }
+
+    #[test]
+    fn piquer_vers_le_sol_sans_aide_detruit_la_machine() {
+        let mut sc = Scenario::rigid();
+        sc.start_agl = 300.0;
+        let mut sim = Sim::new(sc);
+        sim.set_controls(Controls {
+            pitch: -1.0,
+            ..Default::default()
+        });
+        for _ in 0..(120.0 / DT) as usize {
+            sim.step();
+            if sim.snapshot().status != Status::Flying {
+                break;
+            }
+        }
+        assert_eq!(
+            sim.snapshot().status,
+            Status::Crashed,
+            "{:?}",
+            sim.snapshot()
+        );
+    }
+
+    #[test]
+    fn en_decouverte_un_impact_ne_detruit_pas() {
+        let mut sc = Scenario {
+            difficulty: Difficulty::decouverte(),
+            ..Scenario::rigid()
+        };
+        sc.start_agl = 300.0;
+        let mut sim = Sim::new(sc);
+        // Les protections empêchent la survitesse ; on pique quand même vers le sol.
+        sim.set_controls(Controls {
+            pitch: -1.0,
+            ..Default::default()
+        });
+        for _ in 0..(180.0 / DT) as usize {
+            sim.step();
+            if sim.snapshot().status != Status::Flying {
+                break;
+            }
+        }
+        assert_ne!(sim.snapshot().status, Status::Crashed);
+    }
+
+    /// Plus grand dérapage (°) pendant un virage engagé à la manche, d'après le niveau d'aide.
+    fn derapage_max(sc: Scenario) -> f64 {
+        let mut sc = sc;
+        sc.start_agl = 2_000.0;
+        sc.conditions = Conditions::air_calme();
+        let mut sim = Sim::new(sc);
+        sim.set_controls(Controls {
+            roll: 0.7,
+            ..Default::default()
+        });
+        let mut max: f64 = 0.0;
+        for _ in 0..(20.0 / DT) as usize {
+            sim.step();
+            max = max.max(sim.last_aero.beta.abs().to_degrees());
+        }
+        max
+    }
+
+    #[test]
+    fn le_palonnier_automatique_reduit_le_derapage() {
+        let sans = derapage_max(Scenario::rigid());
+        let avec = derapage_max(Scenario {
+            difficulty: Difficulty {
+                auto_rudder: true,
+                ..Difficulty::pilote()
+            },
+            ..Scenario::rigid()
+        });
+        assert!(
+            avec < sans,
+            "dérapage max : {avec:.2}° avec l'aide, {sans:.2}° sans"
+        );
+    }
+
     #[test]
     #[ignore = "banc : cargo test -p fg-sim --release -- --ignored --nocapture"]
     fn banc_cout_d_un_pas() {
-        let mut sim = Sim::new(Scenario::demo());
-        let n = 240 * 60;
-        let t = std::time::Instant::now();
-        for _ in 0..n {
-            sim.step();
+        for (nom, sc) in [
+            ("point-masse", Scenario::demo()),
+            ("corps rigide 6 ddl", Scenario::rigid()),
+        ] {
+            let mut sim = Sim::new(sc);
+            let n = 240 * 60;
+            let t = std::time::Instant::now();
+            for _ in 0..n {
+                sim.step();
+            }
+            let us = t.elapsed().as_secs_f64() * 1e6 / n as f64;
+            println!(
+                "{nom} : coût moyen d'un pas {us:.2} µs (budget à 240 Hz : 4166 µs ; cible ADR 0004 < 200 µs)"
+            );
         }
-        let us = t.elapsed().as_secs_f64() * 1e6 / n as f64;
-        println!(
-            "coût moyen d'un pas : {us:.2} µs (budget à 240 Hz : 4166 µs ; cible ADR 0004 < 200 µs)"
-        );
     }
 }

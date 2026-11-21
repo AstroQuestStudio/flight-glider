@@ -6,7 +6,10 @@ use bevy::{
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
 };
-use fg_sim::{Snapshot, fg_base::DVec3};
+use fg_sim::{
+    Snapshot,
+    fg_base::{DQuat, DVec3},
+};
 
 use crate::{
     Args, CameraSim, Clock, RenderOrigin, Stick, TerrainSeed, make_terrain, terrain::Terrain,
@@ -221,8 +224,10 @@ pub fn input(
 
     // Banc : virages en S automatiques pour que la caméra bouge et que le terrain défile.
     if args.bench.is_some() {
-        roll_t = 0.5 * (time.elapsed_secs_f64() / 12.0).sin();
+        let target = 30f64.to_radians() * (time.elapsed_secs_f64() / 12.0).sin();
+        roll_t = crate::bank_hold(clock.cur.bank, target);
     }
+    let rudder_t = axis(&[KeyCode::KeyQ], &[KeyCode::KeyE]);
 
     let mut analog = false;
     for pad in &pads {
@@ -255,6 +260,7 @@ pub fn input(
     stick.roll = ramp(stick.roll, roll_t);
     stick.pitch = ramp(stick.pitch, pitch_t);
     stick.brake = ramp(stick.brake, brake_t);
+    stick.rudder = ramp(stick.rudder, rudder_t);
 
     if keys.just_pressed(KeyCode::KeyC) {
         *mode = mode.next();
@@ -282,31 +288,33 @@ fn lerp_angle(a: f64, b: f64, t: f64) -> f64 {
     a + d * t
 }
 
-/// Pose interpolée du planeur entre les deux derniers instantanés : position, cap, assiette, inclinaison.
+/// Pose interpolée du planeur entre les deux derniers instantanés : position, cap, orientation exacte.
 pub struct Pose {
     pub pos: DVec3,
     pub heading: f64,
-    pub pitch: f64,
-    pub bank: f64,
+    /// Orientation exacte du cœur (corps avant-droite-bas vers monde est-nord-haut), interpolée par slerp.
+    pub quat: DQuat,
 }
 
 pub fn interpolate(prev: &Snapshot, cur: &Snapshot, alpha: f64) -> Pose {
     Pose {
         pos: prev.pos.lerp(cur.pos, alpha),
         heading: lerp_angle(prev.heading, cur.heading, alpha),
-        pitch: prev.pitch + (cur.pitch - prev.pitch) * alpha,
-        bank: prev.bank + (cur.bank - prev.bank) * alpha,
+        quat: prev.quat.slerp(cur.quat, alpha).normalize(),
     }
 }
 
-/// Rotation de rendu du planeur : nez vers −Z local, aile droite vers +X local.
+/// Rotation de rendu du planeur à partir du quaternion du cœur. Vaut pour toute attitude, y compris le dos et la
+/// verticale, là où des angles d'Euler seraient ambigus.
+///
+/// Repère du cœur : x est, y nord, z haut ; corps : x avant, y droite, z bas.
+/// Repère de rendu : x est, y haut, z sud ; modèle : nez vers −Z, aile droite vers +X, dessus vers +Y.
+/// Le passage monde → rendu envoie (x, y, z) sur (x, z, −y) (rotation propre, déterminant +1).
 pub fn glider_rotation(p: &Pose) -> Quat {
-    let (ch, sh) = (p.heading.cos(), p.heading.sin());
-    let (cp, sp) = (p.pitch.cos(), p.pitch.sin());
-    // Cap du cœur (est/nord) vers le repère de rendu (x est, z = −nord).
-    let fwd = Vec3::new((ch * cp) as f32, sp as f32, (-sh * cp) as f32).normalize();
-    let look = Transform::default().looking_to(fwd, Vec3::Y).rotation;
-    Quat::from_axis_angle(fwd, p.bank as f32) * look
+    let m = |v: DVec3| Vec3::new(v.x as f32, v.z as f32, -v.y as f32);
+    let (front, right, down) = (p.quat * DVec3::X, p.quat * DVec3::Y, p.quat * DVec3::Z);
+    // Colonnes : droite du modèle (+X), dessus (+Y) et arrière (+Z = −avant).
+    Quat::from_mat3(&Mat3::from_cols(m(right), m(-down), m(-front))).normalize()
 }
 
 pub fn update_glider(
@@ -386,7 +394,11 @@ pub fn capture(
     terrain: Option<Res<Terrain>>,
     mut frames: Local<u32>,
     mut ready_frames: Local<u32>,
+    mut ready_since: Local<Option<f64>>,
+    time: Res<Time>,
     mut state: Local<u8>,
+    cam: Query<&Transform, With<MainCamera>>,
+    glider: Query<(&Transform, &Visibility, &InheritedVisibility), With<GliderRoot>>,
 ) {
     let Some(path) = &args.capture else { return };
     let Some(terrain) = terrain else { return };
@@ -395,12 +407,32 @@ pub fn capture(
         0 => {
             // On compte les images écoulées DEPUIS que tout le terrain est construit : photographier plus tôt donnait
             // des images vides (le maillage n'était pas encore extrait vers le rendu).
+            // Les pipelines de rendu se compilent de façon asynchrone et prennent parfois plus d'une seconde sur une carte
+            // intégrée : on exige aussi 3 s de temps réel, pas seulement des images, sinon la photo est un ciel vide.
             if terrain.pending() == 0 && terrain.ready() > 0 {
                 *ready_frames += 1;
+                ready_since.get_or_insert(time.elapsed_secs_f64());
             } else {
                 *ready_frames = 0;
+                *ready_since = None;
             }
-            if *ready_frames >= 60 {
+            let waited = ready_since
+                .map(|t| time.elapsed_secs_f64() - t)
+                .unwrap_or(0.0);
+            if *ready_frames >= 60 && waited >= 3.0 {
+                if std::env::var("FG_DIAG").is_ok() {
+                    if let (Ok(c), Ok((g, vis, inh))) = (cam.single(), glider.single()) {
+                        println!(
+                            "diag : caméra {:?} regarde {:?} ; planeur {:?} rot {:?} vis {:?} hérité {:?}",
+                            c.translation,
+                            c.rotation * Vec3::NEG_Z,
+                            g.translation,
+                            g.rotation,
+                            vis,
+                            inh.get()
+                        );
+                    }
+                }
                 commands
                     .spawn(Screenshot::primary_window())
                     .observe(save_to_disk(path.clone()));

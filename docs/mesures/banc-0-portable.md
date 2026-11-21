@@ -39,3 +39,13 @@ Lecture : à 16,6 ms par image (60 i/s) il reste environ 60 % de marge en 1080p 
 
 ## Prochaine étape
 Ajouter ces mesures à chaque nouvelle fonctionnalité visuelle (ciel, nuages, ombres) et les inscrire ici avec la date et le commit.
+
+## Mise à jour : corps rigide 6 ddl par défaut (21/11/2026)
+Même méthode, même scène, avec le corps rigide à la place du point-masse (modèle par défaut du client).
+
+| Résolution | Moyenne | p50 | p95 | **p99** | max | Pic de RAM |
+|---|---:|---:|---:|---:|---:|---:|
+| 1280 × 720 | 5,44 ms (**184 i/s**) | 5,39 | 6,33 | **6,92 ms** | 18,30 ms | 872 Mo |
+| 1920 × 1080 | 8,07 ms (**124 i/s**) | 8,05 | 9,36 | **9,95 ms** | 16,39 ms | 902 Mo |
+
+Coût de simulation par pas de 1/240 s (profil elease, cargo test -p fg-sim --release -- --ignored --nocapture) : **point-masse 2,3 µs, corps rigide 10,4 µs** pour une cible de l'ADR 0004 inférieure à 200 µs. La physique ne pèse donc pas sur la fluidité : le temps d'image est entièrement du rendu.

@@ -5,6 +5,7 @@
 
 use fg_base::{Ground, hash_cell, smoothstep, unit};
 
+pub mod real;
 pub mod tile;
 
 /// Altitude de l'aérodrome d'essai (m). Valeur d'essai, sans source réelle.

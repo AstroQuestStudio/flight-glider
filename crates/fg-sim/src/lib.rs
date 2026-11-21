@@ -10,7 +10,7 @@ use fg_base::{DQuat, DT, DVec3, Fingerprint, Ground};
 use fg_vol::Glider;
 use fg_vol::powerplant::{Alerts, EngineState, MastState, PowerCmd, Powerplant};
 use fg_vol::rigid::{Aero, Airflow, Airframe, Controls6, Failure, RigidGlider, RigidState};
-use fg_zone::{AIRFIELD_ALT, ProcTerrain};
+use fg_zone::ProcTerrain;
 
 pub mod difficulty;
 pub mod replay;
@@ -21,6 +21,7 @@ pub use fg_atmo;
 pub use fg_base;
 pub use fg_vol;
 pub use fg_vol::{Controls, Status};
+pub use fg_zone;
 pub use tow::{TOW_NODES, Tow, TowSetup, TowSnapshot, TowStatus};
 
 /// Version du format d'instantané (ADR 0003 : tout format porte un champ `schema`).
@@ -122,6 +123,8 @@ pub struct Scenario {
     pub conditions: Conditions,
     /// Hauteur de départ au-dessus de l'aérodrome (m).
     pub start_agl: f64,
+    /// Position de départ (m) dans le repère local : (0, 0) = l'aérodrome.
+    pub start_xy: (f64, f64),
     /// Heure de départ dans la journée (s depuis minuit), pour que l'envelope des thermiques soit déjà en place.
     pub start_time: f64,
     pub difficulty: Difficulty,
@@ -140,6 +143,7 @@ impl Scenario {
             seed: 2026,
             conditions: Conditions::belle_journee(),
             start_agl: 800.0,
+            start_xy: (0.0, 0.0),
             start_time: 11.0 * 3600.0,
             difficulty: Difficulty::pilote(),
             model: FlightModel::PointMass,
@@ -205,8 +209,9 @@ impl Sim {
     }
 
     pub fn with_ground(sc: Scenario, ground: Arc<dyn Ground>) -> Self {
-        let z = ground.height(0.0, 0.0).max(AIRFIELD_ALT) + sc.start_agl;
-        let start = DVec3::new(0.0, 0.0, z);
+        let (sx, sy) = sc.start_xy;
+        let z = ground.height(sx, sy) + sc.start_agl;
+        let start = DVec3::new(sx, sy, z);
         let glider = Glider::airborne(start, 0.0, START_SPEED);
         let (rigid, trim_pull, tow) = match (sc.model, sc.tow) {
             (FlightModel::PointMass, _) => (None, 0.0, None),
@@ -214,8 +219,8 @@ impl Sim {
             (FlightModel::Rigid, Some(setup)) if setup.ground_start => {
                 let (tow, g, pull) = Tow::start_on_ground(
                     setup,
-                    0.0,
-                    0.0,
+                    sx,
+                    sy,
                     ground.as_ref(),
                     Airframe::ash31_21m_estimate(),
                 );

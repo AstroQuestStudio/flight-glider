@@ -55,7 +55,10 @@ pub struct Clock {
 
 impl Clock {
     pub fn new(sc: Scenario) -> Self {
-        let sim = Sim::new(sc);
+        Self::from_sim(sc, Sim::new(sc))
+    }
+
+    pub fn from_sim(sc: Scenario, sim: Sim) -> Self {
         let s = sim.snapshot();
         Self {
             sim,
@@ -116,6 +119,10 @@ pub struct Args {
     pub tow: Option<fg_sim::fg_vol::tug::TugKind>,
     /// `--sol` : le remorquage commence au sol (roulage de décollage) au lieu d'en l'air.
     pub ground: bool,
+    /// `--lyon [dossier]` : relief réel de la région Lyon-Pilat (RGE ALTI de l'IGN) au lieu du terrain d'essai.
+    pub lyon: Option<String>,
+    /// --pos x y : départ à cette position (m, repère local : x est, y nord ; (0, 0) = l'aérodrome).
+    pub pos: Option<(f64, f64)>,
 }
 
 fn parse_args() -> Args {
@@ -132,6 +139,8 @@ fn parse_args() -> Args {
         powered: false,
         tow: None,
         ground: false,
+        lyon: None,
+        pos: None,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -146,6 +155,19 @@ fn parse_args() -> Args {
             "--aide" => a.assist = true,
             "--moto" => a.powered = true,
             "--sol" => a.ground = true,
+            "--pos" => {
+                let x = it.next().and_then(|v| v.parse().ok());
+                let y = it.next().and_then(|v| v.parse().ok());
+                if let (Some(x), Some(y)) = (x, y) {
+                    a.pos = Some((x, y));
+                }
+            }
+            "--lyon" => {
+                a.lyon = Some(
+                    it.next_if(|v| !v.starts_with("--"))
+                        .unwrap_or_else(|| "data/mnt".into()),
+                )
+            }
             // Le nom du remorqueur est facultatif : sans lui, le Commodore 180.
             "--remorque" => {
                 use fg_sim::fg_vol::tug::TugKind;
@@ -204,7 +226,34 @@ fn main() {
     if let Some(agl) = args.agl {
         sc.start_agl = agl;
     }
-    let mut clock = Clock::new(sc);
+    if let Some(p) = args.pos {
+        sc.start_xy = p;
+    }
+    // Relief : terrain d'essai, ou tuiles IGN de la région de Lyon si `--lyon` (et que les données sont là).
+    let sim = match &args.lyon {
+        Some(dir) => match fg_sim::fg_zone::real::load_mosaic(std::path::Path::new(dir), 200.0) {
+            Ok((mosaic, info)) => {
+                eprintln!(
+                    "relief réel : {} tuiles de {} m, altitudes {:.0} à {:.0} m, origine Lambert-93 ({:.0}, {:.0}) — source : IGN, RGE ALTI",
+                    info.tiles,
+                    info.cell,
+                    info.min_h,
+                    info.max_h,
+                    info.origin_l93.0,
+                    info.origin_l93.1
+                );
+                Sim::with_ground(sc, Arc::new(mosaic))
+            }
+            Err(e) => {
+                eprintln!(
+                    "relief réel indisponible ({e}) : terrain d'essai. Lancer tools\\telecharger-mnt.ps1 d'abord."
+                );
+                Sim::new(sc)
+            }
+        },
+        None => Sim::new(sc),
+    };
+    let mut clock = Clock::from_sim(sc, sim);
 
     // Avance rapide avant l'ouverture (utile pour les captures) : on fait voler le cœur, sans rendu.
     // `--bank` est une inclinaison visée en radians de commande (±1 = ±60°) tenue par un pilote automatique.

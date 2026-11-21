@@ -77,6 +77,12 @@ pub struct Stick {
     pub roll: f64,
     pub pitch: f64,
     pub brake: f64,
+    pub rudder: f64,
+}
+
+/// Pilote automatique d'inclinaison (captures et banc) : commande de roulis qui tient l'inclinaison visée (rad).
+pub fn bank_hold(current_bank: f64, target_bank: f64) -> f64 {
+    (2.5 * (target_bank - current_bank)).clamp(-1.0, 1.0)
 }
 
 /// Réglages passés en ligne de commande.
@@ -91,6 +97,10 @@ pub struct Args {
     pub bench: Option<f64>,
     /// Résolution de la fenêtre (`--res 1920x1080`).
     pub res: (u32, u32),
+    /// `--ancien` : point-masse provisoire au lieu du corps rigide 6 ddl.
+    pub legacy: bool,
+    /// `--aide` : niveau Découverte (protection de décrochage, palonnier automatique…).
+    pub assist: bool,
 }
 
 fn parse_args() -> Args {
@@ -102,6 +112,8 @@ fn parse_args() -> Args {
         agl: None,
         bench: None,
         res: (1280, 720),
+        legacy: false,
+        assist: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
@@ -112,6 +124,8 @@ fn parse_args() -> Args {
             "--bank" => a.bank = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0),
             "--agl" => a.agl = it.next().and_then(|v| v.parse().ok()),
             "--bench" => a.bench = it.next().and_then(|v| v.parse().ok()),
+            "--ancien" => a.legacy = true,
+            "--aide" => a.assist = true,
             "--res" => {
                 if let Some((w, h)) = it.next().as_deref().and_then(|v| v.split_once('x')) {
                     if let (Ok(w), Ok(h)) = (w.parse(), h.parse()) {
@@ -127,17 +141,28 @@ fn parse_args() -> Args {
 
 fn main() {
     let args = parse_args();
-    let mut sc = Scenario::demo();
+    // Le corps rigide 6 ddl est le modèle par défaut ; `--ancien` rend le point-masse provisoire.
+    let mut sc = if args.legacy {
+        Scenario::demo()
+    } else {
+        Scenario::rigid()
+    };
+    if args.assist {
+        sc.difficulty = fg_sim::Difficulty::decouverte();
+    }
     if let Some(agl) = args.agl {
         sc.start_agl = agl;
     }
     let mut clock = Clock::new(sc);
 
     // Avance rapide avant l'ouverture (utile pour les captures) : on fait voler le cœur, sans rendu.
+    // `--bank` est une inclinaison visée en radians de commande (±1 = ±60°) tenue par un pilote automatique.
     let steps = (args.warp / DT) as u64;
+    let target_bank = args.bank * 60f64.to_radians();
     for _ in 0..steps {
+        let roll = bank_hold(clock.sim.snapshot().bank, target_bank);
         clock.sim.set_controls(Controls {
-            roll: args.bank,
+            roll,
             ..Default::default()
         });
         clock.sim.step();
@@ -217,6 +242,7 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
         roll: stick.roll,
         pitch: stick.pitch,
         airbrake: stick.brake,
+        rudder: stick.rudder,
     };
     clock.sim.set_controls(c);
     let mut n = 0;

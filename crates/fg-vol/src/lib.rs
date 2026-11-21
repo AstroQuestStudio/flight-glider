@@ -49,6 +49,8 @@ pub struct Controls {
     pub pitch: f64,
     /// Aérofreins 0..1.
     pub airbrake: f64,
+    /// Palonnier : gauche (−1) … droite (+1). Ignoré par le point-masse provisoire, utilisé par le corps rigide.
+    pub rudder: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

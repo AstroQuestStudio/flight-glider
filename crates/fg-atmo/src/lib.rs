@@ -16,7 +16,7 @@ const MAX_LIFE: f64 = 1_500.0;
 const DRIFT: f64 = 0.8;
 
 /// Conditions du jour. Valeurs d'essai ; la table de climat par zone (ERA5) les remplacera.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Conditions {
     /// Hauteur de la couche convective (m au-dessus du sol).
     pub zi: f64,

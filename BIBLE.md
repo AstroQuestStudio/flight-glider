@@ -84,3 +84,4 @@ Mesuré à l'aveugle par des pilotes de planeur (club de Corbas, si accord) : 5 
 - 18/11 : codec de terrain maison, remorquage soigné, niveaux de difficulté, ressenti naturel, anticiper les technologies prometteuses.
 - 21/11 : dépôt GitHub privé créé et poussé ; développement du logiciel sur l'autre PC de Mathis.
 - 18/11 : dépôt privé réservé aux membres actifs ; branches + PR, Mathis fusionne ; Fab compte perso ; on n'intègre que le nécessaire, optimisé ; **ne pas sous-estimer le Bevy modifié de Veystralis**.
+- 21/11 : sur demande de Mathis, démarrage du logiciel (workspace Rust, cœur sans fenêtre, client Bevy) **avant** la validation formelle des ADR 0002–0004 (propositions dans la PR #1). Le code suit ces propositions ; le modèle de vol, le planeur affiché et le terrain sont provisoires.

@@ -1,0 +1,34 @@
+# Modèle d'intégration continue. À copier dans .github/workflows/ci.yml par Mathis
+# (le jeton de l'agent n'a pas la portée « workflow », la poussée serait refusée).
+#
+# Deux travaux : le cœur (rapide, sans carte graphique) et le client Bevy (long, en dernier).
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+  CORE: -p fg-base -p fg-zone -p fg-atmo -p fg-vol -p fg-sim -p fg-avionique -p fg-es
+
+jobs:
+  coeur:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy $env:CORE --all-targets -- -D warnings
+      - run: cargo test $env:CORE
+      - name: Banc du coût d'un pas (informatif)
+        run: cargo test -p fg-sim --release -- --ignored --nocapture
+
+  rendu:
+    needs: coeur
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p fg-rendu -j 2
+      - run: cargo test -p fg-rendu -j 2

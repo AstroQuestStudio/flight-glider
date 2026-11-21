@@ -5,6 +5,8 @@
 
 use fg_base::{Ground, hash_cell, smoothstep, unit};
 
+pub mod tile;
+
 /// Altitude de l'aérodrome d'essai (m). Valeur d'essai, sans source réelle.
 pub const AIRFIELD_ALT: f64 = 250.0;
 /// Rayon de la zone plane de l'aérodrome (m), raccord doux jusqu'à `AIRFIELD_BLEND`.

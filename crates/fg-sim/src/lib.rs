@@ -11,6 +11,7 @@ use fg_vol::Glider;
 use fg_zone::{AIRFIELD_ALT, ProcTerrain};
 
 pub mod difficulty;
+pub mod replay;
 
 pub use difficulty::Difficulty;
 pub use fg_atmo;
@@ -59,7 +60,7 @@ pub struct Sim {
 }
 
 /// Réglages d'un scénario.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scenario {
     pub seed: u64,
     pub conditions: Conditions,
@@ -161,7 +162,7 @@ impl Sim {
 }
 
 /// Enregistrement des commandes, un pas à la fois : de quoi rejouer un vol (ADR 0004 §2.7).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Recording {
     pub controls: Vec<Controls>,
 }

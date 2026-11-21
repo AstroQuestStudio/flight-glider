@@ -52,3 +52,7 @@ Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, tre
 
 ## Fait
 - [x] Recherches 01–10, plan ultime, ADR 0005 (proposition)
+- [x] (IA) Socle Rust du 21/11 : `fg-base` (Lambert-93, atmosphère OACI), `fg-zone` (terrain d'essai, tuile versionnée CRC-32, mosaïque), `fg-atmo` (thermiques sans état, pente, cumulus), `fg-vol` (point-masse provisoire, câble de remorquage), `fg-sim` (pas fixe, difficulté par axes, rejeu), `fg-avionique` (MacCready, plané final), `fg-es` (IGC, NMEA) — tests verts hors Bevy
+- [ ] (IA) `fg-rendu` (client Bevy) écrit mais **jamais compilé** : à compiler sur une machine avec assez de mémoire (`cargo build -j 2 -p fg-rendu`), corriger les erreurs d'API, puis lancer `fg-rendu --capture out.png` pour vérifier le rendu
+- [ ] (IA) Brancher le câble de remorquage sur deux corps (remorqueur à IA + planeur) dès que le cœur 6 ddl existe
+- [ ] (M) Modèle de CI : `docs/ci/ci.yml.modele` à copier dans `.github/workflows/` (le jeton de l'agent n'a pas la portée `workflow`)

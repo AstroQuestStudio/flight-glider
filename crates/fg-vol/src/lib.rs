@@ -11,6 +11,7 @@
 use fg_base::{DT, DVec3, Fingerprint, G, Ground};
 
 pub mod cable;
+pub mod powerplant;
 pub mod rigid;
 pub mod tug;
 
@@ -53,6 +54,12 @@ pub struct Controls {
     pub rudder: f64,
     /// Poignée de largage : > 0,5 = tirée. Largue le câble de remorquage.
     pub release: f64,
+    /// Interrupteur du mât du groupe motopropulseur : > 0,5 = sortir, sinon rentrer.
+    pub mast: f64,
+    /// Contact moteur : > 0,5 = marche, sinon arrêt.
+    pub ignition: f64,
+    /// Manette des gaz, 0 (ralenti) à 1 (plein gaz).
+    pub throttle: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

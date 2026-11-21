@@ -1,11 +1,11 @@
 //! Fichier de rejeu (ADR 0004 §2.7) : le scénario, les commandes de chaque pas (compressées par plages) et
 //! l'empreinte de l'état final. Rejouer le fichier avec le même binaire doit redonner exactement cette empreinte.
 //!
-//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (4), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
+//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (5), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
 //! déclenchement) + lcl f64 + turbulence f64, départ (hauteur sol f64, heure f64), difficulté (6 octets de drapeaux + limite
 //! d'inclinaison f64 + échelle thermique f64), modèle de vol u8, remorquage (u8 présent ; si 1 : remorqueur u8, câble f64, largage f64, faible maillon f64), nombre de pas u64, nombre de plages u32,
-//! plages (5 × f64 de commandes : roulis, tangage, aérofreins, palonnier, largage + u32 de répétitions), empreinte u64,
-//! CRC-32 u32 de tout ce qui précède. Les schémas 1 à 3 ne sont plus lus.
+//! motoplaneur u8 (groupe motopropulseur présent), plages (8 × f64 de commandes : roulis, tangage, aérofreins, palonnier, largage, mât, contact, gaz + u32 de répétitions), empreinte u64,
+//! CRC-32 u32 de tout ce qui précède. Les schémas 1 à 4 ne sont plus lus.
 
 use fg_atmo::Conditions;
 use fg_vol::Controls;
@@ -14,7 +14,7 @@ use fg_zone::tile::crc32;
 use crate::{Difficulty, FlightModel, Recording, Scenario, TowSetup};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 4;
+const SCHEMA: u16 = 5;
 
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
@@ -91,6 +91,7 @@ impl Replay {
             }
             None => o.push(0),
         }
+        o.push(sc.powered as u8);
 
         // Plages de commandes identiques consécutives.
         let mut runs: Vec<(Controls, u32)> = Vec::new();
@@ -103,7 +104,9 @@ impl Replay {
         o.extend_from_slice(&(self.controls.controls.len() as u64).to_le_bytes());
         o.extend_from_slice(&(runs.len() as u32).to_le_bytes());
         for (c, n) in &runs {
-            for v in [c.roll, c.pitch, c.airbrake, c.rudder, c.release] {
+            for v in [
+                c.roll, c.pitch, c.airbrake, c.rudder, c.release, c.mast, c.ignition, c.throttle,
+            ] {
                 o.extend_from_slice(&v.to_le_bytes());
             }
             o.extend_from_slice(&n.to_le_bytes());
@@ -176,6 +179,7 @@ impl Replay {
             }
             _ => return Err(ReplayError::Inconsistent),
         };
+        let powered = r.u8()? != 0;
         let total = r.u64()? as usize;
         let n_runs = r.u32()? as usize;
         let mut controls = Vec::with_capacity(total.min(100_000_000));
@@ -186,6 +190,9 @@ impl Replay {
                 airbrake: r.f64()?,
                 rudder: r.f64()?,
                 release: r.f64()?,
+                mast: r.f64()?,
+                ignition: r.f64()?,
+                throttle: r.f64()?,
             };
             let n = r.u32()? as usize;
             if controls.len() + n > total {
@@ -206,6 +213,7 @@ impl Replay {
                 difficulty,
                 model,
                 tow,
+                powered,
             },
             controls: Recording { controls },
             fingerprint,
@@ -278,6 +286,9 @@ mod tests {
                         airbrake: 0.0,
                         rudder: if t > 45.0 { -0.1 } else { 0.0 },
                         release: 0.0,
+                        mast: 0.0,
+                        ignition: 0.0,
+                        throttle: 0.0,
                     }
                 })
                 .collect(),

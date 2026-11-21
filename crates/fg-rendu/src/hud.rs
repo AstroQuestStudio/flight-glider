@@ -116,6 +116,44 @@ pub fn update(
             }
             None => String::new(),
         };
+        // Ligne du moto-planeur : mât, régime, gaz, carburant, température, alertes.
+        let moteur = match s.power {
+            Some(p) => {
+                use fg_sim::fg_vol::powerplant::{EngineState, MastState};
+                let mat = match p.mast_state {
+                    MastState::Retracted => "rentre",
+                    MastState::Extending => "sort...",
+                    MastState::Extended => "sorti",
+                    MastState::Retracting => "rentre...",
+                    MastState::Jammed => "COINCE",
+                };
+                let etat = match p.engine {
+                    EngineState::Off => "arrete",
+                    EngineState::Starting(_) => "demarre...",
+                    EngineState::Running => "marche",
+                    EngineState::Seized => "GRIPPE",
+                };
+                let mut alertes = String::new();
+                if p.alerts.overheat {
+                    alertes.push_str("  SURCHAUFFE");
+                }
+                if p.alerts.fuel_out {
+                    alertes.push_str("  PLUS DE CARBURANT");
+                }
+                format!(
+                    "\nMOTEUR {} / mat {} ({:.0} %)   {:>4.0} tr/min   gaz {:>3.0} %   carburant {:>4.1} L   temp {:>3.0} C{}   M mat  I contact  U/J gaz",
+                    etat,
+                    mat,
+                    p.mast * 100.0,
+                    p.rpm,
+                    p.throttle * 100.0,
+                    p.fuel_l,
+                    p.temp_c,
+                    alertes
+                )
+            }
+            None => String::new(),
+        };
         text.0 = format!(
             "VI {:>4.0} km/h    ALT {:>5.0} m    SOL {:>5.0} m{}\n\
              VARIO {:>+5.1} m/s    TE {:>+5.1}    AIR {:>+5.1}    G {:>4.2}    INCIDENCE {:>+4.1}\n\
@@ -140,6 +178,7 @@ pub fn update(
             mode.label(),
         );
         text.0.push_str(&remorque);
+        text.0.push_str(&moteur);
     }
     let _ = DT;
 }

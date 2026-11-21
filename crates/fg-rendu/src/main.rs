@@ -4,6 +4,7 @@
 //! modifie jamais la physique. Le cœur avance à pas fixe, quel que soit le nombre d'images par seconde.
 
 mod hud;
+mod power_view;
 mod scene;
 mod sky;
 mod terrain;
@@ -82,6 +83,10 @@ pub struct Stick {
     pub rudder: f64,
     /// Poignée de largage du câble de remorquage.
     pub release: f64,
+    /// Interrupteur du mât (0 rentré, 1 sorti), contact moteur (0 arrêt, 1 marche) et gaz (0 à 1) du moto-planeur.
+    pub mast: f64,
+    pub ignition: f64,
+    pub throttle: f64,
 }
 
 /// Pilote automatique d'inclinaison (captures et banc) : commande de roulis qui tient l'inclinaison visée (rad).
@@ -105,6 +110,8 @@ pub struct Args {
     pub legacy: bool,
     /// `--aide` : niveau Découverte (protection de décrochage, palonnier automatique…).
     pub assist: bool,
+    /// `--moto` : moto-planeur avec groupe motopropulseur rétractable (mât, moteur).
+    pub powered: bool,
     /// --remorque [commodore180|commodore150|dr400|pawnee] : départ en remorquage derrière ce remorqueur.
     pub tow: Option<fg_sim::fg_vol::tug::TugKind>,
 }
@@ -120,6 +127,7 @@ fn parse_args() -> Args {
         res: (1280, 720),
         legacy: false,
         assist: false,
+        powered: false,
         tow: None,
     };
     let mut it = std::env::args().skip(1).peekable();
@@ -133,6 +141,7 @@ fn parse_args() -> Args {
             "--bench" => a.bench = it.next().and_then(|v| v.parse().ok()),
             "--ancien" => a.legacy = true,
             "--aide" => a.assist = true,
+            "--moto" => a.powered = true,
             // Le nom du remorqueur est facultatif : sans lui, le Commodore 180.
             "--remorque" => {
                 use fg_sim::fg_vol::tug::TugKind;
@@ -176,6 +185,10 @@ fn main() {
         };
         sc.model = fg_sim::FlightModel::Rigid;
     }
+    if args.powered {
+        sc.powered = true;
+        sc.model = fg_sim::FlightModel::Rigid;
+    }
     if args.assist {
         sc.difficulty = fg_sim::Difficulty::decouverte();
     }
@@ -191,7 +204,9 @@ fn main() {
     for _ in 0..steps {
         let snap = clock.sim.snapshot();
         // En remorquage, le pilote automatique tient le planeur derrière le remorqueur.
-        let c = if snap.tow.is_some() {
+        let c = if args.powered && snap.power.is_some() {
+            fg_sim::moto_autopilot(&snap)
+        } else if snap.tow.is_some() {
             fg_sim::tow::autopilot(&snap)
         } else {
             Controls {
@@ -243,6 +258,8 @@ fn main() {
             Startup,
             (scene::setup, hud::setup, sky::setup, tow_view::setup),
         )
+        // Le mât et l'hélice s'accrochent au planeur : il doit déjà exister.
+        .add_systems(PostStartup, power_view::setup)
         .add_systems(
             Update,
             (
@@ -253,6 +270,7 @@ fn main() {
                 scene::update_camera,
                 sky::update,
                 tow_view::update,
+                power_view::update,
                 terrain::stream_terrain,
                 terrain::place_chunks,
                 hud::update,
@@ -284,6 +302,9 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
         airbrake: stick.brake,
         rudder: stick.rudder,
         release: stick.release,
+        mast: stick.mast,
+        ignition: stick.ignition,
+        throttle: stick.throttle,
     };
     clock.sim.set_controls(c);
     let mut n = 0;

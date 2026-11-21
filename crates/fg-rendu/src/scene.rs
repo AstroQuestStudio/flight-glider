@@ -234,6 +234,15 @@ pub fn input(
     } else {
         0.0
     };
+    // Moto-planeur en capture ou en banc : le pilote automatique sort le mât, démarre et tient V_y.
+    if args.powered && (args.bench.is_some() || args.capture.is_some()) && clock.cur.power.is_some()
+    {
+        let c = fg_sim::moto_autopilot(&clock.cur);
+        pitch_t = c.pitch;
+        stick.mast = 1.0;
+        stick.ignition = 1.0;
+        stick.throttle = 1.0;
+    }
     let auto_tow = (args.bench.is_some() || args.capture.is_some()) && clock.cur.tow.is_some();
     if auto_tow {
         let c = fg_sim::tow::autopilot(&clock.cur);
@@ -274,6 +283,19 @@ pub fn input(
     stick.brake = ramp(stick.brake, brake_t);
     stick.rudder = ramp(stick.rudder, rudder_t);
     stick.release = release_t;
+    // Moto-planeur : M sort ou rentre le mât, I met ou coupe le contact, U et J règlent les gaz.
+    if keys.just_pressed(KeyCode::KeyM) {
+        stick.mast = 1.0 - stick.mast;
+    }
+    if keys.just_pressed(KeyCode::KeyI) {
+        stick.ignition = 1.0 - stick.ignition;
+    }
+    if keys.pressed(KeyCode::KeyU) {
+        stick.throttle = (stick.throttle + 0.5 * dt).min(1.0);
+    }
+    if keys.pressed(KeyCode::KeyJ) {
+        stick.throttle = (stick.throttle - 0.5 * dt).max(0.0);
+    }
 
     if keys.just_pressed(KeyCode::KeyC) {
         *mode = mode.next();

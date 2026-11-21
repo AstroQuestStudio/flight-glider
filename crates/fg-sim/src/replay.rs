@@ -1,11 +1,11 @@
 //! Fichier de rejeu (ADR 0004 §2.7) : le scénario, les commandes de chaque pas (compressées par plages) et
 //! l'empreinte de l'état final. Rejouer le fichier avec le même binaire doit redonner exactement cette empreinte.
 //!
-//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (2), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
-//! déclenchement) + lcl f64, départ (hauteur sol f64, heure f64), difficulté (6 octets de drapeaux + limite
+//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (3), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
+//! déclenchement) + lcl f64 + turbulence f64, départ (hauteur sol f64, heure f64), difficulté (6 octets de drapeaux + limite
 //! d'inclinaison f64 + échelle thermique f64), modèle de vol u8, nombre de pas u64, nombre de plages u32,
 //! plages (4 × f64 de commandes : roulis, tangage, aérofreins, palonnier + u32 de répétitions), empreinte u64,
-//! CRC-32 u32 de tout ce qui précède. Le schéma 1 (sans palonnier ni modèle de vol) n'est plus lu.
+//! CRC-32 u32 de tout ce qui précède. Les schémas 1 (sans palonnier ni modèle de vol) et 2 (sans turbulence) ne sont plus lus.
 
 use fg_atmo::Conditions;
 use fg_vol::Controls;
@@ -14,7 +14,7 @@ use fg_zone::tile::crc32;
 use crate::{Difficulty, FlightModel, Recording, Scenario};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 2;
+const SCHEMA: u16 = 3;
 
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
@@ -63,6 +63,7 @@ impl Replay {
             c.wind.1,
             c.trigger,
             c.lcl,
+            c.turbulence,
             sc.start_agl,
             sc.start_time,
         ] {
@@ -131,6 +132,7 @@ impl Replay {
             wind: (r.f64()?, r.f64()?),
             trigger: r.f64()?,
             lcl: r.f64()?,
+            turbulence: r.f64()?,
         };
         let (start_agl, start_time) = (r.f64()?, r.f64()?);
         let flags = [r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u8()?, r.u8()?];

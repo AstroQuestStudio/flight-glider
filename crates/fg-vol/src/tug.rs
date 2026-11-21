@@ -10,7 +10,7 @@
 //! la surface de traînée équivalente est recalée sur la vitesse maximale publiée. Précision attendue : un ordre de
 //! grandeur, pas un manuel de vol. À remplacer par les fiches de vol réelles des remorqueurs du club (Q5).
 
-use fg_base::{G, geo::isa};
+use fg_base::{DVec3, G, geo::isa};
 
 use crate::{BEST_GLIDE, sink_rate};
 
@@ -342,6 +342,205 @@ impl TugModel {
     }
 }
 
+/// Remorqueurs jouables : ceux dont le catalogue permet de bâtir un modèle de performance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum TugKind {
+    /// Rallye Commodore 180 (MS.893) : modèle recalé sur la montée publiée.
+    Commodore180 = 0,
+    /// Rallye Commodore 150 (MS.892) : cellule du 180 avec le moteur et les masses du 150.
+    Commodore150 = 1,
+    /// Robin DR400/180R : données de la page Robin DR400, sans montée publiée (rendement par défaut).
+    Dr400_180R = 2,
+    /// Piper PA-25-235 Pawnee B : recalé sur la montée publiée.
+    Pawnee235 = 3,
+}
+
+impl TugKind {
+    pub const ALL: [TugKind; 4] = [
+        Self::Commodore180,
+        Self::Commodore150,
+        Self::Dr400_180R,
+        Self::Pawnee235,
+    ];
+
+    pub fn from_u8(v: u8) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| *k as u8 == v)
+    }
+
+    /// Identifiant dans le catalogue.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Commodore180 => "rallye-commodore-180",
+            Self::Commodore150 => "rallye-commodore-150",
+            Self::Dr400_180R => "dr400-180r",
+            Self::Pawnee235 => "pawnee-235",
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Commodore180 => "Rallye Commodore 180",
+            Self::Commodore150 => "Rallye Commodore 150",
+            Self::Dr400_180R => "Robin DR400/180R",
+            Self::Pawnee235 => "Piper Pawnee 235",
+        }
+    }
+
+    /// Modèle de performance de ce remorqueur.
+    pub fn model(self) -> TugModel {
+        let c180 = TugModel::new(&find("rallye-commodore-180").expect("catalogue"))
+            .expect("données du 180");
+        match self {
+            Self::Commodore180 => c180,
+            Self::Commodore150 => c180
+                .derived(&find("rallye-commodore-150").expect("catalogue"))
+                .expect("masses du 150"),
+            Self::Dr400_180R => {
+                TugModel::new(&find("dr400-180r").expect("catalogue")).expect("données du DR400")
+            }
+            Self::Pawnee235 => {
+                TugModel::new(&find("pawnee-235").expect("catalogue")).expect("données du Pawnee")
+            }
+        }
+    }
+}
+
+/// Phase de la mission du remorqueur.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TugPhase {
+    /// Montée en remorquage, cap constant (ou en virage doux si `turn_rate` ≠ 0).
+    Towing,
+    /// Câble largué : le remorqueur vire à gauche et descend pour dégager, depuis l'instant `since` (s).
+    Released { since: f64 },
+}
+
+/// Remorqueur piloté par une IA : un aéronef **cinématique** (sa trajectoire est imposée par un profil), mais dont les
+/// performances viennent du modèle du catalogue : montée en remorquage `TugModel::towing_climb`, vitesse de
+/// remorquage, ralentissement quand le câble tire. Il n'a pas de 6 ddl propre : il sert d'ancre mobile au câble.
+#[derive(Clone, Debug)]
+pub struct TugAi {
+    pub pos: DVec3,
+    /// Cap (rad, 0 = est, sens trigonométrique), assiette et inclinaison (rad).
+    pub heading: f64,
+    pub pitch: f64,
+    pub bank: f64,
+    /// Vitesse air (m/s) et vitesse verticale (m/s).
+    pub speed: f64,
+    pub vz: f64,
+    pub phase: TugPhase,
+    /// Virage doux pendant le remorquage (rad/s), positif = à gauche. 0 = ligne droite.
+    pub turn_rate: f64,
+    /// Vitesse de remorquage visée (m/s).
+    pub tow_speed: f64,
+    model: TugModel,
+    glider_kg: f64,
+    /// Crochet de queue dans le repère corps (m, z vers le bas). Estimation.
+    hook: DVec3,
+}
+
+/// Constante de temps de la vitesse et de la montée du remorqueur (s). Hypothèse de travail. La vitesse est régulée\n/// vite : un pilote de remorqueur remet de la puissance quand le câble tire, il ne se laisse pas ralentir de 10 m/s.
+const TUG_SPEED_TAU: f64 = 0.8;
+const TUG_CLIMB_TAU: f64 = 2.0;
+
+impl TugAi {
+    /// Remorqueur en vol, déjà à la vitesse de remorquage, avec un planeur de `glider_kg` au bout du câble.
+    pub fn new(model: TugModel, pos: DVec3, heading: f64, tow_speed: f64, glider_kg: f64) -> Self {
+        Self {
+            pos,
+            heading,
+            pitch: 0.05,
+            bank: 0.0,
+            speed: tow_speed,
+            vz: 0.0,
+            phase: TugPhase::Towing,
+            turn_rate: 0.0,
+            tow_speed,
+            model,
+            glider_kg,
+            hook: DVec3::new(-3.5, 0.0, 0.3),
+        }
+    }
+
+    /// Démarre déjà en montée stabilisée (la montée que le modèle donne à l'altitude courante), pour éviter un à-coup
+    /// de câble au départ d'une simulation commencée en l'air.
+    pub fn start_climbing(&mut self) {
+        self.vz = self
+            .model
+            .towing_climb(self.glider_kg, self.speed, self.pos.z.max(0.0))
+            .max(0.0);
+        self.pitch = (self.vz / self.speed.max(1.0)).asin() + 0.05;
+    }
+
+    /// Vitesse (monde).
+    pub fn velocity(&self) -> DVec3 {
+        let (c, s) = (self.heading.cos(), self.heading.sin());
+        let h = (self.speed * self.speed - self.vz * self.vz)
+            .max(0.0)
+            .sqrt();
+        DVec3::new(h * c, h * s, self.vz)
+    }
+
+    /// Orientation (corps avant-droite-bas vers monde), même convention que le corps rigide.
+    pub fn attitude(&self) -> fg_base::DQuat {
+        crate::rigid::RigidState::attitude(self.heading, self.pitch, self.bank)
+    }
+
+    /// Position et vitesse (monde) du crochet de queue.
+    pub fn hook_world(&self) -> (DVec3, DVec3) {
+        (self.pos + self.attitude() * self.hook, self.velocity())
+    }
+
+    /// Largue le câble : le remorqueur dégage.
+    pub fn release(&mut self, time: f64) {
+        if self.phase == TugPhase::Towing {
+            self.phase = TugPhase::Released { since: time };
+        }
+    }
+
+    /// Avance de `dt` s. `cable_force` : force (monde, N) que le câble exerce **sur** le remorqueur. `ground_h` :
+    /// hauteur du sol sous lui. `time` : temps de simulation (s).
+    pub fn step(&mut self, dt: f64, cable_force: DVec3, ground_h: f64, _time: f64) {
+        let h_asl = self.pos.z.max(0.0);
+        match self.phase {
+            TugPhase::Towing => {
+                // Vitesse : rappel vers la vitesse de remorquage, et ralentissement dû à la traction du câble.
+                let along = cable_force.dot(self.velocity().normalize_or_zero());
+                let accel =
+                    (self.tow_speed - self.speed) / TUG_SPEED_TAU + along / self.model.operating_kg;
+                self.speed = (self.speed + accel * dt).clamp(15.0, 60.0);
+                // Montée : celle que permet la puissance avec ce planeur au bout du câble, à l'altitude courante.
+                let roc = self
+                    .model
+                    .towing_climb(self.glider_kg, self.speed, h_asl)
+                    .max(0.0);
+                self.vz += (roc - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);
+                self.heading += self.turn_rate * dt;
+                self.bank = if self.turn_rate != 0.0 {
+                    (self.speed * self.turn_rate / G).atan()
+                } else {
+                    0.0
+                };
+            }
+            TugPhase::Released { .. } => {
+                // Dégagement : virage à gauche à 35° d'inclinaison, descente douce, un peu plus vite.
+                self.bank += (-35f64.to_radians() - self.bank) * (dt / 1.5).min(1.0);
+                self.heading -= G * self.bank.tan() / self.speed.max(15.0) * dt;
+                self.speed += (36.0 - self.speed) * (dt / TUG_SPEED_TAU).min(1.0);
+                self.vz += (-2.5 - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);
+            }
+        }
+        self.pos += self.velocity() * dt;
+        // Le sol : jamais en dessous de 3 m (le remorqueur à IA ne s'écrase pas, il s'arrête de descendre).
+        if self.pos.z < ground_h + 3.0 {
+            self.pos.z = ground_h + 3.0;
+            self.vz = self.vz.max(0.0);
+        }
+        let gamma = (self.vz / self.speed.max(1.0)).clamp(-0.5, 0.5).asin();
+        self.pitch = gamma + 0.05;
+    }
+}
+
 /// Montée en remorquage d'un remorqueur du catalogue (m/s), ou `None` si ses données ne suffisent pas.
 pub fn towing_climb_of(spec: &TugSpec, glider_kg: f64, v_tow_ms: f64, h: f64) -> Option<f64> {
     TugModel::new(spec).map(|m| m.towing_climb(glider_kg, v_tow_ms, h))
@@ -514,5 +713,129 @@ mod tests {
     #[test]
     fn la_finesse_de_reference_est_coherente() {
         assert_eq!(reference_glide_ratio(), 56.0);
+    }
+
+    #[test]
+    fn tous_les_remorqueurs_jouables_ont_un_modele_et_se_classent_par_puissance() {
+        let mut montees = Vec::new();
+        for k in TugKind::ALL {
+            let m = k.model();
+            assert_eq!(TugKind::from_u8(k as u8), Some(k));
+            assert!(!k.name().is_empty() && find(k.id()).is_some());
+            montees.push((k, m.towing_climb(ASH, V_TOW, 300.0)));
+        }
+        let get = |k| montees.iter().find(|(x, _)| *x == k).unwrap().1;
+        assert!(
+            get(TugKind::Commodore150) < get(TugKind::Commodore180),
+            "{montees:?}"
+        );
+        assert!(
+            montees.iter().all(|(_, c)| *c > 0.0),
+            "tous peuvent remorquer : {montees:?}"
+        );
+        assert!(TugKind::from_u8(99).is_none());
+    }
+
+    fn remorqueur() -> TugAi {
+        let m = TugModel::new(&commodore_180()).unwrap();
+        TugAi::new(m, DVec3::new(0.0, 0.0, 300.0), 0.0, V_TOW, ASH)
+    }
+
+    #[test]
+    fn le_remorqueur_monte_a_la_vitesse_de_remorquage() {
+        let mut t = remorqueur();
+        let z0 = t.pos.z;
+        for _ in 0..(60.0 / fg_base::DT) as usize {
+            t.step(fg_base::DT, DVec3::ZERO, 0.0, 0.0);
+        }
+        assert!((t.speed - V_TOW).abs() < 0.5, "vitesse {}", t.speed);
+        let montee = (t.pos.z - z0) / 60.0;
+        let attendu = TugModel::new(&commodore_180())
+            .unwrap()
+            .towing_climb(ASH, V_TOW, 330.0);
+        assert!(
+            montee > 0.7 * attendu && montee < 1.05 * attendu,
+            "montée {montee} m/s, modèle {attendu} m/s"
+        );
+        assert!(t.pos.x > 1_500.0, "il avance : {}", t.pos.x);
+    }
+
+    #[test]
+    fn plus_de_puissance_le_remorqueur_monte_plus_vite() {
+        let base = TugModel::new(&commodore_180()).unwrap();
+        let mut zs = Vec::new();
+        for hp in [150.0, 180.0, 220.0] {
+            let mut t = TugAi::new(
+                base.with_power_hp(hp),
+                DVec3::new(0.0, 0.0, 300.0),
+                0.0,
+                V_TOW,
+                ASH,
+            );
+            for _ in 0..(40.0 / fg_base::DT) as usize {
+                t.step(fg_base::DT, DVec3::ZERO, 0.0, 0.0);
+            }
+            zs.push(t.pos.z);
+        }
+        assert!(
+            zs[0] < zs[1] && zs[1] < zs[2],
+            "altitudes après 40 s : {zs:?}"
+        );
+    }
+
+    #[test]
+    fn le_cable_ralentit_le_remorqueur() {
+        let mut libre = remorqueur();
+        let mut tire = remorqueur();
+        for _ in 0..(5.0 / fg_base::DT) as usize {
+            libre.step(fg_base::DT, DVec3::ZERO, 0.0, 0.0);
+            // Câble qui tire en arrière avec 3 kN : le remorqueur ralentit.
+            tire.step(fg_base::DT, DVec3::new(-3_000.0, 0.0, 0.0), 0.0, 0.0);
+        }
+        assert!(
+            tire.speed < libre.speed - 1.0,
+            "vitesse {} contre {}",
+            tire.speed,
+            libre.speed
+        );
+    }
+
+    #[test]
+    fn apres_le_largage_il_vire_a_gauche_et_descend() {
+        let mut t = remorqueur();
+        let (h0, z0) = (t.heading, t.pos.z);
+        t.release(0.0);
+        assert!(matches!(t.phase, TugPhase::Released { .. }));
+        for _ in 0..(20.0 / fg_base::DT) as usize {
+            t.step(fg_base::DT, DVec3::ZERO, 0.0, 0.0);
+        }
+        assert!(
+            t.heading > h0 + 0.5,
+            "vire à gauche (cap qui croît) : {}",
+            t.heading - h0
+        );
+        assert!(t.pos.z < z0 - 20.0, "descend : {} m", t.pos.z - z0);
+        assert!(t.bank < -0.4, "incliné à gauche : {}", t.bank);
+    }
+
+    #[test]
+    fn le_remorqueur_ne_passe_pas_sous_le_sol() {
+        let mut t = remorqueur();
+        t.release(0.0);
+        for _ in 0..(200.0 / fg_base::DT) as usize {
+            t.step(fg_base::DT, DVec3::ZERO, 250.0, 0.0);
+        }
+        assert!(t.pos.z >= 250.0 + 3.0 - 1e-9, "z = {}", t.pos.z);
+    }
+
+    #[test]
+    fn le_crochet_est_derriere_le_remorqueur() {
+        let t = remorqueur();
+        let (h, v) = t.hook_world();
+        assert!(
+            h.x < t.pos.x - 3.0 && (h.z - t.pos.z).abs() < 1.5,
+            "crochet {h:?}"
+        );
+        assert!((v - t.velocity()).length() < 1e-9);
     }
 }

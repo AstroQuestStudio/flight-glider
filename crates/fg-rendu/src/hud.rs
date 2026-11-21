@@ -97,6 +97,25 @@ pub fn update(
             fg_sim::fg_vol::Status::Flying if s.attached < 0.9 => "   ALERTE DECROCHAGE",
             fg_sim::fg_vol::Status::Flying => "",
         };
+        // Ligne de remorquage : remorqueur, tension du câble, état.
+        let remorque = match s.tow {
+            Some(tow) => {
+                let etat = match tow.status {
+                    fg_sim::TowStatus::Attached if tow.tension < 30.0 => "mou",
+                    fg_sim::TowStatus::Attached => "tendu",
+                    fg_sim::TowStatus::Released => "LARGUE",
+                    fg_sim::TowStatus::Broken => "ROMPU",
+                };
+                format!(
+                    "\nREMORQUAGE {}   TENSION {:>4.0} N ({} % du faible maillon)   cable {}   L : larguer",
+                    tow.tug_kind.name(),
+                    tow.tension,
+                    (tow.tension / 60.0).round(),
+                    etat
+                )
+            }
+            None => String::new(),
+        };
         text.0 = format!(
             "VI {:>4.0} km/h    ALT {:>5.0} m    SOL {:>5.0} m{}\n\
              VARIO {:>+5.1} m/s    TE {:>+5.1}    AIR {:>+5.1}    G {:>4.2}    INCIDENCE {:>+4.1}\n\
@@ -120,6 +139,7 @@ pub fn update(
             hud.fps,
             mode.label(),
         );
+        text.0.push_str(&remorque);
     }
     let _ = DT;
 }

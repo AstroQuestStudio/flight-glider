@@ -59,3 +59,13 @@ Ajout d'un dôme de ciel (dégradé, halo solaire, couleur d'horizon = brouillar
 | 1920 × 1080 | 9,57 ms (**104 i/s**) | 9,55 | 11,06 | **11,71 ms** | 15,05 ms | 912 Mo | +1,50 ms |
 
 Le ciel et les nuages coûtent environ 1 à 1,5 ms par image sur cette carte intégrée ; il reste de la marge sur le seuil de 60 i/s (16,6 ms). Toujours : pas d'ombres, pas de textures, profil dev.
+
+## Mise à jour : remorquage (remorqueur + câble) et turbulence (21/11/2026)
+Même méthode avec --remorque commodore180 (le pilote automatique de remorquage tient le planeur derrière le remorqueur) : remorqueur en formes simples, câble de 16 segments dessiné en lignes, ciel et cumulus actifs.
+
+| Résolution | Moyenne | p50 | p95 | **p99** | max | Pic de RAM |
+|---|---:|---:|---:|---:|---:|---:|
+| 1280 × 720 | 6,00 ms (**167 i/s**) | 6,04 | 6,99 | **7,51 ms** | 19,67 ms | 890 Mo |
+| 1920 × 1080 | 9,15 ms (**109 i/s**) | 9,14 | 10,39 | **11,51 ms** | 18,42 ms | 917 Mo |
+
+Coût de simulation par pas (profil elease) : point-masse 2,8 µs ; corps rigide avec turbulence 18,8 µs ; **remorquage complet (corps rigide + remorqueur + câble) 21,3 µs** pour une cible inférieure à 200 µs.

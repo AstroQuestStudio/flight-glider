@@ -59,3 +59,4 @@ Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, tre
 - [ ] (M) Modèle de CI : `docs/ci/ci.yml.modele` à copier dans `.github/workflows/` (le jeton de l'agent n'a pas la portée `workflow`)
 - [x] (IA) Turbulence de von Kármán (déterministe, sans état, divergence nulle, loi de Kolmogorov vérifiée), intensité de Lenschow (NON VÉRIFIÉ, de mémoire), gradients sur les ailes et la queue : le planeur roule en bord de thermique (roulis efficace 2,7 °/s en conditions normales)
 - [x] (IA) Ciel dégradé et cumulus issus des thermiques (PR #4), mesures dans docs/mesures
+- [x] (IA) Remorquage dans la boucle de jeu : remorqueur à IA (Commodore 150/180, DR400/180R, Pawnee 235), câble branché sur les deux crochets, rupture du faible maillon, largage (touche L), câble qui pend après le largage, affichage et HUD ; montée en remorquage probablement surestimée (voir recherche 11 §5)

@@ -51,6 +51,8 @@ pub struct Controls {
     pub airbrake: f64,
     /// Palonnier : gauche (−1) … droite (+1). Ignoré par le point-masse provisoire, utilisé par le corps rigide.
     pub rudder: f64,
+    /// Poignée de largage : > 0,5 = tirée. Largue le câble de remorquage.
+    pub release: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

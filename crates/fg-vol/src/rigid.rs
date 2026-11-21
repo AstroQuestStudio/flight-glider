@@ -116,6 +116,8 @@ pub struct Airframe {
     pub chord: f64,
     /// Bras de levier de l'empennage par rapport au centre de gravité (m). Estimation.
     pub tail_arm: f64,
+    /// Crochet de remorquage (déclencheur de nez) dans le repère corps (m, z vers le bas). Estimation.
+    pub hook: DVec3,
     /// Moments d'inertie Ixx, Iyy, Izz (kg·m²). Estimation.
     pub inertia: DVec3,
     pub cl_alpha: f64,
@@ -199,6 +201,8 @@ impl Airframe {
             span: b,
             chord,
             tail_arm: arm,
+            // Crochet de nez : 1,9 m en avant du centre de gravité, 0,35 m sous lui (NON VÉRIFIÉ, relevé à faire).
+            hook: DVec3::new(1.9, 0.0, 0.35),
             // Rayons de giration estimés : kx = 0,145 b, ky = 1,4 m, kz = √(kx²+ky²).
             inertia: DVec3::new(
                 mass * (0.145 * b) * (0.145 * b),
@@ -343,6 +347,8 @@ pub struct RigidGlider {
     pub aero: Aero,
     /// Effort maximal ressenti sur le dernier contact (m/s d'impact), pour le compte rendu d'accident.
     pub last_impact: f64,
+    /// Force (monde, N) appliquée au crochet de remorquage par le câble ; remise à jour à chaque pas par l'appelant.
+    pub hook_force: DVec3,
 }
 
 struct Deriv {
@@ -360,7 +366,17 @@ impl RigidGlider {
             status: Status::Flying,
             aero: Aero::default(),
             last_impact: 0.0,
+            hook_force: DVec3::ZERO,
         }
+    }
+
+    /// Position (monde) et vitesse (monde) du crochet de remorquage.
+    pub fn hook_world(&self) -> (DVec3, DVec3) {
+        let rw = self.state.q * self.frame.hook;
+        (
+            self.state.pos + rw,
+            self.state.vel + self.state.q * self.state.omega.cross(self.frame.hook),
+        )
     }
 
     /// Planeur en vol d'équilibre à la vitesse air `v` (m/s) en air calme : incidence, assiette et manche de compensation
@@ -497,7 +513,22 @@ impl RigidGlider {
             let fnorm = (k * depth - cdamp * vn).max(0.0);
             let vt = vp - n * vn;
             let vt_len = vt.length();
-            let friction = if vt_len > 1e-9 {
+            let friction = if cp.kind == ContactKind::Wheel {
+                // La roue roule librement le long du corps et résiste fortement latéralement : c'est ce qui donne à un
+                // planeur au sol sa stabilité de route. Frottement de roulement 0,03, frottement latéral 0,8.
+                let fwd = s.q * DVec3::X;
+                let roll_dir = (fwd - n * fwd.dot(n)).normalize_or_zero();
+                let v_long = vt.dot(roll_dir);
+                let lateral = vt - roll_dir * v_long;
+                let l_len = lateral.length();
+                let along = -roll_dir * (mu * fnorm * (v_long / 0.2).tanh());
+                let across = if l_len > 1e-9 {
+                    -lateral / l_len * (0.8 * fnorm * (l_len / 0.2).tanh())
+                } else {
+                    DVec3::ZERO
+                };
+                along + across
+            } else if vt_len > 1e-9 {
                 -vt / vt_len * (mu * fnorm * (vt_len / 0.2).tanh())
             } else {
                 DVec3::ZERO
@@ -507,6 +538,13 @@ impl RigidGlider {
             moment += s.q.inverse() * rw.cross(fc);
             worst_impact = worst_impact.max(-vn);
             // Rotation du corps due aux forces de contact : déjà dans `moment` ci-dessus.
+        }
+
+        // Câble de remorquage : force au crochet de nez, avec son bras de levier (la traction du câble tire le nez et
+        // peut cabrer ou piquer le planeur selon sa direction).
+        if self.hook_force != DVec3::ZERO {
+            force_w += self.hook_force;
+            moment += f.hook.cross(s.q.inverse() * self.hook_force);
         }
 
         // Facteur de charge : portance aérodynamique projetée sur l'axe vertical du corps, divisée par le poids.

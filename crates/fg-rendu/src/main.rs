@@ -29,7 +29,11 @@ pub struct CameraSim {
 
 /// Repère du cœur (x est, y nord, z haut) vers le repère de rendu (x est, y haut, z sud), relatif à l'origine.
 pub fn to_render(p: DVec3, origin: DVec3) -> Vec3 {
-    Vec3::new((p.x - origin.x) as f32, p.z as f32, -(p.y - origin.y) as f32)
+    Vec3::new(
+        (p.x - origin.x) as f32,
+        p.z as f32,
+        -(p.y - origin.y) as f32,
+    )
 }
 
 /// Horloge de simulation : accumulateur de temps réel, deux instantanés pour interpoler.
@@ -50,7 +54,16 @@ impl Clock {
     pub fn new(sc: Scenario) -> Self {
         let sim = Sim::new(sc);
         let s = sim.snapshot();
-        Self { sim, scenario: sc, acc: 0.0, prev: s, cur: s, speed: 1.0, paused: false, dropped: 0 }
+        Self {
+            sim,
+            scenario: sc,
+            acc: 0.0,
+            prev: s,
+            cur: s,
+            speed: 1.0,
+            paused: false,
+            dropped: 0,
+        }
     }
     /// Part de pas déjà écoulée, entre 0 et 1, pour l'interpolation.
     pub fn alpha(&self) -> f64 {
@@ -77,7 +90,13 @@ pub struct Args {
 }
 
 fn parse_args() -> Args {
-    let mut a = Args { capture: None, warp: 0.0, view: None, bank: 0.0, agl: None };
+    let mut a = Args {
+        capture: None,
+        warp: 0.0,
+        view: None,
+        bank: 0.0,
+        agl: None,
+    };
     let mut it = std::env::args().skip(1);
     while let Some(k) = it.next() {
         match k.as_str() {
@@ -103,7 +122,10 @@ fn main() {
     // Avance rapide avant l'ouverture (utile pour les captures) : on fait voler le cœur, sans rendu.
     let steps = (args.warp / DT) as u64;
     for _ in 0..steps {
-        clock.sim.set_controls(Controls { roll: args.bank, ..Default::default() });
+        clock.sim.set_controls(Controls {
+            roll: args.bank,
+            ..Default::default()
+        });
         clock.sim.step();
     }
     clock.prev = clock.sim.snapshot();
@@ -118,13 +140,21 @@ fn main() {
             primary_window: Some(Window {
                 title: "flight-glider (nom provisoire)".into(),
                 resolution: (1280, 720).into(),
-                present_mode: if capture_mode { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
+                present_mode: if capture_mode {
+                    PresentMode::AutoNoVsync
+                } else {
+                    PresentMode::AutoVsync
+                },
                 ..default()
             }),
             ..default()
         }))
         .insert_resource(ClearColor(scene::SKY))
-        .insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.85, 1.0), brightness: 350.0, ..default() })
+        .insert_resource(GlobalAmbientLight {
+            color: Color::srgb(0.75, 0.85, 1.0),
+            brightness: 350.0,
+            ..default()
+        })
         .insert_resource(clock)
         .insert_resource(args)
         .init_resource::<RenderOrigin>()
@@ -166,7 +196,11 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
     }
     let dt = time.delta_secs_f64().min(0.1) * clock.speed;
     clock.acc += dt;
-    let c = Controls { roll: stick.roll, pitch: stick.pitch, airbrake: stick.brake };
+    let c = Controls {
+        roll: stick.roll,
+        pitch: stick.pitch,
+        airbrake: stick.brake,
+    };
     clock.sim.set_controls(c);
     let mut n = 0;
     while clock.acc >= DT && n < MAX_STEPS {

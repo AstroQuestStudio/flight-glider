@@ -55,10 +55,26 @@ impl ChunkKey {
         let l = self.level - 1;
         let (x, y) = (self.ix * 2, self.iy * 2);
         [
-            ChunkKey { level: l, ix: x, iy: y },
-            ChunkKey { level: l, ix: x + 1, iy: y },
-            ChunkKey { level: l, ix: x, iy: y + 1 },
-            ChunkKey { level: l, ix: x + 1, iy: y + 1 },
+            ChunkKey {
+                level: l,
+                ix: x,
+                iy: y,
+            },
+            ChunkKey {
+                level: l,
+                ix: x + 1,
+                iy: y,
+            },
+            ChunkKey {
+                level: l,
+                ix: x,
+                iy: y + 1,
+            },
+            ChunkKey {
+                level: l,
+                ix: x + 1,
+                iy: y + 1,
+            },
         ]
     }
 }
@@ -89,7 +105,16 @@ pub fn desired_chunks(cam: (f64, f64), agl: f64) -> Vec<ChunkKey> {
     let mut out = Vec::new();
     for iy in ry - 1..=ry + 1 {
         for ix in rx - 1..=rx + 1 {
-            select(ChunkKey { level: MAX_LEVEL, ix, iy }, cam, agl.max(0.0), &mut out);
+            select(
+                ChunkKey {
+                    level: MAX_LEVEL,
+                    ix,
+                    iy,
+                },
+                cam,
+                agl.max(0.0),
+                &mut out,
+            );
         }
     }
     out
@@ -110,7 +135,12 @@ fn terrain_color(seed: u64, x: f64, y: f64, h: f64, ny: f32, level: u8) -> [f32;
     let (fx, fy) = ((x / 320.0).floor() as i64, (y / 320.0).floor() as i64);
     let hf = hash_cell(seed ^ 0xF1E1D, fx, fy, 0);
     let t = unit(hf) as f32;
-    let u = unit(hash_cell(seed ^ 0xA11, (x / 45.0).floor() as i64, (y / 45.0).floor() as i64, level as i64)) as f32;
+    let u = unit(hash_cell(
+        seed ^ 0xA11,
+        (x / 45.0).floor() as i64,
+        (y / 45.0).floor() as i64,
+        level as i64,
+    )) as f32;
     let field = if t < 0.30 {
         [0.34, 0.52, 0.20] // prairie
     } else if t < 0.55 {
@@ -129,12 +159,23 @@ fn terrain_color(seed: u64, x: f64, y: f64, h: f64, ny: f32, level: u8) -> [f32;
 
     let mix = |a: [f32; 3], b: [f32; 3], k: f32| {
         let k = k.clamp(0.0, 1.0);
-        [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
+        [
+            a[0] + (b[0] - a[0]) * k,
+            a[1] + (b[1] - a[1]) * k,
+            a[2] + (b[2] - a[2]) * k,
+        ]
     };
     let hf32 = h as f32;
     // Plaine cultivée en bas, prairie et forêt en montant, roche sur les pentes et en altitude, neige au-dessus de 2 000 m.
     let mut c = mix(field, grass, (hf32 - 450.0) / 350.0);
-    c = mix(c, forest, ((hf32 - 700.0) / 300.0).min((1500.0 - hf32) / 400.0).clamp(0.0, 0.8) * (0.4 + t));
+    c = mix(
+        c,
+        forest,
+        ((hf32 - 700.0) / 300.0)
+            .min((1500.0 - hf32) / 400.0)
+            .clamp(0.0, 0.8)
+            * (0.4 + t),
+    );
     c = mix(c, rock, ((slope - 0.12) * 5.0).max((hf32 - 1500.0) / 500.0));
     c = mix(c, snow, (hf32 - 2000.0 + 120.0 * (u - 0.5)) / 160.0);
     let shade = 0.93 + 0.14 * u;
@@ -152,7 +193,8 @@ pub fn build_chunk(ground: &dyn Ground, key: ChunkKey, seed: u64) -> ChunkMesh {
     let mut hs = vec![0.0f64; w * w];
     for j in 0..w {
         for i in 0..w {
-            hs[j * w + i] = ground.height(x0 + (i as f64 - 1.0) * cell, y0 + (j as f64 - 1.0) * cell);
+            hs[j * w + i] =
+                ground.height(x0 + (i as f64 - 1.0) * cell, y0 + (j as f64 - 1.0) * cell);
         }
     }
     let hat = |i: usize, j: usize| hs[(j + 1) * w + (i + 1)];
@@ -188,7 +230,10 @@ pub fn build_chunk(ground: &dyn Ground, key: ChunkKey, seed: u64) -> ChunkMesh {
 
     // Jupes : on duplique les sommets du bord, abaissés, pour masquer les fissures entre niveaux différents.
     let skirt = (cell * 2.5 + 8.0) as f32;
-    let mut skirt_edge = |ids: Vec<u32>, positions: &mut Vec<[f32; 3]>, normals: &mut Vec<[f32; 3]>, colors: &mut Vec<[f32; 4]>| {
+    let mut skirt_edge = |ids: Vec<u32>,
+                          positions: &mut Vec<[f32; 3]>,
+                          normals: &mut Vec<[f32; 3]>,
+                          colors: &mut Vec<[f32; 4]>| {
         let base = positions.len() as u32;
         for &id in &ids {
             let mut p = positions[id as usize];
@@ -203,20 +248,48 @@ pub fn build_chunk(ground: &dyn Ground, key: ChunkKey, seed: u64) -> ChunkMesh {
             indices.extend_from_slice(&[a, b, c, b, d, c]);
         }
     };
-    skirt_edge((0..=N).map(|i| v(i, 0)).collect(), &mut positions, &mut normals, &mut colors);
-    skirt_edge((0..=N).map(|i| v(i, N)).collect(), &mut positions, &mut normals, &mut colors);
-    skirt_edge((0..=N).map(|j| v(0, j)).collect(), &mut positions, &mut normals, &mut colors);
-    skirt_edge((0..=N).map(|j| v(N, j)).collect(), &mut positions, &mut normals, &mut colors);
+    skirt_edge(
+        (0..=N).map(|i| v(i, 0)).collect(),
+        &mut positions,
+        &mut normals,
+        &mut colors,
+    );
+    skirt_edge(
+        (0..=N).map(|i| v(i, N)).collect(),
+        &mut positions,
+        &mut normals,
+        &mut colors,
+    );
+    skirt_edge(
+        (0..=N).map(|j| v(0, j)).collect(),
+        &mut positions,
+        &mut normals,
+        &mut colors,
+    );
+    skirt_edge(
+        (0..=N).map(|j| v(N, j)).collect(),
+        &mut positions,
+        &mut normals,
+        &mut colors,
+    );
 
-    ChunkMesh { positions, normals, colors, indices }
+    ChunkMesh {
+        positions,
+        normals,
+        colors,
+        indices,
+    }
 }
 
 fn to_mesh(c: ChunkMesh) -> Mesh {
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, c.positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, c.normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, c.colors)
-        .with_inserted_indices(Indices::U32(c.indices))
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, c.positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, c.normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, c.colors)
+    .with_inserted_indices(Indices::U32(c.indices))
 }
 
 enum Chunk {
@@ -234,12 +307,20 @@ pub struct Terrain {
 
 impl Terrain {
     pub fn new(ground: Arc<dyn Ground>, seed: u64, material: Handle<StandardMaterial>) -> Self {
-        Self { ground, seed, chunks: HashMap::new(), material }
+        Self {
+            ground,
+            seed,
+            chunks: HashMap::new(),
+            material,
+        }
     }
 
     /// Nombre de morceaux encore en construction (sert à attendre avant une capture d'écran).
     pub fn pending(&self) -> usize {
-        self.chunks.values().filter(|c| matches!(c, Chunk::Building(_))).count()
+        self.chunks
+            .values()
+            .filter(|c| matches!(c, Chunk::Building(_)))
+            .count()
     }
 
     pub fn ready(&self) -> usize {
@@ -261,9 +342,17 @@ pub fn stream_terrain(
     let desired = desired_chunks((cam.pos.x, cam.pos.y), agl);
 
     // 1. Lancer les constructions manquantes, les plus proches d'abord.
-    let mut missing: Vec<ChunkKey> = desired.iter().copied().filter(|k| !terrain.chunks.contains_key(k)).collect();
+    let mut missing: Vec<ChunkKey> = desired
+        .iter()
+        .copied()
+        .filter(|k| !terrain.chunks.contains_key(k))
+        .collect();
     missing.sort_by(|a, b| {
-        distance(a, (cam.pos.x, cam.pos.y), agl).total_cmp(&distance(b, (cam.pos.x, cam.pos.y), agl))
+        distance(a, (cam.pos.x, cam.pos.y), agl).total_cmp(&distance(
+            b,
+            (cam.pos.x, cam.pos.y),
+            agl,
+        ))
     });
     let mut building = terrain.pending();
     let pool = AsyncComputeTaskPool::get();
@@ -281,10 +370,17 @@ pub fn stream_terrain(
     let material = terrain.material.clone();
     let keys: Vec<ChunkKey> = terrain.chunks.keys().copied().collect();
     for key in keys {
-        let Some(Chunk::Building(task)) = terrain.chunks.get_mut(&key) else { continue };
+        let Some(Chunk::Building(task)) = terrain.chunks.get_mut(&key) else {
+            continue;
+        };
         if let Some(mesh) = check_ready(task) {
             let e = commands
-                .spawn((Mesh3d(meshes.add(to_mesh(mesh))), MeshMaterial3d(material.clone()), Transform::default(), ChunkTag(key)))
+                .spawn((
+                    Mesh3d(meshes.add(to_mesh(mesh))),
+                    MeshMaterial3d(material.clone()),
+                    Transform::default(),
+                    ChunkTag(key),
+                ))
                 .id();
             terrain.chunks.insert(key, Chunk::Ready(e));
         }
@@ -301,7 +397,10 @@ pub fn stream_terrain(
             // Une construction qui ne sert plus est abandonnée.
             Chunk::Building(_) => to_remove.push(*key),
             Chunk::Ready(_) => {
-                let covered = desired.iter().filter(|d| d.overlaps(key)).all(|d| matches!(terrain.chunks.get(d), Some(Chunk::Ready(_))));
+                let covered = desired
+                    .iter()
+                    .filter(|d| d.overlaps(key))
+                    .all(|d| matches!(terrain.chunks.get(d), Some(Chunk::Ready(_))));
                 if covered {
                     to_remove.push(*key);
                 }
@@ -368,7 +467,15 @@ mod tests {
 
     #[test]
     fn maillage_coherent() {
-        let m = build_chunk(&Pente, ChunkKey { level: 0, ix: 0, iy: 0 }, 1);
+        let m = build_chunk(
+            &Pente,
+            ChunkKey {
+                level: 0,
+                ix: 0,
+                iy: 0,
+            },
+            1,
+        );
         assert_eq!(m.positions.len(), m.normals.len());
         assert_eq!(m.positions.len(), m.colors.len());
         assert!(m.indices.iter().all(|&i| (i as usize) < m.positions.len()));
@@ -376,7 +483,12 @@ mod tests {
         // Normale d'un plan incliné : (−0,1 ; 1 ; +0,05) normalisée (z = −nord).
         let n = m.normals[0];
         let l = (0.01f32 + 1.0 + 0.0025).sqrt();
-        assert!((n[0] + 0.1 / l).abs() < 1e-4 && (n[1] - 1.0 / l).abs() < 1e-4 && (n[2] - 0.05 / l).abs() < 1e-4, "{n:?}");
+        assert!(
+            (n[0] + 0.1 / l).abs() < 1e-4
+                && (n[1] - 1.0 / l).abs() < 1e-4
+                && (n[2] - 0.05 / l).abs() < 1e-4,
+            "{n:?}"
+        );
         // Les sommets sont bien relatifs au centre.
         let _ = DVec3::ZERO;
         assert!((m.positions[0][0] + 1_024.0).abs() < 1e-3);

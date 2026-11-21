@@ -2642,11 +2642,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "fg-avionique"
+version = "0.1.0"
+dependencies = [
+ "fg-base",
+ "fg-vol",
+ "libm",
+]
+
+[[package]]
 name = "fg-base"
 version = "0.1.0"
 dependencies = [
  "glam 0.34.3",
  "libm",
+]
+
+[[package]]
+name = "fg-es"
+version = "0.1.0"
+dependencies = [
+ "fg-base",
 ]
 
 [[package]]

@@ -7,11 +7,16 @@ use std::sync::Arc;
 
 use fg_atmo::{Atmosphere, Conditions};
 use fg_base::{DT, DVec3, Fingerprint, Ground};
-use fg_vol::{Controls, Glider, Status};
+use fg_vol::Glider;
 use fg_zone::{AIRFIELD_ALT, ProcTerrain};
 
+pub mod difficulty;
+
+pub use difficulty::Difficulty;
+pub use fg_atmo;
 pub use fg_base;
-pub use fg_vol::Controls as PilotControls;
+pub use fg_vol;
+pub use fg_vol::{Controls, Status};
 
 /// Version du format d'instantané (ADR 0003 : tout format porte un champ `schema`).
 pub const SNAPSHOT_SCHEMA: u32 = 1;
@@ -48,6 +53,8 @@ pub struct Sim {
     pub glider: Glider,
     pub atmo: Atmosphere,
     pub ground: Arc<dyn Ground>,
+    /// Aides au pilotage : filtrent les commandes avant le cœur, sans jamais toucher à la physique.
+    pub difficulty: Difficulty,
     controls: Controls,
 }
 
@@ -60,16 +67,26 @@ pub struct Scenario {
     pub start_agl: f64,
     /// Heure de départ dans la journée (s depuis minuit), pour que l'envelope des thermiques soit déjà en place.
     pub start_time: f64,
+    pub difficulty: Difficulty,
 }
 
 impl Scenario {
-    /// Démo : belle journée, départ à 800 m au-dessus de l'aérodrome d'essai.
+    /// Démo : belle journée, départ à 800 m au-dessus de l'aérodrome d'essai, sans aide (niveau Pilote).
     pub fn demo() -> Self {
         Self {
             seed: 2026,
             conditions: Conditions::belle_journee(),
             start_agl: 800.0,
             start_time: 11.0 * 3600.0,
+            difficulty: Difficulty::pilote(),
+        }
+    }
+
+    /// Même démo au niveau Découverte : aides au pilotage actives.
+    pub fn decouverte() -> Self {
+        Self {
+            difficulty: Difficulty::decouverte(),
+            ..Self::demo()
         }
     }
 }
@@ -86,8 +103,9 @@ impl Sim {
         let mut sim = Self {
             tick: 0,
             glider,
-            atmo: Atmosphere::new(sc.seed, sc.conditions),
+            atmo: Atmosphere::new(sc.seed, sc.difficulty.apply_to_conditions(sc.conditions)),
             ground,
+            difficulty: sc.difficulty,
             controls: Controls::default(),
         };
         sim.tick = (sc.start_time / DT).round() as u64;
@@ -108,8 +126,8 @@ impl Sim {
         let air = self
             .atmo
             .air(self.glider.pos, self.time(), self.ground.as_ref());
-        self.glider
-            .step(&self.controls, air.wind, self.ground.as_ref());
+        let c = self.difficulty.assist(self.controls, self.glider.airspeed);
+        self.glider.step(&c, air.wind, self.ground.as_ref());
         self.tick += 1;
     }
 

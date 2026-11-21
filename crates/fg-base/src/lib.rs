@@ -4,6 +4,8 @@
 //! (Le repère Lambert-93 de l'ADR 0003 viendra se brancher ici ; pour l'instant le monde est un plan local.)
 //! Aucune horloge murale, aucun aléa système : tout tirage vient d'un hachage de (graine, coordonnées).
 
+pub mod geo;
+
 pub use glam::DVec3;
 
 /// Pesanteur normale (m/s²). Source : valeur conventionnelle de la CGPM (1901).

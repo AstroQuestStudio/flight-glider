@@ -13,7 +13,10 @@ pub struct HudState {
 
 impl Default for HudState {
     fn default() -> Self {
-        Self { visible: true, fps: 60.0 }
+        Self {
+            visible: true,
+            fps: 60.0,
+        }
     }
 }
 
@@ -25,9 +28,17 @@ pub struct HudHelp;
 pub fn setup(mut commands: Commands) {
     commands.spawn((
         Text::new(""),
-        TextFont { font_size: FontSize::Px(20.0), ..default() },
+        TextFont {
+            font_size: FontSize::Px(20.0),
+            ..default()
+        },
         TextColor(Color::srgb(0.05, 0.08, 0.12)),
-        Node { position_type: PositionType::Absolute, top: px(12), left: px(14), ..default() },
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(12),
+            left: px(14),
+            ..default()
+        },
         HudMain,
     ));
     commands.spawn((
@@ -54,7 +65,11 @@ pub fn update(
     if d > 0.0 {
         hud.fps += (1.0 / d - hud.fps) * 0.05;
     }
-    let vis = if hud.visible { Visibility::Inherited } else { Visibility::Hidden };
+    let vis = if hud.visible {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
     for mut v in &mut help {
         *v = vis;
     }

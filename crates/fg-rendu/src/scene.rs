@@ -11,7 +11,10 @@ use fg_sim::{
     fg_base::{DVec3, Ground},
 };
 
-use crate::{Args, CameraSim, Clock, RenderOrigin, Stick, TerrainSeed, make_terrain, terrain::Terrain, to_render};
+use crate::{
+    Args, CameraSim, Clock, RenderOrigin, Stick, TerrainSeed, make_terrain, terrain::Terrain,
+    to_render,
+};
 
 /// Couleur du ciel d'essai (en attendant l'atmosphère de Bevy ou la nôtre).
 pub const SKY: Color = Color::srgb(0.42, 0.62, 0.90);
@@ -72,18 +75,31 @@ pub fn setup(
 
     // Soleil : pas d'ombres tant que le banc n°0 n'a pas fixé le budget (iGPU visé).
     commands.spawn((
-        DirectionalLight { illuminance: lux::AMBIENT_DAYLIGHT * 1.2, shadows_enabled: false, color: Color::srgb(1.0, 0.96, 0.88), ..default() },
+        DirectionalLight {
+            illuminance: lux::AMBIENT_DAYLIGHT * 1.2,
+            shadows_enabled: false,
+            color: Color::srgb(1.0, 0.96, 0.88),
+            ..default()
+        },
         Transform::from_xyz(-0.35, 0.75, 0.55).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
     commands.spawn((
         Camera3d::default(),
-        Projection::Perspective(PerspectiveProjection { fov: 62f32.to_radians(), near: 0.4, far: 420_000.0, ..default() }),
+        Projection::Perspective(PerspectiveProjection {
+            fov: 62f32.to_radians(),
+            near: 0.4,
+            far: 420_000.0,
+            ..default()
+        }),
         Msaa::Off,
         Exposure { ev100: 11.0 },
         DistanceFog {
             color: HAZE,
-            falloff: FogFalloff::Linear { start: 6_000.0, end: 150_000.0 },
+            falloff: FogFalloff::Linear {
+                start: 6_000.0,
+                end: 150_000.0,
+            },
             ..default()
         },
         Transform::default(),
@@ -104,10 +120,27 @@ pub fn setup(
 
 /// Planeur de substitution : formes simples aux dimensions d'un 21 m d'envergure. Ce n'est PAS le modèle du planeur
 /// (règle du projet : les planeurs et cockpits viennent de la réalité, jamais inventés) ; il matérialise la position.
-fn spawn_glider(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) {
-    let white = materials.add(StandardMaterial { base_color: Color::srgb(0.96, 0.96, 0.94), perceptual_roughness: 0.35, ..default() });
-    let red = materials.add(StandardMaterial { base_color: Color::srgb(0.78, 0.10, 0.10), perceptual_roughness: 0.4, ..default() });
-    let glass = materials.add(StandardMaterial { base_color: Color::srgb(0.10, 0.14, 0.20), perceptual_roughness: 0.1, metallic: 0.3, ..default() });
+fn spawn_glider(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    let white = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.96, 0.96, 0.94),
+        perceptual_roughness: 0.35,
+        ..default()
+    });
+    let red = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.78, 0.10, 0.10),
+        perceptual_roughness: 0.4,
+        ..default()
+    });
+    let glass = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.10, 0.14, 0.20),
+        perceptual_roughness: 0.1,
+        metallic: 0.3,
+        ..default()
+    });
 
     let fuselage = meshes.add(Capsule3d::new(0.32, 5.4));
     let wing = meshes.add(Cuboid::new(10.4, 0.07, 0.85));
@@ -120,21 +153,42 @@ fn spawn_glider(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &
         .spawn((Transform::default(), Visibility::default(), GliderRoot))
         .with_children(|p| {
             // Fuselage : la capsule est le long de Y, on la couche le long de Z (nez vers -Z).
-            p.spawn((Mesh3d(fuselage), MeshMaterial3d(white.clone()), Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))));
+            p.spawn((
+                Mesh3d(fuselage),
+                MeshMaterial3d(white.clone()),
+                Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            ));
             // Deux demi-ailes, légèrement relevées (dièdre de 2,5°).
             for s in [-1.0f32, 1.0] {
                 p.spawn((
                     Mesh3d(wing.clone()),
                     MeshMaterial3d(white.clone()),
-                    Transform::from_xyz(s * 5.2, 0.08 + 0.2, -0.3).with_rotation(Quat::from_rotation_z(-s * 2.5f32.to_radians())),
+                    Transform::from_xyz(s * 5.2, 0.08 + 0.2, -0.3)
+                        .with_rotation(Quat::from_rotation_z(-s * 2.5f32.to_radians())),
                 ));
-                p.spawn((Mesh3d(tip.clone()), MeshMaterial3d(red.clone()), Transform::from_xyz(s * 10.35, 0.5, -0.3)));
+                p.spawn((
+                    Mesh3d(tip.clone()),
+                    MeshMaterial3d(red.clone()),
+                    Transform::from_xyz(s * 10.35, 0.5, -0.3),
+                ));
             }
             // Empennage en T.
-            p.spawn((Mesh3d(fin), MeshMaterial3d(red), Transform::from_xyz(0.0, 0.85, 2.7)));
-            p.spawn((Mesh3d(tailplane), MeshMaterial3d(white), Transform::from_xyz(0.0, 1.5, 2.9)));
+            p.spawn((
+                Mesh3d(fin),
+                MeshMaterial3d(red),
+                Transform::from_xyz(0.0, 0.85, 2.7),
+            ));
+            p.spawn((
+                Mesh3d(tailplane),
+                MeshMaterial3d(white),
+                Transform::from_xyz(0.0, 1.5, 2.9),
+            ));
             // Verrière.
-            p.spawn((Mesh3d(canopy), MeshMaterial3d(glass), Transform::from_xyz(0.0, 0.25, -1.4).with_scale(Vec3::new(0.9, 0.7, 2.6))));
+            p.spawn((
+                Mesh3d(canopy),
+                MeshMaterial3d(glass),
+                Transform::from_xyz(0.0, 0.25, -1.4).with_scale(Vec3::new(0.9, 0.7, 2.6)),
+            ));
         });
 }
 
@@ -153,13 +207,26 @@ pub fn input(
         let p = pos.iter().any(|k| keys.pressed(*k));
         (p as i32 - n as i32) as f64
     };
-    let mut roll_t = axis(&[KeyCode::KeyA, KeyCode::ArrowLeft], &[KeyCode::KeyD, KeyCode::ArrowRight]);
-    let mut pitch_t = axis(&[KeyCode::KeyW, KeyCode::ArrowUp], &[KeyCode::KeyS, KeyCode::ArrowDown]);
-    let mut brake_t = if keys.pressed(KeyCode::Space) { 1.0 } else { 0.0 };
+    let mut roll_t = axis(
+        &[KeyCode::KeyA, KeyCode::ArrowLeft],
+        &[KeyCode::KeyD, KeyCode::ArrowRight],
+    );
+    let mut pitch_t = axis(
+        &[KeyCode::KeyW, KeyCode::ArrowUp],
+        &[KeyCode::KeyS, KeyCode::ArrowDown],
+    );
+    let mut brake_t = if keys.pressed(KeyCode::Space) {
+        1.0
+    } else {
+        0.0
+    };
 
     let mut analog = false;
     for pad in &pads {
-        let (x, y) = (pad.get(GamepadAxis::LeftStickX).unwrap_or(0.0), pad.get(GamepadAxis::LeftStickY).unwrap_or(0.0));
+        let (x, y) = (
+            pad.get(GamepadAxis::LeftStickX).unwrap_or(0.0),
+            pad.get(GamepadAxis::LeftStickY).unwrap_or(0.0),
+        );
         let dead = |v: f32| if v.abs() < 0.08 { 0.0 } else { v as f64 };
         if x.abs() > 0.08 || y.abs() > 0.08 {
             roll_t = dead(x);
@@ -176,7 +243,11 @@ pub fn input(
     let rate = if analog { 12.0 } else { 2.2 };
     let ramp = |cur: f64, tgt: f64| {
         let step = rate * dt;
-        if (tgt - cur).abs() <= step { tgt } else { cur + step * (tgt - cur).signum() }
+        if (tgt - cur).abs() <= step {
+            tgt
+        } else {
+            cur + step * (tgt - cur).signum()
+        }
     };
     stick.roll = ramp(stick.roll, roll_t);
     stick.pitch = ramp(stick.pitch, pitch_t);
@@ -235,7 +306,11 @@ pub fn glider_rotation(p: &Pose) -> Quat {
     Quat::from_axis_angle(fwd, p.bank as f32) * look
 }
 
-pub fn update_glider(clock: Res<Clock>, origin: Res<RenderOrigin>, mut q: Query<&mut Transform, With<GliderRoot>>) {
+pub fn update_glider(
+    clock: Res<Clock>,
+    origin: Res<RenderOrigin>,
+    mut q: Query<&mut Transform, With<GliderRoot>>,
+) {
     let pose = interpolate(&clock.prev, &clock.cur, clock.alpha());
     for mut t in &mut q {
         t.translation = to_render(pose.pos, origin.0);
@@ -265,16 +340,26 @@ pub fn update_camera(
     let behind = Vec3::new(-(*cy).cos() as f32, 0.0, ((*cy).sin()) as f32);
 
     let (pos, look_at) = match *mode {
-        CamMode::Chase => (target + behind * 26.0 + Vec3::Y * 7.0, target + Vec3::Y * 1.5),
+        CamMode::Chase => (
+            target + behind * 26.0 + Vec3::Y * 7.0,
+            target + Vec3::Y * 1.5,
+        ),
         CamMode::Far => (target + behind * 90.0 + Vec3::Y * 28.0, target),
-        CamMode::Wing => (target + rot * Vec3::new(11.5, 1.6, 3.0), target + rot * Vec3::new(0.0, 0.2, -2.0)),
+        CamMode::Wing => (
+            target + rot * Vec3::new(11.5, 1.6, 3.0),
+            target + rot * Vec3::new(0.0, 0.2, -2.0),
+        ),
         CamMode::Cockpit => {
             let eye = target + rot * Vec3::new(0.0, 0.42, -0.9);
             (eye, eye + rot * Vec3::NEG_Z * 10.0)
         }
     };
     // En cockpit l'horizon penche avec le planeur ; ailleurs la caméra reste à plat.
-    let up = if *mode == CamMode::Cockpit { rot * Vec3::Y } else { Vec3::Y };
+    let up = if *mode == CamMode::Cockpit {
+        rot * Vec3::Y
+    } else {
+        Vec3::Y
+    };
     *t = Transform::from_translation(pos).looking_at(look_at, up);
 
     // La caméra ne passe jamais sous le terrain.
@@ -305,17 +390,29 @@ pub fn capture(
     match *state {
         0 => {
             if terrain.pending() == 0 && terrain.ready() > 0 && *frames > 90 {
-                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(path.clone()));
+                commands
+                    .spawn(Screenshot::primary_window())
+                    .observe(save_to_disk(path.clone()));
                 *state = 1;
                 *frames = 0;
             } else if *frames > 3_000 {
-                eprintln!("capture : terrain jamais prêt ({} en attente)", terrain.pending());
+                eprintln!(
+                    "capture : terrain jamais prêt ({} en attente)",
+                    terrain.pending()
+                );
                 std::process::exit(2);
             }
         }
         _ => {
-            if *frames > 30 && std::fs::metadata(path).map(|m| m.len() > 0).unwrap_or(false) {
-                println!("capture enregistrée : {path} ({} morceaux de terrain)", terrain.ready());
+            if *frames > 30
+                && std::fs::metadata(path)
+                    .map(|m| m.len() > 0)
+                    .unwrap_or(false)
+            {
+                println!(
+                    "capture enregistrée : {path} ({} morceaux de terrain)",
+                    terrain.ready()
+                );
                 std::process::exit(0);
             } else if *frames > 600 {
                 eprintln!("capture : fichier jamais écrit");

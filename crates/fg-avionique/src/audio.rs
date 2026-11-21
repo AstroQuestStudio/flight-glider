@@ -53,7 +53,10 @@ impl VarioVoice {
         let (freq, target) = if vz >= CLIMB_THRESHOLD {
             // Bip : actif la première moitié de la période.
             self.beep_clock = (self.beep_clock + dt / beep_period_s(vz)).fract();
-            (climb_tone_hz(vz), if self.beep_clock < 0.5 { 1.0 } else { 0.0 })
+            (
+                climb_tone_hz(vz),
+                if self.beep_clock < 0.5 { 1.0 } else { 0.0 },
+            )
         } else if vz <= SINK_THRESHOLD {
             self.beep_clock = 0.0;
             (sink_tone_hz(vz), 1.0)
@@ -77,7 +80,9 @@ mod tests {
 
     fn render(vz: f64, seconds: f64) -> Vec<f32> {
         let mut v = VarioVoice::new();
-        (0..(seconds * SR) as usize).map(|_| v.sample(vz, SR)).collect()
+        (0..(seconds * SR) as usize)
+            .map(|_| v.sample(vz, SR))
+            .collect()
     }
 
     fn rms(x: &[f32]) -> f64 {
@@ -132,7 +137,10 @@ mod tests {
         let quiet = x.chunks(win).skip(2).filter(|c| rms(c) < 0.1).count();
         assert_eq!(quiet, 0, "le son de descente a des trous");
         let f = zero_cross_hz(&x);
-        assert!((f - 200.0).abs() < 10.0, "{f} Hz au lieu de 200 Hz (280 + 40 × (−4 + 2))");
+        assert!(
+            (f - 200.0).abs() < 10.0,
+            "{f} Hz au lieu de 200 Hz (280 + 40 × (−4 + 2))"
+        );
         // Plus la descente est forte, plus c'est grave.
         assert!(zero_cross_hz(&render(-6.0, 2.0)) < f);
     }

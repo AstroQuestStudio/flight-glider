@@ -85,11 +85,7 @@ pub fn setup(mut commands: Commands, mut tones: ResMut<Assets<VarioTone>>, args:
     commands.insert_resource(VarioAudio { vz, on: true });
 }
 
-pub fn update(
-    mut audio: ResMut<VarioAudio>,
-    clock: Res<Clock>,
-    keys: Res<ButtonInput<KeyCode>>,
-) {
+pub fn update(mut audio: ResMut<VarioAudio>, clock: Res<Clock>, keys: Res<ButtonInput<KeyCode>>) {
     if keys.just_pressed(KeyCode::KeyV) {
         audio.on = !audio.on;
     }

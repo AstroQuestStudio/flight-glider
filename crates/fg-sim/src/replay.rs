@@ -1,11 +1,11 @@
 //! Fichier de rejeu (ADR 0004 §2.7) : le scénario, les commandes de chaque pas (compressées par plages) et
 //! l'empreinte de l'état final. Rejouer le fichier avec le même binaire doit redonner exactement cette empreinte.
 //!
-//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (6), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
+//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (7), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
 //! déclenchement) + lcl f64 + turbulence f64, départ (hauteur sol f64, heure f64), difficulté (6 octets de drapeaux + limite
-//! d'inclinaison f64 + échelle thermique f64), modèle de vol u8, remorquage (u8 présent ; si 1 : remorqueur u8, câble f64, largage f64, faible maillon f64, panne du remorqueur f64 : −1 si aucune), nombre de pas u64, nombre de plages u32,
+//! d'inclinaison f64 + échelle thermique f64), modèle de vol u8, remorquage (u8 présent ; si 1 : remorqueur u8, câble f64, largage f64, faible maillon f64, panne du remorqueur f64 : −1 si aucune, départ au sol u8), nombre de pas u64, nombre de plages u32,
 //! motoplaneur u8 (groupe motopropulseur présent), plages (8 × f64 de commandes : roulis, tangage, aérofreins, palonnier, largage, mât, contact, gaz + u32 de répétitions), empreinte u64,
-//! CRC-32 u32 de tout ce qui précède. Les schémas 1 à 5 ne sont plus lus.
+//! CRC-32 u32 de tout ce qui précède. Les schémas 1 à 6 ne sont plus lus.
 
 use fg_atmo::Conditions;
 use fg_vol::Controls;
@@ -14,7 +14,7 @@ use fg_zone::tile::crc32;
 use crate::{Difficulty, FlightModel, Recording, Scenario, TowSetup};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 6;
+const SCHEMA: u16 = 7;
 
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
@@ -93,6 +93,7 @@ impl Replay {
                 ] {
                     o.extend_from_slice(&v.to_le_bytes());
                 }
+                o.push(w.ground_start as u8);
             }
             None => o.push(0),
         }
@@ -181,6 +182,7 @@ impl Replay {
                     release_agl: r.f64()?,
                     weak_link_n: r.f64()?,
                     tug_failure_at_s: Some(r.f64()?).filter(|v| *v >= 0.0),
+                    ground_start: r.u8()? != 0,
                 })
             }
             _ => return Err(ReplayError::Inconsistent),

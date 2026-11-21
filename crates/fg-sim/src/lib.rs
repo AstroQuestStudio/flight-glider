@@ -211,6 +211,16 @@ impl Sim {
         let (rigid, trim_pull, tow) = match (sc.model, sc.tow) {
             (FlightModel::PointMass, _) => (None, 0.0, None),
             // Remorquage : le planeur et le remorqueur sont placés l'un par rapport à l'autre.
+            (FlightModel::Rigid, Some(setup)) if setup.ground_start => {
+                let (tow, g, pull) = Tow::start_on_ground(
+                    setup,
+                    0.0,
+                    0.0,
+                    ground.as_ref(),
+                    Airframe::ash31_21m_estimate(),
+                );
+                (Some(g), pull, Some(tow))
+            }
             (FlightModel::Rigid, Some(setup)) => {
                 let (tow, g, pull) = Tow::start(setup, start, Airframe::ash31_21m_estimate());
                 (Some(g), pull, Some(tow))
@@ -863,6 +873,57 @@ mod tests {
             }),
             ..scenario_remorque()
         }
+    }
+
+    fn scenario_decollage() -> Scenario {
+        Scenario {
+            tow: Some(TowSetup {
+                ground_start: true,
+                ..TowSetup::commodore()
+            }),
+            start_agl: 0.0,
+            ..scenario_remorque()
+        }
+    }
+
+    #[test]
+    fn le_decollage_au_sol_remorque_mene_les_deux_appareils_en_l_air() {
+        let mut sim = Sim::new(scenario_decollage());
+        let s0 = sim.snapshot();
+        assert!(s0.agl < 1.5, "au sol : {} m", s0.agl);
+        let (mut t_planeur, mut t_remorqueur) = (None, None);
+        let (mut tmax, mut roule_max): (f64, f64) = (0.0, 0.0);
+        let t_start = s0.time;
+        for _ in 0..(75.0 / DT) as usize {
+            sim.set_controls(tow::autopilot(&sim.snapshot()));
+            sim.step();
+            let s = sim.snapshot();
+            let tow = s.tow.unwrap();
+            let t = s.time - t_start;
+            if t_planeur.is_none() && s.agl > 1.0 {
+                t_planeur = Some((t, s.pos.x - s0.pos.x));
+            }
+            if t_remorqueur.is_none() && !tow.tug_on_runway {
+                t_remorqueur = Some((t, tow.tug_pos.x - s0.tow.unwrap().tug_pos.x));
+            }
+            tmax = tmax.max(tow.tension);
+            roule_max = roule_max.max((s.pos.y - s0.pos.y).abs());
+            if s.status != Status::Flying {
+                break;
+            }
+        }
+        let s = sim.snapshot();
+        let tow = s.tow.unwrap();
+        println!(
+            "décollage : planeur en l'air {t_planeur:?}, remorqueur {t_remorqueur:?}, tension max {tmax:.0} N, écart latéral max {roule_max:.1} m ; à 75 s : {:?} agl {:.0} m, câble {:?}",
+            s.status, s.agl, tow.status
+        );
+        assert_eq!(s.status, Status::Flying, "cause {:?}", s.failure);
+        assert_eq!(tow.status, TowStatus::Attached, "le câble tient");
+        assert!(t_planeur.is_some() && t_remorqueur.is_some());
+        assert!(tmax < 6_000.0, "tension max {tmax}");
+        assert!(roule_max < 12.0, "écart latéral {roule_max}");
+        assert!(s.agl > 60.0, "altitude {}", s.agl);
     }
 
     #[test]

@@ -31,6 +31,8 @@ pub struct TowSetup {
     pub weak_link_n: f64,
     /// Panne moteur du remorqueur à cet instant (s depuis le début du remorquage) ; `None` = pas de panne.
     pub tug_failure_at_s: Option<f64>,
+    /// Départ au sol : les deux appareils sont arrêtés sur la piste, câble tendu, et décollent en remorquage.
+    pub ground_start: bool,
 }
 
 impl TowSetup {
@@ -42,6 +44,7 @@ impl TowSetup {
             release_agl: 600.0,
             weak_link_n: 6_000.0,
             tug_failure_at_s: None,
+            ground_start: false,
         }
     }
 }
@@ -64,6 +67,8 @@ pub struct TowSnapshot {
     pub tug_quat: DQuat,
     /// Le remorqueur a perdu son moteur.
     pub tug_failed: bool,
+    /// Le remorqueur roule encore sur la piste.
+    pub tug_on_runway: bool,
     pub tug_kind: TugKind,
     /// Tension au crochet du planeur (N), 0 si largué, rompu ou mou.
     pub tension: f64,
@@ -86,17 +91,38 @@ pub fn autopilot_with(s: &crate::Snapshot, reacts: bool) -> fg_vol::Controls {
     let Some(tow) = s.tow.filter(|t| t.status == TowStatus::Attached) else {
         return fg_vol::Controls::default();
     };
-    let anomaly = tow.tug_vel.truncate().length() < 25.0 || tow.tug_vel.z < -1.0;
+    let v_tug = tow.tug_vel.truncate().length();
+    // Au roulage le remorqueur est lent par construction : ce n'est pas une panne.
+    let anomaly = !tow.tug_on_runway && (v_tug < 25.0 || tow.tug_vel.z < -1.0);
     let rel = s.pos - tow.tug_pos;
-    // Hauteur : 1,5 m au-dessus du centre du remorqueur, et on amortit la vitesse verticale relative.
-    let pitch = -(0.02 * (rel.z - 1.5) + 0.2 * (s.vel.z - tow.tug_vel.z));
+    // En l'air : 1,5 m au-dessus du centre du remorqueur. Au roulage : 0,8 m plus haut que lui (le planeur décolle le premier mais
+    // reste bas, à ≈ 1 m, jusqu'à ce que lui-même décolle).
+    let (target_z, k_z) = if tow.tug_on_runway {
+        (0.8, 0.3)
+    } else {
+        (1.5, 0.02)
+    };
+    // Hauteur : on amortit la vitesse verticale relative.
+    let pitch = if tow.tug_on_runway && s.airspeed < 15.0 {
+        // Pas de portance suffisante : manche au neutre, le planeur roule.
+        0.0
+    } else {
+        -(k_z * (rel.z - target_z) + 0.2 * (s.vel.z - tow.tug_vel.z))
+    };
     // Latéral : le remorqueur vole plein est. Un écart au nord (y > 0) ou un cap trop au nord se corrigent en virant
     // à droite (inclinaison positive), qui fait tourner le cap vers le sud.
     let bank_cible = (0.012 * rel.y + 0.8 * s.heading).clamp(-0.5, 0.5);
     let roll = (2.5 * (bank_cible - s.bank)).clamp(-1.0, 1.0);
+    // Au sol, le palonnier garde le planeur dans l'axe du remorqueur (la roue ne fait que résister latéralement).
+    let rudder = if tow.tug_on_runway || s.agl < 3.0 {
+        (0.15 * rel.y + 1.5 * s.heading).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
     fg_vol::Controls {
         roll,
         pitch: pitch.clamp(-0.6, 0.6),
+        rudder,
         release: if reacts && anomaly { 1.0 } else { 0.0 },
         ..Default::default()
     }
@@ -139,6 +165,43 @@ impl Tow {
             omega: DVec3::ZERO,
         };
 
+        let params = CableParams {
+            length: setup.rope_m,
+            weak_link: setup.weak_link_n,
+            ..CableParams::default()
+        };
+        let (hg, _) = g.hook_world();
+        let cable = Cable::between(ht, hg, params);
+        let tow = Self {
+            setup,
+            tug,
+            cable,
+            status: TowStatus::Attached,
+            load: CableLoad::default(),
+            first_t: None,
+        };
+        (tow, g, pull)
+    }
+
+    /// Départ au sol : le planeur et le remorqueur sont arrêtés sur la piste en `(x, y)`, cap est, le remorqueur devant,
+    /// câble tendu entre les deux crochets (aucun mou à reprendre : le remorqueur démarre doucement, poussée statique
+    /// puis décroissante). Renvoie le remorquage, le planeur et la manche de compensation de vol libre.
+    pub fn start_on_ground(
+        setup: TowSetup,
+        x: f64,
+        y: f64,
+        ground: &dyn Ground,
+        frame: Airframe,
+    ) -> (Self, RigidGlider, f64) {
+        let h_g = ground.height(x, y);
+        let model = setup.tug.model();
+        // Le planeur est placé `rope_m` derrière le crochet du remorqueur.
+        let tug = TugAi::on_ground(model, x, y, h_g, 0.0, TOW_SPEED, frame.mass);
+        let (ht, _) = tug.hook_world();
+        let gx = ht.x - setup.rope_m - frame.hook.x;
+        let mut g = RigidGlider::on_ground(frame.clone(), gx, y, 0.0, ground);
+        g.keep_active = true;
+        let pull = RigidGlider::trimmed(frame, DVec3::new(0.0, 0.0, 1_000.0), 0.0, TOW_SPEED).1;
         let params = CableParams {
             length: setup.rope_m,
             weak_link: setup.weak_link_n,
@@ -200,6 +263,7 @@ impl Tow {
             self.tug.release(t);
         }
         let live = self.cable.is_attached();
+        rg.keep_active = self.setup.ground_start && self.status == TowStatus::Attached;
         rg.hook_force = if live { load.on_b } else { DVec3::ZERO };
 
         let tug_ground = ground.height(self.tug.pos.x, self.tug.pos.y);
@@ -229,6 +293,7 @@ impl Tow {
             tug_vel: self.tug.velocity(),
             tug_quat: self.tug.attitude(),
             tug_failed: self.tug.engine_failed(),
+            tug_on_runway: self.tug.on_runway(),
             tug_kind: self.setup.tug,
             tension: self.tension(),
             status: self.status,

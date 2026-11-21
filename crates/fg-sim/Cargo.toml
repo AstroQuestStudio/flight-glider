@@ -1,0 +1,12 @@
+[package]
+name = "fg-sim"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fg-base.workspace = true
+fg-zone.workspace = true
+fg-atmo.workspace = true
+fg-vol.workspace = true

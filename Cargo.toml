@@ -1,0 +1,37 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/fg-base",
+    "crates/fg-zone",
+    "crates/fg-atmo",
+    "crates/fg-vol",
+    "crates/fg-sim",
+    "crates/fg-rendu",
+]
+
+[workspace.package]
+edition = "2024"
+license = "LicenseRef-Proprietary"
+publish = false
+
+[workspace.dependencies]
+glam = { version = "0.34", default-features = false, features = ["std", "libm", "f64"] }
+libm = "0.2"
+fg-base = { path = "crates/fg-base" }
+fg-zone = { path = "crates/fg-zone" }
+fg-atmo = { path = "crates/fg-atmo" }
+fg-vol = { path = "crates/fg-vol" }
+fg-sim = { path = "crates/fg-sim" }
+
+# Bevy épinglé (ADR 0002). Seul fg-rendu en dépend.
+bevy = { version = "=0.20.1", default-features = false, features = ["3d", "ui"] }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

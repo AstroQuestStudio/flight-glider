@@ -1,0 +1,42 @@
+# 11 — Remorqueurs et câble de remorquage : ce qui est sourcé, ce qui manque
+
+*21/11/2026. Recherche web par l'agent (pages lues, pas seulement les extraits de recherche). Balises : **[Fait]** = lu sur la page citée ; **[Annonce]** = annonce de vente ou forum, faible confiance ; **MANQUE** = introuvable ici, à relever sur la fiche constructeur, le certificat de type (EASA/DGAC) ou le manuel de vol. Rien dans cette note n'est tiré de la mémoire de l'agent.*
+
+## 1. Remorqueurs demandés ou courants en France
+
+| Type | Moteur / puissance | Source |
+|---|---|---|
+| **Rallye Commodore 150** (MS.892) | Lycoming O-320, 150 ch **[Fait]** | [Wikipédia, SOCATA Rallye family](https://en.wikipedia.org/wiki/SOCATA_Rallye_family) |
+| **Rallye Commodore 180** (MS.893) | Lycoming O-360-A3A, 180 ch **[Fait]** | idem |
+| Rallye 235 (Gabier) | Lycoming O-540, 235 ch **[Fait]** ; certaines versions puissantes conçues comme remorqueurs, le 235 n'est pas nommé explicitement | idem |
+| Waco Minerva (variante américaine du Commodore) | Franklin 220 ch **[Fait]** | [techno-science.net, Morane-Saulnier Rallye](https://www.techno-science.net/fr/definitions/morane-saulnier-rallye) |
+| **Robin DR400/180R « Remo 180 »** | Lycoming O-360, 180 ch, hélice bipale à pas fixe, verrière claire de remorqueur **[Fait]** | [Wikipédia, Robin DR400](https://en.wikipedia.org/wiki/Robin_DR400) |
+| Robin DR400/180RP « Remo 212 » | Porsche PFM 3200, 212 ch, hélice tripale **[Fait]** ; la page donne aussi un « Remo 200 » (IO-360, 200 ch, pas variable) dont le lien avec le Remo 212 n'est pas établi | idem |
+| **Piper PA-25 Pawnee** | PA-25-150 : O-320 150 ch ; PA-25-235 : O-540 235 ch ; PA-25-260 : O-540 260 ch **[Fait]** | [Wikipédia, Piper PA-25 Pawnee](https://en.wikipedia.org/wiki/Piper_PA-25_Pawnee) |
+| Piper PA-18 Super Cub, Wilga, Husky, Dornier Do 27 | **MANQUE** (aucune fiche lue) | — |
+
+Le Commodore **existe donc bien à plusieurs puissances** : 150 ch (MS.892), 180 ch (MS.893) et, en variante américaine, 220 ch.
+
+## 2. Masses, dimensions, performances lues
+
+| Type | Masse à vide | Masse max | Vitesse max | Croisière | Montée | Surface alaire | Envergure | Longueur | Source et réserve |
+|---|---|---|---|---|---|---|---|---|---|
+| Commodore 180 (MS.893, fiche « 180 GT », Jane's 1976-77) | 570 kg | 1 050 kg | 240 km/h | 225 km/h | 3,85 m/s | 12,3 m² | 9,74 m | 7,24 m | Wikipédia SOCATA Rallye family **[Fait]** ; la fiche est étiquetée « 180 GT », pas explicitement le Commodore remorqueur |
+| Commodore 150 (MS.892A) | 586 kg | 980 kg | **MANQUE** | **MANQUE** | **MANQUE** | **MANQUE** | **MANQUE** | **MANQUE** | annonce de vente d'un MS.892A **[Annonce]** relevée par recherche ; non relue à la source |
+| DR400/180 Régent | 610 kg | 1 100 kg | 278 km/h | 260 km/h | **MANQUE** | 14,2 m² | 8,72 m | 6,96 m | Wikipédia Robin DR400 **[Fait]** |
+| DR400 « Remo 180 » (hypothèse de colonne : DR400/180R) | 592 kg | 1 000 kg | 270 km/h | 230 km/h | **MANQUE** | 13,6 m² | 8,72 m | 6,96 m | idem ; l'attribution de la colonne n'est pas explicite sur la page |
+| Pawnee B (PA-25-235) | 675 kg | 1 315 kg | 180 km/h | 160 km/h | 3,2 m/s | 17,0 m² | 11,02 m | 7,49 m | Wikipédia Piper PA-25 **[Fait]** (seule la variante B) |
+
+Autres variantes (Pawnee 150 et 260, Rallye 235, Super Cub, etc.) : **MANQUE**. L'agent n'invente pas de valeur ; la simulation les marque « absent » tant qu'un document ne les fournit pas.
+
+## 3. Câble et faible maillon (ce qui est sourcé)
+
+- Guide FAA du vol à voile : la résistance du câble et de son attache côté planeur est comprise entre **80 % et 200 %** de la masse maximale certifiée du planeur ; le faible maillon côté remorqueur doit être plus fort que celui côté planeur, d'au plus 25 %, et pas plus de 2 fois la masse max du planeur **[Fait, via la recherche, non relu en entier]** ([FAA Glider Flying Handbook, ch. 6](https://www.faa.gov/regulations_policies/handbooks_manuals/aviation/glider_handbook/gfh_chapter_6.pdf)).
+- Gliding New Zealand : les manuels de vol des planeurs fixent un câble de **500 à 900 kgf** ; faible maillon côté remorqueur de **300 à 500 daN** ([Gliding NZ AC3-02](https://gliding.co.nz/wp-content/uploads/currentdoc/AC3-02.pdf)).
+- Longueurs de câble courantes : **40 à 60 m** (simple remorquage), 30 à 40 m (double) ([TOST, câble élastique](https://wingsandwheels.com/tost-aer-tow-rope-elastik.html)).
+- **MANQUE** : règle européenne (SERA / Part-SFCL) sur le câble, vitesses de remorquage réglementaires, rigidité réelle (EA) des câbles en usage français. Les paramètres de `fg-vol::cable` restent donc des **hypothèses** (`CableParams::default`), à remplacer par des relevés du club (BIBLE Q4, Q5).
+
+## 4. Ce que cela change pour le code
+- Un **catalogue de remorqueurs piloté par des données**, où chaque valeur porte sa source et son statut, et où une valeur absente reste absente (`fg-vol::tug`).
+- Des tests de **plausibilité** : à puissance croissante, la montée en remorquage croît ; un planeur plus lourd la réduit ; le modèle recalé sur la montée publiée la retrouve.
+- À relever par Mathis ou le club : fiches de vol des remorqueurs réellement utilisés à Corbas (Q5), poids et vitesses de remorquage pratiquées, caractéristiques du câble et du faible maillon.

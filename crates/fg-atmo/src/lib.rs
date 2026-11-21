@@ -9,6 +9,7 @@
 
 use fg_base::{DVec3, Ground, hash_cell, splitmix64, unit};
 
+pub mod climate;
 pub mod turbulence;
 
 /// Durée d'un créneau de naissance (s) et durée de vie maximale d'un thermique (s).

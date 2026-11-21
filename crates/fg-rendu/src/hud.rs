@@ -1,0 +1,94 @@
+//! Affichage tête haute : instruments en texte pour l'instant.
+
+use bevy::prelude::*;
+
+use crate::{Clock, scene::CamMode};
+use fg_sim::fg_base::DT;
+
+#[derive(Resource)]
+pub struct HudState {
+    pub visible: bool,
+    fps: f64,
+}
+
+impl Default for HudState {
+    fn default() -> Self {
+        Self { visible: true, fps: 60.0 }
+    }
+}
+
+#[derive(Component)]
+pub struct HudMain;
+#[derive(Component)]
+pub struct HudHelp;
+
+pub fn setup(mut commands: Commands) {
+    commands.spawn((
+        Text::new(""),
+        TextFont { font_size: FontSize::Px(20.0), ..default() },
+        TextColor(Color::srgb(0.05, 0.08, 0.12)),
+        Node { position_type: PositionType::Absolute, top: px(12), left: px(14), ..default() },
+        HudMain,
+    ));
+    commands.spawn((
+        Text::new(
+            "A/D ou fleches gauche/droite : inclinaison   W/S : piquer/cabrer   Espace : aerofreins\n\
+             C : camera   P : pause   +/- : vitesse du temps   R : recommencer   H : masquer",
+        ),
+        TextFont { font_size: FontSize::Px(15.0), ..default() },
+        TextColor(Color::srgb(0.05, 0.08, 0.12)),
+        Node { position_type: PositionType::Absolute, bottom: px(10), left: px(14), ..default() },
+        HudHelp,
+    ));
+}
+
+pub fn update(
+    clock: Res<Clock>,
+    time: Res<Time>,
+    mode: Res<CamMode>,
+    mut hud: ResMut<HudState>,
+    mut main: Query<(&mut Text, &mut Visibility), (With<HudMain>, Without<HudHelp>)>,
+    mut help: Query<&mut Visibility, (With<HudHelp>, Without<HudMain>)>,
+) {
+    let d = time.delta_secs_f64();
+    if d > 0.0 {
+        hud.fps += (1.0 / d - hud.fps) * 0.05;
+    }
+    let vis = if hud.visible { Visibility::Inherited } else { Visibility::Hidden };
+    for mut v in &mut help {
+        *v = vis;
+    }
+    let s = &clock.cur;
+    for (mut text, mut v) in &mut main {
+        *v = vis;
+        let compass = (90.0 - s.heading.to_degrees()).rem_euclid(360.0);
+        let secs = s.time as u64;
+        let etat = match s.status {
+            fg_sim::fg_vol::Status::Flying => "",
+            fg_sim::fg_vol::Status::Landed => "   POSE",
+            fg_sim::fg_vol::Status::Crashed => "   ACCIDENT",
+        };
+        text.0 = format!(
+            "VITESSE {:>4.0} km/h    ALT {:>5.0} m    SOL {:>5.0} m{}\n\
+             VARIO {:>+5.1} m/s    TE {:>+5.1}    AIR {:>+5.1}\n\
+             INCL {:>+4.0}   CAP {:>3.0}   {:02}:{:02}:{:02}   x{}{}   {:.0} i/s   cam {}",
+            s.airspeed * 3.6,
+            s.pos.z,
+            s.agl,
+            etat,
+            s.vario,
+            s.te_vario,
+            s.air_w,
+            s.bank.to_degrees(),
+            compass,
+            secs / 3600 % 24,
+            secs / 60 % 60,
+            secs % 60,
+            clock.speed,
+            if clock.paused { " PAUSE" } else { "" },
+            hud.fps,
+            mode.label(),
+        );
+    }
+    let _ = DT;
+}

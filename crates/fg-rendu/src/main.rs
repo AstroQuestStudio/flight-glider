@@ -1,1 +1,196 @@
-fn main() {}
+//! Client Bevy : affiche le monde calculé par le cœur (`fg-sim`) et lui transmet les commandes du pilote.
+//!
+//! Règle d'architecture (ADR 0002, 0004) : le rendu lit des instantanés et interpole entre deux d'entre eux ; il ne
+//! modifie jamais la physique. Le cœur avance à pas fixe, quel que soit le nombre d'images par seconde.
+
+mod hud;
+mod scene;
+mod terrain;
+
+use std::sync::Arc;
+
+use bevy::{prelude::*, window::PresentMode};
+use fg_sim::{
+    Controls, Scenario, Sim, Snapshot,
+    fg_base::{DT, DVec3},
+};
+
+use terrain::Terrain;
+
+/// Origine de rendu (m, plan x/y du cœur). Les coordonnées envoyées au GPU sont relatives à elle (`f32`).
+#[derive(Resource, Default)]
+pub struct RenderOrigin(pub DVec3);
+
+/// Position de la caméra dans le repère du cœur (pour choisir les niveaux de détail du terrain).
+#[derive(Resource, Default)]
+pub struct CameraSim {
+    pub pos: DVec3,
+}
+
+/// Repère du cœur (x est, y nord, z haut) vers le repère de rendu (x est, y haut, z sud), relatif à l'origine.
+pub fn to_render(p: DVec3, origin: DVec3) -> Vec3 {
+    Vec3::new((p.x - origin.x) as f32, p.z as f32, -(p.y - origin.y) as f32)
+}
+
+/// Horloge de simulation : accumulateur de temps réel, deux instantanés pour interpoler.
+#[derive(Resource)]
+pub struct Clock {
+    pub sim: Sim,
+    pub scenario: Scenario,
+    acc: f64,
+    pub prev: Snapshot,
+    pub cur: Snapshot,
+    pub speed: f64,
+    pub paused: bool,
+    /// Nombre de fois où le retard a dû être abandonné (jamais de grand pas de rattrapage, ADR 0004).
+    pub dropped: u64,
+}
+
+impl Clock {
+    pub fn new(sc: Scenario) -> Self {
+        let sim = Sim::new(sc);
+        let s = sim.snapshot();
+        Self { sim, scenario: sc, acc: 0.0, prev: s, cur: s, speed: 1.0, paused: false, dropped: 0 }
+    }
+    /// Part de pas déjà écoulée, entre 0 et 1, pour l'interpolation.
+    pub fn alpha(&self) -> f64 {
+        (self.acc / DT).clamp(0.0, 1.0)
+    }
+}
+
+/// Manche et palonnier lissés (le lissage est du côté du client, pas du cœur).
+#[derive(Resource, Default)]
+pub struct Stick {
+    pub roll: f64,
+    pub pitch: f64,
+    pub brake: f64,
+}
+
+/// Réglages passés en ligne de commande.
+#[derive(Resource, Clone, Debug)]
+pub struct Args {
+    pub capture: Option<String>,
+    pub warp: f64,
+    pub view: Option<String>,
+    pub bank: f64,
+    pub agl: Option<f64>,
+}
+
+fn parse_args() -> Args {
+    let mut a = Args { capture: None, warp: 0.0, view: None, bank: 0.0, agl: None };
+    let mut it = std::env::args().skip(1);
+    while let Some(k) = it.next() {
+        match k.as_str() {
+            "--capture" => a.capture = it.next(),
+            "--warp" => a.warp = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0),
+            "--view" => a.view = it.next(),
+            "--bank" => a.bank = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0),
+            "--agl" => a.agl = it.next().and_then(|v| v.parse().ok()),
+            _ => {}
+        }
+    }
+    a
+}
+
+fn main() {
+    let args = parse_args();
+    let mut sc = Scenario::demo();
+    if let Some(agl) = args.agl {
+        sc.start_agl = agl;
+    }
+    let mut clock = Clock::new(sc);
+
+    // Avance rapide avant l'ouverture (utile pour les captures) : on fait voler le cœur, sans rendu.
+    let steps = (args.warp / DT) as u64;
+    for _ in 0..steps {
+        clock.sim.set_controls(Controls { roll: args.bank, ..Default::default() });
+        clock.sim.step();
+    }
+    clock.prev = clock.sim.snapshot();
+    clock.cur = clock.prev;
+
+    let ground = clock.sim.ground.clone();
+    let seed = sc.seed;
+    let capture_mode = args.capture.is_some();
+
+    App::new()
+        .add_plugins(DefaultPlugins.set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "flight-glider (nom provisoire)".into(),
+                resolution: (1280, 720).into(),
+                present_mode: if capture_mode { PresentMode::AutoNoVsync } else { PresentMode::AutoVsync },
+                ..default()
+            }),
+            ..default()
+        }))
+        .insert_resource(ClearColor(scene::SKY))
+        .insert_resource(GlobalAmbientLight { color: Color::srgb(0.75, 0.85, 1.0), brightness: 350.0, ..default() })
+        .insert_resource(clock)
+        .insert_resource(args)
+        .init_resource::<RenderOrigin>()
+        .init_resource::<CameraSim>()
+        .init_resource::<Stick>()
+        .init_resource::<hud::HudState>()
+        .init_resource::<scene::CamMode>()
+        .insert_resource(TerrainSeed { ground, seed })
+        .add_systems(Startup, (scene::setup, hud::setup))
+        .add_systems(
+            Update,
+            (
+                scene::input,
+                advance_sim,
+                recenter_origin,
+                scene::update_glider,
+                scene::update_camera,
+                terrain::stream_terrain,
+                terrain::place_chunks,
+                hud::update,
+                scene::capture,
+            )
+                .chain(),
+        )
+        .run();
+}
+
+#[derive(Resource)]
+pub struct TerrainSeed {
+    pub ground: Arc<dyn fg_sim::fg_base::Ground>,
+    pub seed: u64,
+}
+
+/// Avance le cœur à pas fixe. Au plus `MAX_STEPS` pas par image : en cas de surcharge on ralentit, on ne rattrape jamais.
+fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
+    const MAX_STEPS: u32 = 256;
+    if clock.paused {
+        return;
+    }
+    let dt = time.delta_secs_f64().min(0.1) * clock.speed;
+    clock.acc += dt;
+    let c = Controls { roll: stick.roll, pitch: stick.pitch, airbrake: stick.brake };
+    clock.sim.set_controls(c);
+    let mut n = 0;
+    while clock.acc >= DT && n < MAX_STEPS {
+        clock.sim.step();
+        clock.prev = clock.cur;
+        clock.cur = clock.sim.snapshot();
+        clock.acc -= DT;
+        n += 1;
+    }
+    if clock.acc >= DT {
+        clock.acc = 0.0;
+        clock.dropped += 1;
+    }
+}
+
+/// Recentre l'origine de rendu quand le planeur s'en éloigne de plus de 6 km (ADR 0003 : ~8 km chez Veystralis).
+fn recenter_origin(clock: Res<Clock>, mut origin: ResMut<RenderOrigin>) {
+    let p = clock.cur.pos;
+    let d = ((p.x - origin.0.x).powi(2) + (p.y - origin.0.y).powi(2)).sqrt();
+    if d > 6_000.0 {
+        origin.0 = DVec3::new(p.x, p.y, 0.0);
+    }
+}
+
+pub fn make_terrain(ts: &TerrainSeed, material: Handle<StandardMaterial>) -> Terrain {
+    Terrain::new(ts.ground.clone(), ts.seed, material)
+}

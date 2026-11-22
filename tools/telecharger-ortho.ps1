@@ -6,7 +6,7 @@
   Produit dans data\ortho\ des tuiles <ix>_<iy>.jpg qui recouvrent exactement les memes carres de 6,4 km que les tuiles
   de relief (tools\telecharger-mnt.ps1), avec le meme origine.txt. Par defaut 512 x 512 pixels par tuile (12,5 m par
   pixel) : le parametre -Pixels permet de monter (1024 = 6,25 m par pixel, 4 fois plus de memoire).
-  Les fichiers deja presents sont conserves : relancer le script reprend ou il s'est arrete.
+  Les quatre tuiles autour de l'origine sont plus fines (-PixelsCentre). Les fichiers deja presents sont conserves : relancer le script reprend ou il s'est arrete.
   Donnees : IGN, BD ORTHO, Licence Ouverte Etalab 2.0 (mention a conserver : "Source : IGN").
 
 .EXAMPLE
@@ -15,7 +15,9 @@
 param(
     [string]$DossierMnt = "data\mnt",
     [string]$Dossier = "data\ortho",
-    [int]$Pixels = 512
+    [int]$Pixels = 512,
+    # Les quatre tuiles autour de l'origine (l'aerodrome) sont telechargees plus finement : 2048 pixels = 3,1 m par pixel.
+    [int]$PixelsCentre = 2048
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,10 +36,14 @@ foreach ($nom in $tuiles) {
     $fait++
     $ix, $iy = $nom -split "_" | ForEach-Object { [int]$_ }
     $fichier = Join-Path $Dossier "$nom.jpg"
-    if ((Test-Path $fichier) -and ((Get-Item $fichier).Length -gt 2000)) { continue }
+    $centre = ($ix -in -1, 0) -and ($iy -in -1, 0)
+    $px = if ($centre) { $PixelsCentre } else { $Pixels }
+    # Une tuile centrale ne compte comme faite que si elle est assez lourde pour etre la version fine.
+    $minimum = if ($centre) { 300000 } else { 2000 }
+    if ((Test-Path $fichier) -and ((Get-Item $fichier).Length -gt $minimum)) { continue }
     $x0 = $meta["origine_x"] + $ix * $etendue; $y0 = $meta["origine_y"] + $iy * $etendue
     $bbox = ("{0},{1},{2},{3}" -f $x0.ToString($ci), $y0.ToString($ci), ($x0 + $etendue).ToString($ci), ($y0 + $etendue).ToString($ci))
-    $url = "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX=$bbox&WIDTH=$Pixels&HEIGHT=$Pixels&FORMAT=image/jpeg"
+    $url = "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX=$bbox&WIDTH=$px&HEIGHT=$px&FORMAT=image/jpeg"
     $ok = $false
     foreach ($essai in 1..4) {
         & curl.exe -s -f -m 120 -o "$fichier.part" $url

@@ -33,6 +33,8 @@ pub enum CamMode {
     Cockpit,
     Wing,
     Far,
+    /// Vue depuis le poste du pilote du remorqueur, tournée vers le planeur derrière.
+    Tug,
 }
 
 impl CamMode {
@@ -41,7 +43,8 @@ impl CamMode {
             Self::Chase => Self::Cockpit,
             Self::Cockpit => Self::Wing,
             Self::Wing => Self::Far,
-            Self::Far => Self::Chase,
+            Self::Far => Self::Tug,
+            Self::Tug => Self::Chase,
         }
     }
     pub fn label(self) -> &'static str {
@@ -50,6 +53,7 @@ impl CamMode {
             Self::Cockpit => "cockpit",
             Self::Wing => "bout d'aile",
             Self::Far => "lointaine",
+            Self::Tug => "remorqueur",
         }
     }
 }
@@ -133,8 +137,11 @@ pub fn setup(
             "cockpit" => CamMode::Cockpit,
             "wing" => CamMode::Wing,
             "far" => CamMode::Far,
+            "tug" | "remorqueur" => CamMode::Tug,
             _ => CamMode::Chase,
         };
+    } else if args.tug_pilot {
+        *mode = CamMode::Tug;
     }
 }
 
@@ -418,6 +425,18 @@ pub fn update_camera(
             target + Vec3::Y * 1.5,
         ),
         CamMode::Far => (target + behind * 90.0 + Vec3::Y * 28.0, target),
+        CamMode::Tug => match clock.cur.tow {
+            Some(tow) => {
+                let p = to_render(tow.tug_pos, origin.0);
+                let r = quat_to_render(tow.tug_quat);
+                // Oeil du pilote (légèrement au-dessus du centre) ; on regarde le planeur dans le rétroviseur.
+                (p + r * Vec3::new(0.0, 0.8, 0.6), target + Vec3::Y * 0.5)
+            }
+            None => (
+                target + behind * 26.0 + Vec3::Y * 7.0,
+                target + Vec3::Y * 1.5,
+            ),
+        },
         CamMode::Wing => (
             target + rot * Vec3::new(11.5, 1.6, 3.0),
             target + rot * Vec3::new(0.0, 0.2, -2.0),

@@ -13,7 +13,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 241 tests automatiques verts. |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 242 tests automatiques verts. |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
 | **Provisoire** | Les planeur et remorqueur affichés sont des **maillages procéduraux** (profils d'ailes, fuselages effilés, winglets), plus crédibles que des boîtes mais **inventés** : Mathis les remplacera d'après des plans et photos réels, le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
@@ -55,6 +55,11 @@ Le relief vient du **RGE ALTI® de l'IGN** (Licence Ouverte, mention « Source :
 ![Roulage sur la piste de Corbas, cap nord](docs/images/19-corbas-roulage-cap-nord.jpg)
 
 ![Envol au-dessus de Corbas, cap nord](docs/images/20-corbas-envol-cap-nord.jpg)
+
+### Piloter le remorqueur (formation du pilote remorqueur : premier pas)
+`--remorqueur-pilote` met le joueur **aux commandes du remorqueur** : `A`/`D` pour virer (jusqu'à 0,10 rad/s, environ 17° d'inclinaison), `L` pour larguer, vue depuis le remorqueur tournée vers le planeur. Le planeur est conduit par l'IA de test, qui suit le cap et l'inclinaison du remorqueur. Test : un virage de 72° à droite, planeur suivi au bout du câble (distance max 66 m pour 60 m de câble, tension max 2,06 kN, faible maillon intact). **Limites** : le remorqueur reste **cinématique** (pas de 6 ddl, vitesse et montée imposées par son modèle de performance), pas de commande de gaz ni de volets, pas de cockpit ni de rétroviseur modélisés, l'IA du planeur ne fait ni erreurs ni oscillations de débutant, pas d'équipage au sol ; plan complet dans [`docs/PLAN-ULTIME.md`](docs/PLAN-ULTIME.md) §7.2.
+
+![Vue depuis le poste du remorqueur : le planeur à IA derrière, au-dessus de Corbas](docs/images/23-pilote-du-remorqueur.jpg)
 
 ### Volets, train et ballast
 Les **volets** (F vers l'atterrissage, G vers la vitesse), le **train rentrant** (T) et le **ballast d'eau** (`--eau 140`, vidange avec Y) sont dans le modèle de vol. Avec 140 kg d'eau, la masse passe de 540 à 680 kg (affichée au HUD), la vitesse de décrochage suit la racine de la masse. **Les effets chiffrés des volets, le frottement du ventre et le débit de vidange sont des estimations NON VÉRIFIÉES** (seules la capacité de 140 L et la masse maximale de 700 kg viennent de la documentation). La V_FE du certificat (270 km/h) égale V_NE : elle est déjà couverte par la limite de flottement ; pas de durée de rentrée du train.
@@ -162,6 +167,7 @@ target\debug\fg-rendu.exe --aide                # niveau Découverte (aides acti
 target\debug\fg-rendu.exe --remorque            # départ en remorquage (Commodore 180)
 target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee, supercub, wilga, husky, do27
 target\debug\fg-rendu.exe --remorque --sol        # décollage au sol remorqué
+target\debug\fg-rendu.exe --lyon --remorqueur-pilote --cap 0   # vous pilotez le remorqueur (A/D virage, L largage)
 target\debug\fg-rendu.exe --lyon --remorque --sol --cap 0   # dans l'axe nord de la piste de Corbas
 target\debug\fg-rendu.exe --moto                # moto-planeur : mât, moteur
 target\debug\fg-rendu.exe --eau 140             # planeur lesté de 140 kg d'eau (F/G volets, T train, Y vidange)

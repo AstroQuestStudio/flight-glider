@@ -66,6 +66,8 @@ pub struct Controls {
     pub gear: f64,
     /// Vidange du ballast d'eau : > 0,5 = robinet ouvert. Corps rigide seulement.
     pub dump_water: f64,
+    /// Virage du **remorqueur** quand c'est le joueur qui le pilote : gauche (−1) … droite (+1). Ignoré en vol libre.
+    pub tug_turn: f64,
 }
 
 impl Default for Controls {
@@ -84,6 +86,7 @@ impl Default for Controls {
             flap: 0.0,
             gear: 1.0,
             dump_water: 0.0,
+            tug_turn: 0.0,
         }
     }
 }

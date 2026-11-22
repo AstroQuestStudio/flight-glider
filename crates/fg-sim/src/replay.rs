@@ -1,12 +1,12 @@
 //! Fichier de rejeu (ADR 0004 §2.7) : le scénario, les commandes de chaque pas (compressées par plages) et
 //! l'empreinte de l'état final. Rejouer le fichier avec le même binaire doit redonner exactement cette empreinte.
 //!
-//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (10), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
+//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (11), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
 //! déclenchement) + lcl f64 + turbulence f64, départ (hauteur sol f64, heure f64, position x f64, position y f64, cap f64), difficulté (6 octets de drapeaux + limite
 //! d'inclinaison f64 + échelle thermique f64), modèle de vol u8, remorquage (u8 présent ; si 1 : remorqueur u8, câble f64, largage f64, faible maillon f64, panne du remorqueur f64 : −1 si aucune, départ au sol u8), nombre de pas u64, nombre de plages u32,
 //! motoplaneur u8 (groupe motopropulseur présent), ballast d'eau au départ f64 (kg), plages (11 × f64 de commandes : roulis, tangage,
 //! aérofreins, palonnier, largage, mât, contact, gaz, volets, train, vidange du ballast + u32 de répétitions), empreinte u64,
-//! CRC-32 u32 de tout ce qui précède. Les schémas 1 à 9 ne sont plus lus (le 10 ajoute le cap de piste ; le 9 ajoutait le ballast, les volets, le train et la vidange).
+//! CRC-32 u32 de tout ce qui précède. Les schémas 1 à 10 ne sont plus lus (le 11 ajoute le virage du remorqueur piloté par le joueur ; le 10 ajoutait le cap de piste ; le 9 ajoutait le ballast, les volets, le train et la vidange).
 
 use fg_atmo::Conditions;
 use fg_vol::Controls;
@@ -15,7 +15,7 @@ use fg_zone::tile::crc32;
 use crate::{Difficulty, FlightModel, Recording, Scenario, TowSetup};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 10;
+const SCHEMA: u16 = 11;
 
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
@@ -127,6 +127,7 @@ impl Replay {
                 c.flap,
                 c.gear,
                 c.dump_water,
+                c.tug_turn,
             ] {
                 o.extend_from_slice(&v.to_le_bytes());
             }
@@ -223,6 +224,7 @@ impl Replay {
                 flap: r.f64()?,
                 gear: r.f64()?,
                 dump_water: r.f64()?,
+                tug_turn: r.f64()?,
             };
             let n = r.u32()? as usize;
             if controls.len() + n > total {
@@ -326,6 +328,7 @@ mod tests {
                         flap: if t > 10.0 { 0.5 } else { 0.0 },
                         gear: if t > 20.0 { 0.0 } else { 1.0 },
                         dump_water: if t > 15.0 { 1.0 } else { 0.0 },
+                        tug_turn: if t > 12.0 { -0.4 } else { 0.0 },
                     }
                 })
                 .collect(),

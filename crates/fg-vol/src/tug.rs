@@ -665,7 +665,9 @@ impl TugAi {
                 self.vz += (roc - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);
                 self.heading += self.turn_rate * dt;
                 self.bank = if self.turn_rate != 0.0 {
-                    (self.speed * self.turn_rate / G).atan()
+                    // Inclinaison : négative = aile gauche basse (comme en phase de dégagement) : un virage à gauche
+                    // (`turn_rate` > 0, le cap augmente) s'incline donc à gauche.
+                    -(self.speed * self.turn_rate / G).atan()
                 } else {
                     0.0
                 };

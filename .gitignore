@@ -16,3 +16,5 @@ fab-raw/
 *.tiff
 *.laz
 *.las
+# Copies de travail isolées des sous-agents
+.claude/worktrees/

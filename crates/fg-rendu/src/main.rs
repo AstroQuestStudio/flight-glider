@@ -597,6 +597,8 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>, arg
         gear: 1.0 - stick.gear_up,
         dump_water: stick.dump,
         tug_turn: 0.0,
+        tug_throttle: 1.0,
+        tug_pitch: 0.0,
     };
     // Joueur dans le remorqueur : le planeur est piloté par l'IA de test, le joueur commande le virage et le largage.
     let c = if args.tug_pilot && clock.cur.tow.is_some() {

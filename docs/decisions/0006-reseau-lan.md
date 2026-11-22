@@ -3,7 +3,7 @@
 **Statut : PROPOSÉ (22/11/2026)** — demande de Mathis : deux joueurs dans la même simulation, l'un dans le remorqueur, l'autre dans le planeur ; plus tard plusieurs planeurs, puis deux sièges dans un biplace. Rien n'est implémenté.
 
 ## 1. Ce que le code permet déjà
-- Cœur **déterministe**, pas fixe de 240 Hz, entiers/flottants identiques d'une exécution à l'autre ; **rejeu exact bit à bit** (schéma 11) : mêmes commandes + mêmes réglages = même état, vérifié par empreinte.
+- Cœur **déterministe**, pas fixe de 240 Hz, entiers/flottants identiques d'une exécution à l'autre ; **rejeu exact bit à bit** (schéma 12) : mêmes commandes + mêmes réglages = même état, vérifié par empreinte.
 - Remorquage = **un seul** objet `Tow` (remorqueur, câble, planeur) calculé dans un seul pas : la force du câble est une ressource partagée entre les deux appareils.
 - Depuis le 22/11 : `Controls::tug_turn` (le remorqueur reçoit des commandes du joueur) ; mais **un seul planeur** et **un seul remorqueur** existent dans `Sim`, et le remorqueur est cinématique.
 

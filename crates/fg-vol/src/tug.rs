@@ -384,14 +384,30 @@ impl TugModel {
     /// Montée (m/s) en remorquant un planeur de `glider_kg` à la vitesse air `v_tow` (m/s), altitude `h`.
     /// La polaire du planeur est celle de `fg-vol` (référence 540 kg), mise à l'échelle de sa masse.
     pub fn towing_climb(&self, glider_kg: f64, v_tow: f64, h: f64) -> f64 {
+        self.towing_climb_loaded(glider_kg, v_tow, h, 1.0, 1.0)
+    }
+
+    /// Comme [`towing_climb`](Self::towing_climb), avec la manette des gaz `throttle` (0..1, la puissance disponible lui
+    /// est proportionnelle : NON VÉRIFIÉ, la réponse réelle d'un moteur à hélice est moins simple) et le facteur de charge
+    /// `n` (virage : les deux appareils portent `n` fois leur poids, la traînée induite croît en `n²`). Avec `1.0` et `1.0`
+    /// le résultat est **identique au bit près** à celui de `towing_climb` (multiplications par 1).
+    pub fn towing_climb_loaded(
+        &self,
+        glider_kg: f64,
+        v_tow: f64,
+        h: f64,
+        throttle: f64,
+        n: f64,
+    ) -> f64 {
         const REF_KG: f64 = 540.0;
         let r = (glider_kg / REF_KG).sqrt();
         // Polaire à l'échelle : mêmes finesses, vitesses multipliées par r.
-        let glider_sink = sink_rate(v_tow / r, 1.0, 0.0) * r;
+        let glider_sink = sink_rate(v_tow / r, n, 0.0) * r;
         let p_glider = glider_kg * G * glider_sink;
-        let p = self.eta * power_at(self.power_w, h);
+        let p = self.eta * power_at(self.power_w, h) * throttle;
         let total_n = (self.operating_kg + glider_kg) * G;
-        (p - self.drag_power(self.operating_kg, v_tow, h) - p_glider) / total_n
+        // Poids apparent du remorqueur : `drag_power` élève la masse au carré dans le terme induit.
+        (p - self.drag_power(self.operating_kg * n, v_tow, h) - p_glider) / total_n
     }
 }
 
@@ -500,6 +516,14 @@ pub enum TugPhase {
 /// Remorqueur piloté par une IA : un aéronef **cinématique** (sa trajectoire est imposée par un profil), mais dont les
 /// performances viennent du modèle du catalogue : montée en remorquage `TugModel::towing_climb`, vitesse de
 /// remorquage, ralentissement quand le câble tire. Il n'a pas de 6 ddl propre : il sert d'ancre mobile au câble.
+///
+/// **Deux régimes en remorquage.** Tant que les commandes du pilote sont à leur valeur par défaut (gaz 1, tangage 0,
+/// virage 0, `dynamic` faux), c'est l'IA d'origine, inchangée au bit près : vitesse régulée vers `tow_speed`, montée
+/// donnée par le bilan de puissance. Dès qu'une commande s'écarte du défaut (`piloted`), la phase `Towing` devient
+/// **dynamique** : la vitesse suit le bilan d'énergie `m·dv/dt = poussée − traînée − m·g·sin γ − traction du câble`
+/// (`step_towing_piloted`) ; seule la pente de montée γ est ordonnée (celle du bilan à pleine puissance, plus l'ordre
+/// de tangage). La phase `GroundRoll` (la poussée au sol suit la manette), `EngineFailure` et `Released` restent celles
+/// de l'IA ; `Released` dégage plus lentement (vers 26 m/s, −3 m/s) quand la manette est réduite.
 #[derive(Clone, Debug)]
 pub struct TugAi {
     pub pos: DVec3,
@@ -515,6 +539,13 @@ pub struct TugAi {
     pub turn_rate: f64,
     /// Vitesse de remorquage visée (m/s).
     pub tow_speed: f64,
+    /// Manette des gaz du pilote du remorqueur (0..1). 1 = pleine puissance, comme l'IA.
+    pub throttle: f64,
+    /// Ordre de tangage du pilote du remorqueur (−1..+1). 0 = la pente de montée du bilan de puissance, comme l'IA.
+    pub pitch_cmd: f64,
+    /// Force le modèle dynamique même si les trois commandes (gaz 1, tangage 0, virage 0) sont à leur valeur par défaut.
+    /// Sert aux comparaisons et aux tests ; la simulation ne le touche pas.
+    pub dynamic: bool,
     model: TugModel,
     glider_kg: f64,
     /// Garde minimale au-dessus du sol (m) : hauteur de l'axe sur ses roues au sol, 3 m en vol (il ne s'écrase pas).
@@ -529,6 +560,35 @@ const TUG_CLIMB_TAU: f64 = 2.0;
 /// Hauteur de l'axe du remorqueur sur ses roues (m) et assiette de roulage (rad). Estimations.
 const TUG_GEAR_H: f64 = 1.2;
 const TUG_GROUND_PITCH: f64 = 0.04;
+/// Plancher de vitesse (m/s) du remorqueur en vol, commun aux deux régimes (valeur de l'IA d'origine).
+const TUG_MIN_SPEED: f64 = 15.0;
+/// Course de l'ordre de tangage autour de la pente du bilan (rad) : ±4°. NON VÉRIFIÉ (demande de conception, pas une
+/// mesure sur remorqueur réel).
+const TUG_PITCH_AUTHORITY: f64 = 4.0 * std::f64::consts::PI / 180.0;
+/// Marge de décrochage : sous 1,2 fois la vitesse de décrochage estimée, le remorqueur est « mou » (sa pente devient
+/// négative). La vitesse de décrochage de référence est `lift_off_speed / 1,15` (CL max 1,9, volets de décollage ; elle
+/// reste donc une estimation). NON VÉRIFIÉ.
+const TUG_STALL_MARGIN: f64 = 1.2;
+/// Quand il est mou, le remorqueur descend de `BASE + PENTE × (v_mou − v)` m/s (ni simulation fine du décrochage ni
+/// source : coefficients de travail). NON VÉRIFIÉ.
+const TUG_SOFT_SINK_BASE: f64 = 0.25;
+const TUG_SOFT_SINK_SLOPE: f64 = 0.4;
+/// Largeur (m/s) de la transition vers l'état « mou ». NON VÉRIFIÉ.
+const TUG_SOFT_BAND: f64 = 3.0;
+/// Rappel de vitesse du pilote (rad par m/s) : il rend un peu de pente quand le remorqueur est plus lent que sa vitesse
+/// de remorquage, et en reprend quand il est plus rapide. Sans lui, l'écart entre le bilan de puissance et la traction
+/// réelle du câble (la traînée du planeur en remorque dépasse celle de sa polaire en vol libre) ferait dériver la
+/// vitesse jusqu'à la zone « molle ». Volontairement faible (0,012 rad/(m/s) ≈ 0,7°/(m/s)) : le pilote tient
+/// l'assiette, il ne régule pas la vitesse comme l'IA d'origine. NON VÉRIFIÉ.
+/// Traînée supplémentaire (N) du câble et du planeur remorqué, à `TUG_TOW_EXTRA_DRAG_V`, croissant en v². Valeur relevée
+/// sur le câble de **cette simulation** (tension d'équilibre ≈ 1 150 N contre ≈ 820 N pour la polaire seule), pas sur un
+/// remorquage réel. NON VÉRIFIÉ.
+const TUG_TOW_EXTRA_DRAG_N: f64 = 300.0;
+const TUG_TOW_EXTRA_DRAG_V: f64 = 30.0;
+const TUG_SPEED_HOLD: f64 = 0.012;
+/// Largeur (m/s) sur laquelle l'autorité de cabrage s'éteint en approchant de la vitesse « molle » : on ne tire pas sur
+/// le manche sans vitesse à échanger, la puissance disponible borne la montée. NON VÉRIFIÉ.
+const TUG_PITCH_FADE: f64 = 4.0;
 
 impl TugAi {
     /// Remorqueur en vol, déjà à la vitesse de remorquage, avec un planeur de `glider_kg` au bout du câble.
@@ -543,6 +603,9 @@ impl TugAi {
             phase: TugPhase::Towing,
             turn_rate: 0.0,
             tow_speed,
+            throttle: 1.0,
+            pitch_cmd: 0.0,
+            dynamic: false,
             model,
             glider_kg,
             min_agl: 3.0,
@@ -584,6 +647,108 @@ impl TugAi {
         let m = self.model.operating_kg;
         let vs = (2.0 * m * G / (isa::RHO0 * self.model.wing_area * 1.9)).sqrt();
         (1.15 * vs).clamp(20.0, 32.0)
+    }
+
+    /// Le pilote tient le remorqueur : une des commandes s'écarte du défaut (ou `dynamic` est forcé). Seul régime où la
+    /// phase `Towing` est dynamique.
+    pub fn piloted(&self) -> bool {
+        self.dynamic
+            || self.throttle_cmd() != 1.0
+            || self.pitch_order() != 0.0
+            || self.turn_rate != 0.0
+    }
+
+    /// Manette bornée à 0..1 ; une valeur non finie vaut le défaut (pleine puissance).
+    fn throttle_cmd(&self) -> f64 {
+        if self.throttle.is_finite() {
+            self.throttle.clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    }
+
+    /// Ordre de tangage borné à −1..+1 ; une valeur non finie vaut le défaut (0).
+    fn pitch_order(&self) -> f64 {
+        if self.pitch_cmd.is_finite() {
+            self.pitch_cmd.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// Vitesse (m/s) sous laquelle le remorqueur est « mou » au facteur de charge `n` : 1,2 × la vitesse de décrochage
+    /// estimée (`lift_off_speed / 1,15`), qui croît en √n. NON VÉRIFIÉ.
+    pub fn soft_speed(&self, n: f64) -> f64 {
+        TUG_STALL_MARGIN * (self.lift_off_speed() / 1.15) * n.sqrt()
+    }
+
+    /// Phase `Towing` dynamique : la vitesse vient du bilan d'énergie, la pente est ordonnée.
+    ///
+    /// - Poussée : `η·P(h)·gaz / v` (même bilan de puissance que `towing_climb`, donc cohérent avec l'IA à pleine
+    ///   puissance), `v` plancher 15 m/s ;
+    /// - traînée : `drag_power` du remorqueur au **poids apparent** `n·m` (virage : `n = 1/cos φ`, la traînée induite croît
+    ///   en `n²`) ;
+    /// - traction du câble projetée sur la trajectoire (le planeur qui tire fort freine vraiment) ;
+    /// - pente ordonnée : celle du bilan à **pleine puissance**, à la vitesse de remorquage et au facteur de charge
+    ///   courant, plus `pitch_cmd × 4°`, plus un faible rappel de vitesse (`TUG_SPEED_HOLD`). Le pilote tient l'assiette : si la poussée manque (gaz réduits), la vitesse
+    ///   s'érode jusqu'à la zone « molle », où la pente passe négative ;
+    /// - la montée suit la pente avec la constante de temps de l'IA.
+    fn step_towing_piloted(&mut self, dt: f64, cable_force: DVec3, h_asl: f64) {
+        let v = self.speed;
+        let omega = if self.turn_rate.is_finite() {
+            self.turn_rate
+        } else {
+            0.0
+        };
+        // n = 1/cos φ avec tan φ = v·ω/g (virage coordonné).
+        let n = (1.0 + (v * omega / G).powi(2)).sqrt();
+        let throttle = self.throttle_cmd();
+        let pitch_cmd = self.pitch_order();
+        let m = self.model.operating_kg;
+
+        // Bilan d'énergie sur la trajectoire.
+        let v_ref = v.max(TUG_MIN_SPEED);
+        let thrust = self.model.eta * power_at(self.model.power_w, h_asl) * throttle / v_ref;
+        let drag = self.model.drag_power(m * n, v_ref, h_asl) / v_ref;
+        let along = cable_force.dot(self.velocity().normalize_or_zero());
+        let sin_gamma = (self.vz / v_ref).clamp(-1.0, 1.0);
+        let accel = (thrust - drag + along) / m - G * sin_gamma;
+        self.speed = (self.speed + accel * dt).clamp(TUG_MIN_SPEED, 60.0);
+        let v = self.speed;
+
+        // Pente ordonnée : bilan à pleine puissance à la vitesse de remorquage, plus l'ordre de tangage.
+        // Le bilan de puissance ne connaît que la polaire du planeur en vol libre : la traînée du câble et du planeur en
+        // remorque (≈ 300 N à 30 m/s dans la simulation) s'y ajoute, sinon la vitesse dérive vers la zone « molle ».
+        let total_n = (m + self.glider_kg) * G;
+        let extra_drag = TUG_TOW_EXTRA_DRAG_N * (self.tow_speed / TUG_TOW_EXTRA_DRAG_V).powi(2);
+        let roc_ref = self
+            .model
+            .towing_climb_loaded(self.glider_kg, self.tow_speed, h_asl, 1.0, n)
+            - extra_drag * self.tow_speed / total_n;
+        let gamma_ref = (roc_ref / self.tow_speed.max(1.0)).clamp(-0.5, 0.5).asin();
+        let v_soft = self.soft_speed(n);
+        let fade = ((v - v_soft) / TUG_PITCH_FADE).clamp(0.0, 1.0);
+        let authority = if pitch_cmd > 0.0 { fade } else { 1.0 };
+        let hold = (TUG_SPEED_HOLD * (v - self.tow_speed)).clamp(-0.1, 0.1);
+        let gamma_cmd = gamma_ref + pitch_cmd * TUG_PITCH_AUTHORITY * authority + hold;
+        let mut vz_cmd = v * gamma_cmd.sin();
+        // Remorqueur mou : la pente devient négative, d'autant plus que la vitesse est loin sous le seuil. La transition
+        // est progressive (sur `TUG_SOFT_BAND`) : un saut de pente au seuil ferait claquer le câble.
+        if v < v_soft {
+            let deficit = v_soft - v;
+            let sink = TUG_SOFT_SINK_BASE + TUG_SOFT_SINK_SLOPE * deficit;
+            let w = (deficit / TUG_SOFT_BAND).clamp(0.0, 1.0);
+            vz_cmd = (1.0 - w) * vz_cmd + w * vz_cmd.min(-sink);
+        }
+        self.vz += (vz_cmd - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);
+
+        self.heading += omega * dt;
+        self.bank = if omega != 0.0 {
+            // Même convention que l'IA : aile gauche basse = négatif ; virage à gauche (ω > 0) = incliné à gauche.
+            -(v * omega / G).atan()
+        } else {
+            0.0
+        };
     }
 
     /// Poussée de l'hélice (N) à la vitesse `v` (m/s) au niveau du sol : poussée statique estimée 11 N par cheval,
@@ -651,6 +816,9 @@ impl TugAi {
     pub fn step(&mut self, dt: f64, cable_force: DVec3, ground_h: f64, _time: f64) {
         let h_asl = self.pos.z.max(0.0);
         match self.phase {
+            TugPhase::Towing if self.piloted() => {
+                self.step_towing_piloted(dt, cable_force, h_asl);
+            }
             TugPhase::Towing => {
                 // Vitesse : rappel vers la vitesse de remorquage, et ralentissement dû à la traction du câble.
                 let along = cable_force.dot(self.velocity().normalize_or_zero());
@@ -680,7 +848,9 @@ impl TugAi {
                 let roll = 0.04 * self.model.operating_kg * G;
                 let along =
                     cable_force.dot(DVec3::new(self.heading.cos(), self.heading.sin(), 0.0));
-                let a = (self.thrust(self.speed) - drag - roll + along) / self.model.operating_kg;
+                // La manette module la poussée (× 1,0 par défaut : identique à l'IA d'origine).
+                let thrust = self.thrust(self.speed) * self.throttle_cmd();
+                let a = (thrust - drag - roll + along) / self.model.operating_kg;
                 self.speed = (self.speed + a * dt).max(0.0);
                 self.vz = 0.0;
                 let v_lof = self.lift_off_speed();
@@ -705,8 +875,16 @@ impl TugAi {
                 // Dégagement : virage à gauche à 35° d'inclinaison, descente douce, un peu plus vite.
                 self.bank += (-35f64.to_radians() - self.bank) * (dt / 1.5).min(1.0);
                 self.heading -= G * self.bank.tan() / self.speed.max(15.0) * dt;
-                self.speed += (36.0 - self.speed) * (dt / TUG_SPEED_TAU).min(1.0);
-                self.vz += (-2.5 - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);
+                // Gaz réduits (remorqueur piloté) : il dégage plus lentement et plus bas, vers les valeurs de la panne
+                // moteur (26 m/s, −3 m/s) à gaz coupés, interpolées linéairement. NON VÉRIFIÉ. Pleins gaz : l'IA d'origine.
+                let thr = self.throttle_cmd();
+                let (v_target, vz_target) = if thr != 1.0 {
+                    (26.0 + 10.0 * thr, -3.0 + 0.5 * thr)
+                } else {
+                    (36.0, -2.5)
+                };
+                self.speed += (v_target - self.speed) * (dt / TUG_SPEED_TAU).min(1.0);
+                self.vz += (vz_target - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);
             }
         }
         self.pos += self.velocity() * dt;
@@ -1006,6 +1184,342 @@ mod tests {
         );
         assert!(t.pos.z < z0 - 20.0, "descend : {} m", t.pos.z - z0);
         assert!(t.bank < -0.4, "incliné à gauche : {}", t.bank);
+    }
+
+    /// Empreinte (hachage FNV des bits) de l'état d'un remorqueur après 40 s de scénario déterministe : le décollage, le
+    /// remorquage avec un câble qui tire en dents de scie, la panne moteur puis le largage.
+    fn empreinte_ia(kind: TugKind) -> u64 {
+        let dt = fg_base::DT;
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut mix = |v: f64| {
+            for b in v.to_bits().to_le_bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x0100_0000_01b3);
+            }
+        };
+        for (sol, panne, largue) in [
+            (true, None, None),
+            (false, Some(12.0), None),
+            (false, None, Some(20.0)),
+        ] {
+            let mut t = if sol {
+                TugAi::on_ground(kind.model(), 0.0, 0.0, 0.0, 0.0, V_TOW, 540.0)
+            } else {
+                let mut t =
+                    TugAi::new(kind.model(), DVec3::new(0.0, 0.0, 300.0), 0.3, V_TOW, 540.0);
+                t.start_climbing();
+                t
+            };
+            let mut time = 0.0;
+            while time < 40.0 {
+                if panne.is_some_and(|p| time >= p) {
+                    t.fail_engine(time);
+                }
+                if largue.is_some_and(|l| time >= l) {
+                    t.release(time);
+                }
+                let f = -800.0 - 600.0 * (time * 1.3).sin();
+                t.step(dt, DVec3::new(f, 0.2 * f, 0.1 * f), 0.0, time);
+                time += dt;
+            }
+            for v in [
+                t.pos.x, t.pos.y, t.pos.z, t.speed, t.vz, t.heading, t.pitch, t.bank,
+            ] {
+                mix(v);
+            }
+        }
+        h
+    }
+
+    /// Empreintes relevées sur l'arbre **d'origine** (avant l'ajout du gaz et du tangage) : le défaut doit les redonner
+    /// au bit près pour les huit remorqueurs (roulage, remorquage avec câble en dents de scie, panne, largage).
+    #[test]
+    fn par_defaut_l_ia_est_identique_au_bit_pres_a_l_arbre_d_origine() {
+        let attendu = [
+            (TugKind::Commodore180, 0x39a7_7c93_cc3d_28de_u64),
+            (TugKind::Commodore150, 0xac3a_d53f_7905_03ed),
+            (TugKind::Dr400_180R, 0x6c56_92ac_a394_aa93),
+            (TugKind::Pawnee235, 0xe93f_13ca_e414_bd0c),
+            (TugKind::SuperCub150, 0xb7c0_f8a6_a5d1_f90d),
+            (TugKind::Wilga35A, 0x25e6_ff03_614d_e9da),
+            (TugKind::Husky180, 0x705f_4fc0_1d7d_b014),
+            (TugKind::Do27A, 0x2e15_c8ce_e7b8_1e61),
+        ];
+        for (k, empreinte) in attendu {
+            assert_eq!(empreinte_ia(k), empreinte, "{}", k.name());
+        }
+    }
+
+    /// Remorqueur en vol, en régime dynamique, déjà en montée stabilisée.
+    fn remorqueur_dynamique(glider_kg: f64) -> TugAi {
+        let m = TugModel::new(&commodore_180()).unwrap();
+        let mut t = TugAi::new(m, DVec3::new(0.0, 0.0, 300.0), 0.0, V_TOW, glider_kg);
+        t.start_climbing();
+        t.dynamic = true;
+        t
+    }
+
+    /// Traction d'un câble tendu sur le remorqueur (N, vers l'arrière) : ≈ 1 100 N à 29 m/s, en v² (ordre de grandeur de
+    /// la simulation complète, pour les tests du remorqueur seul).
+    fn traction(t: &TugAi) -> DVec3 {
+        let f = 1_100.0 * (t.speed / 29.0).powi(2);
+        -t.velocity().normalize_or_zero() * f
+    }
+
+    fn vole(t: &mut TugAi, secondes: f64, cable: bool) {
+        for _ in 0..(secondes / fg_base::DT) as usize {
+            let f = if cable { traction(t) } else { DVec3::ZERO };
+            t.step(fg_base::DT, f, 0.0, 0.0);
+        }
+    }
+
+    /// Seuils écrits avant la mesure : gaz coupés en remorquage (câble tendu), le remorqueur passe sous 20 m/s en moins de
+    /// 10 s, et il finit en descente (vz < −1 m/s).
+    #[test]
+    fn gaz_coupes_le_remorqueur_decelere_sous_20_ms_en_moins_de_10_s_et_descend() {
+        let mut t = remorqueur_dynamique(ASH);
+        vole(&mut t, 10.0, true);
+        assert!(
+            (t.speed - V_TOW).abs() < 3.0,
+            "régime établi avant la coupure : {} m/s",
+            t.speed
+        );
+        t.throttle = 0.0;
+        let mut t_sous_20 = None;
+        for i in 0..(10.0 / fg_base::DT) as usize {
+            let f = traction(&t);
+            t.step(fg_base::DT, f, 0.0, 0.0);
+            if t_sous_20.is_none() && t.speed < 20.0 {
+                t_sous_20 = Some(i as f64 * fg_base::DT);
+            }
+        }
+        let tc = t_sous_20.expect("le remorqueur doit passer sous 20 m/s en moins de 10 s");
+        println!(
+            "gaz coupés : sous 20 m/s après {tc:.1} s, vz = {:.2} m/s",
+            t.vz
+        );
+        assert!(tc < 10.0);
+        assert!(t.vz < -1.0, "il descend : {} m/s", t.vz);
+    }
+
+    /// À l'entrée du mode piloté, rien ne saute : sur la première seconde, vitesse et montée du régime dynamique restent
+    /// à moins de 0,8 m/s de celles de l'IA.
+    #[test]
+    fn l_entree_en_mode_pilote_est_continue() {
+        let mut ia = remorqueur();
+        ia.start_climbing();
+        let mut dynamique = ia.clone();
+        dynamique.dynamic = true;
+        for _ in 0..(1.0 / fg_base::DT) as usize {
+            let f = traction(&ia);
+            ia.step(fg_base::DT, f, 0.0, 0.0);
+            let f = traction(&dynamique);
+            dynamique.step(fg_base::DT, f, 0.0, 0.0);
+        }
+        assert!(
+            (ia.speed - dynamique.speed).abs() < 0.8 && (ia.vz - dynamique.vz).abs() < 0.8,
+            "IA {} m/s, {} m/s ; dynamique {} m/s, {} m/s",
+            ia.speed,
+            ia.vz,
+            dynamique.speed,
+            dynamique.vz
+        );
+    }
+
+    /// Seuils (la demande n'en fixe pas pour le tangage ; premier jet « +1 ≥ +1 m/s à 8 s » refusé par la mesure : +0,57
+    /// m/s, parce que la montée est **bornée par la puissance** : 4° de pente en plus coûtent ≈ 14 kW que le moteur n'a
+    /// pas, la vitesse s'érode et le rappel de vitesse reprend de la pente). Seuils retenus : à 3 s, +1 monte d'au moins
+    /// 0,8 m/s de plus que 0 et −1 d'au moins 0,8 m/s de moins ; à 8 s, +1 reste au-dessus de 0 (d'au moins 0,3 m/s)
+    /// mais avec une vitesse plus basse, et −1 reste d'au moins 1 m/s en dessous, avec une vitesse plus haute.
+    #[test]
+    fn le_tangage_ordonne_change_la_pente_de_montee_dans_la_limite_de_la_puissance() {
+        let mesure = |ordre: f64, secondes: f64| {
+            let mut t = remorqueur_dynamique(ASH);
+            t.pitch_cmd = ordre;
+            vole(&mut t, secondes, true);
+            (t.vz, t.speed)
+        };
+        let (h3, n3, b3) = (mesure(1.0, 3.0), mesure(0.0, 3.0), mesure(-1.0, 3.0));
+        let (h8, n8, b8) = (mesure(1.0, 8.0), mesure(0.0, 8.0), mesure(-1.0, 8.0));
+        println!(
+            "montée à 3 s : +1 → {:.2}, 0 → {:.2}, −1 → {:.2} m/s",
+            h3.0, n3.0, b3.0
+        );
+        println!(
+            "à 8 s : +1 → {:.2} m/s ({:.1} m/s), 0 → {:.2} ({:.1}), −1 → {:.2} ({:.1})",
+            h8.0, h8.1, n8.0, n8.1, b8.0, b8.1
+        );
+        assert!(h3.0 > n3.0 + 0.8 && b3.0 < n3.0 - 0.8);
+        assert!(h8.0 > n8.0 + 0.3 && h8.1 < n8.1, "{h8:?} contre {n8:?}");
+        assert!(b8.0 < n8.0 - 1.0 && b8.1 > n8.1, "{b8:?} contre {n8:?}");
+    }
+
+    /// La traction du câble ralentit vraiment le remorqueur dynamique : plus elle est forte, plus il est lent (au moins
+    /// 0,5 m/s d'écart par palier).
+    #[test]
+    fn en_regime_dynamique_la_traction_du_cable_fait_baisser_la_vitesse() {
+        let vitesse = |facteur: f64| {
+            let mut t = remorqueur_dynamique(ASH);
+            for _ in 0..(20.0 / fg_base::DT) as usize {
+                let f = traction(&t) * facteur;
+                t.step(fg_base::DT, f, 0.0, 0.0);
+            }
+            t.speed
+        };
+        let (faible, normale, forte) = (vitesse(0.0), vitesse(1.0), vitesse(2.0));
+        println!("vitesse après 20 s : câble ×0 {faible:.1}, ×1 {normale:.1}, ×2 {forte:.1} m/s");
+        assert!(faible > normale + 0.5 && normale > forte + 0.5);
+    }
+
+    /// Le facteur de charge n = 1/cos φ alourdit le bilan : à 30° d'inclinaison la montée perd plus de 0,3 m/s, et la
+    /// partie induite de `drag_power` au poids apparent croît exactement en n².
+    #[test]
+    fn le_virage_coute_de_la_montee_par_le_facteur_de_charge() {
+        let m = TugModel::new(&commodore_180()).unwrap();
+        let n = 1.0 / 30f64.to_radians().cos();
+        let (droit, vire) = (
+            m.towing_climb_loaded(ASH, V_TOW, 300.0, 1.0, 1.0),
+            m.towing_climb_loaded(ASH, V_TOW, 300.0, 1.0, n),
+        );
+        println!("montée à {V_TOW:.1} m/s : droit {droit:.2} m/s, 30° d'inclinaison {vire:.2} m/s");
+        assert!(vire < droit - 0.3, "{vire} contre {droit}");
+        let (p1, pn) = (
+            m.drag_power(m.operating_kg, V_TOW, 300.0),
+            m.drag_power(m.operating_kg * n, V_TOW, 300.0),
+        );
+        let parasite = 0.5 * isa::density(300.0) * V_TOW.powi(3) * m.cd0s;
+        let rapport = (pn - parasite) / (p1 - parasite);
+        assert!((rapport - n * n).abs() < 1e-9, "{rapport} contre {}", n * n);
+        // Avec gaz 1 et facteur de charge 1 : exactement `towing_climb`.
+        assert_eq!(droit, m.towing_climb(ASH, V_TOW, 300.0));
+    }
+
+    /// Seuils écrits avant la mesure, remorqueur seul (câble tendu, régime dynamique) : après 10 s de virage, la montée
+    /// baisse d'au moins 0,3 m/s à 0,18 rad/s (≈ 30° d'inclinaison à 29 m/s) ; à 0,10 rad/s (le maximum de `tug_turn = 1`
+    /// dans `fg-sim`, ≈ 16°) elle baisse de 0,05 à 0,3 m/s (n = 1,04 : la traînée induite ne croît que de 8 %) ; et
+    /// l'inclinaison est celle du virage coordonné, `−atan(v·ω/g)`.
+    #[test]
+    fn en_virage_la_montee_diminue_avec_l_inclinaison() {
+        let montee = |omega: f64| {
+            let mut t = remorqueur_dynamique(ASH);
+            vole(&mut t, 10.0, true);
+            t.turn_rate = omega;
+            vole(&mut t, 10.0, true);
+            let bank = -(t.speed * omega / G).atan();
+            assert!(
+                omega == 0.0 || (t.bank - bank).abs() < 1e-12,
+                "{} / {bank}",
+                t.bank
+            );
+            t.vz
+        };
+        let (droit, serre, moyen) = (montee(0.0), montee(0.18), montee(0.10));
+        println!(
+            "montée : droit {droit:.2} m/s, 0,10 rad/s {moyen:.2} m/s (−{:.2}), 0,18 rad/s {serre:.2} m/s (−{:.2})",
+            droit - moyen,
+            droit - serre
+        );
+        assert!(droit - serre >= 0.3, "{serre} contre {droit}");
+        assert!(
+            (0.05..0.3).contains(&(droit - moyen)),
+            "{moyen} contre {droit}"
+        );
+    }
+
+    /// Sous 1,2 fois la vitesse de décrochage estimée, la pente ordonnée devient négative même à pleine puissance.
+    #[test]
+    fn sous_1_2_fois_le_decrochage_le_remorqueur_est_mou() {
+        let mut t = remorqueur_dynamique(ASH);
+        let v_mou = t.soft_speed(1.0);
+        assert!(
+            (v_mou - 1.2 * t.lift_off_speed() / 1.15).abs() < 1e-12 && v_mou < V_TOW,
+            "seuil {v_mou} m/s"
+        );
+        t.speed = v_mou - 3.0;
+        t.vz = 3.0;
+        for _ in 0..(6.0 / fg_base::DT) as usize {
+            t.step(fg_base::DT, DVec3::ZERO, 0.0, 0.0);
+            // On retient la vitesse pour mesurer la pente ordonnée à cette vitesse.
+            t.speed = v_mou - 3.0;
+        }
+        assert!(t.vz < -0.5, "mou : vz = {} m/s", t.vz);
+    }
+
+    /// Les commandes extrêmes (hors course, infinies, non numériques, inversions rapides) ne produisent aucun NaN.
+    #[test]
+    fn les_commandes_extremes_ne_donnent_pas_de_nan() {
+        let mut t = remorqueur_dynamique(ASH);
+        let extremes: [(f64, f64, f64); 6] = [
+            (0.0, -1.0, 1.0),
+            (1.0, 1.0, -1.0),
+            (1e9, -1e9, 1e9),
+            (f64::NAN, f64::NAN, 0.3),
+            (f64::INFINITY, f64::NEG_INFINITY, -0.1),
+            (0.5, 0.0, 0.0),
+        ];
+        let mut time = 0.0;
+        while time < 60.0 {
+            let (g, p, v) = extremes[(time / 3.0) as usize % extremes.len()];
+            t.throttle = g;
+            t.pitch_cmd = p;
+            t.turn_rate = v.clamp(-1.0, 1.0) * 0.1;
+            if time > 40.0 {
+                t.release(time);
+            }
+            let f = traction(&t);
+            t.step(fg_base::DT, f, 0.0, time);
+            time += fg_base::DT;
+            for x in [
+                t.pos.x, t.pos.y, t.pos.z, t.speed, t.vz, t.heading, t.pitch, t.bank,
+            ] {
+                assert!(x.is_finite(), "t = {time:.1} s : {t:?}");
+            }
+        }
+    }
+
+    /// Au sol, la manette module la poussée : à mi-gaz le roulage est au moins 30 % plus long (pleins gaz = l'IA).
+    #[test]
+    fn au_sol_la_manette_allonge_le_roulage() {
+        let roulage = |gaz: f64| {
+            let mut t = TugAi::on_ground(
+                TugKind::Commodore180.model(),
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                V_TOW,
+                540.0,
+            );
+            t.throttle = gaz;
+            let mut time = 0.0;
+            while t.on_runway() && time < 90.0 {
+                t.step(0.004, DVec3::ZERO, 0.0, time);
+                time += 0.004;
+            }
+            (time, t.pos.x)
+        };
+        let (plein, demi) = (roulage(1.0), roulage(0.5));
+        println!("roulage : pleins gaz {plein:?}, mi-gaz {demi:?}");
+        assert!(demi.1 > plein.1 * 1.3, "{demi:?} contre {plein:?}");
+    }
+
+    /// Après le largage, gaz réduits, le remorqueur dégage plus lentement qu'à pleins gaz (36 m/s).
+    #[test]
+    fn apres_le_largage_les_gaz_coupes_donnent_un_degagement_plus_lent() {
+        let vitesse = |gaz: f64| {
+            let mut t = remorqueur();
+            t.throttle = gaz;
+            t.release(0.0);
+            for _ in 0..(20.0 / fg_base::DT) as usize {
+                t.step(fg_base::DT, DVec3::ZERO, 0.0, 0.0);
+            }
+            t.speed
+        };
+        let (plein, coupe) = (vitesse(1.0), vitesse(0.0));
+        assert!(
+            (plein - 36.0).abs() < 0.1 && coupe < 27.0,
+            "{plein} / {coupe}"
+        );
     }
 
     #[test]

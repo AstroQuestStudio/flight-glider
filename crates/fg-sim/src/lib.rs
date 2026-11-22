@@ -373,7 +373,13 @@ impl Sim {
             // Remorqueur piloté par le joueur : son virage (rad/s). 0,10 rad/s ≈ 17° d'inclinaison à 30 m/s, un virage
             // de remorquage courant (réglage : à confirmer avec les procédures du club).
             // Droite (+1) comme la manche : le cap du cœur augmente vers la gauche, d'où le signe moins.
-            tow.tug.turn_rate = -self.controls.tug_turn.clamp(-1.0, 1.0) * TUG_MAX_TURN_RATE;
+            // Une commande non finie retombe sur le défaut (pas de NaN dans l'état intégré).
+            let finie = |v: f64, defaut: f64| if v.is_finite() { v } else { defaut };
+            tow.tug.turn_rate =
+                -finie(self.controls.tug_turn, 0.0).clamp(-1.0, 1.0) * TUG_MAX_TURN_RATE;
+            // Gaz et tangage du remorqueur : valeurs par défaut (1 et 0) = l'IA d'origine, sinon modèle dynamique.
+            tow.tug.throttle = finie(self.controls.tug_throttle, 1.0).clamp(0.0, 1.0);
+            tow.tug.pitch_cmd = finie(self.controls.tug_pitch, 0.0).clamp(-1.0, 1.0);
             let (wx, wy) = atmo.mean_wind(0.5 * atmo.cond.zi);
             tow.step(
                 rg,
@@ -570,6 +576,8 @@ mod tests {
                     gear: 1.0,
                     dump_water: 0.0,
                     tug_turn: 0.0,
+                    tug_throttle: 1.0,
+                    tug_pitch: 0.0,
                 }
             })
             .collect();
@@ -1615,6 +1623,324 @@ mod tests {
             decroche |= sim.snapshot().attached < 0.5;
         }
         assert!(decroche, "la vrille doit passer par le décrochage");
+    }
+
+    /// Empreinte de l'état final d'un remorquage joué par le pilote de test, commandes du remorqueur par défaut.
+    fn empreinte_remorquage(
+        sc: Scenario,
+        secondes: f64,
+        largue_a: Option<f64>,
+        reagit: bool,
+    ) -> u64 {
+        let mut sim = Sim::new(sc);
+        for i in 0..(secondes / DT) as usize {
+            let mut c = tow::autopilot_with(&sim.snapshot(), reagit);
+            if largue_a.is_some_and(|t| i as f64 * DT >= t) {
+                c.release = 1.0;
+            }
+            sim.set_controls(c);
+            sim.step();
+        }
+        let mut fp = Fingerprint::default();
+        sim.fingerprint(&mut fp);
+        fp.0
+    }
+
+    /// Seuils : égalité exacte. Les empreintes ont été relevées sur l'arbre **d'origine**, avant l'ajout du gaz et du
+    /// tangage du remorqueur (même test, mêmes scénarios) ; avec `tug_throttle = 1`, `tug_pitch = 0` et `tug_turn = 0`
+    /// (valeurs par défaut de `Controls`), l'IA d'origine doit les redonner au bit près : remorquage, panne moteur avec et
+    /// sans réaction du pilote, largage, décollage au sol, ballast et un autre remorqueur.
+    #[test]
+    fn par_defaut_les_remorquages_donnent_les_empreintes_de_l_arbre_d_origine() {
+        let eau = Scenario {
+            water_kg: 140.0,
+            ..scenario_remorque()
+        };
+        let pawnee = Scenario {
+            tow: Some(TowSetup {
+                tug: TugKind::Pawnee235,
+                ..TowSetup::commodore()
+            }),
+            ..scenario_remorque()
+        };
+        let controls = Controls::default();
+        assert_eq!((controls.tug_throttle, controls.tug_pitch), (1.0, 0.0));
+        let cas = [
+            (
+                "remorquage",
+                empreinte_remorquage(scenario_remorque(), 40.0, None, true),
+                0x5a31_fd09_ad4a_dc5a_u64,
+            ),
+            (
+                "panne moteur",
+                empreinte_remorquage(scenario_panne(15.0), 50.0, None, true),
+                0x6025_d5e0_a974_2a51,
+            ),
+            (
+                "panne sans réaction",
+                empreinte_remorquage(scenario_panne(15.0), 45.0, None, false),
+                0xed56_7995_29ac_2573,
+            ),
+            (
+                "largage",
+                empreinte_remorquage(scenario_remorque(), 40.0, Some(15.0), true),
+                0xf6ef_9069_73d1_7c31,
+            ),
+            (
+                "décollage au sol",
+                empreinte_remorquage(scenario_decollage(), 40.0, None, true),
+                0x81d9_5505_916f_447b,
+            ),
+            (
+                "ballast 140 kg",
+                empreinte_remorquage(eau, 40.0, None, true),
+                0x8909_51a6_eb26_8f78,
+            ),
+            (
+                "Pawnee",
+                empreinte_remorquage(pawnee, 40.0, None, true),
+                0x12d8_aafd_4e9e_fd81,
+            ),
+        ];
+        for (nom, obtenu, attendu) in cas {
+            assert_eq!(obtenu, attendu, "{nom} : {obtenu:#018x}");
+        }
+    }
+
+    /// Un remorquage de `secondes` où le pilote de test suit le remorqueur (sans larguer de lui-même) et où `joueur`
+    /// donne les commandes du remorqueur à l'instant `t`. `dynamique` force le modèle dynamique dès le début (pour comparer
+    /// des vols qui ne diffèrent que par une commande). Renvoie, par seconde, (vitesse, montée) du remorqueur.
+    fn remorquage_pilote(
+        sc: Scenario,
+        secondes: f64,
+        dynamique: bool,
+        joueur: impl Fn(f64, &Snapshot, &mut Controls),
+    ) -> (Sim, Vec<(f64, f64)>) {
+        let mut sim = Sim::new(sc);
+        if dynamique {
+            sim.tow.as_mut().unwrap().tug.dynamic = true;
+        }
+        let mut serie = Vec::new();
+        for i in 0..(secondes / DT) as usize {
+            let t = i as f64 * DT;
+            let s = sim.snapshot();
+            let mut c = tow::autopilot_with(&s, false);
+            joueur(t, &s, &mut c);
+            sim.set_controls(c);
+            sim.step();
+            if i % DT.recip() as usize == 0 {
+                let tw = sim.snapshot().tow.unwrap();
+                serie.push((tw.tug_vel.length(), tw.tug_vel.z));
+            }
+        }
+        (sim, serie)
+    }
+
+    fn moyenne(serie: &[(f64, f64)], de: usize, a: usize) -> (f64, f64) {
+        let n = (a - de) as f64;
+        let (v, z) = serie[de..a]
+            .iter()
+            .fold((0.0, 0.0), |(v, z), (sv, sz)| (v + sv, z + sz));
+        (v / n, z / n)
+    }
+
+    /// Seuils écrits à l'avance : gaz coupés à 15 s, le remorqueur passe sous 20 m/s en moins de 10 s (câble mou ou
+    /// tendu), et si le pilote de test largue à ce moment le câble ne casse pas, le planeur vole encore et ne percute pas
+    /// le remorqueur (distance minimale > 12 m).
+    #[test]
+    fn gaz_coupes_le_remorqueur_decelere_sous_20_ms_en_moins_de_10_s_sans_casser_le_cable() {
+        let mut sim = Sim::new(scenario_remorque());
+        let (mut t_sous_20, mut dmin, mut tmax): (Option<f64>, f64, f64) = (None, f64::MAX, 0.0);
+        for i in 0..(40.0 / DT) as usize {
+            let t = i as f64 * DT;
+            let s = sim.snapshot();
+            let tow = s.tow.unwrap();
+            let mut c = tow::autopilot_with(&s, false);
+            if t >= 15.0 {
+                c.tug_throttle = 0.0;
+            }
+            // Le pilote de test largue quand le remorqueur est passé sous 20 m/s.
+            if tow.tug_vel.length() < 20.0 && t >= 15.0 {
+                t_sous_20.get_or_insert(t - 15.0);
+                c.release = 1.0;
+            }
+            sim.set_controls(c);
+            sim.step();
+            let s = sim.snapshot();
+            let tow = s.tow.unwrap();
+            if t >= 15.0 {
+                dmin = dmin.min((s.pos - tow.tug_pos).length());
+            }
+            tmax = tmax.max(tow.tension);
+            assert_ne!(
+                tow.status,
+                TowStatus::Broken,
+                "le câble casse à t = {t:.1} s"
+            );
+            assert_eq!(s.status, Status::Flying, "t = {t:.1} s : {:?}", s.failure);
+        }
+        let tow = sim.snapshot().tow.unwrap();
+        let tc = t_sous_20.expect("le remorqueur doit passer sous 20 m/s");
+        println!(
+            "gaz coupés : sous 20 m/s {tc:.1} s après la coupure, tension max {tmax:.0} N, distance min {dmin:.1} m"
+        );
+        assert!(tc < 10.0, "{tc} s");
+        assert_eq!(tow.status, TowStatus::Released, "le pilote a largué");
+        assert!(dmin > 12.0, "distance minimale {dmin:.1} m");
+        assert!(tmax < 6_000.0, "tension max {tmax}");
+    }
+
+    /// Avec le pilote réactif de `tow::autopilot_with` (il largue dès que le remorqueur passe sous 25 m/s ou descend à
+    /// plus de 1 m/s), gaz coupés : le câble ne casse pas, le planeur vole, aucun contact.
+    #[test]
+    fn gaz_coupes_avec_le_pilote_reactif_le_largage_est_sans_danger() {
+        let mut sim = Sim::new(scenario_remorque());
+        let mut dmin = f64::MAX;
+        for i in 0..(40.0 / DT) as usize {
+            let t = i as f64 * DT;
+            let mut c = tow::autopilot_with(&sim.snapshot(), true);
+            if t >= 15.0 {
+                c.tug_throttle = 0.0;
+            }
+            sim.set_controls(c);
+            sim.step();
+            let s = sim.snapshot();
+            let tow = s.tow.unwrap();
+            if t >= 15.0 {
+                dmin = dmin.min((s.pos - tow.tug_pos).length());
+            }
+            assert_ne!(
+                tow.status,
+                TowStatus::Broken,
+                "le câble casse à t = {t:.1} s"
+            );
+            assert_eq!(s.status, Status::Flying, "t = {t:.1} s : {:?}", s.failure);
+        }
+        let tow = sim.snapshot().tow.unwrap();
+        assert_eq!(tow.status, TowStatus::Released, "le pilote a largué");
+        assert!(dmin > 12.0, "distance minimale {dmin:.1} m");
+    }
+
+    /// Seuils écrits à l'avance : à pleins gaz, le planeur chargé (140 kg d'eau) fait baisser la vitesse de remorquage
+    /// tenue d'au moins 1 m/s, **ou** la montée d'au moins 0,2 m/s, par rapport au planeur léger (moyennes de 4 à 16 s,
+    /// modèle dynamique). La fenêtre s'arrête à 18 s : avec 140 kg d'eau le pilote de test finit par décrocher de sa
+    /// position (le câble casse vers 22 s), **y compris avec l'IA d'origine** (empreinte « ballast 140 kg » relevée sur
+    /// l'arbre d'origine) ; ce n'est pas un effet du modèle dynamique.
+    #[test]
+    fn un_planeur_charge_ralentit_ou_fait_moins_monter_le_remorqueur() {
+        let mesure = |eau: f64| {
+            let sc = Scenario {
+                water_kg: eau,
+                ..scenario_remorque()
+            };
+            let (sim, serie) = remorquage_pilote(sc, 18.0, true, |_, _, _| {});
+            let tow = sim.snapshot().tow.unwrap();
+            assert_eq!(tow.status, TowStatus::Attached, "le câble tient ({eau} kg)");
+            moyenne(&serie, 4, 16)
+        };
+        let (leger, charge) = (mesure(0.0), mesure(140.0));
+        println!(
+            "léger : {:.2} m/s, montée {:.2} m/s ; chargé : {:.2} m/s, montée {:.2} m/s",
+            leger.0, leger.1, charge.0, charge.1
+        );
+        assert!(
+            charge.0 < leger.0 - 1.0 || charge.1 < leger.1 - 0.2,
+            "léger {leger:?}, chargé {charge:?}"
+        );
+    }
+
+    /// Virage serré (`tug_turn = 1`, soit 0,10 rad/s et ≈ 16° d'inclinaison) de 15 s à 25 s, modèle dynamique forcé dans
+    /// les deux vols comparés.
+    ///
+    /// Seuil demandé : la montée baisse d'au moins 0,3 m/s pendant le virage. **Non atteint** : à 16° le facteur de charge
+    /// n'est que de 1,04 et la perte mesurée dans le vol complet est de 0,03 m/s (remorqueur seul : 0,13 m/s ; elle vaut 0,42 m/s à
+    /// 0,18 rad/s, voir le test de `fg-vol`). Le 0,3 m/s demande un taux de virage ≥ 0,15 rad/s (`TUG_MAX_TURN_RATE`
+    /// vaut 0,10). Ce test garde donc ce que le modèle tient : la montée du virage est inférieure à celle d'avant et
+    /// perd en moyenne au moins 0,02 m/s sur celle du vol droit ; le câble tient et le planeur vole.
+    #[test]
+    fn un_virage_serre_fait_perdre_de_la_montee_sans_casser_le_cable() {
+        let virage = |t: f64, _: &Snapshot, c: &mut Controls| {
+            c.tug_turn = if (15.0..25.0).contains(&t) { 1.0 } else { 0.0 };
+        };
+        let (sim, vire) = remorquage_pilote(scenario_remorque(), 30.0, true, virage);
+        let (_, droit) = remorquage_pilote(scenario_remorque(), 30.0, true, |_, _, _| {});
+        let tow = sim.snapshot().tow.unwrap();
+        assert_eq!(tow.status, TowStatus::Attached, "le câble tient");
+        assert_eq!(sim.snapshot().status, Status::Flying);
+        let avant = moyenne(&vire, 10, 15).1;
+        let (m_vire, m_droit) = (moyenne(&vire, 16, 25).1, moyenne(&droit, 16, 25).1);
+        println!(
+            "montée avant le virage {avant:.2} m/s ; pendant (16–25 s) {m_vire:.2} m/s contre {m_droit:.2} m/s sans virage (perte {:.2} m/s)",
+            m_droit - m_vire
+        );
+        assert!(m_droit - m_vire >= 0.02, "{m_vire} contre {m_droit}");
+        assert!(m_vire < avant, "{m_vire} contre {avant}");
+    }
+
+    /// Soixante secondes de commandes extrêmes (gaz et tangage à fond, inversés toutes les 2 s, valeurs hors course,
+    /// infinies ou non numériques, virage à fond, largage) : aucune valeur non finie dans l'état du remorqueur ni du
+    /// planeur, et la simulation va au bout.
+    #[test]
+    fn soixante_secondes_de_commandes_extremes_ne_donnent_pas_de_nan() {
+        let valeurs: [f64; 8] = [0.0, 1.0, -1.0, 1e9, -1e9, f64::NAN, f64::INFINITY, 0.5];
+        let mut sim = Sim::new(scenario_remorque());
+        for i in 0..(60.0 / DT) as usize {
+            let t = i as f64 * DT;
+            let k = (t / 2.0) as usize;
+            let c = Controls {
+                tug_throttle: valeurs[k % 8],
+                tug_pitch: valeurs[(k * 3 + 1) % 8],
+                tug_turn: valeurs[(k * 5 + 2) % 8],
+                release: if t > 50.0 { 1.0 } else { 0.0 },
+                ..tow::autopilot_with(&sim.snapshot(), false)
+            };
+            sim.set_controls(c);
+            sim.step();
+            let tow = sim.tow.as_ref().unwrap();
+            let t_ = &tow.tug;
+            for x in [
+                t_.pos.x, t_.pos.y, t_.pos.z, t_.speed, t_.vz, t_.heading, t_.pitch, t_.bank,
+            ] {
+                assert!(x.is_finite(), "t = {t:.2} s : remorqueur {t_:?}");
+            }
+            let g = sim.snapshot();
+            assert!(
+                g.pos.is_finite() && g.vel.is_finite() && g.tow.unwrap().tension.is_finite(),
+                "t = {t:.2} s : planeur {g:?}"
+            );
+        }
+        assert!(sim.tick > 0);
+    }
+
+    #[test]
+    #[ignore = "diagnostic temporaire"]
+    fn diag_charge() {
+        let sc = Scenario {
+            water_kg: 140.0,
+            ..scenario_remorque()
+        };
+        let mut sim = Sim::new(sc);
+        sim.tow.as_mut().unwrap().tug.dynamic = false;
+        for i in 0..(30.0 / DT) as usize {
+            let t = i as f64 * DT;
+            let c = tow::autopilot_with(&sim.snapshot(), false);
+            sim.set_controls(c);
+            sim.step();
+            if i % (DT.recip() as usize / 2) == 0 {
+                let s = sim.snapshot();
+                let tw = s.tow.unwrap();
+                println!(
+                    "t={t:5.1} vT={:5.2} vzT={:5.2} vG={:5.1} tens={:6.0} dist={:5.1} dz={:5.1} {:?}",
+                    tw.tug_vel.length(),
+                    tw.tug_vel.z,
+                    s.vel.length(),
+                    tw.tension,
+                    (s.pos - tw.tug_pos).length(),
+                    s.pos.z - tw.tug_pos.z,
+                    tw.status
+                );
+            }
+        }
     }
 
     #[test]

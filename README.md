@@ -5,6 +5,10 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 > **Honnêteté d'abord.** Tout ce qui est chiffré ici est **mesuré ou sourcé**. Ce qui est provisoire est dit « provisoire », ce qui n'est pas vérifié est dit « NON VÉRIFIÉ ». Aucune comparaison avec Condor n'a encore été mesurée : on ne prétend donc pas faire mieux, on le **démontrera**.
 
+![Remorquage au-dessus de Lyon-Sud : photos aériennes et bâti 3D de l'IGN, relief réel, câble coloré par sa tension](docs/images/00-accueil-remorquage-lyon-sud.jpg)
+
+*Capture du simulateur : décollage dans l'axe nord de Corbas, remorquage, vue au-dessus de Lyon-Sud. Relief, photos et bâtiments : IGN (RGE ALTI, BD ORTHO, BD TOPO, Licence Ouverte). Planeur et remorqueur : maillages procéduraux provisoires.*
+
 ## En un coup d'œil
 
 | | |

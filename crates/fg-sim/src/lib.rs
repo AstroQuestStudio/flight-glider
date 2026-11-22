@@ -9,7 +9,10 @@ use fg_atmo::{Air, Atmosphere, Conditions};
 use fg_base::{DQuat, DT, DVec3, Fingerprint, Ground};
 use fg_vol::Glider;
 use fg_vol::powerplant::{Alerts, EngineState, MastState, PowerCmd, Powerplant};
-use fg_vol::rigid::{Aero, Airflow, Airframe, Controls6, Failure, RigidGlider, RigidState};
+use fg_vol::rigid::{
+    Aero, Airflow, Airframe, Controls6, Failure, REFERENCE_MASS_KG, RigidGlider, RigidState,
+    WATER_DUMP_KG_S,
+};
 use fg_zone::ProcTerrain;
 
 pub mod difficulty;
@@ -72,6 +75,12 @@ pub struct Snapshot {
     /// Cause de la destruction (impact, surcharge, flottement), s'il y en a une.
     pub failure: Option<Failure>,
     pub controls: Controls,
+    /// Position des volets (−1 à +1) et du train (0 = rentré, 1 = sorti) appliquées au planeur. Le point-masse
+    /// provisoire n'a ni l'un ni l'autre : volets neutres et train sorti.
+    pub flap: f64,
+    pub gear: f64,
+    /// Masse du planeur (kg), eau comprise : elle baisse pendant la vidange du ballast.
+    pub mass_kg: f64,
     /// Remorquage en cours (remorqueur, câble), s'il y en a un.
     pub tow: Option<TowSnapshot>,
     /// Groupe motopropulseur (moto-planeur), s'il y en a un.
@@ -98,6 +107,10 @@ pub struct Sim {
     pub glider: Glider,
     /// Corps rigide (utilisé si le modèle est `Rigid`).
     pub rigid: Option<RigidGlider>,
+    /// Cellule à vide (pilote compris, sans eau) : de là se recalcule la masse quand le ballast se vide.
+    dry_frame: Airframe,
+    /// Eau restant dans les ailes (kg).
+    water_kg: f64,
     pub atmo: Atmosphere,
     pub ground: Arc<dyn Ground>,
     /// Aides au pilotage : filtrent les commandes avant le cœur, sans jamais toucher à la physique.
@@ -133,6 +146,9 @@ pub struct Scenario {
     pub tow: Option<TowSetup>,
     /// Moto-planeur : le planeur emporte son groupe motopropulseur rétractable (corps rigide seulement).
     pub powered: bool,
+    /// Ballast d'eau dans les ailes au départ (kg, 1 L = 1 kg), 0 par défaut ; borné à la capacité de 140 L et à la
+    /// masse maximale de 700 kg (`docs/recherche/04` §1). Corps rigide seulement.
+    pub water_kg: f64,
 }
 
 impl Scenario {
@@ -149,6 +165,7 @@ impl Scenario {
             model: FlightModel::PointMass,
             tow: None,
             powered: false,
+            water_kg: 0.0,
         }
     }
 
@@ -213,26 +230,27 @@ impl Sim {
         let z = ground.height(sx, sy) + sc.start_agl;
         let start = DVec3::new(sx, sy, z);
         let glider = Glider::airborne(start, 0.0, START_SPEED);
+        // Cellule à vide puis chargée de l'eau du scénario (le point-masse n'a pas de ballast).
+        let dry_frame = Airframe::ash31_21m_estimate();
+        let water_kg = if sc.model == FlightModel::Rigid {
+            sc.water_kg.clamp(0.0, fg_vol::rigid::WATER_CAPACITY_KG)
+        } else {
+            0.0
+        };
+        let frame = dry_frame.with_water(water_kg);
         let (rigid, trim_pull, tow) = match (sc.model, sc.tow) {
             (FlightModel::PointMass, _) => (None, 0.0, None),
             // Remorquage : le planeur et le remorqueur sont placés l'un par rapport à l'autre.
             (FlightModel::Rigid, Some(setup)) if setup.ground_start => {
-                let (tow, g, pull) = Tow::start_on_ground(
-                    setup,
-                    sx,
-                    sy,
-                    ground.as_ref(),
-                    Airframe::ash31_21m_estimate(),
-                );
+                let (tow, g, pull) = Tow::start_on_ground(setup, sx, sy, ground.as_ref(), frame);
                 (Some(g), pull, Some(tow))
             }
             (FlightModel::Rigid, Some(setup)) => {
-                let (tow, g, pull) = Tow::start(setup, start, Airframe::ash31_21m_estimate());
+                let (tow, g, pull) = Tow::start(setup, start, frame);
                 (Some(g), pull, Some(tow))
             }
             (FlightModel::Rigid, None) => {
-                let (g, pull) =
-                    RigidGlider::trimmed(Airframe::ash31_21m_estimate(), start, 0.0, START_SPEED);
+                let (g, pull) = RigidGlider::trimmed(frame, start, 0.0, START_SPEED);
                 (Some(g), pull, None)
             }
         };
@@ -240,6 +258,8 @@ impl Sim {
             tick: 0,
             glider,
             rigid,
+            dry_frame,
+            water_kg,
             atmo: Atmosphere::new(sc.seed, sc.difficulty.apply_to_conditions(sc.conditions)),
             ground,
             difficulty: sc.difficulty,
@@ -298,9 +318,17 @@ impl Sim {
         let eas = v
             * (fg_base::geo::isa::density(rg.state.pos.z.max(0.0)) / fg_base::geo::isa::RHO0)
                 .sqrt();
-        // Rapport portance / portance maximale d'après l'incidence mesurée au pas précédent.
-        let alpha_stall = rg.frame.cl_max / rg.frame.cl_alpha;
-        let cl_ratio = (rg.aero.alpha - rg.frame.alpha0) / alpha_stall;
+        // Ballast : robinet ouvert, l'eau se vide au débit fixe ; la masse et les inerties suivent. Eau vidée ou robinet
+        // fermé, la cellule n'est pas touchée (comportement strictement identique à celui sans ballast).
+        if self.controls.dump_water > 0.5 && self.water_kg > 0.0 {
+            self.water_kg = (self.water_kg - WATER_DUMP_KG_S * DT).max(0.0);
+            rg.frame = self.dry_frame.with_water(self.water_kg);
+        }
+        // Rapport portance / portance maximale d'après l'incidence mesurée au pas précédent, avec les volets en
+        // position (ils déplacent l'incidence de portance nulle et la portance maximale).
+        let fe = rg.frame.flap_effect(self.controls.flap);
+        let alpha_stall = (rg.frame.cl_max + fe.d_cl_max) / rg.frame.cl_alpha;
+        let cl_ratio = (rg.aero.alpha - (rg.frame.alpha0 + fe.d_alpha0)) / alpha_stall;
         let c = self.difficulty.assist_cl(self.controls, eas, cl_ratio);
         let c = self.difficulty.coordinate(c, beta);
         let c6 = Controls6 {
@@ -309,6 +337,8 @@ impl Sim {
             elevator: (self.trim_pull + 0.5 * c.pitch).clamp(-1.0, 1.0),
             rudder: c.rudder,
             airbrake: c.airbrake,
+            flap: c.flap,
+            gear: c.gear,
         };
         // Vent différent sur chaque aile et à la queue : un bord de thermique ou une rafale fait rouler et tanguer.
         let ground = self.ground.as_ref();
@@ -378,6 +408,9 @@ impl Sim {
                     status: rg.status,
                     failure: rg.failure,
                     controls: self.controls,
+                    flap: self.controls.flap.clamp(-1.0, 1.0),
+                    gear: self.controls.gear.clamp(0.0, 1.0),
+                    mass_kg: rg.frame.mass,
                     tow: self.tow.as_ref().map(Tow::snapshot),
                     power: self.power.as_ref().map(power_snapshot),
                 }
@@ -408,6 +441,9 @@ impl Sim {
                     status: g.status,
                     failure: None,
                     controls: self.controls,
+                    flap: 0.0,
+                    gear: 1.0,
+                    mass_kg: REFERENCE_MASS_KG,
                     tow: None,
                     power: None,
                 }
@@ -512,6 +548,9 @@ mod tests {
                     mast: 0.0,
                     ignition: 0.0,
                     throttle: 0.0,
+                    flap: 0.0,
+                    gear: 1.0,
+                    dump_water: 0.0,
                 }
             })
             .collect();
@@ -584,6 +623,99 @@ mod tests {
         assert!(s.vario < 0.0 && s.vario > -1.5, "vario {}", s.vario);
         assert!(s.attached > 0.9 && s.alpha > 0.0 && (0.8..1.2).contains(&s.load_factor));
         assert_eq!(s.schema, 2);
+    }
+
+    #[test]
+    fn par_defaut_volets_neutres_train_sorti_sans_eau() {
+        let c = Controls::default();
+        assert_eq!((c.flap, c.gear, c.dump_water), (0.0, 1.0, 0.0));
+        let mut sc = Scenario::rigid();
+        sc.conditions = Conditions::air_calme();
+        let mut sim = Sim::new(sc);
+        let s = sim.snapshot();
+        assert_eq!((s.flap, s.gear, s.mass_kg), (0.0, 1.0, REFERENCE_MASS_KG));
+        // Le point-masse n'a ni volets, ni train, ni ballast : il le dit.
+        let pm = Sim::new(Scenario::demo()).snapshot();
+        assert_eq!(
+            (pm.flap, pm.gear, pm.mass_kg),
+            (0.0, 1.0, REFERENCE_MASS_KG)
+        );
+        // Les commandes de configuration se retrouvent dans l'instantané, bornées.
+        vol(
+            &mut sim,
+            Controls {
+                flap: 3.0,
+                gear: 0.0,
+                ..Default::default()
+            },
+            1.0,
+        );
+        let s = sim.snapshot();
+        assert_eq!((s.flap, s.gear), (1.0, 0.0));
+    }
+
+    #[test]
+    fn le_ballast_alourdit_le_planeur_dans_les_bornes_du_manuel() {
+        let masse = |eau: f64| {
+            let sc = Scenario {
+                water_kg: eau,
+                ..Scenario::rigid()
+            };
+            Sim::new(sc).snapshot().mass_kg
+        };
+        assert_eq!(masse(0.0), 540.0);
+        assert_eq!(masse(100.0), 640.0);
+        // 140 L de capacité : au-delà, rien de plus ; négatif, rien. Toujours sous la masse maximale de 700 kg.
+        assert_eq!(masse(500.0), 680.0);
+        assert_eq!(masse(-20.0), 540.0);
+        assert!(masse(500.0) <= fg_vol::rigid::MTOM_KG);
+        // Le point-masse ignore le ballast.
+        let pm = Sim::new(Scenario {
+            water_kg: 100.0,
+            ..Scenario::demo()
+        });
+        assert_eq!(pm.snapshot().mass_kg, REFERENCE_MASS_KG);
+        // Le planeur lesté vole toujours : 60 s en air calme sans accident, plus vite vers le sol qu'à sec à vitesse égale.
+        let vario_moyen = |eau: f64| {
+            let mut sc = Scenario::rigid();
+            sc.conditions = Conditions::air_calme();
+            sc.water_kg = eau;
+            let mut sim = Sim::new(sc);
+            vol(&mut sim, Controls::default(), 30.0);
+            let z0 = sim.snapshot().pos.z;
+            vol(&mut sim, Controls::default(), 60.0);
+            let s = sim.snapshot();
+            assert_eq!(s.status, Status::Flying);
+            (z0 - s.pos.z) / 60.0
+        };
+        let (sec, lourd) = (vario_moyen(0.0), vario_moyen(140.0));
+        assert!(lourd > sec, "chute {lourd} m/s contre {sec} m/s à sec");
+    }
+
+    #[test]
+    fn la_vidange_vide_les_ailes_en_cinq_minutes_et_la_masse_suit() {
+        let mut sc = Scenario::rigid();
+        sc.conditions = Conditions::air_calme();
+        sc.water_kg = 140.0;
+        let mut sim = Sim::new(sc);
+        let ouvert = Controls {
+            dump_water: 1.0,
+            ..Default::default()
+        };
+        // Sans robinet ouvert, la masse ne bouge pas.
+        vol(&mut sim, Controls::default(), 10.0);
+        assert_eq!(sim.snapshot().mass_kg, 680.0);
+        // Robinet ouvert 60 s : on perd 60 s × débit (140 kg / 300 s).
+        vol(&mut sim, ouvert, 60.0);
+        let m = sim.snapshot().mass_kg;
+        assert!((680.0 - m - 28.0).abs() < 0.1, "masse {m} kg");
+        // Robinet fermé : la masse est gelée.
+        vol(&mut sim, Controls::default(), 10.0);
+        assert_eq!(sim.snapshot().mass_kg, m);
+        // Rouvert assez longtemps : tout part, et on retrouve la masse à sec exactement.
+        vol(&mut sim, ouvert, 300.0);
+        assert_eq!(sim.snapshot().mass_kg, 540.0);
+        assert_eq!(sim.snapshot().status, Status::Flying);
     }
 
     #[test]

@@ -1,11 +1,12 @@
 //! Fichier de rejeu (ADR 0004 §2.7) : le scénario, les commandes de chaque pas (compressées par plages) et
 //! l'empreinte de l'état final. Rejouer le fichier avec le même binaire doit redonner exactement cette empreinte.
 //!
-//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (8), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
+//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (9), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
 //! déclenchement) + lcl f64 + turbulence f64, départ (hauteur sol f64, heure f64, position x f64, position y f64), difficulté (6 octets de drapeaux + limite
 //! d'inclinaison f64 + échelle thermique f64), modèle de vol u8, remorquage (u8 présent ; si 1 : remorqueur u8, câble f64, largage f64, faible maillon f64, panne du remorqueur f64 : −1 si aucune, départ au sol u8), nombre de pas u64, nombre de plages u32,
-//! motoplaneur u8 (groupe motopropulseur présent), plages (8 × f64 de commandes : roulis, tangage, aérofreins, palonnier, largage, mât, contact, gaz + u32 de répétitions), empreinte u64,
-//! CRC-32 u32 de tout ce qui précède. Les schémas 1 à 7 ne sont plus lus.
+//! motoplaneur u8 (groupe motopropulseur présent), ballast d'eau au départ f64 (kg), plages (11 × f64 de commandes : roulis, tangage,
+//! aérofreins, palonnier, largage, mât, contact, gaz, volets, train, vidange du ballast + u32 de répétitions), empreinte u64,
+//! CRC-32 u32 de tout ce qui précède. Les schémas 1 à 8 ne sont plus lus (le 9 ajoute le ballast, les volets, le train et la vidange).
 
 use fg_atmo::Conditions;
 use fg_vol::Controls;
@@ -14,7 +15,7 @@ use fg_zone::tile::crc32;
 use crate::{Difficulty, FlightModel, Recording, Scenario, TowSetup};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 8;
+const SCHEMA: u16 = 9;
 
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
@@ -100,6 +101,7 @@ impl Replay {
             None => o.push(0),
         }
         o.push(sc.powered as u8);
+        o.extend_from_slice(&sc.water_kg.to_le_bytes());
 
         // Plages de commandes identiques consécutives.
         let mut runs: Vec<(Controls, u32)> = Vec::new();
@@ -113,7 +115,17 @@ impl Replay {
         o.extend_from_slice(&(runs.len() as u32).to_le_bytes());
         for (c, n) in &runs {
             for v in [
-                c.roll, c.pitch, c.airbrake, c.rudder, c.release, c.mast, c.ignition, c.throttle,
+                c.roll,
+                c.pitch,
+                c.airbrake,
+                c.rudder,
+                c.release,
+                c.mast,
+                c.ignition,
+                c.throttle,
+                c.flap,
+                c.gear,
+                c.dump_water,
             ] {
                 o.extend_from_slice(&v.to_le_bytes());
             }
@@ -191,6 +203,7 @@ impl Replay {
             _ => return Err(ReplayError::Inconsistent),
         };
         let powered = r.u8()? != 0;
+        let water_kg = r.f64()?;
         let total = r.u64()? as usize;
         let n_runs = r.u32()? as usize;
         let mut controls = Vec::with_capacity(total.min(100_000_000));
@@ -204,6 +217,9 @@ impl Replay {
                 mast: r.f64()?,
                 ignition: r.f64()?,
                 throttle: r.f64()?,
+                flap: r.f64()?,
+                gear: r.f64()?,
+                dump_water: r.f64()?,
             };
             let n = r.u32()? as usize;
             if controls.len() + n > total {
@@ -226,6 +242,7 @@ impl Replay {
                 model,
                 tow,
                 powered,
+                water_kg,
             },
             controls: Recording { controls },
             fingerprint,
@@ -301,6 +318,10 @@ mod tests {
                         mast: 0.0,
                         ignition: 0.0,
                         throttle: 0.0,
+                        // Volets, train et vidange changent en cours de vol : ils doivent survivre à l'aller-retour.
+                        flap: if t > 10.0 { 0.5 } else { 0.0 },
+                        gear: if t > 20.0 { 0.0 } else { 1.0 },
+                        dump_water: if t > 15.0 { 1.0 } else { 0.0 },
                     }
                 })
                 .collect(),
@@ -313,6 +334,39 @@ mod tests {
         let relu = Replay::from_bytes(&r.to_bytes()).expect("relisible");
         assert_eq!(relu.scenario.model, FlightModel::Rigid);
         assert!(relu.verify(), "le rejeu du corps rigide doit être exact");
+    }
+
+    #[test]
+    fn le_ballast_les_volets_et_le_train_survivent_a_l_aller_retour() {
+        let sc = Scenario {
+            water_kg: 100.0,
+            ..Scenario::rigid()
+        };
+        let r = Replay::record(sc, vol(40.0));
+        let relu = Replay::from_bytes(&r.to_bytes()).expect("relisible");
+        assert_eq!(relu.scenario.water_kg, 100.0);
+        assert_eq!(relu, r);
+        let c = relu.controls.controls.last().unwrap();
+        assert_eq!((c.flap, c.gear, c.dump_water), (0.5, 0.0, 1.0));
+        assert!(relu.verify(), "le rejeu avec ballast doit être exact");
+        // Sans l'eau du scénario, l'empreinte finale n'est plus la même : la masse fait partie du rejeu.
+        let sans_eau = Scenario::rigid();
+        assert_ne!(r.controls.replay(sc), r.controls.replay(sans_eau));
+    }
+
+    #[test]
+    fn un_ancien_schema_n_est_plus_lu() {
+        let r = Replay::record(Scenario::demo(), vol(2.0));
+        let mut b = r.to_bytes();
+        b[4..6].copy_from_slice(&8u16.to_le_bytes());
+        // Le CRC est recalculé : seul le schéma est refusé.
+        let n = b.len() - 4;
+        let crc = crc32(&b[..n]);
+        b[n..].copy_from_slice(&crc.to_le_bytes());
+        assert_eq!(
+            Replay::from_bytes(&b),
+            Err(ReplayError::UnsupportedSchema(8))
+        );
     }
 
     #[test]

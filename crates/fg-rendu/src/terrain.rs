@@ -423,9 +423,8 @@ pub fn stream_terrain(
             agl,
         ))
     });
-    let mut building = terrain.pending();
     let pool = AsyncComputeTaskPool::get();
-    for key in missing {
+    for (building, key) in (terrain.pending()..).zip(missing) {
         if building >= MAX_BUILDING {
             break;
         }
@@ -433,7 +432,6 @@ pub fn stream_terrain(
         let task =
             pool.spawn(async move { build_chunk(ground.as_ref(), key, seed, ortho.as_deref()) });
         terrain.chunks.insert(key, Chunk::Building(task));
-        building += 1;
     }
 
     // 2. Intégrer les maillages terminés.

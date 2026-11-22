@@ -9,7 +9,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 195 tests automatiques verts. |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 207 tests automatiques verts. |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
 | **Provisoire** | Les planeur et remorqueur affichés sont des **maillages procéduraux** (profils d'ailes, fuselages effilés, winglets), plus crédibles que des boîtes mais **inventés** : Mathis les remplacera d'après des plans et photos réels, le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
@@ -71,6 +71,13 @@ Avec `--lyon`, le sol porte la **vraie photo aérienne** de l'IGN (BD ORTHO, Lic
 
 ![Le sud-est lyonnais vu de 900 m au-dessus du sol](docs/images/17-lyon-vue-haute.jpg)
 
+### Le bâti en 3D
+Avec `--lyon`, les **bâtiments de la BD TOPO de l'IGN** sont extrudés en 3D autour du planeur (rayon de 3 km, par cellules de 400 m créées à la volée) : zones industrielles, lotissements, immeubles. La couleur du toit est tirée par hachage de la position (gris, ardoise, crème, tuile), **ce n'est pas la vraie couleur**. Hauteur lue dans les données, sinon 3 m par étage, sinon 6 m (les deux dernières valeurs sont **NON VÉRIFIÉES**). `--sans-bati` coupe l'affichage. Mesure : ≈ 120 i/s à 720p dans ces scènes, **avec Roblox en parallèle** (non comparable).
+
+![Zone industrielle de Corbas en 3D](docs/images/21-bati-3d-zone-industrielle.jpg)
+
+![Lotissements et bande d'herbe de l'aérodrome (à gauche)](docs/images/22-bati-3d-banlieue-et-piste.jpg)
+
 ### Le climat de Lyon sur 30 ans
 Les conditions du jour peuvent venir de **30 ans de réanalyse ERA5** (1995–2024) : `--mois 7 --heure 15 --journee excellente`. La hauteur de couche limite, le point de rosée (donc la base des cumulus), le rayonnement (donc `w*`) et le vent viennent de la table. Juillet, journée excellente : **ciel bleu**, thermiques secs (base des cumulus au-dessus de la couche convective). Janvier, journée médiocre : couche de 460 m, petits cumulus. **`w*` est une estimation** : méthode, mesures et limites dans [`docs/recherche/13`](docs/recherche/13-climat-era5.md).
 
@@ -110,7 +117,8 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Modèles 3D** | 🟡 planeur et remorqueur en maillages procéduraux (profils, fuselage effilé, verrière, winglets, hélice vrillée) ; à remplacer d'après des plans et des photos réels | 14 tests de cohérence des maillages ; captures lues ; pas de textures, pas de cockpit |
 | **Remorquage au sol (décollage)** | ✅ roulage des deux appareils, décollage du remorqueur puis du planeur, câble tendu dès l'arrêt | roulage ≈ 350 m, décollage du planeur à ≈ 95 km/h en 24 s (Commodore 180) ; poussée statique et géométrie du train **estimées** |
 | **Climat sur 30 ans (ERA5)** | 🟡 table mois × classe de journée × heure tirée de 10 776 jours ; **w\* estimé** (flux de chaleur non fourni) | juillet : 76 % de journées bonnes ou excellentes, janvier : 5 % ; **non calé** sur des vols réels |
-| **Bâti et forêts (BD TOPO), maille fine autour des aérodromes** | ⏳ à faire | — |
+| **Bâti 3D (BD TOPO)** | ✅ 56 897 bâtiments extrudés (toits plats, couleur de toit par bâtiment) dans un rayon de 3 km autour de la caméra, créés à la volée | chargement 584 ms, 1,2 million de triangles au total, 0 toit à l'aire fausse ; **hauteurs par défaut (6 m) et par étage (3 m) NON VÉRIFIÉES**, toits plats, pas de façades texturées |
+| **Forêts, eau (BD TOPO), maille fine autour des aérodromes** | ⏳ à faire | — |
 | **Codec de tuile maison (FGT1 codec 1)** | ✅ prédiction plane + Golomb-Rice, sans perte sur les hauteurs quantifiées | 40 tuiles réelles : **6,6 fois** plus petit que le BIL à 5 cm d'erreur max, **8,9 fois** à 12 cm, **11,5 fois** à 25 cm ; ÷ 20 **pas atteint** (codage arithmétique ou ondelettes à étudier) |
 
 ## Ce que le simulateur ne sait pas encore faire (à lire)
@@ -152,7 +160,8 @@ target\debug\fg-rendu.exe --eau 140             # planeur lesté de 140 kg d'eau
 powershell -ExecutionPolicy Bypass -File tools\telecharger-mnt.ps1   # télécharge le relief IGN (≈ 35 Mo, une seule fois)
 powershell -ExecutionPolicy Bypass -File tools\telecharger-climat.ps1   # télécharge 30 ans d'ERA5 (≈ 13 Mo)
 powershell -ExecutionPolicy Bypass -File tools\telecharger-ortho.ps1   # télécharge les photos aériennes (≈ 12 Mo)
-target\debug\fg-rendu.exe --lyon                # relief réel et photos, départ à Lyon-Corbas
+powershell -ExecutionPolicy Bypass -File tools\telecharger-bati.ps1   # télécharge les bâtiments 3D (≈ 33 Mo)
+target\debug\fg-rendu.exe --lyon                # relief, photos et bâtiments, départ à Lyon-Corbas
 target\debug\fg-rendu.exe --lyon --mois 7 --heure 15 --journee excellente   # conditions tirées du climat
 target\debug\fg-rendu.exe --lyon --pos -31000 -32500 --agl 1000   # vers le Pilat
 target\debug\fg-rendu.exe --capture image.png --warp 25 --bank 0.5 --view chase   # prend une photo

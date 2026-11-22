@@ -459,18 +459,18 @@ pub fn capture(
                 .map(|t| time.elapsed_secs_f64() - t)
                 .unwrap_or(0.0);
             if *ready_frames >= 60 && waited >= 3.0 {
-                if std::env::var("FG_DIAG").is_ok() {
-                    if let (Ok(c), Ok((g, vis, inh))) = (cam.single(), glider.single()) {
-                        println!(
-                            "diag : caméra {:?} regarde {:?} ; planeur {:?} rot {:?} vis {:?} hérité {:?}",
-                            c.translation,
-                            c.rotation * Vec3::NEG_Z,
-                            g.translation,
-                            g.rotation,
-                            vis,
-                            inh.get()
-                        );
-                    }
+                if std::env::var("FG_DIAG").is_ok()
+                    && let (Ok(c), Ok((g, vis, inh))) = (cam.single(), glider.single())
+                {
+                    println!(
+                        "diag : caméra {:?} regarde {:?} ; planeur {:?} rot {:?} vis {:?} hérité {:?}",
+                        c.translation,
+                        c.rotation * Vec3::NEG_Z,
+                        g.translation,
+                        g.rotation,
+                        vis,
+                        inh.get()
+                    );
                 }
                 commands
                     .spawn(Screenshot::primary_window())

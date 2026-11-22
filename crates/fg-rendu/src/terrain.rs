@@ -8,6 +8,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use bevy::{
     asset::RenderAssetUsages,
+    image::{ImageSampler, ImageSamplerDescriptor},
     mesh::Indices,
     prelude::*,
     render::render_resource::{Extent3d, PrimitiveTopology, TextureDimension, TextureFormat},
@@ -17,7 +18,7 @@ use fg_sim::fg_base::{Ground, hash_cell, unit};
 
 use crate::{
     RenderOrigin,
-    ortho::{CHUNK_TEXTURE, Ortho},
+    ortho::{Ortho, mip_levels},
     to_render,
 };
 
@@ -124,14 +125,24 @@ pub fn desired_chunks(cam: (f64, f64), agl: f64) -> Vec<ChunkKey> {
     out
 }
 
+/// Côté (pixels) de la texture d'un morceau selon son niveau de détail.
+fn texture_side(level: u8) -> usize {
+    match level {
+        0 => 512,
+        1 => 256,
+        _ => 128,
+    }
+}
+
 /// Données brutes d'un maillage, calculées hors du fil de rendu.
 pub struct ChunkMesh {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
     indices: Vec<u32>,
-    /// Photo aérienne rééchantillonnée du morceau (RGBA8 sRGB, `CHUNK_TEXTURE`²) et coordonnées de texture associées.
-    texture: Option<Vec<u8>>,
+    /// Photo aérienne rééchantillonnée du morceau (RGBA8 sRGB, selon le niveau) et coordonnées de texture associées.
+    /// (côté, pixels de toute la chaîne de mipmaps).
+    texture: Option<(usize, Vec<u8>)>,
     uvs: Vec<[f32; 2]>,
 }
 
@@ -213,14 +224,18 @@ pub fn build_chunk(
 
     // Photo aérienne : si le morceau touche la zone couverte, on fabrique sa texture ; les sommets sont alors blancs
     // (la couleur vient de la texture) et portent des coordonnées de texture.
+    // Résolution selon le niveau : 512 px pour 2 km (4 m par pixel), puis 256 et 128 (les morceaux lointains sont
+    // vus de loin : plus de pixels seraient perdus).
+    let side = texture_side(key.level);
     let texture = ortho.filter(|o| o.covers(x0, y0, s)).map(|o| {
-        o.chunk_texture(x0, y0, s, &|x, y| {
+        let data = o.chunk_texture(x0, y0, s, side, &|x, y| {
             let h = ground.height(x, y);
             let (gx, gy) = ground.gradient(x, y, cell.max(1.0));
             let ny = (1.0 / (1.0 + gx * gx + gy * gy).sqrt()) as f32;
             let c = terrain_color(seed, x, y, h, ny, key.level);
             [c[0], c[1], c[2]]
-        })
+        });
+        (side, data)
     });
     let mut uvs: Vec<[f32; 2]> = Vec::new();
 
@@ -431,18 +446,26 @@ pub fn stream_terrain(
         if let Some(mut mesh) = check_ready(task) {
             // Texturé : un matériau par morceau, copie du matériau du sol avec la photo en couleur de base.
             let chunk_material = match mesh.texture.take() {
-                Some(data) => {
-                    let image = Image::new(
+                Some((side, data)) => {
+                    let first = side * side * 4;
+                    let mut image = Image::new(
                         Extent3d {
-                            width: CHUNK_TEXTURE as u32,
-                            height: CHUNK_TEXTURE as u32,
+                            width: side as u32,
+                            height: side as u32,
                             depth_or_array_layers: 1,
                         },
                         TextureDimension::D2,
-                        data,
+                        data[..first].to_vec(),
                         TextureFormat::Rgba8UnormSrgb,
                         RenderAssetUsages::RENDER_WORLD,
                     );
+                    // Chaîne de mipmaps complète fournie par le CPU, filtrage trilinéaire et anisotrope (rasant).
+                    image.texture_descriptor.mip_level_count = mip_levels(side);
+                    image.data = Some(data);
+                    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                        anisotropy_clamp: 8,
+                        ..ImageSamplerDescriptor::linear()
+                    });
                     let mut m = materials.get(&material).cloned().unwrap_or_default();
                     m.base_color = Color::WHITE;
                     m.base_color_texture = Some(images.add(image));

@@ -8,8 +8,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-/// Côté (pixels) de la texture générée pour chaque morceau de terrain.
-pub const CHUNK_TEXTURE: usize = 256;
+/// Nombre de niveaux de mipmaps d'une texture carrée de côté `side` (puissance de deux) : de `side` à 1 pixel.
+pub fn mip_levels(side: usize) -> u32 {
+    side.max(1).ilog2() + 1
+}
 
 struct Tile {
     /// Pixels RGB, première ligne au nord.
@@ -136,17 +138,19 @@ impl Ortho {
         Some(out)
     }
 
-    /// Texture RGBA8 (sRGB) de `CHUNK_TEXTURE`² pixels d'un carré de côté `size` dont le coin sud-ouest est `(x0, y0)`.
+    /// Texture RGBA8 (sRGB) de `side`² pixels (puissance de deux) d'un carré de côté `size` dont le coin sud-ouest est
+    /// `(x0, y0)`, **avec toute sa chaîne de mipmaps** (niveau 0, puis 1, … jusqu'à 1 pixel, mis bout à bout).
     /// Ligne 0 au nord. `fallback(x, y)` donne la couleur (RGB 0..1) hors couverture.
     pub fn chunk_texture(
         &self,
         x0: f64,
         y0: f64,
         size: f64,
+        side: usize,
         fallback: &dyn Fn(f64, f64) -> [f32; 3],
     ) -> Vec<u8> {
-        let n = CHUNK_TEXTURE;
-        let mut out = Vec::with_capacity(n * n * 4);
+        let n = side;
+        let mut out = Vec::with_capacity(n * n * 4 * 4 / 3 + 8);
         for r in 0..n {
             let y = y0 + size * (1.0 - (r as f64 + 0.5) / n as f64);
             for c in 0..n {
@@ -165,6 +169,25 @@ impl Ortho {
                     255,
                 ]);
             }
+        }
+        // Mipmaps : moyenne de 2 × 2 pixels, jusqu'à 1 × 1.
+        let (mut start, mut s) = (0usize, n);
+        while s > 1 {
+            let h = s / 2;
+            let mut next = Vec::with_capacity(h * h * 4);
+            for r in 0..h {
+                for c in 0..h {
+                    for k in 0..4 {
+                        let at = |dr: usize, dc: usize| {
+                            u32::from(out[start + ((2 * r + dr) * s + 2 * c + dc) * 4 + k])
+                        };
+                        next.push(((at(0, 0) + at(0, 1) + at(1, 0) + at(1, 1) + 2) / 4) as u8);
+                    }
+                }
+            }
+            start += s * s * 4;
+            s = h;
+            out.extend_from_slice(&next);
         }
         out
     }
@@ -215,14 +238,20 @@ mod tests {
         let o = nord_rouge_sud_bleu();
         assert!(o.sample(-5.0, 50.0).is_none() && o.sample(50.0, 150.0).is_none());
         // Un carré à cheval sur la tuile (0,0) et le vide à l'ouest : moitié photo, moitié repli blanc.
-        let tex = o.chunk_texture(-100.0, 0.0, 200.0, &|_, _| [1.0, 1.0, 1.0]);
-        assert_eq!(tex.len(), CHUNK_TEXTURE * CHUNK_TEXTURE * 4);
-        let px =
-            |c: usize, r: usize| &tex[(r * CHUNK_TEXTURE + c) * 4..(r * CHUNK_TEXTURE + c) * 4 + 4];
+        let side = 64;
+        let tex = o.chunk_texture(-100.0, 0.0, 200.0, side, &|_, _| [1.0, 1.0, 1.0]);
+        // Chaîne complète de mipmaps : 64² + 32² + … + 1 pixels, 4 octets chacun.
+        let pixels: usize = (0..mip_levels(side))
+            .map(|l| (side >> l) * (side >> l))
+            .sum();
+        assert_eq!(tex.len(), pixels * 4);
+        // Le dernier mip (1 pixel) est la moyenne : ni noir ni vide.
+        assert!(tex[tex.len() - 4] > 100 && tex[tex.len() - 1] == 255);
+        let px = |c: usize, r: usize| &tex[(r * side + c) * 4..(r * side + c) * 4 + 4];
         assert_eq!(px(10, 10), &[255, 255, 255, 255], "ouest : repli");
-        let (c, r) = (CHUNK_TEXTURE * 3 / 4, CHUNK_TEXTURE / 4); // x = 50, y = 150 → hors couverture au nord
+        let (c, r) = (side * 3 / 4, side / 4); // x = 50, y = 150 → hors couverture au nord
         assert_eq!(px(c, r), &[255, 255, 255, 255]);
-        let (c, r) = (CHUNK_TEXTURE * 3 / 4, CHUNK_TEXTURE * 3 / 4); // x = 50, y = 50 : milieu de la tuile (0,0)
+        let (c, r) = (side * 3 / 4, side * 3 / 4); // x = 50, y = 50 : milieu de la tuile (0,0)
         assert!(px(c, r)[3] == 255);
         // Tuile voisine (1,0) verte, à l'est.
         let est = o.sample(150.0, 50.0).unwrap();

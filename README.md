@@ -53,7 +53,7 @@ Le planeur est maintenant un **maillage procédural** : fuselage effilé à sect
 ![Le planeur vu du bout d'aile](docs/images/16-planeur-bout-d-aile.jpg)
 
 ### Les photos aériennes de l'IGN
-Avec `--lyon`, le sol porte la **vraie photo aérienne** de l'IGN (BD ORTHO, Licence Ouverte) : ici Corbas et la zone industrielle vues d'un planeur. Chaque morceau de terrain reçoit sa texture de 256 × 256 pixels, rééchantillonnée depuis les photos de 12,5 m par pixel. **Limites connues** : flou de près (résolution des photos), coutures visibles entre morceaux de niveaux de détail différents, pas de textures compressées par le GPU (mémoire graphique à réduire), mesures d'images/s non fiables cette nuit (Roblox tournait en parallèle : 122 i/s à 720p dans cette scène, à ne pas comparer aux autres lignes).
+Avec `--lyon`, le sol porte la **vraie photo aérienne** de l'IGN (BD ORTHO, Licence Ouverte) : ici Corbas et la zone industrielle vues d'un planeur. Chaque morceau de terrain reçoit sa texture (512 × 512 pour les morceaux proches, 256 puis 128 plus loin), avec **mipmaps** et **filtrage anisotrope** (pas de scintillement au loin, netteté en vue rasante). Les photos font 12,5 m par pixel partout, et **3 m par pixel autour de l'aérodrome** (capture ci-dessous : entrepôts, autoroute, champs). **Limites connues** : coutures visibles entre morceaux de niveaux de détail différents, pas de textures compressées par le GPU (150 Mo de photos décodées, mémoire graphique à réduire), mesures d'images/s non fiables cette nuit (Roblox tournait en parallèle : 120 i/s à 720p dans cette scène, à ne pas comparer aux autres lignes).
 
 ![Corbas et sa zone industrielle, photo aérienne de l'IGN](docs/images/14-photos-aeriennes-corbas.jpg)
 
@@ -91,7 +91,7 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Moto-planeur** | ✅ mât, démarrage, poussée, consommation, échauffement, pannes | montée publiée de 3,6 m/s retrouvée à ±15 %, chute de 1,0 m/s mât sorti retrouvée à 2 % |
 | **Niveaux de difficulté** | ✅ Découverte, Pilote, Compétition, Instructeur (la physique ne ment jamais : seules les aides changent) | tests des aides |
 | **Instruments et échanges** | ✅ MacCready, plané final, export **IGC**, sorties **NMEA** vers XCSoar, **rejeu exact** d'un vol, **variomètre sonore** (bips en montée, son grave en descente forte ; touche `V`) | rejeu identique bit à bit ; tests du générateur (cadence, hauteur, continuité) ; lois de réglage **à ajuster avec des pilotes** |
-| **Terrain** | 🟡 **relief réel** Lyon–Pilat (IGN, 132 tuiles de 25 m, 65 × 70 km) et **photos aériennes de l'IGN** (BD ORTHO, 12,5 m par pixel, 103 Mo en mémoire) ; terrain d'essai si les données ne sont pas téléchargées | altitudes 125 à 1 428 m (Crêt de la Perdrix : 1 432 m) ; photos vues à l'écran ; **flou de près** et **coutures** entre morceaux de niveaux différents |
+| **Terrain** | 🟡 **relief réel** Lyon–Pilat (IGN, 132 tuiles de 25 m, 65 × 70 km) et **photos aériennes de l'IGN** (BD ORTHO, 12,5 m par pixel, 3 m autour de l'aérodrome, 150 Mo en mémoire, mipmaps et anisotrope) ; terrain d'essai si les données ne sont pas téléchargées | altitudes 125 à 1 428 m (Crêt de la Perdrix : 1 432 m) ; photos vues à l'écran ; **coutures** entre morceaux de niveaux différents |
 | **Modèles 3D** | 🟡 planeur et remorqueur en maillages procéduraux (profils, fuselage effilé, verrière, winglets, hélice vrillée) ; à remplacer d'après des plans et des photos réels | 14 tests de cohérence des maillages ; captures lues ; pas de textures, pas de cockpit |
 | **Remorquage au sol (décollage)** | ✅ roulage des deux appareils, décollage du remorqueur puis du planeur, câble tendu dès l'arrêt | roulage ≈ 350 m, décollage du planeur à ≈ 95 km/h en 24 s (Commodore 180) ; poussée statique et géométrie du train **estimées** |
 | **Climat sur 30 ans (ERA5)** | 🟡 table mois × classe de journée × heure tirée de 10 776 jours ; **w\* estimé** (flux de chaleur non fourni) | juillet : 76 % de journées bonnes ou excellentes, janvier : 5 % ; **non calé** sur des vols réels |
@@ -133,7 +133,7 @@ target\debug\fg-rendu.exe --remorque --sol        # décollage au sol remorqué
 target\debug\fg-rendu.exe --moto                # moto-planeur : mât, moteur
 powershell -ExecutionPolicy Bypass -File tools\telecharger-mnt.ps1   # télécharge le relief IGN (≈ 35 Mo, une seule fois)
 powershell -ExecutionPolicy Bypass -File tools\telecharger-climat.ps1   # télécharge 30 ans d'ERA5 (≈ 13 Mo)
-powershell -ExecutionPolicy Bypass -File tools\telecharger-ortho.ps1   # télécharge les photos aériennes (≈ 7 Mo)
+powershell -ExecutionPolicy Bypass -File tools\telecharger-ortho.ps1   # télécharge les photos aériennes (≈ 12 Mo)
 target\debug\fg-rendu.exe --lyon                # relief réel et photos, départ à Lyon-Corbas
 target\debug\fg-rendu.exe --lyon --mois 7 --heure 15 --journee excellente   # conditions tirées du climat
 target\debug\fg-rendu.exe --lyon --pos -31000 -32500 --agl 1000   # vers le Pilat

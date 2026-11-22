@@ -322,9 +322,12 @@ impl Ortho {
         }
         let mut out = Vec::with_capacity(n * n * 4 * 4 / 3 + 8);
         for r in 0..n {
-            let y = y0 + size * (1.0 - (r as f64 + 0.5) / n as f64);
+            // Texels CALÉS SUR LES BORDS : le premier et le dernier texel sont exactement sur l'arête du carré. Deux morceaux
+            // voisins du même niveau lisent alors la même couleur le long de leur arête commune (plus de couture due au
+            // demi-texel de décalage) ; les coordonnées de texture des sommets en tiennent compte (`terrain.rs`).
+            let y = y0 + size * (1.0 - r as f64 / (n - 1) as f64);
             for c in 0..n {
-                let x = x0 + size * (c as f64 + 0.5) / n as f64;
+                let x = x0 + size * c as f64 / (n - 1) as f64;
                 let key = (
                     (x / self.span).floor() as i64,
                     (y / self.span).floor() as i64,

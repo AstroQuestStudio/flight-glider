@@ -11,7 +11,7 @@
 | Compression GPU BC1 (encodeur maison) | ✅ | +12 % d'images/s, −270 Mo, à-coup max 30 ms contre 86 ms |
 | Photos en streaming + pyramide + cache LRU | ✅ | mémoire indépendante de la taille de la carte (principe) ; Pilat 989 Mo |
 | Bâti 3D (BD TOPO) | ✅ | 56 897 bâtiments, +275 Mo, −5 % d'images/s dans la zone la plus dense |
-| **Coutures entre niveaux de détail** | ❌ | visibles ; piste : bordure d'un texel partagée entre morceaux voisins, ou texture virtuelle unique |
+| **Coutures entre niveaux de détail** | 🟡 | atténuées le 22/11 (texels calés sur les bords : même couleur sur l'arête commune d'un même niveau) ; reste la différence de netteté entre deux niveaux : texture virtuelle unique |
 | **Résolution de près** | 🟡 | 3 m par pixel autour de l'aérodrome seulement ; le reste à 12,5 m |
 | **Forêts, eau, routes en 3D** | ❌ | seulement dans la photo |
 | **Textures de façade, toits en pente** | ❌ | toits plats, couleur par hachage |

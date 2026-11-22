@@ -17,8 +17,8 @@
 | **Textures de façade, toits en pente** | ❌ | toits plats, couleur par hachage |
 
 ## 2. Codec de carte
-- **Fait** : FGT1 codec 1 (prédiction plane + Golomb-Rice) : relief ×6,6 à ×11,5 plus petit que le BIL selon l'erreur tolérée (5 à 25 cm), mesuré sur 40 tuiles réelles. BC1 pour les textures (GPU).
-- **Objectif ×20 non atteint.** Pistes, par gain attendu : (1) codeur arithmétique adaptatif à contexte (typiquement 15 à 25 % de mieux que Rice) ; (2) transformée en ondelettes (CDF 5/3) avec quantification bornée, adaptée aux grands relieffs lisses (gain ×2 à ×4 attendu sur la plaine, non mesuré) ; (3) stocker la pyramide de réductions sur disque pour ne jamais décoder la pleine résolution au loin.
+- **Fait** : FGT1 **codec 2** (prédiction plane + codeur par intervalles à contextes) : relief **×9,7 à ×16,4** plus petit que le BIL selon l'erreur tolérée (5 à 25 cm), mesuré sur 40 tuiles réelles, soit 30 % de mieux que le codec 1 (×6,6 à ×11,5). BC1 pour les textures (GPU).
+- **Objectif ×20 non atteint** (×16,4 au pas de 0,5 m). Pistes restantes, par gain attendu : (1) ~~codeur arithmétique à contexte~~ *(fait : codec 2)* ; (2) transformée en ondelettes (CDF 5/3) avec quantification bornée, adaptée aux grands relieffs lisses (gain ×2 à ×4 attendu sur la plaine, non mesuré) ; (3) stocker la pyramide de réductions sur disque pour ne jamais décoder la pleine résolution au loin.
 - **Photos** : le JPEG de l'IGN est déjà à ≈ 0,3 bit/pixel ; un recodage maison n'apporterait que peu. Le vrai gain disque est ailleurs : ne télécharger que la zone volée.
 
 ## 3. Textures virtuelles et grande carte

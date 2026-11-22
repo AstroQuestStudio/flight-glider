@@ -20,7 +20,7 @@
 //!   (pente de portance de Helmbold, volumes d'empennage) et de l'ordre de grandeur de planeurs de classe comparable.
 //!   Aucun pilote d'ASH 31 n'a encore jugé le comportement : le planeur reste « approché ».
 
-use fg_base::{DMat3, DQuat, DT, DVec3, G, Ground, geo::isa};
+use fg_base::{DMat3, DQuat, DT, DVec3, G, Ground, geo::isa, smoothstep};
 
 use crate::{BEST_GLIDE, Controls, Status, polar_coeffs};
 
@@ -147,6 +147,11 @@ pub enum Failure {
     /// Collision avec un autre appareil (remorqueur).
     Collision,
 }
+
+/// Moment piqueur supplémentaire en plein décrochage et efficacité résiduelle de la gouverne décrochée (0..1).
+/// NON VÉRIFIÉ : choisis pour que le planeur reste en décrochage entretenu manche à fond au lieu de basculer.
+const STALL_PITCH_EXTRA: f64 = 0.6;
+const STALL_ELEVATOR_FLOOR: f64 = 0.5;
 
 /// Type de point de contact avec le sol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -581,9 +586,19 @@ impl RigidGlider {
             + (att * f.cl_p + (1.0 - att) * f.cl_p_stalled) * ph
             + f.cl_r * rh
             + f.cl_aileron * ail * (0.3 + 0.7 * att);
-        let cm = f.cm0 + f.cm_alpha * (alpha - f.alpha0) * att + f.cm_q * qh + f.cm_pull * ele
-            // Décrochée, la queue pique : le moment de tangage ne croît plus avec l'incidence (nez qui tombe).
-            - 0.25 * (1.0 - att) * alpha.signum();
+        // Décrochée, la queue pique : le moment de tangage ne croît plus avec l'incidence (nez qui tombe). Le terme
+        // en (1 − att) est l'ancien (0,25) ; le terme en (1 − att)² n'apparaît qu'en plein décrochage (nul à 1e-4
+        // près en vol normal, donc sans effet sur le calage) : il porte le moment piqueur à 0,25 + STALL_PITCH_EXTRA, assez
+        // pour que le nez ne bascule pas manche à fond, et la gouverne, noyée dans le sillage, perd de son efficacité.
+        // Le surcroît n'agit qu'à grande incidence (de 25° à 45°) : le début du décrochage reste doux, c'est le
+        // retournement au-delà de la verticale que l'on empêche.
+        let stalled = 1.0 - att;
+        let deep = stalled * stalled * smoothstep(((alpha.abs() - 0.45) / 0.35).clamp(0.0, 1.0));
+        let cm = f.cm0
+            + f.cm_alpha * (alpha - f.alpha0) * att
+            + f.cm_q * qh
+            + f.cm_pull * ele * (1.0 - (1.0 - STALL_ELEVATOR_FLOOR) * deep)
+            - (0.25 * stalled + STALL_PITCH_EXTRA * deep) * alpha.signum();
         let cn = f.cn_beta * beta
             + f.cn_p * ph
             + f.cn_r * rh
@@ -1233,6 +1248,51 @@ mod tests {
             (g.state.pos - p0).length()
         );
         assert_eq!(g.status, Status::Flying);
+    }
+
+    /// Décrochage puis manche tiré à fond 20 s, palonnier neutre : renvoie (incidence max, assiette min, assiette max) en degrés.
+    fn manche_a_fond_apres_decrochage() -> (f64, f64, f64) {
+        let frame = Airframe::ash31_21m_estimate();
+        let vs = frame.stall_speed_at(1.0, 2_000.0);
+        let (mut g, pull) =
+            RigidGlider::trimmed(frame, DVec3::new(0.0, 0.0, 2_000.0), 0.0, 1.3 * vs);
+        let mut c = Controls6 {
+            elevator: pull,
+            ..Default::default()
+        };
+        let (mut a_max, mut p_min, mut p_max) = (0.0f64, 90.0f64, -90.0f64);
+        let mut decroche = false;
+        for i in 0..(40.0 / DT) as usize {
+            if !decroche {
+                c.elevator = (c.elevator + 0.0004).min(1.0);
+                decroche = g.aero.attached < 0.5 && i > 10;
+            } else {
+                c.elevator = 1.0;
+            }
+            g.step(&c, DVec3::ZERO, &Plat);
+            if decroche {
+                let (_, pitch, _) = g.state.euler();
+                a_max = a_max.max(g.aero.alpha.to_degrees());
+                p_min = p_min.min(pitch.to_degrees());
+                p_max = p_max.max(pitch.to_degrees());
+            }
+        }
+        (a_max, p_min, p_max)
+    }
+
+    #[test]
+    fn le_nez_ne_bascule_pas_au_dela_de_la_verticale_manche_a_fond() {
+        let (a_max, p_min, p_max) = manche_a_fond_apres_decrochage();
+        println!(
+            "manche à fond : incidence max {a_max:.0}°, assiette de {p_min:.0}° à {p_max:.0}°"
+        );
+        // Un planeur décroché manche à fond arrière reste en « décrochage entretenu » (nez haut, incidence élevée) ou
+        // tangue : il ne fait pas de looping et le nez ne passe pas la verticale.
+        assert!(a_max < 70.0, "incidence max {a_max}°");
+        assert!(
+            p_max < 60.0 && p_min > -75.0,
+            "assiette de {p_min}° à {p_max}°"
+        );
     }
 
     #[test]

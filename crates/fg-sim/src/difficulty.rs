@@ -150,6 +150,9 @@ mod tests {
             mast: 0.0,
             ignition: 0.0,
             throttle: 0.0,
+            flap: 0.0,
+            gear: 1.0,
+            dump_water: 0.0,
         };
         assert_eq!(Difficulty::pilote().assist(c, 18.0), c);
     }
@@ -165,6 +168,9 @@ mod tests {
             mast: 0.0,
             ignition: 0.0,
             throttle: 0.0,
+            flap: 0.0,
+            gear: 1.0,
+            dump_water: 0.0,
         };
         let a = Difficulty::decouverte().assist(c, 30.0);
         assert!(
@@ -237,6 +243,9 @@ mod tests {
                             mast: 0.0,
                             ignition: 0.0,
                             throttle: 0.0,
+                            flap: 0.0,
+                            gear: 1.0,
+                            dump_water: 0.0,
                         },
                         v,
                     );

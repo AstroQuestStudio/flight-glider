@@ -8,7 +8,8 @@
 //! en roulis, aérofreins, contacts avec le sol (roue, béquilles, bouts d'aile) et rupture sur impact.
 //!
 //! Ce qu'il ne sait pas encore (marche M1, « bandes ») : décrochage différentiel gauche/droite réel, flexion, effet de sol,
-//! déformation de la polaire avec les volets, moteur. La vrille y est donc **approchée** par l'inversion de l'amortissement.
+//! moteur. La vrille y est donc **approchée** par l'inversion de l'amortissement. Les volets sont **approchés** par
+//! quatre décalages linéaires de la polaire (voir `Airframe::flap_effect`), pas par une polaire par cran.
 //!
 //! ## Origine des valeurs (ASH 31 Mi, 21 m — `docs/recherche/04`)
 //! * **[Fait]** surface 13,16 m², envergure 21,0 m, empennage horizontal 0,988 m² et vertical 1,064 m², aérofreins
@@ -24,8 +25,23 @@ use fg_base::{DMat3, DQuat, DT, DVec3, G, Ground, geo::isa, smoothstep};
 
 use crate::{BEST_GLIDE, Controls, Status, polar_coeffs};
 
+/// Masse de référence du modèle (kg) : ASH 31 Mi 21 m, masse à vide ≈ 455 kg plus pilote et équipement (≈ 85 kg,
+/// hypothèse), soit la masse de 540 kg à laquelle la polaire publiée (chute mini 0,47 m/s) est donnée. [Fait] pour les
+/// 540 kg de la polaire (`docs/recherche/04` §3), NON VÉRIFIÉ pour la répartition à vide / pilote. Sans eau.
+pub const REFERENCE_MASS_KG: f64 = 540.0;
+/// Capacité maximale du ballast d'eau des ailes en 21 m (kg, 1 L = 1 kg) : 140 L. [Fait] `docs/recherche/04` §1 et §8.
+pub const WATER_CAPACITY_KG: f64 = 140.0;
+/// Masse maximale au décollage et à l'atterrissage en 21 m (kg). [Fait] `docs/recherche/04` §1 (TCDS p. 7).
+pub const MTOM_KG: f64 = 700.0;
+/// Débit de vidange du ballast (kg/s) : on vide la capacité maximale en environ 5 minutes.
+/// NON VÉRIFIÉ : ordre de grandeur de planeurs de classe comparable, pas une valeur du manuel de vol de l'ASH 31 Mi.
+pub const WATER_DUMP_KG_S: f64 = WATER_CAPACITY_KG / 300.0;
+/// Au-dessus de ce seuil de la commande de train (0 = rentré, 1 = sorti), la roue principale est sortie et porte.
+/// Le train est traité comme un interrupteur : sa durée de rentrée n'est pas modélisée.
+pub const GEAR_DOWN_MIN: f64 = 0.5;
+
 /// Commandes de pilotage, chacune entre −1 et +1 (aérofreins entre 0 et 1).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Controls6 {
     /// Manche à droite = +1 : inclinaison à droite.
     pub aileron: f64,
@@ -34,6 +50,25 @@ pub struct Controls6 {
     /// Palonnier droit = +1 : lacet à droite.
     pub rudder: f64,
     pub airbrake: f64,
+    /// Volets, de −1 à +1 : −1 = position la plus négative (cran 1, vol rapide), 0 = neutre (la polaire de référence),
+    /// +1 = position d'atterrissage (L). `docs/recherche/04` §5 : crans 1 à 6 puis L, cran 5 = +10°, les angles du
+    /// cran 1 et de L ne sont pas publiés ; la plage normalisée suit donc l'ordre des crans, pas des angles.
+    pub flap: f64,
+    /// Train d'atterrissage : 0 = rentré, 1 = sorti (valeur par défaut, comme avant l'ajout de cette commande).
+    pub gear: f64,
+}
+
+impl Default for Controls6 {
+    fn default() -> Self {
+        Self {
+            aileron: 0.0,
+            elevator: 0.0,
+            rudder: 0.0,
+            airbrake: 0.0,
+            flap: 0.0,
+            gear: 1.0,
+        }
+    }
 }
 
 impl Controls6 {
@@ -44,8 +79,23 @@ impl Controls6 {
             elevator: (trim_pull + c.pitch * 0.5).clamp(-1.0, 1.0),
             rudder: 0.0,
             airbrake: c.airbrake,
+            flap: c.flap,
+            gear: c.gear,
         }
     }
+}
+
+/// Décalages de la polaire dus aux volets, déjà multipliés par la position des volets.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FlapEffect {
+    /// Variation de l'incidence de portance nulle (rad) : négative volets positifs.
+    pub d_alpha0: f64,
+    /// Variation du coefficient de portance maximal.
+    pub d_cl_max: f64,
+    /// Variation du coefficient de moment de tangage à incidence de portance nulle : négative = piqueur.
+    pub d_cm0: f64,
+    /// Variation de la traînée de profil.
+    pub d_cd0: f64,
 }
 
 /// Écoulement d'air autour du planeur pendant un pas : vent au centre de gravité, plus les rotations apparentes de
@@ -160,6 +210,9 @@ pub enum ContactKind {
     /// Roulette de queue : roule comme la roue principale (frottement de roulement faible), moins guidée latéralement.
     TailWheel,
     Skid,
+    /// Dessous du fuselage à l'aplomb de la roue principale : n'existe que train rentré (la roue le dépasse sinon).
+    /// Il glisse sur le sol avec un frottement fort (`Airframe::belly_friction`), sans rouler.
+    Belly,
     WingTip,
     /// Arrière du fuselage (patin de queue, dérive) : un contact ici est une faute de pilotage.
     Tail,
@@ -218,6 +271,24 @@ pub struct Airframe {
     /// Surcroît de traînée et perte de portance des aérofreins à fond.
     pub cd_brake: f64,
     pub cl_brake: f64,
+    /// Effet des volets positifs à fond (+1, position L), par unité de commande `flap`. Tous NON VÉRIFIÉS : la polaire
+    /// par cran n'est pas publiée (`docs/recherche/04` §3 et §9). Variation de l'incidence de portance nulle (rad).
+    pub flap_d_alpha0: f64,
+    /// Variation de CLmax à volets pleins (NON VÉRIFIÉ).
+    pub flap_d_cl_max: f64,
+    /// Variation de Cm0 à volets pleins, négative = piqueur (NON VÉRIFIÉ).
+    pub flap_d_cm0: f64,
+    /// Variation de CD0 à volets pleins (NON VÉRIFIÉ).
+    pub flap_d_cd0: f64,
+    /// Rapport entre l'effet d'un volet négatif à fond et celui d'un volet positif à fond (NON VÉRIFIÉ) : le doc 04 §5
+    /// donne le cran 5 à +10° et le cran 1 à environ −1° seulement (estimation), donc le négatif agit bien moins.
+    pub flap_negative_ratio: f64,
+    /// Traînée de profil que retire le train rentré (NON VÉRIFIÉ, petite : environ 1,5 % de CD0). Le train sorti est
+    /// déjà dans la polaire calée : il n'ajoute rien.
+    pub cd_gear: f64,
+    /// Frottement de glissement du ventre (patin, fuselage) sur l'herbe quand le train est rentré (NON VÉRIFIÉ).
+    /// Plus fort que le patin seul (0,35) : c'est une surface de fibre qui frotte, sans roue qui roule.
+    pub belly_friction: f64,
     pub contacts: Vec<ContactPoint>,
     /// Vitesse d'impact verticale (m/s) au-delà de laquelle la roue ou la béquille casse (hypothèse).
     pub gear_limit: f64,
@@ -230,7 +301,7 @@ pub struct Airframe {
 impl Airframe {
     /// ASH 31 Mi 21 m à 540 kg, estimation d'avant-projet. Voir l'entête du module pour ce qui est fait ou estimé.
     pub fn ash31_21m_estimate() -> Self {
-        let (mass, s, b) = (540.0, 13.16, 21.0);
+        let (mass, s, b) = (REFERENCE_MASS_KG, 13.16, 21.0);
         let chord = s / b;
         let w = mass * G;
         // Polaire de référence : w = a/V + b·V³ avec W/S ; cd0 = 2·b·W/(ρ S), k = a·ρ·S/(2 W).
@@ -306,10 +377,28 @@ impl Airframe {
             // Aérofreins : 0,355 m² de plaque à CD ≈ 1,1 → ΔCD ≈ 0,030 (estimation `04` §6).
             cd_brake: 0.355 * 1.1 / s,
             cl_brake: -0.06,
+            // Volets (tous NON VÉRIFIÉS, ordres de grandeur d'un volet de bord de fuite de planeur de classe libre) :
+            // à fond positif, α0 baisse de ≈ 3,4° (−0,06 rad), CLmax gagne 0,30 (donc Vs ≈ −8 %), Cm0 baisse de 0,05
+            // (piqueur), CD0 gagne 0,008 (finesse max ≈ 37 au lieu de 56). Le négatif vaut le quart, de signe opposé.
+            flap_d_alpha0: -0.06,
+            flap_d_cl_max: 0.30,
+            flap_d_cm0: -0.05,
+            flap_d_cd0: 0.008,
+            flap_negative_ratio: 0.25,
+            // Train rentré : −1,0e-4 sur un CD0 de 6,5e-3 (NON VÉRIFIÉ).
+            cd_gear: 1.0e-4,
+            // Ventre sur l'herbe : 0,55 (NON VÉRIFIÉ ; patin seul 0,35).
+            belly_friction: 0.55,
             contacts: vec![
                 ContactPoint {
                     pos: DVec3::new(0.15, 0.0, 0.55),
                     kind: ContactKind::Wheel,
+                },
+                ContactPoint {
+                    // Ventre : 0,15 m plus haut que le bas de la roue sortie, entre le patin de nez (0,35 m) et la roue
+                    // (0,55 m). Ne porte que train rentré. NON VÉRIFIÉ : relevé de la géométrie du fuselage à faire.
+                    pos: DVec3::new(0.15, 0.0, 0.40),
+                    kind: ContactKind::Belly,
                 },
                 ContactPoint {
                     pos: DVec3::new(2.0, 0.0, 0.35),
@@ -354,6 +443,17 @@ impl Airframe {
         }
     }
 
+    /// Cette cellule (à vide, pilote compris) chargée de `water_kg` kilogrammes d'eau dans les ailes : bornée de 0 à
+    /// la capacité des ailes (140 L) et à la masse maximale de 700 kg (`docs/recherche/04` §1). Les inerties suivent
+    /// la masse (`with_mass`). Sans eau, renvoie la cellule inchangée, bit pour bit.
+    pub fn with_water(&self, water_kg: f64) -> Self {
+        let water = water_kg.clamp(0.0, WATER_CAPACITY_KG);
+        if water == 0.0 {
+            return self.clone();
+        }
+        self.with_mass((self.mass + water).min(MTOM_KG))
+    }
+
     /// Vitesse de décrochage en vol rectiligne en air standard au niveau de la mer (m/s).
     pub fn stall_speed(&self, load_factor: f64) -> f64 {
         self.stall_speed_at(load_factor, 0.0)
@@ -361,8 +461,31 @@ impl Airframe {
 
     /// Vitesse (vraie, m/s) de décrochage à l'altitude pression `h` : elle croît quand la densité baisse.
     pub fn stall_speed_at(&self, load_factor: f64, h: f64) -> f64 {
-        (2.0 * self.mass * G * load_factor / (isa::density(h) * self.wing_area * self.cl_max))
-            .sqrt()
+        self.stall_speed_at_flap(load_factor, h, 0.0)
+    }
+
+    /// Vitesse (vraie, m/s) de décrochage à l'altitude pression `h`, volets en position `flap` (−1..+1).
+    pub fn stall_speed_at_flap(&self, load_factor: f64, h: f64, flap: f64) -> f64 {
+        let cl_max = self.cl_max + self.flap_effect(flap).d_cl_max;
+        (2.0 * self.mass * G * load_factor / (isa::density(h) * self.wing_area * cl_max)).sqrt()
+    }
+
+    /// Décalages de la polaire pour la position de volets `flap` (bornée à −1..+1). Linéaire : le volet positif
+    /// plein donne les quatre valeurs `flap_d_*`, le négatif plein en donne `flap_negative_ratio` fois autant,
+    /// de signe opposé. Volets neutres, tout est exactement nul.
+    pub fn flap_effect(&self, flap: f64) -> FlapEffect {
+        let flap = flap.clamp(-1.0, 1.0);
+        let k = if flap >= 0.0 {
+            flap
+        } else {
+            flap * self.flap_negative_ratio
+        };
+        FlapEffect {
+            d_alpha0: self.flap_d_alpha0 * k,
+            d_cl_max: self.flap_d_cl_max * k,
+            d_cm0: self.flap_d_cm0 * k,
+            d_cd0: self.flap_d_cd0 * k,
+        }
     }
 }
 
@@ -438,6 +561,9 @@ pub struct RigidGlider {
     /// remises à jour à chaque pas par l'appelant.
     pub thrust_n: f64,
     pub extra_drag_area: f64,
+    /// Dernière commande de train appliquée (0 = rentré, 1 = sorti) : les jugements de contact et la garde au sol
+    /// en dépendent, alors qu'ils ne reçoivent pas les commandes.
+    pub gear: f64,
 }
 
 struct Deriv {
@@ -460,6 +586,21 @@ impl RigidGlider {
             keep_active: false,
             thrust_n: 0.0,
             extra_drag_area: 0.0,
+            gear: 1.0,
+        }
+    }
+
+    /// Vrai si le point de contact existe dans la configuration actuelle : train rentré, la roue principale n'existe
+    /// plus et le ventre la remplace ; train sorti, c'est l'inverse.
+    fn contact_present(&self, cp: &ContactPoint) -> bool {
+        Self::contact_exists(cp.kind, self.gear < GEAR_DOWN_MIN)
+    }
+
+    fn contact_exists(kind: ContactKind, gear_up: bool) -> bool {
+        match kind {
+            ContactKind::Wheel => !gear_up,
+            ContactKind::Belly => gear_up,
+            _ => true,
         }
     }
 
@@ -502,6 +643,18 @@ impl RigidGlider {
     /// Planeur en vol d'équilibre à la vitesse air `v` (m/s) en air calme : incidence, assiette et manche de compensation
     /// sont calculés pour que forces et moments s'annulent. Renvoie le planeur et la manche de compensation (−1..1).
     pub fn trimmed(frame: Airframe, pos: DVec3, heading: f64, v: f64) -> (Self, f64) {
+        Self::trimmed_flapped(frame, pos, heading, v, 0.0)
+    }
+
+    /// Comme [`trimmed`](Self::trimmed), avec les volets en position `flap` (−1..+1), train sorti.
+    pub fn trimmed_flapped(
+        frame: Airframe,
+        pos: DVec3,
+        heading: f64,
+        v: f64,
+        flap: f64,
+    ) -> (Self, f64) {
+        let fe = frame.flap_effect(flap);
         let rho = isa::density(pos.z.max(0.0));
         let q_dyn = 0.5 * rho * v * v;
         let w = frame.mass * G;
@@ -509,12 +662,14 @@ impl RigidGlider {
         let (mut cl, mut alpha): (f64, f64) = (0.8, 0.0);
         for _ in 0..80 {
             cl = w * gamma.cos() / (q_dyn * frame.wing_area);
-            alpha = frame.alpha0 + cl / frame.cl_alpha;
-            let cd = frame.cd0 + frame.k_induced * cl * cl;
+            alpha = frame.alpha0 + fe.d_alpha0 + cl / frame.cl_alpha;
+            let cd = frame.cd0 + fe.d_cd0 + frame.k_induced * cl * cl;
             gamma = (cd / cl).atan();
         }
         let _ = cl;
-        let pull = -(frame.cm0 + frame.cm_alpha * (alpha - frame.alpha0)) / frame.cm_pull;
+        let pull =
+            -(frame.cm0 + fe.d_cm0 + frame.cm_alpha * (alpha - (frame.alpha0 + fe.d_alpha0)))
+                / frame.cm_pull;
         let pitch = -gamma + alpha;
         let vel = DVec3::new(
             v * gamma.cos() * heading.cos(),
@@ -535,9 +690,10 @@ impl RigidGlider {
     }
 
     /// Fraction d'écoulement attaché en fonction de l'incidence (transition douce autour du décrochage).
-    fn attached_fraction(&self, alpha: f64) -> f64 {
-        let a_stall = self.frame.cl_max / self.frame.cl_alpha;
-        0.5 * (1.0 + (25.0 * (a_stall - (alpha - self.frame.alpha0).abs())).tanh())
+    /// `alpha0` et `cl_max` sont ceux de la configuration (volets compris).
+    fn attached_fraction(&self, alpha: f64, alpha0: f64, cl_max: f64) -> f64 {
+        let a_stall = cl_max / self.frame.cl_alpha;
+        0.5 * (1.0 + (25.0 * (a_stall - (alpha - alpha0).abs())).tanh())
     }
 
     /// Forces (monde) et moments (corps) pour un état donné, avec les commandes et le vent figés pendant le pas.
@@ -556,13 +712,22 @@ impl RigidGlider {
         let rho = isa::density(s.pos.z.max(0.0));
         let qd = 0.5 * rho * v * v;
         let sref = f.wing_area;
-        let att = self.attached_fraction(alpha);
+        // Configuration : les volets décalent α0, CLmax, Cm0 et CD0 ; le train rentré retire un peu de traînée de profil
+        // (train sorti = polaire de référence, volets neutres = polaire de référence, tout décalage est alors nul).
+        let fe = f.flap_effect(c.flap);
+        let gear = c.gear.clamp(0.0, 1.0);
+        let gear_up = gear < GEAR_DOWN_MIN;
+        let alpha0 = f.alpha0 + fe.d_alpha0;
+        let cl_max = f.cl_max + fe.d_cl_max;
+        let cd0 = f.cd0 + fe.d_cd0 - f.cd_gear * (1.0 - gear);
+        let cm0 = f.cm0 + fe.d_cm0;
+        let att = self.attached_fraction(alpha, alpha0, cl_max);
 
         // Portance et traînée : écoulement attaché mélangé à une plaque plane post-décrochage.
-        let cl_att = f.cl_alpha * (alpha - f.alpha0);
-        let cd_att = f.cd0 + f.k_induced * cl_att * cl_att;
+        let cl_att = f.cl_alpha * (alpha - alpha0);
+        let cd_att = cd0 + f.k_induced * cl_att * cl_att;
         let cl_fp = 2.0 * alpha.sin() * alpha.cos();
-        let cd_fp = f.cd0 + 2.0 * alpha.sin().powi(2);
+        let cd_fp = cd0 + 2.0 * alpha.sin().powi(2);
         let brake = c.airbrake.clamp(0.0, 1.0);
         let cl = att * cl_att + (1.0 - att) * cl_fp + f.cl_brake * brake;
         let cd = att * cd_att + (1.0 - att) * cd_fp + f.cd_brake * brake;
@@ -594,8 +759,8 @@ impl RigidGlider {
         // retournement au-delà de la verticale que l'on empêche.
         let stalled = 1.0 - att;
         let deep = stalled * stalled * smoothstep(((alpha.abs() - 0.45) / 0.35).clamp(0.0, 1.0));
-        let cm = f.cm0
-            + f.cm_alpha * (alpha - f.alpha0) * att
+        let cm = cm0
+            + f.cm_alpha * (alpha - alpha0) * att
             + f.cm_q * qh
             + f.cm_pull * ele * (1.0 - (1.0 - STALL_ELEVATOR_FLOOR) * deep)
             - (0.25 * stalled + STALL_PITCH_EXTRA * deep) * alpha.signum();
@@ -624,6 +789,10 @@ impl RigidGlider {
 
         // Sol : ressort-amortisseur par point de contact, frottement de Coulomb lissé.
         for cp in &f.contacts {
+            // Train rentré : la roue principale n'existe plus, le ventre, le patin et la roulette de queue portent.
+            if !Self::contact_exists(cp.kind, gear_up) {
+                continue;
+            }
             let rw = s.q * cp.pos;
             let pw = s.pos + rw;
             let gh = ground.height(pw.x, pw.y);
@@ -639,6 +808,7 @@ impl RigidGlider {
                 ContactKind::Wheel => (6.0e4, 4.0e3, 0.03),
                 ContactKind::TailWheel => (3.0e4, 2.5e3, 0.03),
                 ContactKind::Skid => (4.0e4, 3.0e3, 0.35),
+                ContactKind::Belly => (4.0e4, 3.0e3, f.belly_friction),
                 ContactKind::Tail => (3.0e4, 2.5e3, 0.35),
                 ContactKind::WingTip => (2.0e4, 2.0e3, 0.5),
             };
@@ -758,6 +928,7 @@ impl RigidGlider {
     /// Avance d'un pas fixe dans un écoulement non uniforme : vent au centre de gravité et gradients sur l'envergure
     /// et le long du fuselage (rafales, bords de thermique).
     pub fn step_flow(&mut self, c: &Controls6, flow: &Airflow, ground: &dyn Ground) {
+        self.gear = c.gear.clamp(0.0, 1.0);
         if self.status != Status::Flying {
             // Une machine posée ou détruite ne bouge plus : l'arrêt et le roulage fin viendront avec M1.
             self.state.vel = DVec3::ZERO;
@@ -808,13 +979,19 @@ impl RigidGlider {
     fn judge_contacts(&mut self, ground: &dyn Ground) {
         let mut touching_gear = false;
         let mut hit_structure = false;
-        for cp in &self.frame.contacts {
+        for cp in self
+            .frame
+            .contacts
+            .iter()
+            .filter(|cp| self.contact_present(cp))
+        {
             let pw = self.state.pos + self.state.q * cp.pos;
             if pw.z <= ground.height(pw.x, pw.y) + 0.02 {
                 match cp.kind {
-                    ContactKind::Wheel | ContactKind::TailWheel | ContactKind::Skid => {
-                        touching_gear = true
-                    }
+                    ContactKind::Wheel
+                    | ContactKind::TailWheel
+                    | ContactKind::Skid
+                    | ContactKind::Belly => touching_gear = true,
                     ContactKind::WingTip | ContactKind::Tail => hit_structure = true,
                 }
             }
@@ -840,6 +1017,7 @@ impl RigidGlider {
         self.frame
             .contacts
             .iter()
+            .filter(|cp| self.contact_present(cp))
             .map(|cp| {
                 let pw = self.state.pos + self.state.q * cp.pos;
                 pw.z - ground.height(pw.x, pw.y)
@@ -1450,5 +1628,446 @@ mod tests {
             g.status,
             g.last_impact
         );
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Volets, train rentrant, ballast d'eau.
+    // ---------------------------------------------------------------------------------------------------------
+
+    /// Vitesse vraie (m/s) à laquelle l'écoulement décroche quand on ralentit lentement en tirant, volets en `flap`.
+    fn vitesse_de_decrochage(frame: Airframe, flap: f64) -> f64 {
+        let vs = frame.stall_speed_at_flap(1.0, 1_000.0, flap);
+        let (mut g, pull) =
+            RigidGlider::trimmed_flapped(frame, DVec3::new(0.0, 0.0, 1_000.0), 0.0, 1.3 * vs, flap);
+        let mut c = Controls6 {
+            elevator: pull,
+            flap,
+            ..Default::default()
+        };
+        for _ in 0..(180.0 / DT) as usize {
+            c.elevator = (c.elevator + 0.0003).min(1.0);
+            g.step(&c, DVec3::ZERO, &Plat);
+            if g.aero.attached < 0.5 {
+                return g.aero.airspeed;
+            }
+            if g.state.pos.z < 200.0 {
+                break;
+            }
+        }
+        panic!("le décrochage doit se produire (volets {flap})");
+    }
+
+    /// Finesse mesurée (distance / hauteur) sur `dh` mètres de descente à la vitesse de finesse max de la
+    /// configuration (volets `flap`, masse de `frame`), après 20 s pour laisser s'éteindre la phugoïde d'entrée.
+    fn finesse_mesuree(frame: Airframe, flap: f64, dh: f64) -> f64 {
+        let cd0 = frame.cd0 + frame.flap_effect(flap).d_cd0;
+        let cl_bg = (cd0 / frame.k_induced).sqrt();
+        let z = 3_000.0;
+        let v = (2.0 * frame.mass * G / (isa::density(z) * frame.wing_area * cl_bg)).sqrt();
+        let (mut g, pull) =
+            RigidGlider::trimmed_flapped(frame, DVec3::new(0.0, 0.0, z), 0.0, v, flap);
+        let c = Controls6 {
+            elevator: pull,
+            flap,
+            ..Default::default()
+        };
+        vol(&mut g, &c, 20.0);
+        let (p0, z0) = (g.state.pos, g.state.pos.z);
+        let mut tours = 0;
+        while g.state.pos.z > z0 - dh && tours < 600 * 240 {
+            g.step(&c, DVec3::ZERO, &Plat);
+            tours += 1;
+        }
+        (g.state.pos - p0).truncate().length() / (z0 - g.state.pos.z)
+    }
+
+    /// Chute mini théorique (m/s) à la densité `rho` : V·CD/CL au CL de chute mini √(3·CD0/k), polaire parabolique.
+    fn chute_mini_theorique(frame: &Airframe, rho: f64) -> f64 {
+        let cl = (3.0 * frame.cd0 / frame.k_induced).sqrt();
+        let cd = frame.cd0 + frame.k_induced * cl * cl;
+        (2.0 * frame.mass * G / (rho * frame.wing_area * cl)).sqrt() * cd / cl
+    }
+
+    /// Taux de chute d'énergie (m/s) mesuré sur 40 s de vol compensé à la vitesse de chute mini de la configuration
+    /// (CL = √(3·CD0/k)), après 20 s de mise en régime : (perte d'altitude + perte d'énergie cinétique / g) / durée.
+    /// Le bilan d'énergie rend la mesure insensible à la phase de la phugoïde, qui échange vitesse et hauteur.
+    /// Près du sol (300 m) pour garder une densité voisine de ISA 0.
+    fn chute_mini_mesuree(frame: Airframe) -> f64 {
+        let cl = (3.0 * frame.cd0 / frame.k_induced).sqrt();
+        let z = 300.0;
+        let v = (2.0 * frame.mass * G / (isa::density(z) * frame.wing_area * cl)).sqrt();
+        let (mut g, pull) = RigidGlider::trimmed(frame, DVec3::new(0.0, 0.0, z), 0.0, v);
+        let c = Controls6 {
+            elevator: pull,
+            ..Default::default()
+        };
+        vol(&mut g, &c, 20.0);
+        let (z0, v0) = (g.state.pos.z, g.state.vel.length());
+        vol(&mut g, &c, 40.0);
+        let (z1, v1) = (g.state.pos.z, g.state.vel.length());
+        ((z0 - z1) + (v0 * v0 - v1 * v1) / (2.0 * G)) / 40.0
+    }
+
+    #[test]
+    fn valeurs_par_defaut_inchangees_volets_neutres_train_sorti() {
+        let c = Controls6::default();
+        assert_eq!((c.flap, c.gear), (0.0, 1.0));
+        let f = Airframe::ash31_21m_estimate();
+        // Volets neutres : tous les décalages sont exactement nuls.
+        let fe = f.flap_effect(0.0);
+        assert_eq!(
+            fe,
+            FlapEffect {
+                d_alpha0: 0.0,
+                d_cl_max: 0.0,
+                d_cm0: 0.0,
+                d_cd0: 0.0
+            }
+        );
+        assert_eq!(
+            f.stall_speed_at_flap(1.0, 500.0, 0.0),
+            f.stall_speed_at(1.0, 500.0)
+        );
+        // Équilibre : mêmes bits avec ou sans la variante à volets.
+        let p = DVec3::new(0.0, 0.0, 1_000.0);
+        let (a, pa) = RigidGlider::trimmed(f.clone(), p, 0.0, 29.0);
+        let (b, pb) = RigidGlider::trimmed_flapped(f.clone(), p, 0.0, 29.0, 0.0);
+        assert_eq!(pa.to_bits(), pb.to_bits());
+        assert_eq!(a.state.q, b.state.q);
+        // Vol : commandes explicites (volets 0, train 1) ou par défaut, même trajectoire au bit près.
+        let run = |c: Controls6| {
+            let mut g = a.clone();
+            g.step(&c, DVec3::ZERO, &Plat);
+            for _ in 0..(10.0 / DT) as usize {
+                g.step(&c, DVec3::ZERO, &Plat);
+            }
+            (
+                g.state.pos.x.to_bits(),
+                g.state.pos.z.to_bits(),
+                g.state.q.w.to_bits(),
+            )
+        };
+        let base = Controls6 {
+            elevator: pa,
+            ..Default::default()
+        };
+        let explicite = Controls6 {
+            flap: 0.0,
+            gear: 1.0,
+            ..base
+        };
+        assert_eq!(run(base), run(explicite));
+        // Un train rentré ou un volet change bien la trajectoire.
+        assert_ne!(run(base), run(Controls6 { gear: 0.0, ..base }));
+        assert_ne!(run(base), run(Controls6 { flap: 1.0, ..base }));
+    }
+
+    #[test]
+    fn volets_pleins_le_decrochage_arrive_plus_lentement() {
+        let f = Airframe::ash31_21m_estimate();
+        let v0 = vitesse_de_decrochage(f.clone(), 0.0);
+        let v_plein = vitesse_de_decrochage(f.clone(), 1.0);
+        let v_neg = vitesse_de_decrochage(f.clone(), -1.0);
+        println!(
+            "décrochage : neutre {:.1} km/h, volets +1 {:.1} km/h, volets −1 {:.1} km/h",
+            v0 * 3.6,
+            v_plein * 3.6,
+            v_neg * 3.6
+        );
+        // Volets positifs : CLmax plus grand, donc décrochage plus lent (de l'ordre de 5 à 12 % ici).
+        assert!(v_plein < 0.95 * v0, "{v_plein} contre {v0}");
+        assert!(v_plein > 0.80 * v0, "{v_plein} contre {v0}");
+        // Le volet négatif fait l'inverse, en moins fort.
+        assert!(v_neg > v0, "{v_neg} contre {v0}");
+        assert!(
+            v_neg - v0 < v0 - v_plein,
+            "le négatif agit moins que le positif"
+        );
+        // La mesure en vol suit la formule : l'écart mesure / formule (le décrochage dynamique arrive un peu plus haut
+        // que la théorie quasi statique) est le même, à 4 % près, pour les trois positions de volets.
+        let ecart = |flap: f64, mes: f64| mes / f.stall_speed_at_flap(1.0, 1_000.0, flap);
+        let e0 = ecart(0.0, v0);
+        assert!((ecart(1.0, v_plein) / e0 - 1.0).abs() < 0.04);
+        assert!((ecart(-1.0, v_neg) / e0 - 1.0).abs() < 0.04);
+        assert!(f.stall_speed_at_flap(1.0, 0.0, 1.0) < f.stall_speed(1.0));
+    }
+
+    #[test]
+    fn volets_pleins_la_finesse_est_degradee_et_le_negatif_l_ameliore_un_peu() {
+        let f = Airframe::ash31_21m_estimate();
+        let fin0 = finesse_mesuree(f.clone(), 0.0, 150.0);
+        let fin_plein = finesse_mesuree(f.clone(), 1.0, 150.0);
+        let fin_neg = finesse_mesuree(f.clone(), -1.0, 150.0);
+        println!("finesse : neutre {fin0:.1}, volets +1 {fin_plein:.1}, volets −1 {fin_neg:.1}");
+        assert!((fin0 - BEST_GLIDE).abs() < 4.0, "neutre {fin0}");
+        assert!(
+            fin_plein < 0.8 * fin0,
+            "volets pleins {fin_plein} contre {fin0}"
+        );
+        assert!(fin_plein > 25.0, "dégradée mais pas absurde : {fin_plein}");
+        // Volet négatif : moins de traînée de profil, donc une finesse un peu meilleure, bien moins que la perte du positif.
+        assert!(fin_neg > fin0 && fin_neg - fin0 < fin0 - fin_plein);
+        // Même ordre de grandeur que la formule 1/(2√(CD0·k)).
+        let th = 1.0 / (2.0 * ((f.cd0 + f.flap_d_cd0) * f.k_induced).sqrt());
+        assert!(
+            (fin_plein - th).abs() < 4.0,
+            "mesurée {fin_plein}, formule {th}"
+        );
+    }
+
+    #[test]
+    fn volets_pleins_cabrent_moins_le_planeur_pique_et_demandent_du_manche() {
+        // Moment piqueur : à la même vitesse, la compensation demande plus de manche tiré volets pleins.
+        let f = Airframe::ash31_21m_estimate();
+        let p = DVec3::new(0.0, 0.0, 1_000.0);
+        let (_, pull0) = RigidGlider::trimmed_flapped(f.clone(), p, 0.0, 30.0, 0.0);
+        let (_, pull1) = RigidGlider::trimmed_flapped(f.clone(), p, 0.0, 30.0, 1.0);
+        assert!(pull1 > pull0 + 0.1, "{pull1} contre {pull0}");
+    }
+
+    #[test]
+    fn train_rentre_la_roue_ne_porte_plus() {
+        let f = Airframe::ash31_21m_estimate();
+        // Planeur immobile, la roue principale enfoncée de 5 cm, tout le reste au-dessus du sol.
+        let s = RigidState {
+            pos: DVec3::new(0.0, 0.0, 0.55 - 0.05),
+            vel: DVec3::ZERO,
+            q: RigidState::attitude(0.0, 0.0, 0.0),
+            omega: DVec3::ZERO,
+        };
+        let g = RigidGlider::new(f.clone(), s);
+        let poids = f.mass * G;
+        let flow = Airflow::default();
+        let sorti = g.loads(&s, &Controls6::default(), &flow, &Plat);
+        let rentre = g.loads(
+            &s,
+            &Controls6 {
+                gear: 0.0,
+                ..Default::default()
+            },
+            &flow,
+            &Plat,
+        );
+        // Sorti : la roue pousse vers le haut (6e4 N/m × 0,05 m = 3 000 N de plus que train rentré).
+        assert!(
+            (sorti.0.z - rentre.0.z - 3_000.0).abs() < 200.0,
+            "force verticale {} contre {}",
+            sorti.0.z,
+            rentre.0.z
+        );
+        // Rentré : plus aucun contact, il ne reste que le poids (aux efforts aérodynamiques négligeables près).
+        assert!(
+            (rentre.0.z + poids).abs() < 0.02 * poids,
+            "force verticale {}",
+            rentre.0.z
+        );
+        // Ni la garde au sol ni le jugement de contact ne comptent plus la roue.
+        let mut g2 = RigidGlider::new(f, s);
+        assert!(g2.clearance(&Plat) < 0.0);
+        g2.gear = 0.0;
+        assert!(g2.clearance(&Plat) > 0.0, "garde {}", g2.clearance(&Plat));
+    }
+
+    #[test]
+    fn train_rentre_un_peu_moins_de_trainee() {
+        let f = Airframe::ash31_21m_estimate();
+        let (g, pull) = RigidGlider::trimmed(f.clone(), DVec3::new(0.0, 0.0, 1_000.0), 0.0, 29.0);
+        let flow = Airflow::default();
+        let along = |gear: f64| {
+            let c = Controls6 {
+                elevator: pull,
+                gear,
+                ..Default::default()
+            };
+            let (force, ..) = g.loads(&g.state, &c, &flow, &Plat);
+            force.dot(g.state.vel.normalize())
+        };
+        let (sorti, rentre) = (along(1.0), along(0.0));
+        let gain = rentre - sorti;
+        // Le gain vaut exactement la traînée retirée : ½ρV²·S·cd_gear.
+        let attendu = 0.5 * isa::density(1_000.0) * 29.0 * 29.0 * f.wing_area * f.cd_gear;
+        assert!(
+            gain > 0.0 && (gain - attendu).abs() < 0.05 * attendu,
+            "gain {gain}, attendu {attendu}"
+        );
+        // Et il reste léger : moins de 3 % de la traînée totale (≈ poids / finesse).
+        assert!(attendu < 0.03 * f.mass * G / BEST_GLIDE);
+    }
+
+    /// Pose à 24 m/s, aérofreins à fond : renvoie (statut, distance de roulage en m, décélération horizontale
+    /// maximale en m/s², impact en m/s).
+    fn pose_avec_train(gear: f64) -> (Status, f64, f64, f64) {
+        let mut g = RigidGlider::new(
+            Airframe::ash31_21m_estimate(),
+            RigidState {
+                pos: DVec3::new(0.0, 0.0, 0.7),
+                vel: DVec3::new(24.0, 0.0, -0.4),
+                q: RigidState::attitude(0.0, 0.0, 0.0),
+                omega: DVec3::ZERO,
+            },
+        );
+        let c = Controls6 {
+            elevator: 0.1,
+            airbrake: 1.0,
+            gear,
+            ..Default::default()
+        };
+        let (mut decel, mut x_toucher) = (0.0f64, None);
+        for _ in 0..(90.0 / DT) as usize {
+            let vx = g.state.vel.x;
+            g.step(&c, DVec3::ZERO, &Plat);
+            if g.last_impact > 0.0 && x_toucher.is_none() {
+                x_toucher = Some(g.state.pos.x);
+            }
+            if x_toucher.is_some() {
+                decel = decel.max((vx - g.state.vel.x) / DT);
+            }
+            if g.status != Status::Flying {
+                break;
+            }
+        }
+        (
+            g.status,
+            g.state.pos.x - x_toucher.unwrap_or(0.0),
+            decel,
+            g.last_impact,
+        )
+    }
+
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-vol diag_pose -- --ignored --nocapture"]
+    fn diag_pose() {
+        for gear in [1.0, 0.0] {
+            let (st, d, a, i) = pose_avec_train(gear);
+            println!(
+                "train {gear} : {st:?}, roulage {d:.1} m, décélération max {a:.1} m/s², impact {i:.2}"
+            );
+        }
+        let mut g = RigidGlider::new(
+            Airframe::ash31_21m_estimate(),
+            RigidState {
+                pos: DVec3::new(0.0, 0.0, 0.7),
+                vel: DVec3::new(24.0, 0.0, -0.4),
+                q: RigidState::attitude(0.0, 0.0, 0.0),
+                omega: DVec3::ZERO,
+            },
+        );
+        let c = Controls6 {
+            elevator: 0.1,
+            airbrake: 1.0,
+            gear: 0.0,
+            ..Default::default()
+        };
+        for k in 0..400 {
+            g.step(&c, DVec3::ZERO, &Plat);
+            if k % 6 == 0 {
+                let (_, th, _) = g.state.euler();
+                println!(
+                    "t={:.3} z={:.2} vx={:.1} vz={:.2} pitch={:.1}° q={:.2} imp={:.2} {:?}",
+                    k as f64 * DT,
+                    g.state.pos.z,
+                    g.state.vel.x,
+                    g.state.vel.z,
+                    th.to_degrees(),
+                    g.state.omega.y,
+                    g.last_impact,
+                    g.status
+                );
+            }
+            if g.status != Status::Flying {
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn atterrir_train_rentre_est_possible_mais_plus_dur() {
+        let (st_sorti, d_sorti, a_sorti, _) = pose_avec_train(1.0);
+        let (st_rentre, d_rentre, a_rentre, imp) = pose_avec_train(0.0);
+        println!(
+            "pose : sorti {st_sorti:?} {d_sorti:.0} m {a_sorti:.1} m/s² | rentré {st_rentre:?} {d_rentre:.0} m {a_rentre:.1} m/s²"
+        );
+        assert_eq!(st_sorti, Status::Landed);
+        // Sur le ventre : la pose est possible (pas d'accident), jugée sur les mêmes seuils d'impact.
+        assert_eq!(st_rentre, Status::Landed, "impact {imp}");
+        // Plus dur : le ventre freine bien plus fort que la roue (frottement de glissement contre roulement), et la
+        // glissade n'est pas plus courte que le roulage freiné (l'aile porte encore, le ventre ne cabre pas moins).
+        assert!(d_rentre > 0.9 * d_sorti, "{d_rentre} m contre {d_sorti} m");
+        assert!(a_rentre > 1.25 * a_sorti, "{a_rentre} contre {a_sorti}");
+    }
+
+    #[test]
+    fn ballast_la_vitesse_de_decrochage_croit_comme_racine_de_la_masse() {
+        let f = Airframe::ash31_21m_estimate();
+        for eau in [35.0, 70.0, 140.0] {
+            let lourd = f.with_water(eau);
+            assert!((lourd.mass - (540.0 + eau)).abs() < 1e-9);
+            let r = lourd.stall_speed(1.0) / f.stall_speed(1.0);
+            assert!(
+                (r - ((540.0 + eau) / 540.0f64).sqrt()).abs() < 1e-9,
+                "eau {eau} kg : rapport {r}"
+            );
+        }
+        // Mesuré en vol, pas seulement par la formule : 140 kg d'eau.
+        let v0 = vitesse_de_decrochage(f.clone(), 0.0);
+        let v1 = vitesse_de_decrochage(f.with_water(140.0), 0.0);
+        let attendu = (680.0f64 / 540.0).sqrt();
+        assert!(
+            (v1 / v0 - attendu).abs() < 0.03,
+            "rapport mesuré {} contre {attendu}",
+            v1 / v0
+        );
+    }
+
+    #[test]
+    fn ballast_borne_a_la_capacite_et_a_la_masse_maximale() {
+        let f = Airframe::ash31_21m_estimate();
+        assert_eq!(f.with_water(0.0).mass, f.mass);
+        assert_eq!(f.with_water(-5.0).mass, f.mass);
+        assert_eq!(f.with_water(500.0).mass, f.mass + WATER_CAPACITY_KG);
+        assert!(f.with_water(500.0).mass <= MTOM_KG);
+        let l = f.with_water(70.0);
+        let r = l.mass / f.mass;
+        assert!(
+            (l.inertia.y / f.inertia.y - r).abs() < 1e-12,
+            "les inerties suivent la masse"
+        );
+    }
+
+    #[test]
+    fn ballast_la_chute_mini_augmente_et_la_finesse_max_reste_celle_de_la_polaire() {
+        let f = Airframe::ash31_21m_estimate();
+        let lourd = f.with_water(140.0);
+        // La finesse maximale ne dépend pas de la masse : CD0 et k sont ceux de la polaire.
+        let fin = |a: &Airframe| 1.0 / (2.0 * (a.cd0 * a.k_induced).sqrt());
+        assert_eq!(fin(&f), fin(&lourd));
+        assert!((fin(&lourd) - BEST_GLIDE).abs() < 1.5);
+        let (m0, m1) = (
+            finesse_mesuree(f.clone(), 0.0, 100.0),
+            finesse_mesuree(lourd.clone(), 0.0, 100.0),
+        );
+        println!("finesse mesurée : à sec {m0:.1}, 140 L {m1:.1}");
+        assert!((m1 - m0).abs() < 2.5, "{m1} contre {m0}");
+        assert!((m1 - BEST_GLIDE).abs() < 4.0, "finesse lestée {m1}");
+        // La chute mini croît comme √masse.
+        let (s0, s1) = (chute_mini_mesuree(f), chute_mini_mesuree(lourd));
+        let attendu = (680.0f64 / 540.0).sqrt();
+        println!(
+            "chute mini : à sec {s0:.3} m/s, 140 L {s1:.3} m/s (×{:.3})",
+            s1 / s0
+        );
+        assert!(s1 > s0, "{s1} contre {s0}");
+        assert!(
+            (s1 / s0 - attendu).abs() < 0.05,
+            "rapport {} contre {attendu}",
+            s1 / s0
+        );
+        // À sec, la valeur reste celle de la polaire publiée : 0,47 m/s à 540 kg (`docs/recherche/04` §3), au niveau
+        // de la mer ; à 300 m la densité est plus faible, la chute vraie un peu plus forte.
+        let rho0 = chute_mini_theorique(&Airframe::ash31_21m_estimate(), isa::RHO0);
+        assert!((rho0 - crate::MIN_SINK).abs() < 0.02, "polaire {rho0}");
+        let th = chute_mini_theorique(&Airframe::ash31_21m_estimate(), isa::density(300.0));
+        // Près du décrochage (CL = 1,26 pour CLmax = 1,6) la portance s'écarte déjà un peu de la parabole : jusqu'à 12 % de plus.
+        assert!(s0 > th && (s0 - th) / th < 0.12, "à sec {s0} contre {th}");
     }
 }

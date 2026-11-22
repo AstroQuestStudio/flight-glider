@@ -460,6 +460,7 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
         mast: stick.mast,
         ignition: stick.ignition,
         throttle: stick.throttle,
+        ..Default::default()
     };
     clock.sim.set_controls(c);
     let mut n = 0;

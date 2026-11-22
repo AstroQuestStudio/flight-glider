@@ -288,7 +288,13 @@ pub fn build_chunk(
             let shade = BAKE_AMBIENT + BAKE_DIFFUSE * ndotl;
             if texture.is_some() {
                 colors.push([shade, shade, shade, 1.0]);
-                uvs.push([i as f32 / gn as f32, 1.0 - j as f32 / gn as f32]);
+                // Texels calés sur les bords : le sommet de bord tombe au centre du premier (ou dernier) texel.
+                let ts = side as f32;
+                let (u, v) = (i as f32 / gn as f32, j as f32 / gn as f32);
+                uvs.push([
+                    (0.5 + u * (ts - 1.0)) / ts,
+                    1.0 - (0.5 + v * (ts - 1.0)) / ts,
+                ]);
             } else {
                 let c = terrain_color(seed, wx, wy, h, n[1], key.level);
                 colors.push([c[0] * shade, c[1] * shade, c[2] * shade, c[3]]);

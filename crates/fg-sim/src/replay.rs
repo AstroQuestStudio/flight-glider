@@ -1,12 +1,12 @@
 //! Fichier de rejeu (ADR 0004 §2.7) : le scénario, les commandes de chaque pas (compressées par plages) et
 //! l'empreinte de l'état final. Rejouer le fichier avec le même binaire doit redonner exactement cette empreinte.
 //!
-//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (11), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
+//! Format (petit-boutiste) : magie `FGR1`, schéma u16 (12), graine u64, 5 f64 de conditions (zi, w*, vent est, vent nord,
 //! déclenchement) + lcl f64 + turbulence f64, départ (hauteur sol f64, heure f64, position x f64, position y f64, cap f64), difficulté (6 octets de drapeaux + limite
 //! d'inclinaison f64 + échelle thermique f64), modèle de vol u8, remorquage (u8 présent ; si 1 : remorqueur u8, câble f64, largage f64, faible maillon f64, panne du remorqueur f64 : −1 si aucune, départ au sol u8), nombre de pas u64, nombre de plages u32,
-//! motoplaneur u8 (groupe motopropulseur présent), ballast d'eau au départ f64 (kg), plages (11 × f64 de commandes : roulis, tangage,
-//! aérofreins, palonnier, largage, mât, contact, gaz, volets, train, vidange du ballast + u32 de répétitions), empreinte u64,
-//! CRC-32 u32 de tout ce qui précède. Les schémas 1 à 10 ne sont plus lus (le 11 ajoute le virage du remorqueur piloté par le joueur ; le 10 ajoutait le cap de piste ; le 9 ajoutait le ballast, les volets, le train et la vidange).
+//! motoplaneur u8 (groupe motopropulseur présent), ballast d'eau au départ f64 (kg), plages (14 × f64 de commandes : roulis, tangage,
+//! aérofreins, palonnier, largage, mât, contact, gaz, volets, train, vidange du ballast, virage, gaz et tangage du remorqueur piloté par le joueur + u32 de répétitions), empreinte u64,
+//! CRC-32 u32 de tout ce qui précède. Les schémas 1 à 11 ne sont plus lus (le 12 ajoute les gaz et le tangage du remorqueur piloté par le joueur ; le 11 ajoutait le virage du remorqueur piloté par le joueur ; le 10 ajoutait le cap de piste ; le 9 ajoutait le ballast, les volets, le train et la vidange).
 
 use fg_atmo::Conditions;
 use fg_vol::Controls;
@@ -15,7 +15,7 @@ use fg_zone::tile::crc32;
 use crate::{Difficulty, FlightModel, Recording, Scenario, TowSetup};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 11;
+const SCHEMA: u16 = 12;
 
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
@@ -128,6 +128,8 @@ impl Replay {
                 c.gear,
                 c.dump_water,
                 c.tug_turn,
+                c.tug_throttle,
+                c.tug_pitch,
             ] {
                 o.extend_from_slice(&v.to_le_bytes());
             }
@@ -225,6 +227,8 @@ impl Replay {
                 gear: r.f64()?,
                 dump_water: r.f64()?,
                 tug_turn: r.f64()?,
+                tug_throttle: r.f64()?,
+                tug_pitch: r.f64()?,
             };
             let n = r.u32()? as usize;
             if controls.len() + n > total {
@@ -329,6 +333,9 @@ mod tests {
                         gear: if t > 20.0 { 0.0 } else { 1.0 },
                         dump_water: if t > 15.0 { 1.0 } else { 0.0 },
                         tug_turn: if t > 12.0 { -0.4 } else { 0.0 },
+                        // Gaz et tangage du remorqueur : doivent survivre à l'aller-retour.
+                        tug_throttle: if t > 18.0 { 0.35 } else { 1.0 },
+                        tug_pitch: if t > 22.0 { -0.6 } else { 0.0 },
                     }
                 })
                 .collect(),
@@ -359,6 +366,40 @@ mod tests {
         // Sans l'eau du scénario, l'empreinte finale n'est plus la même : la masse fait partie du rejeu.
         let sans_eau = Scenario::rigid();
         assert_ne!(r.controls.replay(sc), r.controls.replay(sans_eau));
+    }
+
+    #[test]
+    fn les_gaz_et_le_tangage_du_remorqueur_pilote_se_rejouent_exactement() {
+        // Un remorquage où le joueur pilote le remorqueur : gaz réduits, tangage, virage. Les trois commandes entrent
+        // dans le fichier (schéma 12) et dans l'état rejoué.
+        let n = (14.0 / DT) as usize;
+        let commandes = |gaz_final: f64| Recording {
+            controls: (0..n)
+                .map(|i| {
+                    let t = i as f64 * DT;
+                    Controls {
+                        tug_throttle: if t > 6.0 { gaz_final } else { 1.0 },
+                        tug_pitch: if t > 9.0 { 0.5 } else { 0.0 },
+                        tug_turn: if t > 11.0 { 0.3 } else { 0.0 },
+                        ..Default::default()
+                    }
+                })
+                .collect(),
+        };
+        let r = Replay::record(Scenario::remorque(), commandes(0.4));
+        let relu = Replay::from_bytes(&r.to_bytes()).expect("relisible");
+        assert_eq!(relu, r);
+        let c = relu.controls.controls.last().unwrap();
+        assert_eq!((c.tug_throttle, c.tug_pitch, c.tug_turn), (0.4, 0.5, 0.3));
+        assert!(
+            relu.verify(),
+            "le rejeu du remorqueur piloté doit être exact"
+        );
+        // Les gaz du remorqueur changent bien l'état final.
+        assert_ne!(
+            r.fingerprint,
+            Replay::record(Scenario::remorque(), commandes(1.0)).fingerprint
+        );
     }
 
     #[test]

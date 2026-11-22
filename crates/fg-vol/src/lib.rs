@@ -68,6 +68,13 @@ pub struct Controls {
     pub dump_water: f64,
     /// Virage du **remorqueur** quand c'est le joueur qui le pilote : gauche (−1) … droite (+1). Ignoré en vol libre.
     pub tug_turn: f64,
+    /// Manette des gaz du **remorqueur** quand c'est le joueur qui le pilote : 0 (ralenti) … 1 (pleine puissance, défaut,
+    /// comme l'IA). Module la puissance du bilan de `TugModel` (proportionnalité : NON VÉRIFIÉ). Ignoré en vol libre.
+    pub tug_throttle: f64,
+    /// Tangage du **remorqueur** : −1 (piqué) … 0 (la montée du bilan de puissance, défaut) … +1 (cabré). Change la pente
+    /// de montée visée de ±4° autour de celle du bilan (course : NON VÉRIFIÉ), bornée par la puissance disponible.
+    /// Ignoré en vol libre.
+    pub tug_pitch: f64,
 }
 
 impl Default for Controls {
@@ -87,6 +94,8 @@ impl Default for Controls {
             gear: 1.0,
             dump_water: 0.0,
             tug_turn: 0.0,
+            tug_throttle: 1.0,
+            tug_pitch: 0.0,
         }
     }
 }

@@ -2700,6 +2700,7 @@ name = "fg-zone"
 version = "0.1.0"
 dependencies = [
  "fg-base",
+ "serde_json",
 ]
 
 [[package]]

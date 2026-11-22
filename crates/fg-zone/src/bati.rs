@@ -1,0 +1,1021 @@
+//! Bâtiments réels : emprises de la BD TOPO® de l'IGN (couche `BDTOPO_V3:batiment`, Licence Ouverte Etalab 2.0,
+//! mention « Source : IGN »), téléchargées par `tools/telecharger-bati.ps1`, converties en **repère local** (x est,
+//! y nord, origine = point de référence de `origine.txt`, comme le relief de [`crate::real`]) puis extrudées en
+//! maillages prêts pour le rendu.
+//!
+//! Disposition du dossier de données :
+//! - `origine.txt` : copie de celui du relief (`origine_x`, `origine_y` en Lambert-93, EPSG:2154) ;
+//! - `<ix>_<iy>.geojson` : une tuile de 6,4 km (mêmes indices que le relief), `FeatureCollection` de `Polygon` ou
+//!   `MultiPolygon` en Lambert-93, avec les propriétés `cleabs`, `hauteur` (m), `nombre_d_etages`,
+//!   `altitude_minimale_sol` (m). Les coordonnées portent une altitude Z, ignorée ici.
+//!
+//! Choix de modélisation :
+//! - seul l'**anneau extérieur** de chaque polygone est gardé (les cours intérieures sont comblées) ;
+//! - un `MultiPolygon` donne un [`Building`] par polygone ;
+//! - un bâtiment à cheval sur deux tuiles figure dans les deux fichiers : il est dédoublonné par `cleabs` ;
+//! - toit plat, triangulé par découpage d'oreilles ([`triangulate`], sans dépendance : les emprises sont de petits
+//!   polygones simples, et le découpage d'oreilles écrit ici reste tolérant aux dégénérescences).
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use crate::real::parse_kv;
+
+/// Hauteur d'un étage (m) quand le bâtiment n'a pas de `hauteur` mais un `nombre_d_etages`.
+/// NON VÉRIFIÉ : ordre de grandeur courant, pas une valeur sourcée.
+pub const FLOOR_HEIGHT: f64 = 3.0;
+/// Hauteur par défaut (m) d'un bâtiment sans `hauteur` ni `nombre_d_etages`.
+/// NON VÉRIFIÉ : valeur de repli choisie à l'estime (maison de plain-pied avec toit).
+pub const DEFAULT_HEIGHT: f64 = 6.0;
+/// Surface minimale (m²) d'une emprise gardée : en dessous, la géométrie est jugée dégénérée. Tolérance numérique,
+/// pas une grandeur physique.
+const MIN_AREA: f64 = 0.01;
+/// Deux points consécutifs plus proches que cela (m) sont fusionnés.
+const MERGE_DIST: f64 = 1e-4;
+
+/// Un bâtiment : emprise et hauteur, en repère local.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Building {
+    /// Anneau extérieur dans le repère local (x est, y nord), sans point répété (le dernier n'égale pas le premier).
+    pub footprint: Vec<[f64; 2]>,
+    /// Hauteur (m) : `hauteur` de la BD TOPO, sinon `nombre_d_etages × FLOOR_HEIGHT`, sinon `DEFAULT_HEIGHT`.
+    pub height: f64,
+    /// Altitude du sol sous le bâtiment (m) : `altitude_minimale_sol` de la BD TOPO, 0 si inconnue.
+    pub ground: f64,
+}
+
+/// Ce que contient le dossier chargé.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BatiInfo {
+    /// Fichiers `.geojson` lus.
+    pub files: usize,
+    /// Bâtiments gardés.
+    pub buildings: usize,
+    /// Objets ignorés car déjà vus dans une tuile voisine (même `cleabs`).
+    pub duplicates: usize,
+    /// Géométries ignorées (absentes, de mauvais type, moins de 3 points, surface nulle…).
+    pub invalid: usize,
+    /// Bâtiments dont la hauteur vient du nombre d'étages (NON VÉRIFIÉ : `FLOOR_HEIGHT`).
+    pub height_from_floors: usize,
+    /// Bâtiments à la hauteur par défaut (NON VÉRIFIÉ : `DEFAULT_HEIGHT`).
+    pub height_default: usize,
+    /// Origine du repère local en Lambert-93 (m).
+    pub origin_l93: (f64, f64),
+    /// Étendue des emprises (x min, y min, x max, y max) dans le repère local (m) ; nulle si aucun bâtiment.
+    pub bounds: (f64, f64, f64, f64),
+}
+
+/// Maillage d'un bâtiment (ou d'un groupe), **dans le repère de rendu Bevy** : x est, y haut (altitude), z = −nord.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BuildingMesh {
+    pub positions: Vec<[f32; 3]>,
+    /// Normale plate par face (une par sommet : les sommets ne sont pas partagés entre faces).
+    pub normals: Vec<[f32; 3]>,
+    pub indices: Vec<u32>,
+}
+
+impl BuildingMesh {
+    pub fn triangle_count(&self) -> usize {
+        self.indices.len() / 3
+    }
+
+    /// Boîte englobante (min, max) des positions, `None` si le maillage est vide.
+    pub fn bounds(&self) -> Option<([f32; 3], [f32; 3])> {
+        let first = *self.positions.first()?;
+        Some(
+            self.positions
+                .iter()
+                .fold((first, first), |(mut lo, mut hi), p| {
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(p[k]);
+                        hi[k] = hi[k].max(p[k]);
+                    }
+                    (lo, hi)
+                }),
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Géométrie 2D
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Produit vectoriel 2D de (a − o) et (b − o) : positif si o → a → b tourne à gauche (sens trigonométrique).
+fn cross(o: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+}
+
+/// Aire signée d'un anneau (formule du lacet) : positive si l'anneau tourne dans le sens trigonométrique.
+pub fn signed_area(ring: &[[f64; 2]]) -> f64 {
+    let n = ring.len();
+    (0..n)
+        .map(|i| {
+            let (p, q) = (ring[i], ring[(i + 1) % n]);
+            p[0] * q[1] - q[0] * p[1]
+        })
+        .sum::<f64>()
+        * 0.5
+}
+
+/// Centroïde d'une emprise (barycentre de la surface ; moyenne des sommets si la surface est nulle).
+pub fn centroid(ring: &[[f64; 2]]) -> [f64; 2] {
+    if ring.is_empty() {
+        return [0.0, 0.0];
+    }
+    let n = ring.len();
+    let a = signed_area(ring);
+    if a.abs() > 1e-12 {
+        let (mut cx, mut cy) = (0.0, 0.0);
+        for i in 0..n {
+            let (p, q) = (ring[i], ring[(i + 1) % n]);
+            let w = p[0] * q[1] - q[0] * p[1];
+            cx += (p[0] + q[0]) * w;
+            cy += (p[1] + q[1]) * w;
+        }
+        return [cx / (6.0 * a), cy / (6.0 * a)];
+    }
+    let s = ring
+        .iter()
+        .fold([0.0, 0.0], |s, p| [s[0] + p[0], s[1] + p[1]]);
+    [s[0] / n as f64, s[1] / n as f64]
+}
+
+/// Triangule un polygone simple (anneau sans trou) par découpage d'oreilles. Renvoie des triangles d'indices dans
+/// `ring`, tous orientés dans le sens trigonométrique, quelle que soit l'orientation de l'anneau.
+///
+/// Robustesse : les sommets alignés ou confondus sont retirés sans produire de triangle ; si aucune oreille n'existe
+/// (polygone auto-intersecté), on découpe au mieux au lieu de boucler. Complexité O(n²) à O(n³) : sans importance pour
+/// des emprises de quelques dizaines de sommets.
+pub fn triangulate(ring: &[[f64; 2]]) -> Vec<[u32; 3]> {
+    let n = ring.len();
+    if n < 3 {
+        return Vec::new();
+    }
+    let mut idx: Vec<usize> = (0..n).collect();
+    if signed_area(ring) < 0.0 {
+        idx.reverse();
+    }
+    let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
+    for p in ring {
+        for k in 0..2 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let extent = (hi[0] - lo[0]).max(hi[1] - lo[1]);
+    let eps = 1e-12 * (extent * extent).max(1.0);
+    // Point dans le triangle (a, b, c), bords compris, tourné dans le sens trigonométrique.
+    let inside = |p: [f64; 2], a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
+        cross(a, b, p) >= -eps && cross(b, c, p) >= -eps && cross(c, a, p) >= -eps
+    };
+    let mut out = Vec::with_capacity(n - 2);
+    while idx.len() > 3 {
+        let m = idx.len();
+        let corner = |k: usize| (idx[(k + m - 1) % m], idx[k], idx[(k + 1) % m]);
+        let turn = |k: usize| {
+            let (ia, ib, ic) = corner(k);
+            cross(ring[ia], ring[ib], ring[ic])
+        };
+        // Sommet aligné ou pointe de largeur nulle : aucune aire, on le retire.
+        if let Some(k) = (0..m).find(|&k| turn(k).abs() <= eps) {
+            idx.remove(k);
+            continue;
+        }
+        // Seuls les sommets rentrants (concaves) peuvent gêner une oreille ; un sommet posé sur le bord du triangle
+        // la gêne aussi (sinon le triangle déborderait du polygone), sauf s'il en est un coin.
+        let reflex: Vec<usize> = (0..m).filter(|&k| turn(k) < 0.0).map(|k| idx[k]).collect();
+        let ear = (0..m).find(|&k| {
+            let (ia, ib, ic) = corner(k);
+            let (a, b, c) = (ring[ia], ring[ib], ring[ic]);
+            turn(k) > 0.0
+                && !reflex.iter().any(|&j| {
+                    let p = ring[j];
+                    j != ia
+                        && j != ib
+                        && j != ic
+                        && p != a
+                        && p != b
+                        && p != c
+                        && inside(p, a, b, c)
+                })
+        });
+        match ear {
+            Some(k) => {
+                let (ia, ib, ic) = corner(k);
+                out.push([ia as u32, ib as u32, ic as u32]);
+                idx.remove(k);
+            }
+            None => {
+                // Polygone auto-intersecté : on coupe au mieux le premier coin convexe, ou on retire un sommet,
+                // plutôt que de boucler.
+                if let Some(k) = (0..m).find(|&k| turn(k) > 0.0) {
+                    let (ia, ib, ic) = corner(k);
+                    out.push([ia as u32, ib as u32, ic as u32]);
+                    idx.remove(k);
+                } else {
+                    idx.remove(0);
+                }
+            }
+        }
+    }
+    if idx.len() == 3 && cross(ring[idx[0]], ring[idx[1]], ring[idx[2]]) > eps {
+        out.push([idx[0] as u32, idx[1] as u32, idx[2] as u32]);
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Extrusion
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Extrude un bâtiment du sol `ground_h` à `ground_h + height`, **centré sur le centroïde de son emprise** : les
+/// positions horizontales sont relatives au centroïde (le rendu place l'objet au centroïde, x est, z = −nord), les
+/// altitudes sont absolues. Voir [`extrude_at`] pour choisir un autre centre (par exemple celui d'une zone).
+pub fn extrude(b: &Building, ground_h: f64) -> BuildingMesh {
+    extrude_at(b, ground_h, centroid(&b.footprint))
+}
+
+/// Comme [`extrude`], mais les positions horizontales sont relatives à `center` (repère local, x est, y nord) : on
+/// fabrique ainsi des maillages de bâtiments qui partagent un même centre avant de les fusionner avec [`merge`].
+///
+/// Murs verticaux (une face plate par arête, normale sortante) puis toit plat (normale +y) triangulé. Pas de plancher :
+/// il n'est jamais vu. Triangles à l'endroit (sens trigonométrique vu de l'extérieur, convention de Bevy).
+pub fn extrude_at(b: &Building, ground_h: f64, center: [f64; 2]) -> BuildingMesh {
+    let mut ring: Vec<[f64; 2]> = b.footprint.clone();
+    if ring.len() < 3 {
+        return BuildingMesh::default();
+    }
+    if signed_area(&ring) < 0.0 {
+        ring.reverse();
+    }
+    let bottom = ground_h;
+    let top = ground_h + b.height.max(0.0);
+    // Local (x est, y nord) → rendu (x est, altitude, −nord), relatif à `center`.
+    let to_render = |p: [f64; 2], alt: f64| {
+        [
+            (p[0] - center[0]) as f32,
+            alt as f32,
+            (-(p[1] - center[1])) as f32,
+        ]
+    };
+    let n = ring.len();
+    let mut mesh = BuildingMesh {
+        positions: Vec::with_capacity(5 * n),
+        normals: Vec::with_capacity(5 * n),
+        indices: Vec::with_capacity(6 * n + 3 * (n - 2)),
+    };
+    for i in 0..n {
+        let (p, q) = (ring[i], ring[(i + 1) % n]);
+        let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < MERGE_DIST {
+            continue;
+        }
+        // Anneau trigonométrique : l'extérieur est à droite de l'arête, soit (dy, −dx) en (est, nord), c'est-à-dire
+        // (dy, 0, dx) en repère de rendu (z = −nord).
+        let normal = [(dy / len) as f32, 0.0, (dx / len) as f32];
+        let base = mesh.positions.len() as u32;
+        mesh.positions.extend([
+            to_render(p, bottom),
+            to_render(q, bottom),
+            to_render(q, top),
+            to_render(p, top),
+        ]);
+        mesh.normals.extend([normal; 4]);
+        mesh.indices
+            .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    let roof = mesh.positions.len() as u32;
+    for p in &ring {
+        mesh.positions.push(to_render(*p, top));
+        mesh.normals.push([0.0, 1.0, 0.0]);
+    }
+    for t in triangulate(&ring) {
+        mesh.indices.extend([roof + t[0], roof + t[1], roof + t[2]]);
+    }
+    mesh
+}
+
+/// Concatène des maillages en un seul (un maillage par zone). Les positions sont recopiées telles quelles : les
+/// maillages à fusionner doivent partager le même centre (voir [`extrude_at`]).
+pub fn merge(meshes: &[BuildingMesh]) -> BuildingMesh {
+    let vertices: usize = meshes.iter().map(|m| m.positions.len()).sum();
+    let indices: usize = meshes.iter().map(|m| m.indices.len()).sum();
+    let mut out = BuildingMesh {
+        positions: Vec::with_capacity(vertices),
+        normals: Vec::with_capacity(vertices),
+        indices: Vec::with_capacity(indices),
+    };
+    for m in meshes {
+        let base = out.positions.len() as u32;
+        out.positions.extend_from_slice(&m.positions);
+        out.normals.extend_from_slice(&m.normals);
+        out.indices.extend(m.indices.iter().map(|i| base + i));
+    }
+    out
+}
+
+/// Indice de la cellule carrée de `cell` mètres qui contient le point (x, y) du repère local.
+pub fn cell_of(x: f64, y: f64, cell: f64) -> (i64, i64) {
+    ((x / cell).floor() as i64, (y / cell).floor() as i64)
+}
+
+/// Index spatial : indices des bâtiments rangés par cellule de `cell` mètres. Un bâtiment est rangé dans la cellule de
+/// son **centroïde** (une seule cellule) : pour tout ce qui touche un disque de rayon R, le rendu doit parcourir les
+/// cellules couvrant R plus une cellule de marge, ou R plus la plus grande demi-emprise. Renvoie une table vide si
+/// `cell` n'est pas un nombre strictement positif.
+pub fn grid(buildings: &[Building], cell: f64) -> HashMap<(i64, i64), Vec<usize>> {
+    let mut map: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
+    if !(cell.is_finite() && cell > 0.0) {
+        return map;
+    }
+    for (i, b) in buildings.iter().enumerate() {
+        let c = centroid(&b.footprint);
+        map.entry(cell_of(c[0], c[1], cell)).or_default().push(i);
+    }
+    map
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Lecture
+// ---------------------------------------------------------------------------------------------------------------
+
+fn number(v: Option<&Value>) -> Option<f64> {
+    v.and_then(Value::as_f64).filter(|x| x.is_finite())
+}
+
+/// Anneau GeoJSON (Lambert-93, 2 ou 3 coordonnées par point) → anneau local nettoyé et orienté dans le sens
+/// trigonométrique ; `None` si la géométrie est invalide.
+fn read_ring(v: &Value, origin: (f64, f64)) -> Option<Vec<[f64; 2]>> {
+    let mut ring: Vec<[f64; 2]> = Vec::new();
+    for pt in v.as_array()? {
+        let c = pt.as_array()?;
+        let p = [number(c.first())? - origin.0, number(c.get(1))? - origin.1];
+        // Points consécutifs confondus fusionnés.
+        if ring
+            .last()
+            .is_none_or(|q| (q[0] - p[0]).hypot(q[1] - p[1]) >= MERGE_DIST)
+        {
+            ring.push(p);
+        }
+    }
+    // Anneau fermé : le dernier point répète le premier.
+    while ring.len() > 1 {
+        let (f, l) = (ring[0], ring[ring.len() - 1]);
+        if (f[0] - l[0]).hypot(f[1] - l[1]) < MERGE_DIST {
+            ring.pop();
+        } else {
+            break;
+        }
+    }
+    if ring.len() < 3 {
+        return None;
+    }
+    let a = signed_area(&ring);
+    if a.abs() < MIN_AREA {
+        return None;
+    }
+    if a < 0.0 {
+        ring.reverse();
+    }
+    Some(ring)
+}
+
+/// Anneaux extérieurs d'une géométrie `Polygon` ou `MultiPolygon` : (anneaux valides, nombre d'invalides).
+fn read_outer_rings(geom: &Value, origin: (f64, f64)) -> (Vec<Vec<[f64; 2]>>, usize) {
+    let coords = geom.get("coordinates");
+    // Liste de polygones, chacun étant une liste d'anneaux dont le premier est l'extérieur.
+    let polygons: Vec<&Value> = match geom.get("type").and_then(Value::as_str) {
+        Some("Polygon") => coords.into_iter().collect(),
+        Some("MultiPolygon") => coords
+            .and_then(Value::as_array)
+            .map(|a| a.iter().collect())
+            .unwrap_or_default(),
+        _ => return (Vec::new(), 1),
+    };
+    if polygons.is_empty() {
+        return (Vec::new(), 1);
+    }
+    let (mut rings, mut invalid) = (Vec::new(), 0);
+    for poly in polygons {
+        match poly
+            .as_array()
+            .and_then(|r| r.first())
+            .and_then(|outer| read_ring(outer, origin))
+        {
+            Some(r) => rings.push(r),
+            None => invalid += 1,
+        }
+    }
+    (rings, invalid)
+}
+
+/// Lit un fichier GeoJSON de bâtiments et ajoute ses bâtiments à `out`.
+fn read_geojson(
+    bytes: &[u8],
+    origin: (f64, f64),
+    seen: &mut HashSet<String>,
+    out: &mut Vec<Building>,
+    info: &mut BatiInfo,
+) -> Result<(), String> {
+    let root: Value = serde_json::from_slice(bytes).map_err(|e| format!("JSON invalide : {e}"))?;
+    let features = root
+        .get("features")
+        .and_then(Value::as_array)
+        .ok_or("pas de tableau `features`")?;
+    for f in features {
+        let props = f.get("properties");
+        if let Some(id) = props.and_then(|p| p.get("cleabs")).and_then(Value::as_str)
+            && !seen.insert(id.to_string())
+        {
+            info.duplicates += 1;
+            continue;
+        }
+        let Some(geom) = f.get("geometry").filter(|g| !g.is_null()) else {
+            info.invalid += 1;
+            continue;
+        };
+        let (rings, invalid) = read_outer_rings(geom, origin);
+        info.invalid += invalid;
+        let get = |k: &str| number(props.and_then(|p| p.get(k)));
+        let (height, source) = match (get("hauteur"), get("nombre_d_etages")) {
+            (Some(h), _) if h > 0.0 => (h, 0),
+            (_, Some(e)) if e > 0.0 => (e * FLOOR_HEIGHT, 1),
+            _ => (DEFAULT_HEIGHT, 2),
+        };
+        let ground = get("altitude_minimale_sol").unwrap_or(0.0);
+        for footprint in rings {
+            match source {
+                1 => info.height_from_floors += 1,
+                2 => info.height_default += 1,
+                _ => {}
+            }
+            out.push(Building {
+                footprint,
+                height,
+                ground,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Charge tous les fichiers `.geojson` du dossier (voir l'en-tête du module pour la disposition). Les géométries
+/// invalides sont comptées dans [`BatiInfo::invalid`] et ignorées ; un fichier illisible ou qui n'est pas du GeoJSON
+/// est une erreur.
+pub fn load_dir(dir: &Path) -> Result<(Vec<Building>, BatiInfo), String> {
+    let meta_path = dir.join("origine.txt");
+    let meta = std::fs::read_to_string(&meta_path)
+        .map_err(|e| format!("{} : {e}", meta_path.display()))?;
+    let origin = (parse_kv(&meta, "origine_x")?, parse_kv(&meta, "origine_y")?);
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map_err(|e| format!("{} : {e}", dir.display()))?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("geojson"))
+        .collect();
+    if files.is_empty() {
+        return Err(format!("aucun fichier .geojson dans {}", dir.display()));
+    }
+    files.sort();
+    let mut info = BatiInfo {
+        files: files.len(),
+        buildings: 0,
+        duplicates: 0,
+        invalid: 0,
+        height_from_floors: 0,
+        height_default: 0,
+        origin_l93: origin,
+        bounds: (0.0, 0.0, 0.0, 0.0),
+    };
+    let mut buildings = Vec::new();
+    let mut seen = HashSet::new();
+    for path in &files {
+        let bytes = std::fs::read(path).map_err(|e| format!("{} : {e}", path.display()))?;
+        read_geojson(&bytes, origin, &mut seen, &mut buildings, &mut info)
+            .map_err(|e| format!("{} : {e}", path.display()))?;
+    }
+    info.buildings = buildings.len();
+    let mut bounds = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in buildings.iter().flat_map(|b| &b.footprint) {
+        bounds = (
+            bounds.0.min(p[0]),
+            bounds.1.min(p[1]),
+            bounds.2.max(p[0]),
+            bounds.3.max(p[1]),
+        );
+    }
+    if !buildings.is_empty() {
+        info.bounds = bounds;
+    }
+    Ok((buildings, info))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("fg-zone-bati-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn square(w: f64) -> Vec<[f64; 2]> {
+        vec![[0.0, 0.0], [w, 0.0], [w, w], [0.0, w]]
+    }
+
+    /// Emprise carrée de côté `w` (m), hauteur `h`, sol à `ground`.
+    fn block(w: f64, h: f64, ground: f64) -> Building {
+        Building {
+            footprint: square(w),
+            height: h,
+            ground,
+        }
+    }
+
+    /// Aire du toit d'un maillage extrudé : somme des triangles dont la normale géométrique est vers le haut.
+    fn roof_area(m: &BuildingMesh) -> f64 {
+        m.indices
+            .chunks(3)
+            .map(|t| {
+                let p: Vec<[f64; 3]> = t
+                    .iter()
+                    .map(|&i| m.positions[i as usize].map(f64::from))
+                    .collect();
+                let (a, b) = (sub(p[1], p[0]), sub(p[2], p[0]));
+                let n = cross3(a, b);
+                if n[1] > 0.0 && n[0].abs() < 1e-9 && n[2].abs() < 1e-9 {
+                    n[1] * 0.5
+                } else {
+                    0.0
+                }
+            })
+            .sum()
+    }
+
+    fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+        [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+    }
+
+    fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    }
+
+    fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    }
+
+    /// Vérifie les invariants d'un maillage : indices valides, normales unitaires, normale géométrique de chaque
+    /// triangle égale à la normale stockée (donc triangles à l'endroit, vus de l'extérieur).
+    fn check_mesh(m: &BuildingMesh) {
+        assert_eq!(m.positions.len(), m.normals.len());
+        assert_eq!(m.indices.len() % 3, 0);
+        assert!(m.indices.iter().all(|&i| (i as usize) < m.positions.len()));
+        for n in &m.normals {
+            let l = n.map(f64::from);
+            assert!((dot3(l, l).sqrt() - 1.0).abs() < 1e-6, "normale {n:?}");
+        }
+        for t in m.indices.chunks(3) {
+            let p: Vec<[f64; 3]> = t
+                .iter()
+                .map(|&i| m.positions[i as usize].map(f64::from))
+                .collect();
+            let g = cross3(sub(p[1], p[0]), sub(p[2], p[0]));
+            let len = dot3(g, g).sqrt();
+            assert!(len > 1e-9, "triangle dégénéré {t:?}");
+            let stored = m.normals[t[0] as usize].map(f64::from);
+            assert!(
+                dot3(g, stored) / len > 1.0 - 1e-5,
+                "triangle {t:?} à l'envers : géométrique {g:?}, stockée {stored:?}"
+            );
+        }
+    }
+
+    fn area_of_triangles(ring: &[[f64; 2]], tris: &[[u32; 3]]) -> f64 {
+        tris.iter()
+            .map(|t| {
+                let c = cross(
+                    ring[t[0] as usize],
+                    ring[t[1] as usize],
+                    ring[t[2] as usize],
+                );
+                assert!(c > 0.0, "triangle {t:?} non trigonométrique ({c})");
+                c * 0.5
+            })
+            .sum()
+    }
+
+    fn check_triangulation(ring: &[[f64; 2]], expected_area: f64) {
+        let tris = triangulate(ring);
+        assert!(tris.iter().flatten().all(|&i| (i as usize) < ring.len()));
+        let a = area_of_triangles(ring, &tris);
+        assert!(
+            (a - expected_area).abs() < 1e-9 * expected_area.max(1.0),
+            "aire des triangles {a} au lieu de {expected_area}"
+        );
+        // Un polygone simple de n sommets (sans sommet aligné) donne n − 2 triangles.
+        assert!(tris.len() <= ring.len() - 2);
+        // Même résultat si l'anneau est donné à l'envers.
+        let mut rev = ring.to_vec();
+        rev.reverse();
+        let a2 = area_of_triangles(&rev, &triangulate(&rev));
+        assert!((a2 - expected_area).abs() < 1e-9 * expected_area.max(1.0));
+    }
+
+    #[test]
+    fn un_carre_donne_deux_triangles() {
+        let r = square(10.0);
+        let t = triangulate(&r);
+        assert_eq!(t.len(), 2);
+        check_triangulation(&r, 100.0);
+        assert!(triangulate(&r[..2]).is_empty());
+    }
+
+    #[test]
+    fn un_l_et_des_polygones_concaves_sont_tries() {
+        // L : carré 20 × 20 privé d'un carré 10 × 10 (aire 300).
+        let l = [
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 10.0],
+            [10.0, 10.0],
+            [10.0, 20.0],
+            [0.0, 20.0],
+        ];
+        check_triangulation(&l, 300.0);
+        assert_eq!(triangulate(&l).len(), 4);
+        // U (aire 20·20 − 10·15 = 250), concave avec deux coins rentrants.
+        let u = [
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 20.0],
+            [15.0, 20.0],
+            [15.0, 5.0],
+            [5.0, 5.0],
+            [5.0, 20.0],
+            [0.0, 20.0],
+        ];
+        check_triangulation(&u, 250.0);
+        // Étoile à 12 branches : rayons alternés 10 et 4, aire = Σ des 24 triangles du centre.
+        let star: Vec<[f64; 2]> = (0..24)
+            .map(|k| {
+                let a = k as f64 * std::f64::consts::TAU / 24.0;
+                let r = if k % 2 == 0 { 10.0 } else { 4.0 };
+                [r * a.cos(), r * a.sin()]
+            })
+            .collect();
+        check_triangulation(&star, signed_area(&star));
+        // Sommets alignés (milieu des côtés d'un carré) : aire conservée, pas de triangle plat.
+        let aligned = [
+            [0.0, 0.0],
+            [5.0, 0.0],
+            [10.0, 0.0],
+            [10.0, 5.0],
+            [10.0, 10.0],
+            [0.0, 10.0],
+        ];
+        let tris = triangulate(&aligned);
+        assert!((area_of_triangles(&aligned, &tris) - 100.0).abs() < 1e-9);
+        // Triangle dégénéré (aligné) : aucun triangle, et la fonction se termine.
+        assert!(triangulate(&[[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]]).is_empty());
+    }
+
+    #[test]
+    fn un_polygone_auto_intersecte_ne_boucle_pas() {
+        // Nœud papillon : le résultat n'est pas garanti correct, mais la fonction doit se terminer.
+        let bow = [[0.0, 0.0], [10.0, 10.0], [10.0, 0.0], [0.0, 10.0]];
+        let t = triangulate(&bow);
+        assert!(t.iter().flatten().all(|&i| i < 4));
+    }
+
+    #[test]
+    fn le_centroide_est_celui_de_la_surface() {
+        let c = centroid(&square(10.0));
+        assert!((c[0] - 5.0).abs() < 1e-9 && (c[1] - 5.0).abs() < 1e-9);
+        // L : barycentre pondéré par les aires (carré 20×20 moins le carré 10×10 en haut à droite).
+        let l = [
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 10.0],
+            [10.0, 10.0],
+            [10.0, 20.0],
+            [0.0, 20.0],
+        ];
+        let c = centroid(&l);
+        let expected = (400.0 * 10.0 - 100.0 * 15.0) / 300.0;
+        assert!((c[0] - expected).abs() < 1e-9 && (c[1] - expected).abs() < 1e-9);
+        // Anneau orienté dans le sens horaire : même résultat.
+        let mut r = l.to_vec();
+        r.reverse();
+        let c2 = centroid(&r);
+        assert!((c2[0] - expected).abs() < 1e-9);
+    }
+
+    #[test]
+    fn un_prisme_a_le_bon_volume_et_la_bonne_boite() {
+        let b = Building {
+            footprint: vec![
+                [100.0, 200.0],
+                [112.0, 200.0],
+                [112.0, 210.0],
+                [100.0, 210.0],
+            ],
+            height: 7.5,
+            ground: 230.0,
+        };
+        let m = extrude(&b, b.ground);
+        check_mesh(&m);
+        // 4 murs de 2 triangles + toit de 2 triangles.
+        assert_eq!(m.triangle_count(), 10);
+        // Boîte : centrée sur le centroïde (106, 205), x est, y altitude, z = −nord.
+        let (lo, hi) = m.bounds().unwrap();
+        assert_eq!(lo, [-6.0, 230.0, -5.0]);
+        assert_eq!(hi, [6.0, 237.5, 5.0]);
+        // Volume par le théorème de la divergence (origine à la hauteur du sol : le plancher, absent, n'y contribue
+        // pas car il est dans le plan y = 0) : 12 × 10 × 7,5 = 900.
+        let vol: f64 = m
+            .indices
+            .chunks(3)
+            .map(|t| {
+                let p: Vec<[f64; 3]> = t
+                    .iter()
+                    .map(|&i| {
+                        let q = m.positions[i as usize].map(f64::from);
+                        [q[0], q[1] - 230.0, q[2]]
+                    })
+                    .collect();
+                dot3(p[0], cross3(p[1], p[2])) / 6.0
+            })
+            .sum();
+        assert!((vol - 900.0).abs() < 1e-3, "volume {vol}");
+        assert!((roof_area(&m) - 120.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn le_toit_d_un_l_et_l_orientation_sont_corrects() {
+        // Même L donné dans les deux orientations : maillages équivalents (aire du toit, normales sortantes).
+        let l = vec![
+            [0.0, 0.0],
+            [20.0, 0.0],
+            [20.0, 10.0],
+            [10.0, 10.0],
+            [10.0, 20.0],
+            [0.0, 20.0],
+        ];
+        let mut rev = l.clone();
+        rev.reverse();
+        for ring in [l, rev] {
+            let b = Building {
+                footprint: ring,
+                height: 9.0,
+                ground: 0.0,
+            };
+            let m = extrude(&b, 100.0);
+            check_mesh(&m);
+            assert!((roof_area(&m) - 300.0).abs() < 1e-4, "{}", roof_area(&m));
+            // 6 murs × 2 + 4 triangles de toit.
+            assert_eq!(m.triangle_count(), 16);
+            let (lo, hi) = m.bounds().unwrap();
+            assert_eq!((lo[1], hi[1]), (100.0, 109.0));
+        }
+    }
+
+    #[test]
+    fn un_batiment_degenere_donne_un_maillage_vide() {
+        let b = Building {
+            footprint: vec![[0.0, 0.0], [1.0, 1.0]],
+            height: 5.0,
+            ground: 0.0,
+        };
+        assert_eq!(extrude(&b, 0.0), BuildingMesh::default());
+        assert!(BuildingMesh::default().bounds().is_none());
+    }
+
+    #[test]
+    fn la_fusion_decale_les_indices() {
+        let a = extrude_at(&block(10.0, 5.0, 0.0), 0.0, [0.0, 0.0]);
+        let b = extrude_at(&block(4.0, 3.0, 0.0), 20.0, [50.0, 0.0]);
+        let m = merge(&[a.clone(), b.clone()]);
+        check_mesh(&m);
+        assert_eq!(m.positions.len(), a.positions.len() + b.positions.len());
+        assert_eq!(m.triangle_count(), a.triangle_count() + b.triangle_count());
+        // Les indices du second maillage sont décalés, ses positions inchangées.
+        let off = a.positions.len() as u32;
+        assert_eq!(m.indices[a.indices.len()], b.indices[0] + off);
+        assert_eq!(m.positions[a.positions.len()], b.positions[0]);
+        // Le second bâtiment est à 50 m à l'ouest du centre commun (x = −50 + 0 .. −50 + 4).
+        assert_eq!(b.positions[0][0], -50.0);
+        assert!(merge(&[]).positions.is_empty());
+    }
+
+    #[test]
+    fn l_index_spatial_range_chaque_batiment_dans_la_cellule_de_son_centroide() {
+        let shift = |b: &Building, dx: f64, dy: f64| Building {
+            footprint: b.footprint.iter().map(|p| [p[0] + dx, p[1] + dy]).collect(),
+            ..b.clone()
+        };
+        let base = block(10.0, 5.0, 0.0);
+        // Centroïdes (5, 5), (305, 5), (−95, −195), (5, 5) à nouveau.
+        let bs = vec![
+            shift(&base, 0.0, 0.0),
+            shift(&base, 300.0, 0.0),
+            shift(&base, -100.0, -200.0),
+            shift(&base, 0.0, 0.0),
+        ];
+        let g = grid(&bs, 100.0);
+        assert_eq!(g.len(), 3);
+        assert_eq!(g[&(0, 0)], vec![0, 3]);
+        assert_eq!(g[&(3, 0)], vec![1]);
+        assert_eq!(g[&(-1, -2)], vec![2]);
+        assert_eq!(cell_of(-0.1, 99.9, 100.0), (-1, 0));
+        assert!(grid(&bs, 0.0).is_empty());
+        assert!(grid(&bs, f64::NAN).is_empty());
+    }
+
+    const TUILE_A: &str = r#"{"type":"FeatureCollection","features":[
+      {"type":"Feature","geometry":{"type":"MultiPolygon","coordinates":[[[
+          [1100.0,2200.0,50.0],[1110.0,2200.0,50.0],[1110.0,2210.0,50.5],[1100.0,2210.0,50.0],[1100.0,2200.0,50.0]]]]},
+       "properties":{"cleabs":"A","hauteur":8.0,"nombre_d_etages":2,"altitude_minimale_sol":48.5}},
+      {"type":"Feature","geometry":{"type":"MultiPolygon","coordinates":[
+         [[[1300,2300],[1320,2300],[1320,2320],[1300,2320],[1300,2300]],
+          [[1305,2305],[1310,2305],[1310,2310],[1305,2310],[1305,2305]]],
+         [[[1400,2300],[1400,2310],[1410,2310],[1410,2300],[1400,2300]]]]},
+       "properties":{"cleabs":"B","hauteur":null,"nombre_d_etages":4,"altitude_minimale_sol":null}},
+      {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[1000,2000],[1030,2000],[1030,2040],[1000,2000]]]},
+       "properties":{"cleabs":"C"}},
+      {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[0,0],[1,1],[0,0]]]},"properties":{"cleabs":"D"}},
+      {"type":"Feature","geometry":{"type":"Point","coordinates":[1,2]},"properties":{"cleabs":"E"}},
+      {"type":"Feature","geometry":null,"properties":{"cleabs":"F"}},
+      {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[5,5],[5,5],[5,5],[5,5]]]},"properties":{"cleabs":"G"}}
+    ]}"#;
+
+    /// Deuxième tuile : le bâtiment A (à cheval sur la limite) et un bâtiment sans cleabs, hauteur nulle.
+    const TUILE_B: &str = r#"{"type":"FeatureCollection","features":[
+      {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[1100.0,2200.0],[1110.0,2200.0],[1110.0,2210.0],[1100.0,2210.0],[1100.0,2200.0]]]},
+       "properties":{"cleabs":"A","hauteur":8.0}},
+      {"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[1500,2500],[1500,2510],[1520,2510],[1520,2500],[1500,2500]]]},
+       "properties":{"hauteur":0,"nombre_d_etages":0}}
+    ]}"#;
+
+    fn synthetic_dir(name: &str) -> PathBuf {
+        let d = temp_dir(name);
+        std::fs::write(
+            d.join("origine.txt"),
+            "origine_x=1000\norigine_y=2000\nmaille=25\ncellules=256\n",
+        )
+        .unwrap();
+        std::fs::write(d.join("0_0.geojson"), TUILE_A).unwrap();
+        std::fs::write(d.join("1_0.geojson"), TUILE_B).unwrap();
+        std::fs::write(d.join("notes.txt"), "ignoré").unwrap();
+        d
+    }
+
+    #[test]
+    fn la_lecture_gere_polygon_multipolygon_et_hauteur_absente() {
+        let d = synthetic_dir("lecture");
+        let (bs, info) = load_dir(&d).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+        assert_eq!(info.files, 2);
+        assert_eq!(info.origin_l93, (1000.0, 2000.0));
+        // A (1), B (2 polygones), C (triangle), sans cleabs (1) : 5 ; A dupliqué ignoré.
+        assert_eq!(bs.len(), 5, "{bs:?}");
+        assert_eq!(info.buildings, 5);
+        assert_eq!(info.duplicates, 1);
+        // D (surface nulle), E (Point), F (null), G (points confondus).
+        assert_eq!(info.invalid, 4);
+
+        // A : conversion Lambert-93 → local (x − 1000, y − 2000), anneau sans point répété.
+        let a = &bs[0];
+        assert_eq!(
+            a.footprint,
+            vec![
+                [100.0, 200.0],
+                [110.0, 200.0],
+                [110.0, 210.0],
+                [100.0, 210.0]
+            ]
+        );
+        assert_eq!(a.height, 8.0, "`hauteur` l'emporte sur le nombre d'étages");
+        assert_eq!(a.ground, 48.5);
+        // B : deux polygones (le trou du premier est ignoré), hauteur = 4 étages × 3 m, sol inconnu.
+        let (b1, b2) = (&bs[1], &bs[2]);
+        assert_eq!(b1.footprint[0], [300.0, 300.0]);
+        assert_eq!(b2.footprint.len(), 4);
+        assert!(signed_area(&b1.footprint) > 0.0 && signed_area(&b2.footprint) > 0.0);
+        assert_eq!(signed_area(&b1.footprint), 400.0);
+        assert_eq!(b1.height, 4.0 * FLOOR_HEIGHT);
+        assert_eq!(b1.ground, 0.0);
+        // C : ni hauteur ni étages → défaut (NON VÉRIFIÉ).
+        assert_eq!(bs[3].height, DEFAULT_HEIGHT);
+        // Dernier : hauteur et étages nuls → défaut aussi, anneau horaire remis à l'endroit.
+        assert_eq!(bs[4].height, DEFAULT_HEIGHT);
+        assert!(signed_area(&bs[4].footprint) > 0.0);
+        assert_eq!(info.height_from_floors, 2);
+        assert_eq!(info.height_default, 2);
+        // Étendue : de (0, 0) (le triangle C) à (520, 510).
+        assert_eq!(info.bounds, (0.0, 0.0, 520.0, 510.0));
+    }
+
+    #[test]
+    fn un_dossier_sans_donnees_ou_un_json_casse_donnent_une_erreur_claire() {
+        let d = temp_dir("erreurs");
+        let e = load_dir(&d).err().unwrap();
+        assert!(e.contains("origine.txt"), "{e}");
+        std::fs::write(d.join("origine.txt"), "origine_x=0\norigine_y=0\n").unwrap();
+        let e = load_dir(&d).err().unwrap();
+        assert!(e.contains("aucun fichier .geojson"), "{e}");
+        std::fs::write(d.join("0_0.geojson"), "{pas du json").unwrap();
+        let e = load_dir(&d).err().unwrap();
+        assert!(
+            e.contains("0_0.geojson") && e.contains("JSON invalide"),
+            "{e}"
+        );
+        std::fs::write(d.join("0_0.geojson"), r#"{"type":"FeatureCollection"}"#).unwrap();
+        assert!(load_dir(&d).err().unwrap().contains("features"));
+        // Collection vide : zéro bâtiment, sans erreur.
+        std::fs::write(
+            d.join("0_0.geojson"),
+            r#"{"type":"FeatureCollection","features":[]}"#,
+        )
+        .unwrap();
+        let (bs, info) = load_dir(&d).unwrap();
+        assert!(bs.is_empty());
+        assert_eq!(info.bounds, (0.0, 0.0, 0.0, 0.0));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Mesure sur les vrais bâtiments (ignorée si `data/bati` est absent) : nombre, hauteur médiane, temps de chargement,
+    /// d'extrusion, et cohérence de la triangulation sur toutes les emprises réelles.
+    #[test]
+    fn mesure_sur_les_vrais_batiments() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/bati");
+        if !dir.join("origine.txt").exists() {
+            eprintln!("bâtiments absents : test ignoré");
+            return;
+        }
+        let t0 = std::time::Instant::now();
+        let (bs, info) = load_dir(&dir).unwrap();
+        let load = t0.elapsed();
+        if bs.is_empty() {
+            return;
+        }
+        let mut heights: Vec<f64> = bs.iter().map(|b| b.height).collect();
+        heights.sort_by(|a, b| a.total_cmp(b));
+        let median = heights[heights.len() / 2];
+        println!(
+            "bâtiments réels : {} fichiers, {} bâtiments, {} doublons, {} géométries invalides ; hauteur médiane {median} m \
+             (max {} m) ; {} hauteurs par étages, {} par défaut ; chargé en {:.0} ms ; étendue {:?}",
+            info.files,
+            info.buildings,
+            info.duplicates,
+            info.invalid,
+            heights[heights.len() - 1],
+            info.height_from_floors,
+            info.height_default,
+            load.as_secs_f64() * 1000.0,
+            info.bounds
+        );
+        assert!(median > 0.0 && heights[0] > 0.0);
+
+        let t1 = std::time::Instant::now();
+        let meshes: Vec<BuildingMesh> = bs.iter().map(|b| extrude(b, b.ground)).collect();
+        let merged = merge(&meshes);
+        let extrude_time = t1.elapsed();
+        let mut bad = 0usize;
+        for (b, m) in bs.iter().zip(&meshes) {
+            let want = signed_area(&b.footprint);
+            if (roof_area(m) - want).abs() > 1e-3 * want.max(1.0) {
+                bad += 1;
+            }
+        }
+        let cells = grid(&bs, 200.0);
+        println!(
+            "extrusion + fusion : {:.0} ms, {} sommets, {} triangles ; toits d'aire inexacte (> 0,1 %) : {bad} sur {} ; \
+             {} cellules de 200 m",
+            extrude_time.as_secs_f64() * 1000.0,
+            merged.positions.len(),
+            merged.triangle_count(),
+            bs.len(),
+            cells.len()
+        );
+        assert!(
+            merged
+                .indices
+                .iter()
+                .all(|&i| (i as usize) < merged.positions.len())
+        );
+        assert!(
+            bad * 100 <= bs.len(),
+            "plus de 1 % de toits mal triangulés : {bad} sur {}",
+            bs.len()
+        );
+    }
+}

@@ -42,7 +42,7 @@ pub struct RealInfo {
 /// Valeur « sans donnée » du service d'altitude (mer, hors couverture) : tout ce qui est en dessous est ignoré.
 const NODATA_BELOW: f64 = -1_000.0;
 
-fn parse_kv(text: &str, key: &str) -> Result<f64, String> {
+pub(crate) fn parse_kv(text: &str, key: &str) -> Result<f64, String> {
     text.lines()
         .filter_map(|l| l.split_once('='))
         .find(|(k, _)| k.trim() == key)

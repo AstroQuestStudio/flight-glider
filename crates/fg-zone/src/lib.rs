@@ -5,6 +5,7 @@
 
 use fg_base::{Ground, hash_cell, smoothstep, unit};
 
+pub mod bati;
 pub mod real;
 pub mod tile;
 

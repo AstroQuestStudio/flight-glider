@@ -33,3 +33,14 @@
 | **MANQUE** | QFU en degrés, circuit de piste, sens de remorquage habituel, bois de Chapotin, hauteur de largage | — | — |
 
 Conséquence : `--cap` est un réglage libre ; l'origine du repère local (45,6542° N, 4,9136° E) peut être décalée de ≈ 190 m par rapport à la piste réelle.
+
+## Codec 2 du relief (22/11/2026)
+FGT1 **codec 2** : prédiction plane (comme le codec 1), résidu binarisé façon Elias-gamma, chaque décision codée par un codeur par intervalles binaire adaptatif avec **contextes** (énergie des voisins, signe, motifs d'égalité exacte entre hauteurs voisines : le RGE ALTI est en partie rééchantillonné d'une grille plus grossière, d'où des lignes et colonnes répétées) ; entiers seulement, donc décodage identique sur toute machine. Mesuré sur 40 tuiles réelles de 257 × 257 :
+
+| Pas (erreur max) | codec 1 | codec 2 | gain | contre le BIL | décodage à chaud |
+|---|---|---|---|---|---|
+| 0,1 m (5 cm) | 1 598 525 o | 1 092 248 o | 31,7 % | ×9,7 | 6,0 ms |
+| 0,25 m (12 cm) | 1 189 614 o | 827 890 o | 30,4 % | ×12,8 | 5,2 ms |
+| 0,5 m (25 cm) | 918 991 o | 644 625 o | 29,9 % | ×16,4 | 4,4 ms |
+
+Essais sans gain : filtres adaptatifs (NLMS), mélanges de prédicteurs (MED, moyennes), correction de biais par contexte, contextes de grande fenêtre. `from_bytes` lit les trois codecs et refuse proprement les charges tronquées, corrompues (CRC) ou les en-têtes hostiles avant toute allocation. **Reste** : ÷ 20 non atteint ; piste suivante, ondelettes (CDF 5/3) avec quantification bornée.

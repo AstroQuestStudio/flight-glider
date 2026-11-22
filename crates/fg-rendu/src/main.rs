@@ -162,6 +162,8 @@ pub struct Args {
     /// `--prepass` : active la passe de profondeur préalable (mesurée : plus lente sur l'iGPU visé tant que le terrain a
     /// autant de triangles).
     pub prepass: bool,
+    /// `--vario generique|xcsoar|aucun` : profil sonore du variomètre (`aucun` = variomètre pneumatique sans son).
+    pub vario: Option<String>,
 }
 
 fn parse_args() -> Args {
@@ -193,6 +195,7 @@ fn parse_args() -> Args {
         profile: false,
         pbr_ground: false,
         prepass: false,
+        vario: None,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -219,6 +222,7 @@ fn parse_args() -> Args {
             "--profil" => a.profile = true,
             "--sol-pbr" => a.pbr_ground = true,
             "--prepass" => a.prepass = true,
+            "--vario" => a.vario = it.next(),
             "--rayon-bati" => a.bati_radius = it.next().and_then(|v| v.parse().ok()),
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());

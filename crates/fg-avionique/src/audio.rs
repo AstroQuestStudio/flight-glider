@@ -32,9 +32,59 @@ pub fn sink_tone_hz(vz: f64) -> f64 {
     (280.0 + 40.0 * (vz - SINK_THRESHOLD)).clamp(120.0, 280.0)
 }
 
+/// Profil sonore d'un variomètre. Certains planeurs ont un instrument électrique **sonore**, d'autres un variomètre
+/// pneumatique (capsule, aiguille) sans aucun son : le profil est une propriété du planeur.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VarioProfile {
+    /// Réglage maison (bips de 600 à 1 500 Hz, son grave sous −2 m/s) ; lois inventées.
+    #[default]
+    Generic,
+    /// Comportement du variomètre audio de **XCSoar**, lu dans son code source (`VarioSynthesiser.cpp`,
+    /// `VarioSettings.cpp`) : 200 / 500 / 1 500 Hz à −5 / 0 / +5 m/s, bips de période 600 ms (0 m/s) à 150 ms (+5 m/s)
+    /// audibles les deux tiers de la période, son continu en descente, sinusoïde.
+    XcSoar,
+    /// Variomètre pneumatique ou instrument sans son : silence.
+    None,
+}
+
+impl VarioProfile {
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.to_lowercase().replace('é', "e").as_str() {
+            "generique" | "generic" => Some(Self::Generic),
+            "xcsoar" => Some(Self::XcSoar),
+            "aucun" | "none" | "pneumatique" => Some(Self::None),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Generic => "générique",
+            Self::XcSoar => "XCSoar",
+            Self::None => "aucun (pneumatique)",
+        }
+    }
+}
+
+/// Fréquence XCSoar (Hz) pour la vitesse verticale `vz` (m/s) : 200 à −5, 500 à 0, 1 500 à +5, linéaire entre, bornée.
+pub fn xcsoar_tone_hz(vz: f64) -> f64 {
+    let v = vz.clamp(-5.0, 5.0);
+    if v >= 0.0 {
+        500.0 + v / 5.0 * 1_000.0
+    } else {
+        500.0 + v / 5.0 * 300.0
+    }
+}
+
+/// Période du bip XCSoar (s) en montée : 600 ms à 0 m/s, 150 ms à +5 m/s et au-delà (linéaire).
+pub fn xcsoar_period_s(vz: f64) -> f64 {
+    (0.150 + (5.0 - vz.clamp(0.0, 5.0)) * 0.090).clamp(0.150, 0.600)
+}
+
 /// Générateur d'échantillons mono.
 #[derive(Clone, Debug, Default)]
 pub struct VarioVoice {
+    profile: VarioProfile,
     phase: f64,
     /// Position dans le bip courant, en fraction de période (0..1).
     beep_clock: f64,
@@ -47,9 +97,49 @@ impl VarioVoice {
         Self::default()
     }
 
+    pub fn with_profile(profile: VarioProfile) -> Self {
+        Self {
+            profile,
+            ..Self::default()
+        }
+    }
+
     /// Échantillon suivant (−1..1) pour la vitesse verticale `vz` (m/s, positive en montée) à `sample_rate` Hz.
     pub fn sample(&mut self, vz: f64, sample_rate: f64) -> f32 {
         let dt = 1.0 / sample_rate;
+        let (freq, target) = match self.profile {
+            VarioProfile::None => (500.0, 0.0),
+            VarioProfile::XcSoar => {
+                if vz > 0.0 {
+                    // Bip : audible les deux premiers tiers de la période, silence le dernier tiers.
+                    self.beep_clock = (self.beep_clock + dt / xcsoar_period_s(vz)).fract();
+                    (
+                        xcsoar_tone_hz(vz),
+                        if self.beep_clock < 2.0 / 3.0 {
+                            1.0
+                        } else {
+                            0.0
+                        },
+                    )
+                } else if vz < 0.0 {
+                    self.beep_clock = 0.0;
+                    (xcsoar_tone_hz(vz), 1.0)
+                } else {
+                    self.beep_clock = 0.0;
+                    (xcsoar_tone_hz(0.0), 0.0)
+                }
+            }
+            VarioProfile::Generic => self.generic_voice(vz, dt),
+        };
+        // Enveloppe : ≈ 8 ms de montée et de descente.
+        let k = (dt / 0.008).min(1.0);
+        self.gain += (target - self.gain) * k;
+        self.phase = (self.phase + TAU * freq * dt).rem_euclid(TAU);
+        (MAX_AMPLITUDE * self.gain * self.phase.sin()) as f32
+    }
+
+    /// Réglage maison : (fréquence, cible d'enveloppe).
+    fn generic_voice(&mut self, vz: f64, dt: f64) -> (f64, f64) {
         let (freq, target) = if vz >= CLIMB_THRESHOLD {
             // Bip : actif la première moitié de la période.
             self.beep_clock = (self.beep_clock + dt / beep_period_s(vz)).fract();
@@ -64,11 +154,7 @@ impl VarioVoice {
             self.beep_clock = 0.0;
             (climb_tone_hz(CLIMB_THRESHOLD), 0.0)
         };
-        // Enveloppe : ≈ 8 ms de montée et de descente.
-        let k = (dt / 0.008).min(1.0);
-        self.gain += (target - self.gain) * k;
-        self.phase = (self.phase + TAU * freq * dt).rem_euclid(TAU);
-        (MAX_AMPLITUDE * self.gain * self.phase.sin()) as f32
+        (freq, target)
     }
 }
 
@@ -200,6 +286,61 @@ mod tests {
         }
         n as f64 / secs
     }
+    fn render_profile(p: VarioProfile, vz: f64, seconds: f64) -> Vec<f32> {
+        let mut v = VarioVoice::with_profile(p);
+        (0..(seconds * SR) as usize)
+            .map(|_| v.sample(vz, SR))
+            .collect()
+    }
+
+    #[test]
+    fn le_profil_xcsoar_suit_les_valeurs_du_code_source() {
+        // 200 / 500 / 1 500 Hz à −5 / 0 / +5 m/s ; périodes 600 ms (0 m/s) et 150 ms (+5 m/s).
+        assert_eq!(xcsoar_tone_hz(-5.0), 200.0);
+        assert_eq!(xcsoar_tone_hz(0.0), 500.0);
+        assert_eq!(xcsoar_tone_hz(5.0), 1_500.0);
+        assert_eq!(xcsoar_tone_hz(2.5), 1_000.0);
+        assert_eq!(xcsoar_tone_hz(99.0), 1_500.0, "borné");
+        assert!((xcsoar_period_s(0.0) - 0.600).abs() < 1e-12);
+        assert!((xcsoar_period_s(5.0) - 0.150).abs() < 1e-12);
+        // Bips mesurés : à +2,5 m/s la période est 0,15 + 2,5 × 0,09 = 0,375 s : 8 bips en 3 s.
+        let x = render_profile(VarioProfile::XcSoar, 2.5, 3.0);
+        let n = count_beeps(&x);
+        assert!((7..=9).contains(&n), "{n} bips");
+        // Deux tiers audibles : part des fenêtres de 10 ms actives ≈ 0,67.
+        let win = (SR * 0.010) as usize;
+        let on =
+            x.chunks(win).filter(|c| rms(c) > 0.1).count() as f64 / x.chunks(win).count() as f64;
+        assert!((on - 2.0 / 3.0).abs() < 0.08, "part audible {on}");
+        // Descente : son continu (aucune fenêtre silencieuse hors démarrage).
+        let d = render_profile(VarioProfile::XcSoar, -3.0, 1.0);
+        assert_eq!(d.chunks(win).skip(2).filter(|c| rms(c) < 0.1).count(), 0);
+        // Air calme (0 m/s) : silence.
+        assert!(rms(&render_profile(VarioProfile::XcSoar, 0.0, 0.5)) < 1e-3);
+    }
+
+    #[test]
+    fn un_variometre_pneumatique_ne_fait_aucun_bruit() {
+        for vz in [-6.0, -1.0, 0.0, 1.0, 4.0] {
+            assert!(
+                rms(&render_profile(VarioProfile::None, vz, 0.5)) < 1e-9,
+                "vz {vz}"
+            );
+        }
+        assert_eq!(VarioProfile::parse("XCSoar"), Some(VarioProfile::XcSoar));
+        assert_eq!(
+            VarioProfile::parse("Générique"),
+            Some(VarioProfile::Generic)
+        );
+        assert_eq!(VarioProfile::parse("pneumatique"), Some(VarioProfile::None));
+        assert_eq!(VarioProfile::parse("x"), None);
+        // Le profil générique reste identique à l'ancien comportement.
+        assert_eq!(
+            render_profile(VarioProfile::Generic, 2.0, 0.5),
+            render(2.0, 0.5)
+        );
+    }
+
     #[test]
     fn silence_dans_la_zone_morte() {
         for vz in [-1.9, -0.5, 0.0, 0.2] {

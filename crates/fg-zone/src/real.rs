@@ -226,4 +226,56 @@ mod tests {
         assert!(e.contains("origine.txt"), "{e}");
         let _ = std::fs::remove_dir_all(&d);
     }
+
+    /// Mesure sur le vrai relief (ignorée si `data/mnt` est absent) : taille d'une tuile en BIL f32, en FGT1 brut
+    /// et en FGT1 compressé, pour plusieurs pas de quantification.
+    #[test]
+    fn compression_mesuree_sur_le_vrai_relief() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/mnt");
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            eprintln!("relief absent : test ignoré");
+            return;
+        };
+        let files: Vec<_> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("bil"))
+            .collect();
+        if files.is_empty() {
+            return;
+        }
+        let (mut bil, mut raw, mut packed) = (0usize, 0usize, [0usize; 3]);
+        let steps = [0.1, 0.25, 0.5];
+        for p in files.iter().take(40) {
+            let bytes = std::fs::read(p).unwrap();
+            let h = decode_bil(&bytes, 257).unwrap();
+            bil += bytes.len();
+            for (s, step) in steps.iter().enumerate() {
+                let t = HeightTile::from_heights(&h, (0.0, 0.0), 25.0, 257, 257, *step);
+                if s == 0 {
+                    raw += t.to_bytes().len();
+                }
+                let pk = t.to_bytes_packed();
+                assert_eq!(HeightTile::from_bytes(&pk).unwrap(), t);
+                packed[s] += pk.len();
+            }
+        }
+        println!(
+            "relief réel, 40 tuiles : BIL {} Ko, FGT1 brut {} Ko",
+            bil / 1000,
+            raw / 1000
+        );
+        for (s, step) in steps.iter().enumerate() {
+            println!(
+                "  pas {step} m (erreur max {:.2} m) : {} Ko, soit {:.1} fois plus petit que le BIL",
+                step / 2.0,
+                packed[s] / 1000,
+                bil as f64 / packed[s] as f64
+            );
+        }
+        assert!(
+            packed[0] < raw,
+            "la compression doit gagner même au pas de 0,1 m"
+        );
+    }
 }

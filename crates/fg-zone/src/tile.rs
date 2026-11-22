@@ -15,6 +15,179 @@ use fg_base::Ground;
 pub const MAGIC: [u8; 4] = *b"FGT1";
 pub const SCHEMA: u16 = 1;
 const HEADER_LEN: usize = 72;
+/// Codecs de la charge : brut (u16 petit-boutiste) ou prédiction + Golomb-Rice adaptatif (sans perte sur les u16).
+pub const CODEC_RAW: u8 = 0;
+pub const CODEC_PRED_RICE: u8 = 1;
+/// Échantillons par bloc de codage Rice (un paramètre `k` de 5 bits par bloc).
+const RICE_BLOCK: usize = 32;
+/// Au-delà de ce quotient unaire, on écrit l'échappement (32 uns puis la valeur brute sur 17 bits).
+const RICE_ESCAPE: u32 = 32;
+
+struct BitWriter {
+    out: Vec<u8>,
+    acc: u64,
+    n: u32,
+}
+
+impl BitWriter {
+    fn new() -> Self {
+        Self {
+            out: Vec::new(),
+            acc: 0,
+            n: 0,
+        }
+    }
+    fn put(&mut self, value: u32, bits: u32) {
+        debug_assert!(bits <= 32);
+        self.acc |= u64::from(value) << self.n;
+        self.n += bits;
+        while self.n >= 8 {
+            self.out.push((self.acc & 0xFF) as u8);
+            self.acc >>= 8;
+            self.n -= 8;
+        }
+    }
+    fn finish(mut self) -> Vec<u8> {
+        if self.n > 0 {
+            self.out.push((self.acc & 0xFF) as u8);
+        }
+        self.out
+    }
+}
+
+struct BitReader<'a> {
+    data: &'a [u8],
+    pos: usize,
+    acc: u64,
+    n: u32,
+}
+
+impl<'a> BitReader<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            pos: 0,
+            acc: 0,
+            n: 0,
+        }
+    }
+    fn get(&mut self, bits: u32) -> Option<u32> {
+        while self.n < bits {
+            let b = *self.data.get(self.pos)?;
+            self.pos += 1;
+            self.acc |= u64::from(b) << self.n;
+            self.n += 8;
+        }
+        let v = (self.acc & ((1u64 << bits) - 1)) as u32;
+        self.acc >>= bits;
+        self.n -= bits;
+        Some(v)
+    }
+}
+
+/// Prédicteur plan : gauche + haut - haut-gauche ; les bords n'utilisent que le voisin existant.
+fn predict(v: &[u16], nx: usize, i: usize, j: usize) -> i32 {
+    let at = |ii: usize, jj: usize| i32::from(v[jj * nx + ii]);
+    match (i, j) {
+        (0, 0) => 0,
+        (_, 0) => at(i - 1, 0),
+        (0, _) => at(0, j - 1),
+        _ => {
+            // Plan passant par les trois voisins, borné à la plage u16 : meilleur que MED sur un relief lisse.
+            let (a, b, c) = (at(i - 1, j), at(i, j - 1), at(i - 1, j - 1));
+            (a + b - c).clamp(0, 65_535)
+        }
+    }
+}
+
+fn zigzag(d: i32) -> u32 {
+    ((d << 1) ^ (d >> 31)) as u32
+}
+
+fn unzigzag(z: u32) -> i32 {
+    ((z >> 1) as i32) ^ -((z & 1) as i32)
+}
+
+/// Compresse les hauteurs quantifiées : prédiction plane, résidus en zigzag, blocs de 32 codés en Golomb-Rice avec le
+/// meilleur `k` de chaque bloc. Sans perte : `unpack_heights(pack_heights(v)) == v`.
+fn pack_heights(v: &[u16], nx: usize) -> Vec<u8> {
+    let ny = v.len() / nx;
+    let mut res = Vec::with_capacity(v.len());
+    for j in 0..ny {
+        for i in 0..nx {
+            res.push(zigzag(i32::from(v[j * nx + i]) - predict(v, nx, i, j)));
+        }
+    }
+    let mut w = BitWriter::new();
+    for block in res.chunks(RICE_BLOCK) {
+        let cost = |k: u32| -> u64 {
+            block
+                .iter()
+                .map(|&r| {
+                    let q = r >> k;
+                    if q >= RICE_ESCAPE {
+                        u64::from(RICE_ESCAPE) + 17
+                    } else {
+                        u64::from(q) + 1 + u64::from(k)
+                    }
+                })
+                .sum()
+        };
+        let k = (0..=17u32).min_by_key(|&k| cost(k)).unwrap_or(0);
+        w.put(k, 5);
+        for &r in block {
+            let q = r >> k;
+            if q >= RICE_ESCAPE {
+                for _ in 0..RICE_ESCAPE {
+                    w.put(1, 1);
+                }
+                w.put(r, 17);
+            } else {
+                for _ in 0..q {
+                    w.put(1, 1);
+                }
+                w.put(0, 1);
+                w.put(r & ((1u32 << k) - 1), k);
+            }
+        }
+    }
+    w.finish()
+}
+
+fn unpack_heights(data: &[u8], nx: usize, ny: usize) -> Option<Vec<u16>> {
+    let total = nx.checked_mul(ny)?;
+    let mut r = BitReader::new(data);
+    let mut v = vec![0u16; total];
+    let mut idx = 0;
+    while idx < total {
+        let k = r.get(5)?;
+        if k > 17 {
+            return None;
+        }
+        for _ in 0..RICE_BLOCK.min(total - idx) {
+            let mut q = 0;
+            while r.get(1)? == 1 {
+                q += 1;
+                if q == RICE_ESCAPE {
+                    break;
+                }
+            }
+            let z = if q == RICE_ESCAPE {
+                r.get(17)?
+            } else {
+                (q << k) | r.get(k)?
+            };
+            let (i, j) = (idx % nx, idx / nx);
+            let val = predict(&v, nx, i, j) + unzigzag(z);
+            if !(0..=65_535).contains(&val) {
+                return None;
+            }
+            v[idx] = val as u16;
+            idx += 1;
+        }
+    }
+    Some(v)
+}
 
 #[derive(Debug, PartialEq)]
 pub enum TileError {
@@ -159,13 +332,22 @@ impl HeightTile {
         a * (1.0 - ty) + b * ty
     }
 
+    /// Tuile compressée (codec 1 : prédiction + Golomb-Rice, sans perte sur les hauteurs quantifiées).
+    pub fn to_bytes_packed(&self) -> Vec<u8> {
+        self.encode(CODEC_PRED_RICE, pack_heights(&self.data, self.nx))
+    }
+
     pub fn to_bytes(&self) -> Vec<u8> {
         let payload: Vec<u8> = self.data.iter().flat_map(|v| v.to_le_bytes()).collect();
+        self.encode(CODEC_RAW, payload)
+    }
+
+    fn encode(&self, codec: u8, payload: Vec<u8>) -> Vec<u8> {
         let mut out = Vec::with_capacity(HEADER_LEN + payload.len());
         out.extend_from_slice(&MAGIC);
         out.extend_from_slice(&SCHEMA.to_le_bytes());
         out.push(1); // genre : hauteurs u16
-        out.push(0); // codec : brut
+        out.push(codec);
         out.extend_from_slice(&(self.nx as u32).to_le_bytes());
         out.extend_from_slice(&(self.ny as u32).to_le_bytes());
         for v in [
@@ -201,17 +383,20 @@ impl HeightTile {
         if b[6] != 1 {
             return Err(TileError::UnsupportedCodec(b[6]));
         }
-        if b[7] != 0 {
-            return Err(TileError::UnsupportedCodec(b[7]));
+        let codec = b[7];
+        if codec != CODEC_RAW && codec != CODEC_PRED_RICE {
+            return Err(TileError::UnsupportedCodec(codec));
         }
         let (nx, ny) = (u32at(8) as usize, u32at(12) as usize);
         let origin = (f64at(16), f64at(24));
         let (cell, offset, scale, max_err) = (f64at(32), f64at(40), f64at(48), f64at(56));
         let len = u32at(64) as usize;
         let stored = u32at(68);
-        if nx < 2
-            || ny < 2
-            || len
+        if nx < 2 || ny < 2 {
+            return Err(TileError::BadSize);
+        }
+        if codec == CODEC_RAW
+            && len
                 != nx
                     .checked_mul(ny)
                     .and_then(|n| n.checked_mul(2))
@@ -226,12 +411,16 @@ impl HeightTile {
         if computed != stored {
             return Err(TileError::BadCrc { stored, computed });
         }
-        let data = payload
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|c| u16::from_le_bytes(*c))
-            .collect();
+        let data = if codec == CODEC_RAW {
+            payload
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_le_bytes(*c))
+                .collect()
+        } else {
+            unpack_heights(payload, nx, ny).ok_or(TileError::BadSize)?
+        };
         Ok(Self {
             origin,
             cell,
@@ -413,5 +602,68 @@ mod tests {
         }
         // Tuile absente : on retombe sur le terrain source, à l'identique.
         assert_eq!(m.height(-500.0, 100.0), src.height(-500.0, 100.0));
+    }
+
+    #[test]
+    fn le_codec_predictif_est_sans_perte_et_plus_petit_sur_un_relief_lisse() {
+        let g = ProcTerrain::new(11);
+        let t = HeightTile::from_ground(&g, (0.0, 0.0), 25.0, 129, 129, 0.25);
+        let (brut, packed) = (t.to_bytes(), t.to_bytes_packed());
+        assert!(
+            packed.len() * 2 < brut.len(),
+            "{} contre {}",
+            packed.len(),
+            brut.len()
+        );
+        let back = HeightTile::from_bytes(&packed).unwrap();
+        assert_eq!(
+            back, t,
+            "le décodage redonne exactement les mêmes hauteurs quantifiées"
+        );
+        assert_eq!(back.to_bytes(), brut);
+    }
+
+    #[test]
+    fn le_codec_predictif_survit_au_bruit_et_aux_valeurs_extremes() {
+        // Bruit pseudo-aléatoire sur toute la plage u16 (pire cas : l'échappement est utilisé) et bords extrêmes.
+        let n = 70;
+        let mut x = 0x1234_5678_u64;
+        let h: Vec<f64> = (0..n * n)
+            .map(|k| {
+                x = x
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                match k % 97 {
+                    0 => 0.0,
+                    1 => 65_535.0,
+                    _ => ((x >> 33) % 65_536) as f64,
+                }
+            })
+            .collect();
+        let t = HeightTile::from_heights(&h, (-5.0, 7.0), 3.0, n, n, 1.0);
+        let back = HeightTile::from_bytes(&t.to_bytes_packed()).unwrap();
+        assert_eq!(back, t);
+        // Plat : quasi rien à stocker (un nibble de paramètre par bloc de 32).
+        let plat = HeightTile::from_heights(&vec![123.0; n * n], (0.0, 0.0), 1.0, n, n, 0.1);
+        assert!(plat.to_bytes_packed().len() < HEADER_LEN + n * n / 8 + n * n / 40 + 64);
+        assert_eq!(
+            HeightTile::from_bytes(&plat.to_bytes_packed()).unwrap(),
+            plat
+        );
+    }
+
+    #[test]
+    fn une_tuile_compressee_corrompue_ou_tronquee_est_refusee() {
+        let g = ProcTerrain::new(5);
+        let t = HeightTile::from_ground(&g, (0.0, 0.0), 25.0, 65, 65, 0.25);
+        let mut b = t.to_bytes_packed();
+        let mid = HEADER_LEN + (b.len() - HEADER_LEN) / 2;
+        b[mid] ^= 0x10;
+        assert!(matches!(
+            HeightTile::from_bytes(&b),
+            Err(TileError::BadCrc { .. })
+        ));
+        let court = &t.to_bytes_packed()[..HEADER_LEN + 10];
+        assert!(HeightTile::from_bytes(court).is_err());
     }
 }

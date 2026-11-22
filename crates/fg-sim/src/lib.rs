@@ -206,6 +206,9 @@ impl Scenario {
     }
 }
 
+/// Taux de virage maximal du remorqueur piloté par le joueur (rad/s).
+const TUG_MAX_TURN_RATE: f64 = 0.10;
+
 /// Vitesse de départ en vol d'équilibre (m/s), proche de la finesse maximale.
 const START_SPEED: f64 = 29.0;
 
@@ -367,6 +370,10 @@ impl Sim {
         }
         // Remorquage : le câble tire sur le crochet du planeur (force posée avant le pas) et ralentit le remorqueur.
         if let Some(tow) = self.tow.as_mut() {
+            // Remorqueur piloté par le joueur : son virage (rad/s). 0,10 rad/s ≈ 17° d'inclinaison à 30 m/s, un virage
+            // de remorquage courant (réglage : à confirmer avec les procédures du club).
+            // Droite (+1) comme la manche : le cap du cœur augmente vers la gauche, d'où le signe moins.
+            tow.tug.turn_rate = -self.controls.tug_turn.clamp(-1.0, 1.0) * TUG_MAX_TURN_RATE;
             let (wx, wy) = atmo.mean_wind(0.5 * atmo.cond.zi);
             tow.step(
                 rg,
@@ -562,6 +569,7 @@ mod tests {
                     flap: 0.0,
                     gear: 1.0,
                     dump_water: 0.0,
+                    tug_turn: 0.0,
                 }
             })
             .collect();
@@ -1115,6 +1123,56 @@ mod tests {
             "dérive est-ouest {ecart_max}"
         );
         assert!(s.agl > 60.0, "altitude {}", s.agl);
+    }
+
+    #[test]
+    fn le_planeur_suit_un_remorqueur_pilote_par_le_joueur_dans_un_virage() {
+        // Le joueur vire à droite à mi-course (0,05 rad/s) pendant 25 s ; le planeur à IA le suit au bout du câble.
+        let mut sim = Sim::new(scenario_remorque());
+        let mut max_dist: f64 = 0.0;
+        let mut max_tension: f64 = 0.0;
+        for i in 0..(40.0 / DT) as usize {
+            let t = i as f64 * DT;
+            let mut c = tow::autopilot_with(&sim.snapshot(), false);
+            c.tug_turn = if (5.0..30.0).contains(&t) { 0.5 } else { 0.0 };
+            sim.set_controls(c);
+            sim.step();
+            let s = sim.snapshot();
+            let tow = s.tow.unwrap();
+            max_dist = max_dist.max((s.pos - tow.tug_pos).length());
+            max_tension = max_tension.max(tow.tension);
+            if s.status != Status::Flying {
+                break;
+            }
+        }
+        let s = sim.snapshot();
+        let tow = s.tow.unwrap();
+        let virage = (tow.tug_heading - 0.0).rem_euclid(std::f64::consts::TAU);
+        let virage = if virage > std::f64::consts::PI {
+            virage - std::f64::consts::TAU
+        } else {
+            virage
+        };
+        println!(
+            "remorqueur piloté : cap {:.0}°, distance max {max_dist:.1} m, tension max {max_tension:.0} N, câble {:?}, planeur {:?}",
+            virage.to_degrees(),
+            tow.status,
+            s.status
+        );
+        assert_eq!(s.status, Status::Flying, "cause {:?}", s.failure);
+        assert_eq!(tow.status, TowStatus::Attached, "le câble tient");
+        assert!(
+            virage < -1.0,
+            "le remorqueur a viré à droite d'au moins 57° : {virage}"
+        );
+        assert!(
+            max_dist < 60.0 + 20.0,
+            "le planeur reste au bout du câble : {max_dist}"
+        );
+        assert!(
+            max_tension < 5_500.0,
+            "faible maillon préservé : {max_tension}"
+        );
     }
 
     #[test]

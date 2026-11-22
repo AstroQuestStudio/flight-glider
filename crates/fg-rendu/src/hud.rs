@@ -65,6 +65,7 @@ pub fn update(
     clock: Res<Clock>,
     time: Res<Time>,
     mode: Res<CamMode>,
+    args: Res<crate::Args>,
     mut hud: ResMut<HudState>,
     mut main: Query<(&mut Text, &mut Visibility), (With<HudMain>, Without<HudHelp>)>,
     mut help: Query<&mut Visibility, (With<HudHelp>, Without<HudMain>)>,
@@ -193,6 +194,11 @@ pub fn update(
             s.mass_kg,
             if s.mass_kg > 540.0 { " (eau)" } else { "" },
         ));
+        if args.tug_pilot {
+            text.0.push_str(
+                "\nVOUS PILOTEZ LE REMORQUEUR : A/D virage, L largage ; le planeur (IA) vous suit",
+            );
+        }
         text.0.push_str(&remorque);
         text.0.push_str(&moteur);
     }

@@ -164,6 +164,9 @@ pub struct Args {
     pub prepass: bool,
     /// `--vario generique|xcsoar|aucun` : profil sonore du variomètre (`aucun` = variomètre pneumatique sans son).
     pub vario: Option<String>,
+    /// `--remorqueur-pilote` : le joueur pilote le **remorqueur** (A/D virage, L largage), le planeur à IA le suit au bout
+    /// du câble ; vue depuis le remorqueur. Implique le remorquage (Commodore 180 sauf autre `--remorque`).
+    pub tug_pilot: bool,
 }
 
 fn parse_args() -> Args {
@@ -196,6 +199,7 @@ fn parse_args() -> Args {
         pbr_ground: false,
         prepass: false,
         vario: None,
+        tug_pilot: false,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -223,6 +227,12 @@ fn parse_args() -> Args {
             "--sol-pbr" => a.pbr_ground = true,
             "--prepass" => a.prepass = true,
             "--vario" => a.vario = it.next(),
+            "--remorqueur-pilote" => {
+                a.tug_pilot = true;
+                if a.tow.is_none() {
+                    a.tow = Some(fg_sim::fg_vol::tug::TugKind::Commodore180);
+                }
+            }
             "--rayon-bati" => a.bati_radius = it.next().and_then(|v| v.parse().ok()),
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());
@@ -379,6 +389,10 @@ fn main() {
         None => Sim::new(sc),
     };
     let mut clock = Clock::from_sim(sc, sim);
+    if args.tug_pilot {
+        // Le cœur reçoit les commandes du joueur pour le remorqueur ; en attendant, vue depuis le remorqueur.
+        clock.speed = 1.0;
+    }
 
     // Avance rapide avant l'ouverture (utile pour les captures) : on fait voler le cœur, sans rendu.
     // `--bank` est une inclinaison visée en radians de commande (±1 = ±60°) tenue par un pilote automatique.
@@ -559,7 +573,7 @@ pub struct TerrainSeed {
 }
 
 /// Avance le cœur à pas fixe. Au plus `MAX_STEPS` pas par image : en cas de surcharge on ralentit, on ne rattrape jamais.
-fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
+fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>, args: Res<Args>) {
     let _prof = crate::prof::scope("main::advance_sim");
     const MAX_STEPS: u32 = 256;
     if clock.paused {
@@ -579,6 +593,16 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
         flap: stick.flap,
         gear: 1.0 - stick.gear_up,
         dump_water: stick.dump,
+        tug_turn: 0.0,
+    };
+    // Joueur dans le remorqueur : le planeur est piloté par l'IA de test, le joueur commande le virage et le largage.
+    let c = if args.tug_pilot && clock.cur.tow.is_some() {
+        let mut ai = fg_sim::tow::autopilot(&clock.cur);
+        ai.tug_turn = stick.roll;
+        ai.release = ai.release.max(stick.release);
+        ai
+    } else {
+        c
     };
     clock.sim.set_controls(c);
     let mut n = 0;

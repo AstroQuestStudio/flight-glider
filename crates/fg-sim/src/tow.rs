@@ -74,6 +74,9 @@ pub struct TowSnapshot {
     pub tug_on_runway: bool,
     /// Cap de la piste (rad) : le pilote de test garde le planeur dans cet axe.
     pub heading0: f64,
+    /// Cap (rad, repère du cœur) et inclinaison (rad) du remorqueur : le pilote de test les suit.
+    pub tug_heading: f64,
+    pub tug_bank: f64,
     pub tug_kind: TugKind,
     /// Tension au crochet du planeur (N), 0 si largué, rompu ou mou.
     pub tension: f64,
@@ -101,7 +104,12 @@ pub fn autopilot_with(s: &crate::Snapshot, reacts: bool) -> fg_vol::Controls {
     let anomaly = !tow.tug_on_runway && (v_tug < 25.0 || tow.tug_vel.z < -1.0);
     let rel = s.pos - tow.tug_pos;
     // Écart latéral (positif à gauche de l'axe de piste) et écart de cap, dans le repère de la piste.
-    let psi = tow.heading0;
+    // Au roulage on tient l'axe de la piste ; en l'air on suit le CAP DU REMORQUEUR (il peut virer, piloté par le joueur).
+    let psi = if tow.tug_on_runway {
+        tow.heading0
+    } else {
+        tow.tug_heading
+    };
     let lateral = -rel.x * psi.sin() + rel.y * psi.cos();
     let d_heading = (s.heading - psi + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
         - std::f64::consts::PI;
@@ -121,7 +129,10 @@ pub fn autopilot_with(s: &crate::Snapshot, reacts: bool) -> fg_vol::Controls {
     };
     // Latéral : le remorqueur vole plein est. Un écart au nord (y > 0) ou un cap trop au nord se corrigent en virant
     // à droite (inclinaison positive), qui fait tourner le cap vers le sud.
-    let bank_cible = (0.012 * lateral + 0.8 * d_heading).clamp(-0.5, 0.5);
+    // Anticipation : on prend l'inclinaison du remorqueur (même convention : négatif = aile gauche basse) pour
+    // suivre ses virages sans retard ; au roulage il n'y en a pas.
+    let ff = if tow.tug_on_runway { 0.0 } else { tow.tug_bank };
+    let bank_cible = (0.012 * lateral + 0.8 * d_heading + ff).clamp(-0.5, 0.5);
     let roll = (2.5 * (bank_cible - s.bank)).clamp(-1.0, 1.0);
     // Au sol, le palonnier garde le planeur dans l'axe du remorqueur (la roue ne fait que résister latéralement).
     let rudder = if tow.tug_on_runway || s.agl < 3.0 {
@@ -320,6 +331,8 @@ impl Tow {
             tug_failed: self.tug.engine_failed(),
             tug_on_runway: self.tug.on_runway(),
             heading0: self.setup.heading,
+            tug_heading: self.tug.heading,
+            tug_bank: self.tug.bank,
             tug_kind: self.setup.tug,
             tension: self.tension(),
             status: self.status,

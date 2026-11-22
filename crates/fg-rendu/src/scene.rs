@@ -282,6 +282,21 @@ pub fn input(
         stick.throttle = (stick.throttle - 0.5 * dt).max(0.0);
     }
 
+    // Volets : F vers l'atterrissage, G vers la vitesse (crans de 0,5) ; T rentre ou sort le train ; Y ouvre ou ferme
+    // la vidange du ballast d'eau.
+    if keys.just_pressed(KeyCode::KeyF) {
+        stick.flap = (stick.flap + 0.5).min(1.0);
+    }
+    if keys.just_pressed(KeyCode::KeyG) {
+        stick.flap = (stick.flap - 0.5).max(-1.0);
+    }
+    if keys.just_pressed(KeyCode::KeyT) {
+        stick.gear_up = 1.0 - stick.gear_up;
+    }
+    if keys.just_pressed(KeyCode::KeyY) {
+        stick.dump = 1.0 - stick.dump;
+    }
+
     if keys.just_pressed(KeyCode::KeyC) {
         *mode = mode.next();
     }

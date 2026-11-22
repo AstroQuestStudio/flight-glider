@@ -42,7 +42,7 @@ pub fn sink_rate(v: f64, n: f64, brake: f64) -> f64 {
 }
 
 /// Commandes normalisées.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Controls {
     /// Gauche (−1) … droite (+1) : consigne d'inclinaison.
     pub roll: f64,
@@ -60,6 +60,32 @@ pub struct Controls {
     pub ignition: f64,
     /// Manette des gaz, 0 (ralenti) à 1 (plein gaz).
     pub throttle: f64,
+    /// Volets, −1 (cran négatif, vol rapide) … 0 (neutre) … +1 (atterrissage). Corps rigide seulement.
+    pub flap: f64,
+    /// Train d'atterrissage : 0 = rentré, 1 = sorti. Sorti par défaut. Corps rigide seulement.
+    pub gear: f64,
+    /// Vidange du ballast d'eau : > 0,5 = robinet ouvert. Corps rigide seulement.
+    pub dump_water: f64,
+}
+
+impl Default for Controls {
+    /// Manche et palonnier au neutre, volets neutres, **train sorti** (comme avant l'ajout de cette commande),
+    /// rien de tiré ni d'enclenché.
+    fn default() -> Self {
+        Self {
+            roll: 0.0,
+            pitch: 0.0,
+            airbrake: 0.0,
+            rudder: 0.0,
+            release: 0.0,
+            mast: 0.0,
+            ignition: 0.0,
+            throttle: 0.0,
+            flap: 0.0,
+            gear: 1.0,
+            dump_water: 0.0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

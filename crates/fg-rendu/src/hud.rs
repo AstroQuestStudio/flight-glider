@@ -185,6 +185,13 @@ pub fn update(
             hud.fps,
             mode.label(),
         );
+        text.0.push_str(&format!(
+            "\nVOLETS {:>+4.1}   TRAIN {}   MASSE {:>4.0} kg{}   F/G volets  T train  Y vidange  V son",
+            s.flap,
+            if s.gear > 0.5 { "sorti" } else { "RENTRE" },
+            s.mass_kg,
+            if s.mass_kg > 540.0 { " (eau)" } else { "" },
+        ));
         text.0.push_str(&remorque);
         text.0.push_str(&moteur);
     }

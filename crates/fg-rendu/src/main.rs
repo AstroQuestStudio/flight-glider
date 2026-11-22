@@ -93,6 +93,10 @@ pub struct Stick {
     pub mast: f64,
     pub ignition: f64,
     pub throttle: f64,
+    /// Volets (−1 vitesse … +1 atterrissage), train rentré (0 sorti, 1 rentré), vidange du ballast (0 fermé, 1 ouvert).
+    pub flap: f64,
+    pub gear_up: f64,
+    pub dump: f64,
 }
 
 /// Pilote automatique d'inclinaison (captures et banc) : commande de roulis qui tient l'inclinaison visée (rad).
@@ -132,6 +136,8 @@ pub struct Args {
     pub hour: Option<f64>,
     pub day_class: Option<String>,
     pub climate: Option<String>,
+    /// `--eau kg` : ballast d'eau au départ (0 à 140 kg pour l'ASH 31 Mi).
+    pub water: Option<f64>,
 }
 
 fn parse_args() -> Args {
@@ -154,6 +160,7 @@ fn parse_args() -> Args {
         hour: None,
         day_class: None,
         climate: None,
+        water: None,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -172,6 +179,7 @@ fn parse_args() -> Args {
             "--heure" => a.hour = it.next().and_then(|v| v.parse().ok()),
             "--journee" => a.day_class = it.next(),
             "--climat" => a.climate = it.next(),
+            "--eau" => a.water = it.next().and_then(|v| v.parse().ok()),
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());
                 let y = it.next().and_then(|v| v.parse().ok());
@@ -245,6 +253,10 @@ fn main() {
     }
     if let Some(p) = args.pos {
         sc.start_xy = p;
+    }
+    if let Some(w) = args.water {
+        sc.water_kg = w;
+        sc.model = fg_sim::FlightModel::Rigid;
     }
     if args.month.is_some()
         || args.hour.is_some()
@@ -460,6 +472,9 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
         mast: stick.mast,
         ignition: stick.ignition,
         throttle: stick.throttle,
+        flap: stick.flap,
+        gear: 1.0 - stick.gear_up,
+        dump_water: stick.dump,
         ..Default::default()
     };
     clock.sim.set_controls(c);

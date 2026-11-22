@@ -9,7 +9,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 174 tests automatiques verts. |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 194 tests automatiques verts. |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
 | **Provisoire** | Les planeur et remorqueur affichés sont des **maillages procéduraux** (profils d'ailes, fuselages effilés, winglets), plus crédibles que des boîtes mais **inventés** : Mathis les remplacera d'après des plans et photos réels, le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
@@ -44,6 +44,11 @@ Le relief vient du **RGE ALTI® de l'IGN** (Licence Ouverte, mention « Source :
 ![Le Pilat, relief réel de l'IGN](docs/images/10-relief-reel-pilat.jpg)
 
 ![Décollage remorqué à Lyon-Corbas, relief réel](docs/images/11-corbas-remorquage-relief-reel.jpg)
+
+### Volets, train et ballast
+Les **volets** (F vers l'atterrissage, G vers la vitesse), le **train rentrant** (T) et le **ballast d'eau** (`--eau 140`, vidange avec Y) sont dans le modèle de vol. Avec 140 kg d'eau, la masse passe de 540 à 680 kg (affichée au HUD), la vitesse de décrochage suit la racine de la masse. **Les effets chiffrés des volets, le frottement du ventre et le débit de vidange sont des estimations NON VÉRIFIÉES** (seules la capacité de 140 L et la masse maximale de 700 kg viennent de la documentation). Pas encore de limite de vitesse volets (V_FE) ni de durée de rentrée du train.
+
+![Planeur lesté de 140 kg d'eau au-dessus de Lyon-Sud](docs/images/18-planeur-lest-eau.jpg)
 
 ### Le planeur
 Le planeur est maintenant un **maillage procédural** : fuselage effilé à sections ovales, ailes de 21 m à profil mince et flèche légère, winglets, empennage en T, verrière. Le remorqueur reçoit aussi un fuselage, des ailes épaisses et une hélice vrillée. **Ce n'est pas le modèle réel de l'ASH 31** : les dimensions globales sont justes, pas les détails (règle du projet : les modèles viennent de plans et de photos).
@@ -91,6 +96,7 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Atmosphère** | ✅ thermiques à cycle de vie sans état, portance de pente, **turbulence de von Kármán** (roulis sur chaque aile) | loi des deux tiers de Kolmogorov, divergence nulle, roulis efficace 0 °/s en air calme, 2,7 °/s en conditions convectives |
 | **Remorquage** | ✅ remorqueur, câble, rupture, largage, câble qui pend après largage, **panne moteur du remorqueur**, câble mou, collision | tension médiane 0,95 kN, maximum 2,1 kN pour un faible maillon à 6 kN ; Commodore 150 à 446 m contre 632 m pour le 180 après 80 s |
 | **Moto-planeur** | ✅ mât, démarrage, poussée, consommation, échauffement, pannes | montée publiée de 3,6 m/s retrouvée à ±15 %, chute de 1,0 m/s mât sorti retrouvée à 2 % |
+| **Volets, train rentrant, ballast d'eau** | ✅ volets −1 à +1 (touches F/G), train rentrable (T) avec atterrissage sur le ventre, ballast jusqu'à 140 kg avec vidange en 5 min (Y) ; masse affichée au HUD | décrochage plus lent volets pleins (−8 à −11 %), finesse 56,3 au neutre, 37,6 volets pleins, 67,8 volets négatifs ; décrochage en √masse avec l'eau ; comportement par défaut identique bit à bit ; **effets des volets, frottement du ventre, débit de vidange NON VÉRIFIÉS** |
 | **Niveaux de difficulté** | ✅ Découverte, Pilote, Compétition, Instructeur (la physique ne ment jamais : seules les aides changent) | tests des aides |
 | **Instruments et échanges** | ✅ MacCready, plané final, export **IGC**, sorties **NMEA** vers XCSoar, **rejeu exact** d'un vol, **variomètre sonore** (bips en montée, son grave en descente forte ; touche `V`) | rejeu identique bit à bit ; tests du générateur (cadence, hauteur, continuité) ; lois de réglage **à ajuster avec des pilotes** |
 | **Terrain** | 🟡 **relief réel** Lyon–Pilat (IGN, 132 tuiles de 25 m, 65 × 70 km) et **photos aériennes de l'IGN** (BD ORTHO, 12,5 m par pixel, 3 m autour de l'aérodrome, 150 Mo en mémoire, mipmaps et anisotrope) ; terrain d'essai si les données ne sont pas téléchargées | altitudes 125 à 1 428 m (Crêt de la Perdrix : 1 432 m) ; photos vues à l'écran ; **coutures** entre morceaux de niveaux différents |
@@ -134,6 +140,7 @@ target\debug\fg-rendu.exe --remorque            # départ en remorquage (Commodo
 target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee, supercub, wilga, husky, do27
 target\debug\fg-rendu.exe --remorque --sol        # décollage au sol remorqué
 target\debug\fg-rendu.exe --moto                # moto-planeur : mât, moteur
+target\debug\fg-rendu.exe --eau 140             # planeur lesté de 140 kg d'eau (F/G volets, T train, Y vidange)
 powershell -ExecutionPolicy Bypass -File tools\telecharger-mnt.ps1   # télécharge le relief IGN (≈ 35 Mo, une seule fois)
 powershell -ExecutionPolicy Bypass -File tools\telecharger-climat.ps1   # télécharge 30 ans d'ERA5 (≈ 13 Mo)
 powershell -ExecutionPolicy Bypass -File tools\telecharger-ortho.ps1   # télécharge les photos aériennes (≈ 12 Mo)

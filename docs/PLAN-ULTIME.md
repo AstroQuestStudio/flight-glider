@@ -1,37 +1,51 @@
-# PLAN ULTIME — proposition à valider (18/11/2026)
+# Plan « l'ultime » : qualité maximale, coût minimal, grande carte
 
-*Issu de cinq analyses indépendantes (Fable 5.2 `08`, gpt-6.2-astra `09`, ChatGPT architecte et avocat du diable, confrontées dans `10`) et des recherches `01`–`07`. Statut : **proposé** ; rien n'est décidé sans le porteur et l'association. Avant tout code : ADR 0002–0004 (§3).*
+*22/11/2026. Demande de Mathis : sol et textures parfaits, codec de carte maison, nuages volumétriques, performances au sommet (éléments majeurs, LOD), textures virtuelles pour la grande carte. Ce document dit **où on en est, mesures à l'appui**, et ce qui reste. « Parfait » n'est pas promis : chaque ligne est mesurée ou marquée non faite.*
 
-## 1. Verdict
-Construire. Les cinq analyses s'accordent : **Bevy 0.20.1 comme hôte d'affichage + cœur de simulation Rust hors moteur + terrain/atmosphère écrits par nous, 100 % local, Windows.** « Mieux que Condor 3 » est une ambition interne : Condor 3 a déjà 6 ddl, thermiques à cycle de vie, ondes, soleil. Notre différence démontrable : **atmosphère adaptée à chaque zone et explicable (30 ans de réanalyses), modèle de vol ouvert et validé avec incertitudes publiées, format de planeur reproductible, cockpit réel, outils ouverts aux clubs.**
-
-## 2. Arbitrages retenus
-| Sujet | Choix | Pourquoi / source |
+## 1. Sol et textures
+| Brique | État | Mesure / limite |
 |---|---|---|
-| Moteur | Bevy `=0.20.1` **non modifié au départ** ; ≤ 2 crates Veystralis recopiées avant M3, chacune après mesure (≥ 10 % de gain sur 3 passages) | `08` (écart mesuré 1,5–2 %), règle de mesure de `09` |
-| Terrain | Quadtree CDLOD, grille partagée + atlas de hauteurs, tuiles, repli sur le parent ; **banc n°1 : `bevytiles` contre notre terrain** | `08`, `10` §4 (crate existant à tester) |
-| Cœur | Rust `f64`, sans fenêtre, déterministe sur un même binaire (rejeu, tests) ; **pas fixe : on prend la plus basse fréquence qui converge (120/240/480 Hz testés à J3)** ; serveur autoritaire pour le réseau, pas de re-simulation comme anti-triche | `08` `09` A2 C2 |
-| Repère | Lambert-93 (natif IGN), courbure à l'affichage ; altitudes ellipsoïdale / IGN69 / pression / sol distinguées | `08` `09` |
-| Données | IGN (Licence Ouverte 2.0), Copernicus, ERA5, WorldCover ; **BD TOPO au lieu d'OSM** ; manifeste de licences par couche, `zonegen` refuse l'inconnu | `08` `09` `10` |
-| Taille | Socle < 10 Go (hauteur 20–25 m + sols + fond 5–8 m/px) ; standard 2,5 m/px ≈ 5 Go par zone de Lyon ; haute définition par région ; ortho 20 cm jamais partout | `08` `09` `10` |
-| Climat | **1991–2020** (norme) + **2021–2025 réservés à l'épreuve** ; table mois × heure × régime + journées analogues ; **flux `sshf` négatif = chauffage (correction de `06`)** | `09`, `10` |
-| Thermiques | Sans état (graine, cellule, créneau), formules d'Allen 2006, cycle de vie, potentiel de déclenchement par pente/sol/ensoleillement | `08` `09` |
-| Modèle de vol | M0 corps rigide ancré polaire (ASH 31 Mi 21 m : finesse 56 ±1,5, chute 0,47 ±0,03) ; repli point-masse si dérive ; M1 bandes ; M2 souple ; M3 identifié ; chaque marche a des tests bloquants | `08` `09` |
-| Planeurs | n°1 ASH 31 Mi (nom générique en interne, « approché » tant qu'aucun pilote d'ASH n'a jugé) ; n°2 Goat 4 (plans domaine public) ; Fauconnet après fiche de vol et accord de l'association | brief, `04` `05` |
-| Semaine | « Lyon vole » : **corridor Lyon–Pilat (~60×30 km) détaillé**, banc 100×100 km, ASH 31 Mi 21 m, thermiques de la table climat, pente simple, instruments, export IGC, NMEA vers XCSoar. ~65 % de chances d'être montrable ; ne prouve pas la supériorité sur Condor | `08` `09` |
-| Hors périmètre semaine | cockpit 3D, décollage/atterrissage, nuages volumétriques, onde, multijoueur, VR, matériel | tous |
-| Cockpit réel | Plus tard (après M3) ; retour d'efforts seulement avec arrêt d'urgence matériel, butées, limitation logicielle | `03` `00-SYNTHESE` |
-| Terrain : codec maison (décision du porteur 18/11) | Piste de recherche **sans bloquer la semaine** : format de tuile versionné + trait de décodage ; 3 classes de données (physique à erreur bornée / visuel vu de loin / détail synthétisé) ; adoption si ≥ 10× plus petit à qualité perceptuelle équivalente (banc n°2) | `decisions/0005` |
-| Remorquage | Priorité haute : cœur multi-corps et liaisons dès M0 ; câble élastique, remorqueur à IA, rupture, largage ; validé avec relevés du club | `decisions/0005` |
-| Niveaux de difficulté | Par axes (aide, remorquage assisté, météo, informations, pannes, règles) ; aides hors du cœur, la physique ne ment pas ; profils Découverte, Pilote, Compétition, Instructeur | `decisions/0005` |
-| Ressenti | Mesuré à l'aveugle contre Condor 3 par des pilotes (latence < 20 ms, bruit d'air, turbulence, flexion) | `decisions/0005` |
-| Gouvernance | Seuils go/no-go à J7, J30, J45, J90 ; un responsable unique d'intégration ; agents mesurés au taux de tâches intégrées | `10` (C2) |
+| Relief IGN (RGE ALTI, 25 m) | ✅ | 132 tuiles, altitudes 125 à 1 428 m |
+| Photos aériennes (BD ORTHO) | ✅ | 12,5 m par pixel, 3 m autour de l'aérodrome |
+| Mipmaps + anisotrope ×8 | ✅ | pas de scintillement au loin |
+| Compression GPU BC1 (encodeur maison) | ✅ | +12 % d'images/s, −270 Mo, à-coup max 30 ms contre 86 ms |
+| Photos en streaming + pyramide + cache LRU | ✅ | mémoire indépendante de la taille de la carte (principe) ; Pilat 989 Mo |
+| Bâti 3D (BD TOPO) | ✅ | 56 897 bâtiments, +275 Mo, −5 % d'images/s dans la zone la plus dense |
+| **Coutures entre niveaux de détail** | ❌ | visibles ; piste : bordure d'un texel partagée entre morceaux voisins, ou texture virtuelle unique |
+| **Résolution de près** | 🟡 | 3 m par pixel autour de l'aérodrome seulement ; le reste à 12,5 m |
+| **Forêts, eau, routes en 3D** | ❌ | seulement dans la photo |
+| **Textures de façade, toits en pente** | ❌ | toits plats, couleur par hachage |
 
-## 3. Décisions à écrire (agents) puis valider (porteur)
-0002 moteur et seuils de bascule · 0003 zone, projection, altitudes, formats · 0004 cœur, pas de temps, déterminisme, instantané. Puis la liste des 25 actions de `10` §5.
+## 2. Codec de carte
+- **Fait** : FGT1 codec 1 (prédiction plane + Golomb-Rice) : relief ×6,6 à ×11,5 plus petit que le BIL selon l'erreur tolérée (5 à 25 cm), mesuré sur 40 tuiles réelles. BC1 pour les textures (GPU).
+- **Objectif ×20 non atteint.** Pistes, par gain attendu : (1) codeur arithmétique adaptatif à contexte (typiquement 15 à 25 % de mieux que Rice) ; (2) transformée en ondelettes (CDF 5/3) avec quantification bornée, adaptée aux grands relieffs lisses (gain ×2 à ×4 attendu sur la plaine, non mesuré) ; (3) stocker la pyramide de réductions sur disque pour ne jamais décoder la pleine résolution au loin.
+- **Photos** : le JPEG de l'IGN est déjà à ≈ 0,3 bit/pixel ; un recodage maison n'apporterait que peu. Le vrai gain disque est ailleurs : ne télécharger que la zone volée.
 
-## 4. À trancher par le porteur (fusion des questions de `08`, `09`, `10`)
-Public de la première démo ? PC minimal visé (iGPU récent, GTX 1650, autre) ? Quelle moitié de la France ? Club de Corbas : traces consenties et pilotes d'essai ? Nom : vérification de marque, ASH sous nom générique ? Veystralis : outils versés dans un dépôt permissif partagé ? Compétences XFOIL/AVL/réanalyses parmi les dix ? Produit vendu : logiciel, zones, poste de pilotage, service ? Entité d'exploitation ? Publication du code ? Responsable d'intégration ? Budget sur 12 mois ?
+## 3. Textures virtuelles et grande carte
+Aujourd'hui une texture est fabriquée **par morceau de terrain** à partir des photos décodées à la demande. Pour une carte de la taille de la France :
+1. **Pyramide de tuiles sur disque** (z/x/y, 256² en BC1 ou ASTC), générée hors ligne depuis les sources ;
+2. **table de pages** (virtual texture) : une grande texture « atlas » en mémoire graphique, plus une table qui dit quelle tuile est résidente où ; le terrain échantillonne l'atlas, plus de texture par morceau (supprime les coutures) ;
+3. **retour de visibilité** (quelles tuiles voit-on ?) puis chargement asynchrone prioritaire par distance, éviction LRU, budget mémoire fixe ;
+4. **sources** : tuilage IGN complet (WMTS) à la demande, avec cache disque.
+Prérequis déjà posés : cache LRU, niveaux de réduction, décodage hors fil de rendu, BC1.
 
-## 5. Réserves
-Chiffres de Condor 3 non vérifiés (fréquence « 500× », zones météo) ; prix des chats ChatGPT sans source ; aspects juridiques (droits des bénévoles, marque) à faire valider par un juriste ; la réponse du chat ChatGPT « physique/atmosphère » n'a pas pu être lue.
+## 4. Nuages volumétriques
+- **État** : cumulus = amas de sphères lissées (256 au plus), placés d'après les thermiques ; lisibles, pas volumétriques.
+- **Objectif** : lancer de rayons dans un volume de densité (bruit de Worley-Perlin), éclairage par diffusion simple vers le soleil, résolution réduite avec reconstruction temporelle pour tenir sur l'iGPU.
+- **Pistes** : (a) volumes de brouillard intégrés à Bevy (`FogVolume` + texture 3D de densité), mais ils demandent des ombres de lumière directionnelle (coût) ; (b) passe de post-traitement WGSL maison sur un buffer à demi-résolution ; (c) imposteurs (sprites éclairés) pour les nuages lointains. **Non commencé** : exige des essais visuels et des mesures sur l'iGPU avant tout choix.
+
+## 5. Performances : éléments majeurs
+Mesuré (portable, Roblox en parallèle donc relatif) : la scène complète (relief, photos BC1, bâti 4,5 km, ciel, planeur) tourne à 105-115 i/s à 720p, p99 ≈ 16-18 ms. Leviers par ordre de gain probable, à confirmer par mesure :
+1. **Bâti** : fusionner par cellule → déjà fait ; ajouter LOD (toits seuls au loin, fondu d'apparition), instancier les formes répétées ;
+2. **Terrain** : maillages par morceau (65² sommets) → grille partagée déplacée par une texture de hauteurs sur GPU (clipmaps), géomorphing, culling par morceau ;
+3. **Nuages** : une seule passe volumétrique à résolution réduite plutôt que 256 maillages ;
+4. **Ombres** : désactivées aujourd'hui ; cascades à 2 niveaux à étudier ;
+5. **Protocole** : refaire tous les bancs **machine libre** (Roblox fermé), mesurer la mémoire graphique, ajouter un profil `release`.
+
+## 6. Ordre proposé
+1. Mesures machine libre + profil release (1 h, débloque les décisions).
+2. Texture virtuelle avec table de pages (supprime les coutures, ouvre la grande carte).
+3. Codec 2 du relief (arithmétique à contexte) puis ondelettes.
+4. Nuages volumétriques (après essais sur l'iGPU).
+5. LOD du bâti, clipmaps du terrain.
+6. Forêts, eau, textures de façade.

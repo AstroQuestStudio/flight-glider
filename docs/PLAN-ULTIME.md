@@ -96,6 +96,8 @@ Mesuré (portable, Roblox en parallèle donc relatif) : la scène complète (rel
 
 **Résultat net (même scène, Roblox en parallèle)** : 105 → 119 i/s, p99 16,5 → 12,6 ms ; passe opaque GPU 7,6 → 4,6 ms.
 
+**Suspect écarté** : le post-traitement (correction tonale et dither) ne coûte que 0,4 ms (122 → 128 i/s en le coupant) : ce n'est pas l'écart. Suspects restants : thread de rendu (extraction et préparation de ~500 objets), présentation de la fenêtre, concurrence avec Roblox.
+
 **Ce qui reste** : un écart d'environ 3,5 ms par image entre le temps GPU des passes mesurées (≈ 5 ms) et l'image (8,4 ms) ; le plancher du moteur sur cette machine, scène d'essai minimale, est ≈ 5,4 ms (184 i/s). L'écart restant n'est **pas localisé** (thread de rendu, présentation, concurrence avec Roblox ?) : à mesurer machine libre avec un profil `release` et un traceur (Tracy). Pistes : instancier ou fusionner les 230 morceaux de terrain, GPU-driven culling, résolution dynamique.
 
 **Nuages volumétriques en vol** : l'artefact « se régénèrent » venait d'une graine de bruit tirée de la **position** du nuage (qui dérive avec le vent) ; elle est maintenant tirée de l'**identifiant** du nuage (rotation stable lue dans la matrice). À revérifier visuellement en vol réel.

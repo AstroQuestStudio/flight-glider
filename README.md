@@ -61,6 +61,11 @@ Le relief vient du **RGE ALTI® de l'IGN** (Licence Ouverte, mention « Source :
 
 ![Vue depuis le poste du remorqueur : le planeur à IA derrière, au-dessus de Corbas](docs/images/23-pilote-du-remorqueur.jpg)
 
+### Équipage au sol (premier jet)
+Au départ d'un remorquage au sol, **deux silhouettes à gilet orange** : un **coureur d'aile** qui tient le bout d'aile gauche puis court avec le planeur jusqu'à 9 m/s, s'arrête et salue ; un **signaleur** qui lève le bras tant que le remorqueur n'a pas démarré, puis le baisse. **Limites** : formes procédurales (capsules et sphère), gestes inventés, à valider avec les procédures de Corbas ; pas de mécanicien, pas de dialogue radio, aucune interaction (le joueur ne peut pas demander « tendez le câble »).
+
+![Piste de Corbas : le coureur d'aile (au centre) et le signaleur (en bas) pendant le roulage](docs/images/24-equipage-au-sol.jpg)
+
 ### Volets, train et ballast
 Les **volets** (F vers l'atterrissage, G vers la vitesse), le **train rentrant** (T) et le **ballast d'eau** (`--eau 140`, vidange avec Y) sont dans le modèle de vol. Avec 140 kg d'eau, la masse passe de 540 à 680 kg (affichée au HUD), la vitesse de décrochage suit la racine de la masse. **Les effets chiffrés des volets, le frottement du ventre et le débit de vidange sont des estimations NON VÉRIFIÉES** (seules la capacité de 140 L et la masse maximale de 700 kg viennent de la documentation). La V_FE du certificat (270 km/h) égale V_NE : elle est déjà couverte par la limite de flottement ; pas de durée de rentrée du train.
 

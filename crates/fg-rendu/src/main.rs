@@ -9,6 +9,7 @@
 
 mod bati_view;
 mod cloud_vol;
+mod crew_view;
 mod hud;
 mod models;
 mod ortho;
@@ -536,6 +537,7 @@ fn main() {
                 tow_view::setup,
                 vario_audio::setup,
                 bati_view::setup,
+                crew_view::setup,
             ),
         )
         // Le mât et l'hélice s'accrochent au planeur : il doit déjà exister.
@@ -555,6 +557,7 @@ fn main() {
                 terrain::stream_terrain,
                 terrain::place_chunks,
                 bati_view::update,
+                crew_view::update,
                 hud::update,
                 scene::capture,
                 scene::bench,

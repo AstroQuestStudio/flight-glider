@@ -30,7 +30,7 @@ Aujourd'hui une texture est fabriquée **par morceau de terrain** à partir des 
 Prérequis déjà posés : cache LRU, niveaux de réduction, décodage hors fil de rendu, BC1.
 
 ## 4. Nuages volumétriques
-- **État** : cumulus = amas de sphères lissées (256 au plus), placés d'après les thermiques ; lisibles, pas volumétriques.
+- **État** : cumulus par défaut = amas de sphères lissées (256 au plus), placés d'après les thermiques ; lisibles, pas volumétriques. **Essai volumétrique disponible : `--nuages-vol`** (22/11/2026) : un proxy sphérique par nuage et un lancer de rayons WESL (`cloud_vol.wesl`) dans une ellipsoïde de densité (bruit fractal à 3 octaves, base plate, ombre vers le soleil en 3 échantillons, brume de distance). **Mesure** (même scène, Roblox en parallèle) : sphères 93 i/s, volumétrique 66 i/s à 20 pas puis 61 i/s à 12 pas (grain sur les bords) : **+40 % de coût et rendu moins défini** que les sphères : la technologie fonctionne, le réglage reste à faire (pas d'ombrage adaptatif, pas de reconstruction temporelle, pas de nuage proche traversé). Hors défaut tant que le rapport qualité/coût n'est pas meilleur.
 - **Objectif** : lancer de rayons dans un volume de densité (bruit de Worley-Perlin), éclairage par diffusion simple vers le soleil, résolution réduite avec reconstruction temporelle pour tenir sur l'iGPU.
 - **Pistes** : (a) volumes de brouillard intégrés à Bevy (`FogVolume` + texture 3D de densité), mais ils demandent des ombres de lumière directionnelle (coût) ; (b) passe de post-traitement WGSL maison sur un buffer à demi-résolution ; (c) imposteurs (sprites éclairés) pour les nuages lointains. **Non commencé** : exige des essais visuels et des mesures sur l'iGPU avant tout choix.
 
@@ -49,3 +49,53 @@ Mesuré (portable, Roblox en parallèle donc relatif) : la scène complète (rel
 4. Nuages volumétriques (après essais sur l'iGPU).
 5. LOD du bâti, clipmaps du terrain.
 6. Forêts, eau, textures de façade.
+
+## 7. Vision de Mathis (22/11/2026) : au-delà du vol solo
+*Demandes exprimées en cours de travail ; pas encore réalisées sauf mention.*
+
+### 7.1 Sons de variomètre fidèles, par planeur
+- **Constat** : certains planeurs ont un variomètre électrique **sonore**, d'autres seulement des instruments à aiguille. Le son doit donc être une **option du planeur** (instrument présent ou non, type d'instrument).
+- **Fait** : un variomètre sonore générique (bips en montée, son grave en descente forte), non écouté, lois de réglage inventées (`fg-avionique::audio`).
+- **En cours** : recherche sourcée des sons réels (XCSoar, LXNAV, Cambridge, Winter, Borgelt…) : fréquences, cadences, seuils (`_agents/recherche-vario-sons.md`, à intégrer avec ses sources).
+- **À faire** : profils par instrument dans la configuration du planeur ; écoute et comparaison avec des enregistrements réels fournis par des pilotes (analyse spectrale) ; son de vitesse à voler ; sons d'alerte (décrochage, survitesse, train).
+
+### 7.2 Apprendre le remorquage, **y compris depuis l'avion remorqueur**
+- **But** : le simulateur sert aussi à former les **pilotes remorqueurs** (visibilité du planeur derrière, tension du câble, décollage, virages, largage, pannes) et les pilotes de planeur.
+- **Déjà là** : remorqueurs à IA sourcés (8 types), câble, faible maillon, largage, panne moteur du remorqueur, décollage au sol, cap de piste.
+- **À faire** : (1) **poste de pilotage du remorqueur** jouable, avec le planeur à IA derrière (rétroviseur, vue arrière, tension ressentie) ; (2) **équipage au sol** animé : coureur de bout d'aile, signaleur, mécano, avec des gestes réglementaires (signaux de décollage, « tendre le câble », « tout droit ») ; (3) **scénarios de formation** et exercices notés (position haute/basse, virages, largage manqué, câble mou, rupture) ; (4) **mode instructeur** : pannes déclenchées à distance (déjà prévu côté difficulté « Instructeur »).
+- **Besoin de Mathis et du club** : procédures réelles du club de Corbas (signaux, vitesses, longueur de câble, check-lists), photos de l'équipage et de la piste.
+
+### 7.3 Jeu en réseau (LAN)
+- **But** : deux pilotes dans la même simulation : **l'un dans le remorqueur, l'autre dans le planeur**, puis d'autres planeurs ; plus tard, deux sièges dans un **même planeur biplace**.
+- **Atouts de l'architecture** : cœur déterministe à pas fixe de 240 Hz, entrées rejouables (le rejeu exact existe, schéma 10), instantanés versionnés.
+- **Pistes** : modèle à serveur autoritaire sur le réseau local (le cœur tourne chez l'hôte, les clients envoient leurs commandes et reçoivent des instantanés interpolés), ou verrouillage des pas (*lockstep*) grâce au déterminisme ; câble de remorquage = ressource partagée entre deux simulations (la force du câble doit être calculée à un seul endroit).
+- **À faire** : choix d'architecture (ADR), protocole de commandes et d'instantanés, gestion de la latence, synchronisation du câble, tests à deux instances sur la même machine.
+
+## 8. Audit des performances (22/11/2026) : où vont les millisecondes
+*Outil : `fg-rendu --bench 25 --profil` (profil `dev`, scène dense de Corbas, 720p, relief + photos BC1 + bâti 4,5 km + ciel). **Roblox tournait en parallèle** : valeurs absolues pessimistes, comparaisons relatives valables.*
+
+| Mesure | Valeur |
+|---|---|
+| CPU du fil principal (tous systèmes du client) | **< 1 ms par image** : nuages 0,30, bâti 0,25, terrain 0,14, simulation 0,09, HUD 0,03 |
+| CPU des tâches de fond (fabrication des morceaux de terrain) | 3,1 ms par image cumulés (40 ms par morceau, sur d'autres cœurs) |
+| CPU d'encodage des passes de rendu | < 0,2 ms |
+| GPU, passe opaque 3D | **7,6 ms** avant optimisation (total GPU mesuré 8,1 ms) ; clustering 0,20 ; upscaling 0,14 ; UI 0,05 |
+| Dépendance à la résolution (passe opaque) | 2,6 ms (360p), 7,6 ms (720p), 12,6 ms (1080p) : **limité par les pixels** |
+| Fragments exécutés | **3,84 millions pour 0,92 million de pixels : surdessin ×4,2** |
+| Triangles après culling | 632 000 avant, 485 000 après (scène dense), 347 000 (vers le Pilat) |
+
+**Essais et décisions**
+| Essai | Résultat | Décision |
+|---|---|---|
+| Terrain sans éclairage PBR (`unlit`) | passe opaque 7,0 → 4,4 ms (−37 %) | **adopté** avec l'éclairage **cuit dans les sommets** (le soleil est fixe) : rendu quasi identique à l'œil ; `--sol-pbr` revient à l'ancien |
+| Culling des faces arrière | 7,0 → 6,2 ms (−12 %) | non retenu seul (terrain en double face) |
+| Passe de profondeur préalable | passe opaque 4,8 → 3,4 ms mais +1,7 ms de prépasse : **net négatif** (107 contre 120 i/s) | désactivée (`--prepass`) ; à reconsidérer avec 3 fois moins de triangles |
+| Nuages (sphères) | aucun coût mesurable (119 contre 120 i/s) | rien à faire |
+| Bâti | ≈ 0,4 ms GPU, 0,25 ms CPU | rien à faire |
+| Maillage du terrain par niveau (64, 48, 40, 32, 24 mailles) | −23 % de triangles (dense), −45 % (Pilat), gain d'images/s modeste | **adopté** |
+
+**Résultat net (même scène, Roblox en parallèle)** : 105 → 119 i/s, p99 16,5 → 12,6 ms ; passe opaque GPU 7,6 → 4,6 ms.
+
+**Ce qui reste** : un écart d'environ 3,5 ms par image entre le temps GPU des passes mesurées (≈ 5 ms) et l'image (8,4 ms) ; le plancher du moteur sur cette machine, scène d'essai minimale, est ≈ 5,4 ms (184 i/s). L'écart restant n'est **pas localisé** (thread de rendu, présentation, concurrence avec Roblox ?) : à mesurer machine libre avec un profil `release` et un traceur (Tracy). Pistes : instancier ou fusionner les 230 morceaux de terrain, GPU-driven culling, résolution dynamique.
+
+**Nuages volumétriques en vol** : l'artefact « se régénèrent » venait d'une graine de bruit tirée de la **position** du nuage (qui dérive avec le vent) ; elle est maintenant tirée de l'**identifiant** du nuage (rotation stable lue dans la matrice). À revérifier visuellement en vol réel.

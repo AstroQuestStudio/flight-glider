@@ -69,6 +69,7 @@ pub fn update(
     mut main: Query<(&mut Text, &mut Visibility), (With<HudMain>, Without<HudHelp>)>,
     mut help: Query<&mut Visibility, (With<HudHelp>, Without<HudMain>)>,
 ) {
+    let _prof = crate::prof::scope("hud::update");
     let d = time.delta_secs_f64();
     if d > 0.0 {
         hud.fps += (1.0 / d - hud.fps) * 0.05;

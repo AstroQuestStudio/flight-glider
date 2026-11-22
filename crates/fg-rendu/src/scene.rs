@@ -63,12 +63,23 @@ pub fn setup(
     mut mode: ResMut<CamMode>,
 ) {
     // Terrain : un matériau unique, couleurs par sommet.
+    // Variantes d'essai pour l'audit GPU (FG_SOL=unlit | cull) ; sans variable : réglage normal.
+    let variant = if args.pbr_ground {
+        "pbr".to_string()
+    } else {
+        "unlit".to_string()
+    };
     let ground_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         perceptual_roughness: 1.0,
         reflectance: 0.04,
-        double_sided: true,
-        cull_mode: None,
+        double_sided: variant != "cull",
+        cull_mode: if variant == "cull" {
+            Some(bevy::render::render_resource::Face::Back)
+        } else {
+            None
+        },
+        unlit: variant == "unlit",
         ..default()
     });
     commands.insert_resource(make_terrain(&ts, ground_mat));
@@ -84,27 +95,36 @@ pub fn setup(
         Transform::from_xyz(-0.35, 0.75, 0.55).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
-    commands.spawn((
-        Camera3d::default(),
-        Projection::Perspective(PerspectiveProjection {
-            fov: 62f32.to_radians(),
-            near: 0.4,
-            far: 420_000.0,
-            ..default()
-        }),
-        Msaa::Off,
-        Exposure { ev100: 11.0 },
-        DistanceFog {
-            color: HAZE,
-            // Brume exponentielle au carré : le proche reste net, et l'horizon (au-delà de la zone photographiée,
-            // 50 à 100 km) se fond dans la couleur du ciel au lieu de montrer le terrain de repli. Visibilité de 70 km
-            // (distance où le contraste tombe à 5 %), valeur de réglage.
-            falloff: FogFalloff::from_visibility_squared(70_000.0),
-            ..default()
-        },
-        Transform::default(),
-        MainCamera,
-    ));
+    let camera = commands
+        .spawn((
+            Camera3d::default(),
+            Projection::Perspective(PerspectiveProjection {
+                fov: 62f32.to_radians(),
+                near: 0.4,
+                far: 420_000.0,
+                ..default()
+            }),
+            Msaa::Off,
+            Exposure { ev100: 11.0 },
+            DistanceFog {
+                color: HAZE,
+                // Brume exponentielle au carré : le proche reste net, et l'horizon (au-delà de la zone photographiée,
+                // 50 à 100 km) se fond dans la couleur du ciel au lieu de montrer le terrain de repli. Visibilité de 70 km
+                // (distance où le contraste tombe à 5 %), valeur de réglage.
+                falloff: FogFalloff::from_visibility_squared(70_000.0),
+                ..default()
+            },
+            Transform::default(),
+            MainCamera,
+        ))
+        .id();
+    // Passe de profondeur préalable (option `--prepass`) : chaque pixel n'est coloré qu'une fois, mais elle retraite tous
+    // les sommets. Mesure 22/11 : −1,4 ms de fragments, +1,7 ms de sommets sur l'iGPU : bilan négatif, désactivée.
+    if args.prepass {
+        commands
+            .entity(camera)
+            .insert(bevy::core_pipeline::prepass::DepthPrepass);
+    }
 
     spawn_glider(&mut commands, &mut meshes, &mut materials);
 
@@ -188,6 +208,7 @@ pub fn input(
     mut hud: ResMut<crate::hud::HudState>,
     args: Res<Args>,
 ) {
+    let _prof = crate::prof::scope("scene::input");
     let axis = |neg: &[KeyCode], pos: &[KeyCode]| {
         let n = neg.iter().any(|k| keys.pressed(*k));
         let p = pos.iter().any(|k| keys.pressed(*k));
@@ -361,6 +382,7 @@ pub fn update_glider(
     origin: Res<RenderOrigin>,
     mut q: Query<&mut Transform, With<GliderRoot>>,
 ) {
+    let _prof = crate::prof::scope("scene::update_glider");
     let pose = interpolate(&clock.prev, &clock.cur, clock.alpha());
     for mut t in &mut q {
         t.translation = to_render(pose.pos, origin.0);
@@ -378,6 +400,7 @@ pub fn update_camera(
     mut yaw: Local<Option<f64>>,
     mut q: Query<&mut Transform, With<MainCamera>>,
 ) {
+    let _prof = crate::prof::scope("scene::update_camera");
     let pose = interpolate(&clock.prev, &clock.cur, clock.alpha());
     let target = to_render(pose.pos, origin.0);
     let rot = glider_rotation(&pose);
@@ -510,14 +533,21 @@ pub fn bench(
     args: Res<Args>,
     time: Res<Time>,
     terrain: Option<Res<Terrain>>,
+    diagnostics: Res<bevy::diagnostic::DiagnosticsStore>,
     mut samples: Local<Vec<f64>>,
     mut elapsed: Local<f64>,
+    mut reset_done: Local<bool>,
 ) {
     let Some(duration) = args.bench else { return };
     let dt = time.delta_secs_f64();
     *elapsed += dt;
     if *elapsed < 3.0 {
         return;
+    }
+    // Les compteurs CPU repartent de zéro quand la fenêtre de mesure commence (après les 3 s de chauffe).
+    if !*reset_done {
+        crate::prof::reset();
+        *reset_done = true;
     }
     samples.push(dt * 1000.0);
     if *elapsed - 3.0 >= duration {
@@ -537,6 +567,65 @@ pub fn bench(
             s[s.len() - 1],
             terrain.map(|t| t.ready()).unwrap_or(0)
         );
+        if args.profile {
+            let frames = s.len() as f64;
+            println!(
+                "PROFIL CPU (ms par image, moyenne sur {} images ; les tâches de fond s'additionnent entre fils) :",
+                s.len()
+            );
+            for (name, total, calls) in crate::prof::report().iter().take(14) {
+                println!(
+                    "  {:<42} {:>7.3} ms/image   ({} appels, {:.3} ms par appel)",
+                    name,
+                    total / frames,
+                    calls,
+                    total / *calls as f64
+                );
+            }
+            println!("TOUTES LES MESURES DE BEVY (moyenne) :");
+            let mut all: Vec<(String, f64)> = diagnostics
+                .iter()
+                .filter_map(|d| d.average().map(|v| (d.path().as_str().to_string(), v)))
+                .collect();
+            all.sort_by(|a, b| a.0.cmp(&b.0));
+            for (name, v) in &all {
+                println!("  {:<62} {:>12.3}", name, v);
+            }
+            let mut cpu: Vec<(String, f64)> = diagnostics
+                .iter()
+                .filter(|d| {
+                    d.path().as_str().starts_with("render/")
+                        && d.path().as_str().ends_with("elapsed_cpu")
+                })
+                .filter_map(|d| d.average().map(|v| (d.path().as_str().to_string(), v)))
+                .collect();
+            cpu.sort_by(|a, b| b.1.total_cmp(&a.1));
+            println!("PROFIL CPU DU RENDU (encodage des passes, ms par image) :");
+            for (name, ms) in cpu.iter().take(8) {
+                println!("  {:<58} {:>7.3} ms", name, ms);
+            }
+            let mut gpu: Vec<(String, f64)> = diagnostics
+                .iter()
+                .filter(|d| {
+                    d.path().as_str().starts_with("render/")
+                        && d.path().as_str().ends_with("elapsed_gpu")
+                })
+                .filter_map(|d| d.average().map(|v| (d.path().as_str().to_string(), v)))
+                .collect();
+            gpu.sort_by(|a, b| b.1.total_cmp(&a.1));
+            if gpu.is_empty() {
+                println!(
+                    "PROFIL GPU : aucun horodatage disponible (carte ou pilote sans TIMESTAMP_QUERY)."
+                );
+            } else {
+                println!("PROFIL GPU (ms par image, moyenne) :");
+                let total: f64 = gpu.iter().map(|g| g.1).sum();
+                for (name, ms) in gpu.iter().take(16) {
+                    println!("  {:<58} {:>7.3} ms", name, ms);
+                }
+                println!("  (somme des passes mesurées : {:.3} ms)", total);
+            }
+        }
         std::process::exit(0);
     }
 }

@@ -8,10 +8,12 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod bati_view;
+mod cloud_vol;
 mod hud;
 mod models;
 mod ortho;
 mod power_view;
+mod prof;
 mod scene;
 mod sky;
 mod terrain;
@@ -151,6 +153,15 @@ pub struct Args {
     pub bati_radius: Option<f64>,
     /// `--sans-bc` : textures de sol en RGBA8 non compressé (par défaut BC1).
     pub no_bc: bool,
+    /// `--nuages-vol` : nuages volumétriques (lancer de rayons) au lieu des amas de sphères.
+    pub vol_clouds: bool,
+    /// `--profil` : avec `--bench`, affiche en fin de mesure le temps CPU par système et le temps GPU par passe.
+    pub profile: bool,
+    /// `--sol-pbr` : éclairage PBR par pixel sur le terrain (par défaut : éclairage cuit dans les sommets, sans coût par pixel).
+    pub pbr_ground: bool,
+    /// `--prepass` : active la passe de profondeur préalable (mesurée : plus lente sur l'iGPU visé tant que le terrain a
+    /// autant de triangles).
+    pub prepass: bool,
 }
 
 fn parse_args() -> Args {
@@ -178,6 +189,10 @@ fn parse_args() -> Args {
         no_buildings: false,
         bati_radius: None,
         no_bc: false,
+        vol_clouds: false,
+        profile: false,
+        pbr_ground: false,
+        prepass: false,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -200,6 +215,10 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-bc" => a.no_bc = true,
+            "--nuages-vol" => a.vol_clouds = true,
+            "--profil" => a.profile = true,
+            "--sol-pbr" => a.pbr_ground = true,
+            "--prepass" => a.prepass = true,
             "--rayon-bati" => a.bati_radius = it.next().and_then(|v| v.parse().ok()),
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());
@@ -428,8 +447,10 @@ fn main() {
     let capture_mode = args.capture.is_some() || args.bench.is_some();
     let res = args.res;
 
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
+    let profile = args.profile;
+    let mut app = App::new();
+    app.add_plugins({
+        let plugins = DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "flight-glider (nom provisoire)".into(),
                 resolution: res.into(),
@@ -441,8 +462,31 @@ fn main() {
                 ..default()
             }),
             ..default()
-        }))
-        .insert_resource(ClearColor(scene::SKY))
+        });
+        if profile {
+            // Horodatages GPU par passe de rendu (si la carte les supporte).
+            use bevy::render::{
+                RenderPlugin,
+                render_resource::WgpuFeatures,
+                settings::{RenderCreation, WgpuSettings},
+            };
+            plugins.set(RenderPlugin {
+                render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+                    features: WgpuFeatures::TIMESTAMP_QUERY
+                        | WgpuFeatures::TIMESTAMP_QUERY_INSIDE_ENCODERS
+                        | WgpuFeatures::TIMESTAMP_QUERY_INSIDE_PASSES,
+                    ..default()
+                })),
+                ..default()
+            })
+        } else {
+            plugins
+        }
+    });
+    if profile {
+        app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
+    }
+    app.insert_resource(ClearColor(scene::SKY))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.75, 0.85, 1.0),
             brightness: 350.0,
@@ -453,6 +497,7 @@ fn main() {
         .init_resource::<RenderOrigin>()
         .init_resource::<CameraSim>()
         .add_plugins(vario_audio::plugin)
+        .add_plugins(cloud_vol::plugin)
         .init_resource::<Stick>()
         .init_resource::<hud::HudState>()
         .init_resource::<scene::CamMode>()
@@ -511,6 +556,7 @@ pub struct TerrainSeed {
 
 /// Avance le cœur à pas fixe. Au plus `MAX_STEPS` pas par image : en cas de surcharge on ralentit, on ne rattrape jamais.
 fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
+    let _prof = crate::prof::scope("main::advance_sim");
     const MAX_STEPS: u32 = 256;
     if clock.paused {
         return;
@@ -547,6 +593,7 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
 
 /// Recentre l'origine de rendu quand le planeur s'en éloigne de plus de 6 km (ADR 0003 : ~8 km chez Veystralis).
 fn recenter_origin(clock: Res<Clock>, mut origin: ResMut<RenderOrigin>) {
+    let _prof = crate::prof::scope("main::recenter_origin");
     let p = clock.cur.pos;
     let d = ((p.x - origin.0.x).powi(2) + (p.y - origin.0.y).powi(2)).sqrt();
     if d > 6_000.0 {

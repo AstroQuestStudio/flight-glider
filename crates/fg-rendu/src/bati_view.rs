@@ -144,6 +144,7 @@ pub fn update(
     origin: Res<RenderOrigin>,
     mut q: Query<(&BatiCell, &mut Transform)>,
 ) {
+    let _prof = crate::prof::scope("bati_view::update");
     if data.cells.is_empty() {
         return;
     }

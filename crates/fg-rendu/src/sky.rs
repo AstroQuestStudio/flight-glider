@@ -114,10 +114,16 @@ fn build_dome() -> Mesh {
     .with_inserted_indices(Indices::U32(idx))
 }
 
+/// Matériau partagé des nuages volumétriques (si `--nuages-vol`).
+#[derive(Resource)]
+pub struct VolClouds(pub Handle<crate::cloud_vol::CloudMaterial>);
+
 pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut vol_materials: ResMut<Assets<crate::cloud_vol::CloudMaterial>>,
+    args: Res<crate::Args>,
 ) {
     // Dôme : sans éclairage, sans brouillard, visible des deux côtés.
     let dome_mat = materials.add(StandardMaterial {
@@ -145,11 +151,31 @@ pub fn setup(
         emissive: LinearRgba::rgb(0.42, 0.44, 0.48),
         ..default()
     });
+    let vol = args.vol_clouds.then(|| {
+        let h = vol_materials.add(crate::cloud_vol::CloudMaterial {
+            sun: sun_direction().extend(0.0),
+            // 12 pas, extinction 9, brume à 70 km (comme le brouillard de la scène).
+            tune: Vec4::new(12.0, 9.0, 70_000.0, 0.0),
+        });
+        commands.insert_resource(VolClouds(h.clone()));
+        h
+    });
+    // Proxy sphérique de diamètre 1 : seuls les pixels de la silhouette lancent un rayon (un cube en gaspillerait ~50 %).
+    let cube = meshes.add(Sphere::new(0.5).mesh().ico(2).expect("sphère de détail 2"));
     let mut slots = Vec::with_capacity(POOL);
     for i in 0..POOL {
         let parent = commands
             .spawn((Transform::default(), Visibility::Hidden, CloudSlot))
             .with_children(|p| {
+                if let Some(h) = &vol {
+                    // Un seul cube : l'ellipsoïde de densité est calculée dans le shader.
+                    p.spawn((
+                        Mesh3d(cube.clone()),
+                        MeshMaterial3d(h.clone()),
+                        Transform::from_xyz(0.0, 0.35, 0.0).with_scale(Vec3::new(1.9, 1.2, 1.9)),
+                    ));
+                    return;
+                }
                 for k in 0..PUFFS {
                     let h = |n: i64| unit(hash_cell(77, i as i64, k as i64, n)) as f32;
                     // Boules réparties dans un disque, plus grosses et plus basses au centre : un chou-fleur aplati.
@@ -176,6 +202,9 @@ pub fn setup(
 }
 
 pub fn update(
+    time: Res<Time>,
+    vol: Option<Res<VolClouds>>,
+    mut vol_materials: ResMut<Assets<crate::cloud_vol::CloudMaterial>>,
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
     mut pool: ResMut<CloudPool>,
@@ -186,11 +215,20 @@ pub fn update(
         (With<CloudSlot>, Without<SkyDome>, Without<MainCamera>),
     >,
 ) {
+    let _prof = crate::prof::scope("sky::update (nuages)");
+    if let Some(v) = vol
+        && let Some(mut m) = vol_materials.get_mut(&v.0)
+    {
+        m.sun.w = time.elapsed_secs();
+    }
     // Le dôme suit la caméra : on ne s'en approche jamais.
     if let (Ok(c), Ok(mut d)) = (cam.single(), dome.single_mut()) {
         d.translation = c.translation;
     }
 
+    if std::env::var("FG_SANS_NUAGES").is_ok() {
+        return;
+    }
     // Nuages autour du planeur, d'après l'état réel de l'air.
     let g = clock.cur.pos;
     let rect = (
@@ -242,6 +280,12 @@ pub fn update(
         };
         let base = clock.sim.ground.height(c.x, c.y) + c.base_agl;
         t.translation = to_render(DVec3::new(c.x, c.y, base), origin.0);
+        // Orientation propre à chaque nuage, stable pendant sa vie (tirée de son identifiant) : elle varie la forme
+        // des amas de sphères et sert de graine au bruit des nuages volumétriques.
+        t.rotation = Quat::from_rotation_y(
+            unit(hash_cell(31, (c.id >> 32) as i64, c.id as u32 as i64, 0)) as f32
+                * std::f32::consts::TAU,
+        );
         // Nuage plus large que le thermique : le chou-fleur déborde de la colonne d'air qui le nourrit.
         let radius = (c.radius * 1.6).max(60.0) as f32;
         t.scale = Vec3::new(radius, (c.thickness.max(60.0)) as f32, radius);

@@ -19,3 +19,17 @@
 - **Photos aériennes (BD ORTHO®)** : téléchargées par `tools/telecharger-ortho.ps1` (WMS `ORTHOIMAGERY.ORTHOPHOTOS`, 512 × 512 pixels par tuile de 6,4 km, soit 12,5 m par pixel, 7 Mo en JPEG, 103 Mo décodées en mémoire). Hors couverture, couleurs procédurales. Les quatre tuiles autour de l'aérodrome sont à 2048 pixels (3,1 m par pixel). Textures de morceaux de 512 / 256 / 128 pixels selon le niveau, avec mipmaps et anisotrope ×8 ; 150 Mo décodées. Limites : coutures entre niveaux de détail, textures non compressées sur GPU. BD TOPO® (bâti, forêts, eau) reste à faire.
 - **Codec de tuile** : `FGT1` codec 1 (prédiction plane + Golomb-Rice par blocs de 32, sans perte sur les hauteurs quantifiées). Mesuré sur 40 tuiles réelles de 257 × 257 nœuds : 10,6 Mo de BIL → 1,60 Mo (pas 0,1 m), 1,19 Mo (pas 0,25 m), 0,92 Mo (pas 0,5 m), soit ×6,6, ×8,9 et ×11,5. Non atteint : ×20.
 - Pas de météo réelle : le climat ERA5 reste à faire.
+
+## Aérodrome de Lyon-Corbas (LFHJ) : ce qu'on sait, ce qui manque
+*Relevé du 22/11/2026 par recherche web ; la fiche AIP officielle (SIA, AD 2.LFHJ) n'a pas pu être lue (visualiseur JavaScript).*
+
+| Information | Valeur | Source | Confiance |
+|---|---|---|---|
+| Position | 45,652778° N, 4,912222° E (Wikipédia FR, converti depuis DMS) ; 45,654202° N, 4,91361° E (OurAirports) : **190 m d'écart** | Wikipédia, OurAirports | moyenne |
+| Altitude | 198 m (650 ft) ; 199 m selon Wikipédia | cvvl.fr, Wikipédia | bonne |
+| Pistes | 18L/36R et 18R/36L, 900 m, herbe, l'une réservée aux planeurs (OurAirports ne donne qu'une piste 18/36 d'environ 885 m) | Wikipédia FR, OurAirports | moyenne |
+| Remorquage | DR 400 180 ch (club CVVL) | cvvl.fr | bonne (le DR400/180R est au catalogue) |
+| Planeurs du CVVL | Astir, Ventus, LS8, Twin Astir, Janus, Duo Discus | cvvl.fr | bonne |
+| **MANQUE** | QFU en degrés, circuit de piste, sens de remorquage habituel, bois de Chapotin, hauteur de largage | — | — |
+
+Conséquence : `--cap` est un réglage libre ; l'origine du repère local (45,6542° N, 4,9136° E) peut être décalée de ≈ 190 m par rapport à la piste réelle.

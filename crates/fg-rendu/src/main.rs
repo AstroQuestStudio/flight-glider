@@ -138,6 +138,8 @@ pub struct Args {
     pub climate: Option<String>,
     /// `--eau kg` : ballast d'eau au départ (0 à 140 kg pour l'ASH 31 Mi).
     pub water: Option<f64>,
+    /// `--cap deg` : cap de départ et de la piste en degrés boussole (0 = nord, 90 = est). Corbas : pistes 18/36.
+    pub heading_deg: Option<f64>,
 }
 
 fn parse_args() -> Args {
@@ -161,6 +163,7 @@ fn parse_args() -> Args {
         day_class: None,
         climate: None,
         water: None,
+        heading_deg: None,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -180,6 +183,7 @@ fn parse_args() -> Args {
             "--journee" => a.day_class = it.next(),
             "--climat" => a.climate = it.next(),
             "--eau" => a.water = it.next().and_then(|v| v.parse().ok()),
+            "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());
                 let y = it.next().and_then(|v| v.parse().ok());
@@ -253,6 +257,10 @@ fn main() {
     }
     if let Some(p) = args.pos {
         sc.start_xy = p;
+    }
+    if let Some(deg) = args.heading_deg {
+        // Cap boussole (0 = nord, sens horaire) vers angle du cœur (0 = est, sens trigonométrique).
+        sc.start_heading = (90.0 - deg).to_radians();
     }
     if let Some(w) = args.water {
         sc.water_kg = w;

@@ -9,7 +9,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 194 tests automatiques verts. |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 195 tests automatiques verts. |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
 | **Provisoire** | Les planeur et remorqueur affichés sont des **maillages procéduraux** (profils d'ailes, fuselages effilés, winglets), plus crédibles que des boîtes mais **inventés** : Mathis les remplacera d'après des plans et photos réels, le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
@@ -44,6 +44,13 @@ Le relief vient du **RGE ALTI® de l'IGN** (Licence Ouverte, mention « Source :
 ![Le Pilat, relief réel de l'IGN](docs/images/10-relief-reel-pilat.jpg)
 
 ![Décollage remorqué à Lyon-Corbas, relief réel](docs/images/11-corbas-remorquage-relief-reel.jpg)
+
+### Décollage dans l'axe de la piste de Corbas
+`--cap 0` fait décoller vers le nord, dans l'axe des pistes 18/36 de Lyon-Corbas (cap boussole ; `--cap 90` = est). Le remorqueur, le câble et le pilote de test suivent ce cap. **Les QFU exacts, la position officielle de l'aérodrome et le sens de remorquage habituel du club ne sont pas confirmés** (voir [`docs/recherche/12`](docs/recherche/12-relief-ign.md)) : le cap est un réglage, pas une donnée vérifiée.
+
+![Roulage sur la piste de Corbas, cap nord](docs/images/19-corbas-roulage-cap-nord.jpg)
+
+![Envol au-dessus de Corbas, cap nord](docs/images/20-corbas-envol-cap-nord.jpg)
 
 ### Volets, train et ballast
 Les **volets** (F vers l'atterrissage, G vers la vitesse), le **train rentrant** (T) et le **ballast d'eau** (`--eau 140`, vidange avec Y) sont dans le modèle de vol. Avec 140 kg d'eau, la masse passe de 540 à 680 kg (affichée au HUD), la vitesse de décrochage suit la racine de la masse. **Les effets chiffrés des volets, le frottement du ventre et le débit de vidange sont des estimations NON VÉRIFIÉES** (seules la capacité de 140 L et la masse maximale de 700 kg viennent de la documentation). Pas encore de limite de vitesse volets (V_FE) ni de durée de rentrée du train.
@@ -139,6 +146,7 @@ target\debug\fg-rendu.exe --aide                # niveau Découverte (aides acti
 target\debug\fg-rendu.exe --remorque            # départ en remorquage (Commodore 180)
 target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee, supercub, wilga, husky, do27
 target\debug\fg-rendu.exe --remorque --sol        # décollage au sol remorqué
+target\debug\fg-rendu.exe --lyon --remorque --sol --cap 0   # dans l'axe nord de la piste de Corbas
 target\debug\fg-rendu.exe --moto                # moto-planeur : mât, moteur
 target\debug\fg-rendu.exe --eau 140             # planeur lesté de 140 kg d'eau (F/G volets, T train, Y vidange)
 powershell -ExecutionPolicy Bypass -File tools\telecharger-mnt.ps1   # télécharge le relief IGN (≈ 35 Mo, une seule fois)

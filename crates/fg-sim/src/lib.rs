@@ -138,6 +138,8 @@ pub struct Scenario {
     pub start_agl: f64,
     /// Position de départ (m) dans le repère local : (0, 0) = l'aérodrome.
     pub start_xy: (f64, f64),
+    /// Cap de départ et de la piste (rad, repère du cœur : 0 = est, π/2 = nord). Corbas a des pistes 18/36 (nord-sud).
+    pub start_heading: f64,
     /// Heure de départ dans la journée (s depuis minuit), pour que l'envelope des thermiques soit déjà en place.
     pub start_time: f64,
     pub difficulty: Difficulty,
@@ -160,6 +162,7 @@ impl Scenario {
             conditions: Conditions::belle_journee(),
             start_agl: 800.0,
             start_xy: (0.0, 0.0),
+            start_heading: 0.0,
             start_time: 11.0 * 3600.0,
             difficulty: Difficulty::pilote(),
             model: FlightModel::PointMass,
@@ -229,7 +232,7 @@ impl Sim {
         let (sx, sy) = sc.start_xy;
         let z = ground.height(sx, sy) + sc.start_agl;
         let start = DVec3::new(sx, sy, z);
-        let glider = Glider::airborne(start, 0.0, START_SPEED);
+        let glider = Glider::airborne(start, sc.start_heading, START_SPEED);
         // Cellule à vide puis chargée de l'eau du scénario (le point-masse n'a pas de ballast).
         let dry_frame = Airframe::ash31_21m_estimate();
         let water_kg = if sc.model == FlightModel::Rigid {
@@ -242,15 +245,23 @@ impl Sim {
             (FlightModel::PointMass, _) => (None, 0.0, None),
             // Remorquage : le planeur et le remorqueur sont placés l'un par rapport à l'autre.
             (FlightModel::Rigid, Some(setup)) if setup.ground_start => {
+                let setup = TowSetup {
+                    heading: sc.start_heading,
+                    ..setup
+                };
                 let (tow, g, pull) = Tow::start_on_ground(setup, sx, sy, ground.as_ref(), frame);
                 (Some(g), pull, Some(tow))
             }
             (FlightModel::Rigid, Some(setup)) => {
+                let setup = TowSetup {
+                    heading: sc.start_heading,
+                    ..setup
+                };
                 let (tow, g, pull) = Tow::start(setup, start, frame);
                 (Some(g), pull, Some(tow))
             }
             (FlightModel::Rigid, None) => {
-                let (g, pull) = RigidGlider::trimmed(frame, start, 0.0, START_SPEED);
+                let (g, pull) = RigidGlider::trimmed(frame, start, sc.start_heading, START_SPEED);
                 (Some(g), pull, None)
             }
         };
@@ -1060,6 +1071,49 @@ mod tests {
         assert!(t_planeur.is_some() && t_remorqueur.is_some());
         assert!(tmax < 6_000.0, "tension max {tmax}");
         assert!(roule_max < 12.0, "écart latéral {roule_max}");
+        assert!(s.agl > 60.0, "altitude {}", s.agl);
+    }
+
+    #[test]
+    fn le_decollage_au_sol_remorque_marche_cap_au_nord_comme_a_corbas() {
+        // Pistes 18/36 de Corbas : nord-sud. Cap π/2 dans le repère du cœur (0 = est, π/2 = nord).
+        let psi = std::f64::consts::FRAC_PI_2;
+        let mut sc = scenario_decollage();
+        sc.start_heading = psi;
+        let mut sim = Sim::new(sc);
+        let s0 = sim.snapshot();
+        assert!(s0.agl < 1.5, "au sol : {} m", s0.agl);
+        let mut ecart_max: f64 = 0.0;
+        for _ in 0..(75.0 / DT) as usize {
+            sim.set_controls(tow::autopilot(&sim.snapshot()));
+            sim.step();
+            let s = sim.snapshot();
+            // Écart latéral par rapport à l'axe nord (l'axe passe par le point de départ).
+            ecart_max = ecart_max.max((s.pos.x - s0.pos.x).abs());
+            if s.status != Status::Flying {
+                break;
+            }
+        }
+        let s = sim.snapshot();
+        let tow = s.tow.unwrap();
+        println!(
+            "cap nord : statut {:?}, avancée au nord {:.0} m, écart latéral max {ecart_max:.1} m, agl {:.0} m, câble {:?}",
+            s.status,
+            s.pos.y - s0.pos.y,
+            s.agl,
+            tow.status
+        );
+        assert_eq!(s.status, Status::Flying, "cause {:?}", s.failure);
+        assert_eq!(tow.status, TowStatus::Attached);
+        assert!(
+            s.pos.y - s0.pos.y > 1_500.0,
+            "avancée vers le nord {}",
+            s.pos.y - s0.pos.y
+        );
+        assert!(
+            (s.pos.x - s0.pos.x).abs() < 150.0 && ecart_max < 20.0,
+            "dérive est-ouest {ecart_max}"
+        );
         assert!(s.agl > 60.0, "altitude {}", s.agl);
     }
 

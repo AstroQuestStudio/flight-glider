@@ -3,6 +3,11 @@
 //! Règle d'architecture (ADR 0002, 0004) : le rendu lit des instantanés et interpole entre deux d'entre eux ; il ne
 //! modifie jamais la physique. Le cœur avance à pas fixe, quel que soit le nombre d'images par seconde.
 
+// Les systèmes Bevy prennent beaucoup de paramètres (requêtes, ressources) et ont des types de requêtes composés :
+// ces deux lints, systématiques avec Bevy, sont écartés pour tout le client.
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
+mod bati_view;
 mod hud;
 mod models;
 mod ortho;
@@ -140,6 +145,8 @@ pub struct Args {
     pub water: Option<f64>,
     /// `--cap deg` : cap de départ et de la piste en degrés boussole (0 = nord, 90 = est). Corbas : pistes 18/36.
     pub heading_deg: Option<f64>,
+    /// `--sans-bati` : ne charge pas les bâtiments 3D.
+    pub no_buildings: bool,
 }
 
 fn parse_args() -> Args {
@@ -164,6 +171,7 @@ fn parse_args() -> Args {
         climate: None,
         water: None,
         heading_deg: None,
+        no_buildings: false,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -184,6 +192,7 @@ fn parse_args() -> Args {
             "--climat" => a.climate = it.next(),
             "--eau" => a.water = it.next().and_then(|v| v.parse().ok()),
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
+            "--sans-bati" => a.no_buildings = true,
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());
                 let y = it.next().and_then(|v| v.parse().ok());
@@ -213,10 +222,10 @@ fn parse_args() -> Args {
                 a.tow = Some(kind);
             }
             "--res" => {
-                if let Some((w, h)) = it.next().as_deref().and_then(|v| v.split_once('x')) {
-                    if let (Ok(w), Ok(h)) = (w.parse(), h.parse()) {
-                        a.res = (w, h);
-                    }
+                if let Some((w, h)) = it.next().as_deref().and_then(|v| v.split_once('x'))
+                    && let (Ok(w), Ok(h)) = (w.parse(), h.parse())
+                {
+                    a.res = (w, h);
                 }
             }
             _ => {}
@@ -365,6 +374,27 @@ fn main() {
 
     let ground = clock.sim.ground.clone();
     // Photos aériennes : avec `--lyon`, si le dossier `data/ortho` est là (sinon couleurs procédurales).
+    // Bâtiments (BD TOPO) : avec `--lyon`, si `data/bati` est là. `--sans-bati` les coupe.
+    let bati = args
+        .lyon
+        .as_ref()
+        .filter(|_| !args.no_buildings)
+        .and_then(|dir| {
+            let dir = std::path::Path::new(dir).with_file_name("bati");
+            match fg_sim::fg_zone::bati::load_dir(&dir) {
+                Ok((b, info)) => {
+                    eprintln!(
+                        "bâti : {} bâtiments ({} doublons écartés) — source : IGN, BD TOPO",
+                        info.buildings, info.duplicates
+                    );
+                    Some(bati_view::BatiData::new(b))
+                }
+                Err(e) => {
+                    eprintln!("bâti indisponible ({e}). Lancer tools\\telecharger-bati.ps1.");
+                    None
+                }
+            }
+        });
     let ortho = args.lyon.as_ref().and_then(|dir| {
         let dir = std::path::Path::new(dir).with_file_name("ortho");
         match ortho::Ortho::load(&dir) {
@@ -415,6 +445,7 @@ fn main() {
         .init_resource::<Stick>()
         .init_resource::<hud::HudState>()
         .init_resource::<scene::CamMode>()
+        .insert_resource(bati.unwrap_or_else(|| bati_view::BatiData::new(Vec::new())))
         .insert_resource(TerrainSeed {
             ground,
             seed,
@@ -428,6 +459,7 @@ fn main() {
                 sky::setup,
                 tow_view::setup,
                 vario_audio::setup,
+                bati_view::setup,
             ),
         )
         // Le mât et l'hélice s'accrochent au planeur : il doit déjà exister.
@@ -446,6 +478,7 @@ fn main() {
                 vario_audio::update,
                 terrain::stream_terrain,
                 terrain::place_chunks,
+                bati_view::update,
                 hud::update,
                 scene::capture,
                 scene::bench,
@@ -483,7 +516,6 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>) {
         flap: stick.flap,
         gear: 1.0 - stick.gear_up,
         dump_water: stick.dump,
-        ..Default::default()
     };
     clock.sim.set_controls(c);
     let mut n = 0;

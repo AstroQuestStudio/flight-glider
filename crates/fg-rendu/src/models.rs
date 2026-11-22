@@ -147,7 +147,9 @@ fn loft_geo(sections: &[Vec<[f32; 3]>], close_ends: bool) -> Geo {
     let centroid =
         positions.iter().fold(Vec3::ZERO, |s, p| s + Vec3::from(*p)) / positions.len() as f32;
     let volume: f32 = indices
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|t| {
             let a = Vec3::from(positions[t[0] as usize]) - centroid;
             let b = Vec3::from(positions[t[1] as usize]) - centroid;
@@ -156,14 +158,14 @@ fn loft_geo(sections: &[Vec<[f32; 3]>], close_ends: bool) -> Geo {
         })
         .sum();
     if volume < 0.0 {
-        for t in indices.chunks_exact_mut(3) {
+        for t in indices.as_chunks_mut::<3>().0.iter_mut() {
             t.swap(1, 2);
         }
     }
 
     // Normales lissées : somme des produits vectoriels des faces (donc pondérée par l'aire).
     let mut acc = vec![Vec3::ZERO; positions.len()];
-    for t in indices.chunks_exact(3) {
+    for t in indices.as_chunks::<3>().0.iter() {
         let (ia, ib, ic) = (t[0] as usize, t[1] as usize, t[2] as usize);
         let pa = Vec3::from(positions[ia]);
         let pb = Vec3::from(positions[ib]);
@@ -693,7 +695,9 @@ mod tests {
         let pos = positions(m);
         let c = pos.iter().fold(Vec3::ZERO, |s, p| s + Vec3::from(*p)) / pos.len() as f32;
         let idx: Vec<usize> = m.indices().expect("indices").iter().collect();
-        idx.chunks_exact(3)
+        idx.as_chunks::<3>()
+            .0
+            .iter()
             .map(|t| {
                 let a = Vec3::from(pos[t[0]]) - c;
                 let b = Vec3::from(pos[t[1]]) - c;

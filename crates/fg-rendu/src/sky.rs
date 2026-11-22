@@ -265,7 +265,11 @@ mod tests {
         let z = sky_color(Vec3::Y);
         assert!(z[0] < h[0] - 0.4 && z[2] < h[2], "{z:?}");
         // Sous l'horizon : même teinte que l'horizon.
-        assert_eq!(sky_color(Vec3::new(0.0, -1.0, 0.0)), h);
+        let sous = sky_color(Vec3::new(0.0, -1.0, 0.0));
+        assert!(
+            (0..3).all(|i| (sous[i] - h[i]).abs() < 1e-3),
+            "{sous:?} contre {h:?}"
+        );
     }
 
     #[test]

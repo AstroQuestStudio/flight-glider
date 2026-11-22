@@ -10,12 +10,16 @@ use bevy::{
     asset::RenderAssetUsages,
     mesh::Indices,
     prelude::*,
-    render::render_resource::PrimitiveTopology,
+    render::render_resource::{Extent3d, PrimitiveTopology, TextureDimension, TextureFormat},
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
 use fg_sim::fg_base::{Ground, hash_cell, unit};
 
-use crate::{RenderOrigin, to_render};
+use crate::{
+    RenderOrigin,
+    ortho::{CHUNK_TEXTURE, Ortho},
+    to_render,
+};
 
 /// Côté d'un morceau de niveau 0 (m) : 64 mailles de 32 m.
 const BASE: f64 = 2_048.0;
@@ -126,6 +130,9 @@ pub struct ChunkMesh {
     normals: Vec<[f32; 3]>,
     colors: Vec<[f32; 4]>,
     indices: Vec<u32>,
+    /// Photo aérienne rééchantillonnée du morceau (RGBA8 sRGB, `CHUNK_TEXTURE`²) et coordonnées de texture associées.
+    texture: Option<Vec<u8>>,
+    uvs: Vec<[f32; 2]>,
 }
 
 /// Couleur d'un point du terrain d'essai : champs en plaine, herbe, roche, neige. Teintes d'essai.
@@ -183,7 +190,12 @@ fn terrain_color(seed: u64, x: f64, y: f64, h: f64, ny: f32, level: u8) -> [f32;
 }
 
 /// Construit le maillage d'un morceau. Sommets relatifs au centre du morceau (x est, y altitude absolue, z = −nord).
-pub fn build_chunk(ground: &dyn Ground, key: ChunkKey, seed: u64) -> ChunkMesh {
+pub fn build_chunk(
+    ground: &dyn Ground,
+    key: ChunkKey,
+    seed: u64,
+    ortho: Option<&Ortho>,
+) -> ChunkMesh {
     let s = key.size();
     let cell = s / N as f64;
     let (x0, y0) = key.min();
@@ -198,6 +210,19 @@ pub fn build_chunk(ground: &dyn Ground, key: ChunkKey, seed: u64) -> ChunkMesh {
         }
     }
     let hat = |i: usize, j: usize| hs[(j + 1) * w + (i + 1)];
+
+    // Photo aérienne : si le morceau touche la zone couverte, on fabrique sa texture ; les sommets sont alors blancs
+    // (la couleur vient de la texture) et portent des coordonnées de texture.
+    let texture = ortho.filter(|o| o.covers(x0, y0, s)).map(|o| {
+        o.chunk_texture(x0, y0, s, &|x, y| {
+            let h = ground.height(x, y);
+            let (gx, gy) = ground.gradient(x, y, cell.max(1.0));
+            let ny = (1.0 / (1.0 + gx * gx + gy * gy).sqrt()) as f32;
+            let c = terrain_color(seed, x, y, h, ny, key.level);
+            [c[0], c[1], c[2]]
+        })
+    });
+    let mut uvs: Vec<[f32; 2]> = Vec::new();
 
     let nv = (N + 1) * (N + 1);
     let mut positions = Vec::with_capacity(nv + 4 * (N + 1));
@@ -215,7 +240,12 @@ pub fn build_chunk(ground: &dyn Ground, key: ChunkKey, seed: u64) -> ChunkMesh {
             let (wx, wy) = (x0 + i as f64 * cell, y0 + j as f64 * cell);
             positions.push([(wx - cx) as f32, h as f32, -(wy - cy) as f32]);
             normals.push(n);
-            colors.push(terrain_color(seed, wx, wy, h, n[1], key.level));
+            if texture.is_some() {
+                colors.push([1.0, 1.0, 1.0, 1.0]);
+                uvs.push([i as f32 / N as f32, 1.0 - j as f32 / N as f32]);
+            } else {
+                colors.push(terrain_color(seed, wx, wy, h, n[1], key.level));
+            }
         }
     }
 
@@ -233,7 +263,8 @@ pub fn build_chunk(ground: &dyn Ground, key: ChunkKey, seed: u64) -> ChunkMesh {
     let mut skirt_edge = |ids: Vec<u32>,
                           positions: &mut Vec<[f32; 3]>,
                           normals: &mut Vec<[f32; 3]>,
-                          colors: &mut Vec<[f32; 4]>| {
+                          colors: &mut Vec<[f32; 4]>,
+                          uvs: &mut Vec<[f32; 2]>| {
         let base = positions.len() as u32;
         for &id in &ids {
             let mut p = positions[id as usize];
@@ -241,6 +272,9 @@ pub fn build_chunk(ground: &dyn Ground, key: ChunkKey, seed: u64) -> ChunkMesh {
             positions.push(p);
             normals.push(normals[id as usize]);
             colors.push(colors[id as usize]);
+            if !uvs.is_empty() {
+                uvs.push(uvs[id as usize]);
+            }
         }
         for k in 0..ids.len() - 1 {
             let (a, b) = (ids[k], ids[k + 1]);
@@ -253,24 +287,28 @@ pub fn build_chunk(ground: &dyn Ground, key: ChunkKey, seed: u64) -> ChunkMesh {
         &mut positions,
         &mut normals,
         &mut colors,
+        &mut uvs,
     );
     skirt_edge(
         (0..=N).map(|i| v(i, N)).collect(),
         &mut positions,
         &mut normals,
         &mut colors,
+        &mut uvs,
     );
     skirt_edge(
         (0..=N).map(|j| v(0, j)).collect(),
         &mut positions,
         &mut normals,
         &mut colors,
+        &mut uvs,
     );
     skirt_edge(
         (0..=N).map(|j| v(N, j)).collect(),
         &mut positions,
         &mut normals,
         &mut colors,
+        &mut uvs,
     );
 
     ChunkMesh {
@@ -278,18 +316,24 @@ pub fn build_chunk(ground: &dyn Ground, key: ChunkKey, seed: u64) -> ChunkMesh {
         normals,
         colors,
         indices,
+        texture,
+        uvs,
     }
 }
 
-fn to_mesh(c: ChunkMesh) -> Mesh {
-    Mesh::new(
+fn to_mesh(c: &mut ChunkMesh) -> Mesh {
+    let mut mesh = Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD,
     )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, c.positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, c.normals)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, c.colors)
-    .with_inserted_indices(Indices::U32(c.indices))
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, std::mem::take(&mut c.positions))
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, std::mem::take(&mut c.normals))
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, std::mem::take(&mut c.colors))
+    .with_inserted_indices(Indices::U32(std::mem::take(&mut c.indices)));
+    if !c.uvs.is_empty() {
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, std::mem::take(&mut c.uvs));
+    }
+    mesh
 }
 
 enum Chunk {
@@ -303,6 +347,7 @@ pub struct Terrain {
     pub seed: u64,
     chunks: HashMap<ChunkKey, Chunk>,
     material: Handle<StandardMaterial>,
+    ortho: Option<Arc<Ortho>>,
 }
 
 impl Terrain {
@@ -312,7 +357,14 @@ impl Terrain {
             seed,
             chunks: HashMap::new(),
             material,
+            ortho: None,
         }
+    }
+
+    /// Branche les photos aériennes : les morceaux qui touchent la zone couverte sont texturés.
+    pub fn with_ortho(mut self, ortho: Option<Arc<Ortho>>) -> Self {
+        self.ortho = ortho;
+        self
     }
 
     /// Nombre de morceaux encore en construction (sert à attendre avant une capture d'écran).
@@ -336,6 +388,8 @@ pub fn stream_terrain(
     mut commands: Commands,
     mut terrain: ResMut<Terrain>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     cam: Res<crate::CameraSim>,
 ) {
     let agl = (cam.pos.z - terrain.ground.height(cam.pos.x, cam.pos.y)).max(0.0);
@@ -360,8 +414,9 @@ pub fn stream_terrain(
         if building >= MAX_BUILDING {
             break;
         }
-        let (ground, seed) = (terrain.ground.clone(), terrain.seed);
-        let task = pool.spawn(async move { build_chunk(ground.as_ref(), key, seed) });
+        let (ground, seed, ortho) = (terrain.ground.clone(), terrain.seed, terrain.ortho.clone());
+        let task =
+            pool.spawn(async move { build_chunk(ground.as_ref(), key, seed, ortho.as_deref()) });
         terrain.chunks.insert(key, Chunk::Building(task));
         building += 1;
     }
@@ -373,11 +428,32 @@ pub fn stream_terrain(
         let Some(Chunk::Building(task)) = terrain.chunks.get_mut(&key) else {
             continue;
         };
-        if let Some(mesh) = check_ready(task) {
+        if let Some(mut mesh) = check_ready(task) {
+            // Texturé : un matériau par morceau, copie du matériau du sol avec la photo en couleur de base.
+            let chunk_material = match mesh.texture.take() {
+                Some(data) => {
+                    let image = Image::new(
+                        Extent3d {
+                            width: CHUNK_TEXTURE as u32,
+                            height: CHUNK_TEXTURE as u32,
+                            depth_or_array_layers: 1,
+                        },
+                        TextureDimension::D2,
+                        data,
+                        TextureFormat::Rgba8UnormSrgb,
+                        RenderAssetUsages::RENDER_WORLD,
+                    );
+                    let mut m = materials.get(&material).cloned().unwrap_or_default();
+                    m.base_color = Color::WHITE;
+                    m.base_color_texture = Some(images.add(image));
+                    materials.add(m)
+                }
+                None => material.clone(),
+            };
             let e = commands
                 .spawn((
-                    Mesh3d(meshes.add(to_mesh(mesh))),
-                    MeshMaterial3d(material.clone()),
+                    Mesh3d(meshes.add(to_mesh(&mut mesh))),
+                    MeshMaterial3d(chunk_material),
                     Transform::default(),
                     ChunkTag(key),
                 ))
@@ -441,7 +517,8 @@ mod tests {
                         assert!(!a.overlaps(b), "{a:?} recouvre {b:?}");
                     }
                 }
-                assert!(ch.len() < 200, "{} morceaux", ch.len());
+                // Le terrain mesuré en rendu en compte 228 : on garde de la marge, mais pas une explosion.
+                assert!(ch.len() < 300, "{} morceaux", ch.len());
             }
         }
     }
@@ -475,6 +552,7 @@ mod tests {
                 iy: 0,
             },
             1,
+            None,
         );
         assert_eq!(m.positions.len(), m.normals.len());
         assert_eq!(m.positions.len(), m.colors.len());

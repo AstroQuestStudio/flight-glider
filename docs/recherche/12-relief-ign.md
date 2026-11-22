@@ -16,5 +16,6 @@
 ## Limites connues
 - **Position de l'aérodrome** : 45,6542° N, 4,9136° E d'après une recherche web (autres sources : 45°39′15″ N, 4°54′48″ E, soit ≈ 70 m d'écart). À corriger sur l'AIP (fiche AD 2.LFHJ) ; l'altitude publiée est ≈ 199 m, le MNT donne ≈ 203 m à l'origine choisie. L'orientation réelle de la piste n'est pas reprise : les départs se font vers l'est.
 - **Maille de 25 m** : le service rééchantillonne le MNT à 1 m ; la maille fine (1 à 5 m) autour des aérodromes viendra avec les niveaux de détail et le *streaming*.
-- **Aucune imagerie** : les couleurs restent procédurales (damier de champs, teintes par altitude et pente). BD ORTHO® (photos aériennes) et BD TOPO® (bâti, forêts, eau) sont l'étape suivante.
+- **Photos aériennes (BD ORTHO®)** : téléchargées par `tools/telecharger-ortho.ps1` (WMS `ORTHOIMAGERY.ORTHOPHOTOS`, 512 × 512 pixels par tuile de 6,4 km, soit 12,5 m par pixel, 7 Mo en JPEG, 103 Mo décodées en mémoire). Hors couverture, couleurs procédurales. Limites : flou de près, coutures entre niveaux de détail, textures non compressées sur GPU. BD TOPO® (bâti, forêts, eau) reste à faire.
+- **Codec de tuile** : `FGT1` codec 1 (prédiction plane + Golomb-Rice par blocs de 32, sans perte sur les hauteurs quantifiées). Mesuré sur 40 tuiles réelles de 257 × 257 nœuds : 10,6 Mo de BIL → 1,60 Mo (pas 0,1 m), 1,19 Mo (pas 0,25 m), 0,92 Mo (pas 0,5 m), soit ×6,6, ×8,9 et ×11,5. Non atteint : ×20.
 - Pas de météo réelle : le climat ERA5 reste à faire.

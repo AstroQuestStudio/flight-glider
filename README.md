@@ -9,7 +9,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 161 tests automatiques verts. |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 170 tests automatiques verts. |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
 | **Provisoire** | Les planeurs et le remorqueur affichés sont des **formes simples** (Mathis les remplacera), le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
@@ -45,6 +45,11 @@ Le relief vient du **RGE ALTI® de l'IGN** (Licence Ouverte, mention « Source :
 
 ![Décollage remorqué à Lyon-Corbas, relief réel](docs/images/11-corbas-remorquage-relief-reel.jpg)
 
+### Les photos aériennes de l'IGN
+Avec `--lyon`, le sol porte la **vraie photo aérienne** de l'IGN (BD ORTHO, Licence Ouverte) : ici Corbas et la zone industrielle vues d'un planeur. Chaque morceau de terrain reçoit sa texture de 256 × 256 pixels, rééchantillonnée depuis les photos de 12,5 m par pixel. **Limites connues** : flou de près (résolution des photos), coutures visibles entre morceaux de niveaux de détail différents, pas de textures compressées par le GPU (mémoire graphique à réduire), mesures d'images/s non fiables cette nuit (Roblox tournait en parallèle : 122 i/s à 720p dans cette scène, à ne pas comparer aux autres lignes).
+
+![Corbas et sa zone industrielle, photo aérienne de l'IGN](docs/images/14-photos-aeriennes-corbas.jpg)
+
 ### Le climat de Lyon sur 30 ans
 Les conditions du jour peuvent venir de **30 ans de réanalyse ERA5** (1995–2024) : `--mois 7 --heure 15 --journee excellente`. La hauteur de couche limite, le point de rosée (donc la base des cumulus), le rayonnement (donc `w*`) et le vent viennent de la table. Juillet, journée excellente : **ciel bleu**, thermiques secs (base des cumulus au-dessus de la couche convective). Janvier, journée médiocre : couche de 460 m, petits cumulus. **`w*` est une estimation** : méthode, mesures et limites dans [`docs/recherche/13`](docs/recherche/13-climat-era5.md).
 
@@ -79,11 +84,12 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Moto-planeur** | ✅ mât, démarrage, poussée, consommation, échauffement, pannes | montée publiée de 3,6 m/s retrouvée à ±15 %, chute de 1,0 m/s mât sorti retrouvée à 2 % |
 | **Niveaux de difficulté** | ✅ Découverte, Pilote, Compétition, Instructeur (la physique ne ment jamais : seules les aides changent) | tests des aides |
 | **Instruments et échanges** | ✅ MacCready, plané final, export **IGC**, sorties **NMEA** vers XCSoar, **rejeu exact** d'un vol, **variomètre sonore** (bips en montée, son grave en descente forte ; touche `V`) | rejeu identique bit à bit ; tests du générateur (cadence, hauteur, continuité) ; lois de réglage **à ajuster avec des pilotes** |
-| **Terrain** | 🟡 **relief réel** Lyon–Pilat (IGN, 132 tuiles de 25 m, 65 × 70 km) ; terrain d'essai si les données ne sont pas téléchargées | altitudes 125 à 1 428 m (Crêt de la Perdrix : 1 432 m) ; **pas d'imagerie** : couleurs procédurales |
+| **Terrain** | 🟡 **relief réel** Lyon–Pilat (IGN, 132 tuiles de 25 m, 65 × 70 km) et **photos aériennes de l'IGN** (BD ORTHO, 12,5 m par pixel, 103 Mo en mémoire) ; terrain d'essai si les données ne sont pas téléchargées | altitudes 125 à 1 428 m (Crêt de la Perdrix : 1 432 m) ; photos vues à l'écran ; **flou de près** et **coutures** entre morceaux de niveaux différents |
 | **Modèles 3D** | 🟡 formes simples, à remplacer d'après des plans et des photos réels | — |
 | **Remorquage au sol (décollage)** | ✅ roulage des deux appareils, décollage du remorqueur puis du planeur, câble tendu dès l'arrêt | roulage ≈ 350 m, décollage du planeur à ≈ 95 km/h en 24 s (Commodore 180) ; poussée statique et géométrie du train **estimées** |
 | **Climat sur 30 ans (ERA5)** | 🟡 table mois × classe de journée × heure tirée de 10 776 jours ; **w\* estimé** (flux de chaleur non fourni) | juillet : 76 % de journées bonnes ou excellentes, janvier : 5 % ; **non calé** sur des vols réels |
-| **Imagerie et bâti (BD ORTHO, BD TOPO)** | ⏳ à faire | — |
+| **Bâti et forêts (BD TOPO), maille fine autour des aérodromes** | ⏳ à faire | — |
+| **Codec de tuile maison (FGT1 codec 1)** | ✅ prédiction plane + Golomb-Rice, sans perte sur les hauteurs quantifiées | 40 tuiles réelles : **6,6 fois** plus petit que le BIL à 5 cm d'erreur max, **8,9 fois** à 12 cm, **11,5 fois** à 25 cm ; ÷ 20 **pas atteint** (codage arithmétique ou ondelettes à étudier) |
 
 ## Ce que le simulateur ne sait pas encore faire (à lire)
 - La **vrille** est **approchée** : le modèle entre en autorotation après un décrochage (lacet 0,7 rad/s, chute de 16 m/s mesurés), mais moins vive qu'une vraie vrille. Un essai de **décrochage différentiel par demi-ailes** (21/11/2026) n'a **pas été conservé** : stable après correction d'un signe, mais sans vrille entretenue avec des commandes modérées, et il a mis en évidence que le **moment de tangage après décrochage** était trop cabreur (le nez basculait au-delà de 90° avec le manche tiré à fond). **Ce défaut est corrigé** (manche à fond après décrochage : incidence max 39°, assiette de −10° à +33°, test de non-régression). Le décrochage différentiel des demi-ailes, **retenté sur cette base le 22/11/2026, ne donne toujours pas de vrille entretenue** : après le décrochage, la portance remonte avec l'incidence (plaque plane) au lieu de rester sur un plateau légèrement décroissant, donc l'aile qui descend est freinée au lieu d'être entraînée. Il faudra une courbe de décrochage plus douce, recalée sur des essais en vol (marche M1) ; le moment piqueur supplémentaire (0,6) est **NON VÉRIFIÉ**.
@@ -120,7 +126,8 @@ target\debug\fg-rendu.exe --remorque --sol        # décollage au sol remorqué
 target\debug\fg-rendu.exe --moto                # moto-planeur : mât, moteur
 powershell -ExecutionPolicy Bypass -File tools\telecharger-mnt.ps1   # télécharge le relief IGN (≈ 35 Mo, une seule fois)
 powershell -ExecutionPolicy Bypass -File tools\telecharger-climat.ps1   # télécharge 30 ans d'ERA5 (≈ 13 Mo)
-target\debug\fg-rendu.exe --lyon                # relief réel, départ à Lyon-Corbas
+powershell -ExecutionPolicy Bypass -File tools\telecharger-ortho.ps1   # télécharge les photos aériennes (≈ 7 Mo)
+target\debug\fg-rendu.exe --lyon                # relief réel et photos, départ à Lyon-Corbas
 target\debug\fg-rendu.exe --lyon --mois 7 --heure 15 --journee excellente   # conditions tirées du climat
 target\debug\fg-rendu.exe --lyon --pos -31000 -32500 --agl 1000   # vers le Pilat
 target\debug\fg-rendu.exe --capture image.png --warp 25 --bank 0.5 --view chase   # prend une photo

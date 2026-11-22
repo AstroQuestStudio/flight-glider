@@ -118,7 +118,7 @@ pub fn setup(
     }
 }
 
-/// Planeur de substitution : formes simples aux dimensions d'un 21 m d'envergure. Ce n'est PAS le modèle du planeur
+/// Planeur de substitution : maillages procéduraux aux dimensions d'un 21 m d'envergure. Ce n'est PAS le modèle du planeur
 /// (règle du projet : les planeurs et cockpits viennent de la réalité, jamais inventés) ; il matérialise la position.
 fn spawn_glider(
     commands: &mut Commands,
@@ -142,56 +142,41 @@ fn spawn_glider(
         ..default()
     });
 
-    let fuselage = meshes.add(Capsule3d::new(0.32, 5.4));
-    let wing = meshes.add(Cuboid::new(10.4, 0.07, 0.85));
-    let tip = meshes.add(Cuboid::new(0.06, 0.7, 0.35));
-    let tailplane = meshes.add(Cuboid::new(1.9, 0.04, 0.4));
-    let fin = meshes.add(Cuboid::new(0.05, 1.3, 0.9));
-    let canopy = meshes.add(Sphere::new(0.34));
+    // Maillages procéduraux (voir `models.rs`) : déjà dans le repère du planeur, origine au centre de gravité.
+    let fuselage = meshes.add(crate::models::glider_fuselage());
+    let wing_r = meshes.add(crate::models::glider_half_wing());
+    let wing_l = meshes.add(crate::models::glider_half_wing_mirrored());
+    let tailplane = meshes.add(crate::models::glider_tailplane());
+    let fin = meshes.add(crate::models::glider_fin());
+    let canopy = meshes.add(crate::models::glider_canopy());
 
     commands
         .spawn((Transform::default(), Visibility::default(), GliderRoot))
         .with_children(|p| {
-            // Fuselage : la capsule est le long de Y, on la couche le long de Z (nez vers -Z).
             p.spawn((
                 Mesh3d(fuselage),
                 MeshMaterial3d(white.clone()),
-                Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                Transform::default(),
             ));
-            // Deux demi-ailes, légèrement relevées (dièdre de 2,5°).
-            for s in [-1.0f32, 1.0] {
-                p.spawn((
-                    Mesh3d(wing.clone()),
-                    MeshMaterial3d(white.clone()),
-                    Transform::from_xyz(s * 5.2, 0.08 + 0.2, -0.3)
-                        .with_rotation(Quat::from_rotation_z(-s * 2.5f32.to_radians())),
-                ));
-                p.spawn((
-                    Mesh3d(tip.clone()),
-                    MeshMaterial3d(red.clone()),
-                    Transform::from_xyz(s * 10.35, 0.5, -0.3),
-                ));
-            }
-            // Empennage en T.
             p.spawn((
-                Mesh3d(fin),
-                MeshMaterial3d(red),
-                Transform::from_xyz(0.0, 0.85, 2.7),
+                Mesh3d(wing_r),
+                MeshMaterial3d(white.clone()),
+                Transform::default(),
+            ));
+            p.spawn((
+                Mesh3d(wing_l),
+                MeshMaterial3d(white.clone()),
+                Transform::default(),
             ));
             p.spawn((
                 Mesh3d(tailplane),
                 MeshMaterial3d(white),
-                Transform::from_xyz(0.0, 1.5, 2.9),
+                Transform::default(),
             ));
-            // Verrière.
-            p.spawn((
-                Mesh3d(canopy),
-                MeshMaterial3d(glass),
-                Transform::from_xyz(0.0, 0.25, -1.4).with_scale(Vec3::new(0.9, 0.7, 2.6)),
-            ));
+            p.spawn((Mesh3d(fin), MeshMaterial3d(red), Transform::default()));
+            p.spawn((Mesh3d(canopy), MeshMaterial3d(glass), Transform::default()));
         });
 }
-
 /// Clavier et manette vers manche lissé. Pousser (W / haut) = piqué = plus vite ; tirer (S / bas) = cabré = plus lent.
 pub fn input(
     keys: Res<ButtonInput<KeyCode>>,

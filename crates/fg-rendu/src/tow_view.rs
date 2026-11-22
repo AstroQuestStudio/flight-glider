@@ -33,13 +33,13 @@ pub fn setup(
         ..default()
     });
 
-    // Fuselage le long de -Z (nez à l'avant), aile basse, empennage, hélice.
-    let fuselage = meshes.add(Capsule3d::new(0.55, 5.6));
-    let wing = meshes.add(Cuboid::new(9.7, 0.14, 1.5));
-    let tailplane = meshes.add(Cuboid::new(3.0, 0.06, 0.9));
-    let fin = meshes.add(Cuboid::new(0.08, 1.3, 1.1));
-    let cabin = meshes.add(Sphere::new(0.5));
-    let prop = meshes.add(Cuboid::new(2.0, 0.12, 0.06));
+    // Maillages procéduraux (voir `models.rs`) : nez vers -Z, origine au centre de gravité approximatif.
+    let fuselage = meshes.add(crate::models::tug_fuselage());
+    let wing = meshes.add(crate::models::tug_wing());
+    let tailplane = meshes.add(crate::models::tug_tailplane());
+    let fin = meshes.add(crate::models::tug_fin());
+    let canopy = meshes.add(crate::models::tug_canopy());
+    let prop = meshes.add(crate::models::tug_propeller());
 
     commands
         .spawn((Transform::default(), Visibility::Hidden, TugRoot))
@@ -47,36 +47,27 @@ pub fn setup(
             p.spawn((
                 Mesh3d(fuselage),
                 MeshMaterial3d(body.clone()),
-                Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                Transform::default(),
             ));
             p.spawn((
                 Mesh3d(wing),
                 MeshMaterial3d(body.clone()),
-                Transform::from_xyz(0.0, -0.45, -0.3),
+                Transform::default(),
             ));
             p.spawn((
                 Mesh3d(tailplane),
                 MeshMaterial3d(body.clone()),
-                Transform::from_xyz(0.0, 0.15, 3.3),
+                Transform::default(),
             ));
-            p.spawn((
-                Mesh3d(fin),
-                MeshMaterial3d(accent),
-                Transform::from_xyz(0.0, 0.85, 3.2),
-            ));
-            p.spawn((
-                Mesh3d(cabin),
-                MeshMaterial3d(glass),
-                Transform::from_xyz(0.0, 0.45, -0.6).with_scale(Vec3::new(0.9, 0.8, 1.8)),
-            ));
+            p.spawn((Mesh3d(fin), MeshMaterial3d(accent), Transform::default()));
+            p.spawn((Mesh3d(canopy), MeshMaterial3d(glass), Transform::default()));
             p.spawn((
                 Mesh3d(prop),
                 MeshMaterial3d(body),
-                Transform::from_xyz(0.0, 0.0, -3.0),
+                Transform::from_xyz(0.0, 0.02, -3.32),
             ));
         });
 }
-
 /// Couleur du câble selon sa tension : vert (peu tendu), jaune, rouge (près du faible maillon).
 fn tension_color(tension: f32, weak_link: f32) -> Color {
     let k = (tension / weak_link).clamp(0.0, 1.0);

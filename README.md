@@ -9,10 +9,10 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 170 tests automatiques verts. |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 174 tests automatiques verts. |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
-| **Provisoire** | Les planeurs et le remorqueur affichés sont des **formes simples** (Mathis les remplacera), le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
+| **Provisoire** | Les planeur et remorqueur affichés sont des **maillages procéduraux** (profils d'ailes, fuselages effilés, winglets), plus crédibles que des boîtes mais **inventés** : Mathis les remplacera d'après des plans et photos réels, le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
 | **Suivre à distance** | Ce README, [`docs/ROADMAP.md`](docs/ROADMAP.md), [`TODO.md`](TODO.md) et les [pull requests](../../pulls?q=is%3Apr). |
 
 ## Galerie
@@ -44,6 +44,13 @@ Le relief vient du **RGE ALTI® de l'IGN** (Licence Ouverte, mention « Source :
 ![Le Pilat, relief réel de l'IGN](docs/images/10-relief-reel-pilat.jpg)
 
 ![Décollage remorqué à Lyon-Corbas, relief réel](docs/images/11-corbas-remorquage-relief-reel.jpg)
+
+### Le planeur
+Le planeur est maintenant un **maillage procédural** : fuselage effilé à sections ovales, ailes de 21 m à profil mince et flèche légère, winglets, empennage en T, verrière. Le remorqueur reçoit aussi un fuselage, des ailes épaisses et une hélice vrillée. **Ce n'est pas le modèle réel de l'ASH 31** : les dimensions globales sont justes, pas les détails (règle du projet : les modèles viennent de plans et de photos).
+
+![Le planeur en remorquage](docs/images/15-planeur-nouveau-modele.jpg)
+
+![Le planeur vu du bout d'aile](docs/images/16-planeur-bout-d-aile.jpg)
 
 ### Les photos aériennes de l'IGN
 Avec `--lyon`, le sol porte la **vraie photo aérienne** de l'IGN (BD ORTHO, Licence Ouverte) : ici Corbas et la zone industrielle vues d'un planeur. Chaque morceau de terrain reçoit sa texture de 256 × 256 pixels, rééchantillonnée depuis les photos de 12,5 m par pixel. **Limites connues** : flou de près (résolution des photos), coutures visibles entre morceaux de niveaux de détail différents, pas de textures compressées par le GPU (mémoire graphique à réduire), mesures d'images/s non fiables cette nuit (Roblox tournait en parallèle : 122 i/s à 720p dans cette scène, à ne pas comparer aux autres lignes).
@@ -85,7 +92,7 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Niveaux de difficulté** | ✅ Découverte, Pilote, Compétition, Instructeur (la physique ne ment jamais : seules les aides changent) | tests des aides |
 | **Instruments et échanges** | ✅ MacCready, plané final, export **IGC**, sorties **NMEA** vers XCSoar, **rejeu exact** d'un vol, **variomètre sonore** (bips en montée, son grave en descente forte ; touche `V`) | rejeu identique bit à bit ; tests du générateur (cadence, hauteur, continuité) ; lois de réglage **à ajuster avec des pilotes** |
 | **Terrain** | 🟡 **relief réel** Lyon–Pilat (IGN, 132 tuiles de 25 m, 65 × 70 km) et **photos aériennes de l'IGN** (BD ORTHO, 12,5 m par pixel, 103 Mo en mémoire) ; terrain d'essai si les données ne sont pas téléchargées | altitudes 125 à 1 428 m (Crêt de la Perdrix : 1 432 m) ; photos vues à l'écran ; **flou de près** et **coutures** entre morceaux de niveaux différents |
-| **Modèles 3D** | 🟡 formes simples, à remplacer d'après des plans et des photos réels | — |
+| **Modèles 3D** | 🟡 planeur et remorqueur en maillages procéduraux (profils, fuselage effilé, verrière, winglets, hélice vrillée) ; à remplacer d'après des plans et des photos réels | 14 tests de cohérence des maillages ; captures lues ; pas de textures, pas de cockpit |
 | **Remorquage au sol (décollage)** | ✅ roulage des deux appareils, décollage du remorqueur puis du planeur, câble tendu dès l'arrêt | roulage ≈ 350 m, décollage du planeur à ≈ 95 km/h en 24 s (Commodore 180) ; poussée statique et géométrie du train **estimées** |
 | **Climat sur 30 ans (ERA5)** | 🟡 table mois × classe de journée × heure tirée de 10 776 jours ; **w\* estimé** (flux de chaleur non fourni) | juillet : 76 % de journées bonnes ou excellentes, janvier : 5 % ; **non calé** sur des vols réels |
 | **Bâti et forêts (BD TOPO), maille fine autour des aérodromes** | ⏳ à faire | — |

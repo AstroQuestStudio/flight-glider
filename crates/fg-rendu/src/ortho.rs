@@ -322,7 +322,7 @@ mod tests {
             ]
         };
         let mut out = vec![0u8; w * h * 4];
-        for (n, blk) in blocks.chunks_exact(8).enumerate() {
+        for (n, blk) in blocks.as_chunks::<8>().0.iter().enumerate() {
             let (c0, c1) = (
                 u16::from_le_bytes([blk[0], blk[1]]),
                 u16::from_le_bytes([blk[2], blk[3]]),
@@ -376,8 +376,10 @@ mod tests {
         assert_eq!(bc.len(), (w / 4) * (h / 4) * 8, "4 bits par pixel");
         let back = bc1_decode(&bc, w, h);
         let mse: f64 = rgba
-            .chunks_exact(4)
-            .zip(back.chunks_exact(4))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(back.as_chunks::<4>().0.iter())
             .map(|(a, b)| {
                 (0..3)
                     .map(|k| (f64::from(a[k]) - f64::from(b[k])).powi(2))

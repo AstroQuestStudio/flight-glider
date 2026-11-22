@@ -69,7 +69,7 @@ Mesuré (portable, Roblox en parallèle donc relatif) : la scène complète (rel
 - **But** : deux pilotes dans la même simulation : **l'un dans le remorqueur, l'autre dans le planeur**, puis d'autres planeurs ; plus tard, deux sièges dans un **même planeur biplace**.
 - **Atouts de l'architecture** : cœur déterministe à pas fixe de 240 Hz, entrées rejouables (le rejeu exact existe, schéma 10), instantanés versionnés.
 - **Pistes** : modèle à serveur autoritaire sur le réseau local (le cœur tourne chez l'hôte, les clients envoient leurs commandes et reçoivent des instantanés interpolés), ou verrouillage des pas (*lockstep*) grâce au déterminisme ; câble de remorquage = ressource partagée entre deux simulations (la force du câble doit être calculée à un seul endroit).
-- **À faire** : choix d'architecture (ADR), protocole de commandes et d'instantanés, gestion de la latence, synchronisation du câble, tests à deux instances sur la même machine.
+- **Fait (22/11)** : [ADR 0006](decisions/0006-reseau-lan.md) **proposé** : hôte autoritaire en UDP, rôles planeur / remorqueur / spectateur, IA de remplissage, 6 étapes testables. **À faire** : tout le code (le prérequis cœur : plusieurs appareils dans `Sim`, remorqueur 6 ddl).
 
 ## 8. Audit des performances (22/11/2026) : où vont les millisecondes
 *Outil : `fg-rendu --bench 25 --profil` (profil `dev`, scène dense de Corbas, 720p, relief + photos BC1 + bâti 4,5 km + ciel). **Roblox tournait en parallèle** : valeurs absolues pessimistes, comparaisons relatives valables.*

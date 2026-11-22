@@ -1444,6 +1444,121 @@ mod tests {
         // Garde-fou physique : même très agité, un planeur stable reste dans le domaine de vol (pas de retournement).
         assert!(b_fort < 45.0, "σ inclinaison {b_fort:.1}°");
     }
+    /// Empreinte de l'état final après `rec`, avec ou sans le décrochage par demi-ailes de la cellule.
+    fn empreinte_demi_ailes(sc: Scenario, rec: &Recording, demi_ailes: bool) -> u64 {
+        let mut sim = Sim::new(sc);
+        sim.dry_frame.half_wing_stall = demi_ailes;
+        if let Some(rg) = sim.rigid.as_mut() {
+            rg.frame.half_wing_stall = demi_ailes;
+        }
+        for c in &rec.controls {
+            sim.set_controls(*c);
+            sim.step();
+        }
+        let mut fp = Fingerprint::default();
+        sim.fingerprint(&mut fp);
+        fp.0
+    }
+
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-sim diag_turbulence_demi_ailes -- --ignored --nocapture"]
+    fn diag_turbulence_demi_ailes() {
+        for k in [1.0, 1.5, 2.0] {
+            let sc = Scenario {
+                conditions: Conditions {
+                    turbulence: k,
+                    ..Conditions::belle_journee()
+                },
+                start_agl: 1_500.0,
+                ..Scenario::rigid()
+            };
+            let mut sim = Sim::new(sc);
+            let (mut actif, mut poids_max, mut att_min, mut n) = (0.0, 0.0f64, 1.0f64, 0.0);
+            let mut alpha_max = f64::MIN;
+            for _ in 0..(120.0 / DT) as usize {
+                sim.step();
+                let rg = sim.rigid.as_ref().unwrap();
+                let a = rg.aero;
+                if a.half_wing > 0.0 {
+                    actif += 1.0;
+                }
+                poids_max = poids_max.max(a.half_wing);
+                att_min = att_min.min(a.attached);
+                alpha_max = alpha_max
+                    .max(a.alpha_left.to_degrees())
+                    .max(a.alpha_right.to_degrees());
+                n += 1.0;
+            }
+            println!(
+                "turbulence {k} : demi-ailes actives {:.2} % du temps, poids max {poids_max:.3}, attaché min {att_min:.3}, incidence locale max {alpha_max:.1}°",
+                100.0 * actif / n
+            );
+        }
+    }
+
+    /// Seuil écrit avant la mesure : le décrochage par demi-ailes (vrille) ne change AUCUN vol normal de la
+    /// simulation, au bit près (vol scripté, turbulence forte, remorquage en vol, décollage au sol remorqué,
+    /// moto-planeur). « Vol normal » : aucune demi-aile au-delà de 90 % de l'incidence de décrochage. Sans pilote,
+    /// une turbulence de 2 fait décrocher le planeur (`diag_turbulence_demi_ailes` : écoulement entièrement décroché,
+    /// incidence locale 36°) ; ce n'est plus du vol normal, on s'arrête donc à 1,5 (incidence locale max 10,4°).
+    #[test]
+    fn le_decrochage_par_demi_ailes_ne_change_aucun_vol_normal() {
+        let neutre = |s: f64| Recording {
+            controls: vec![Controls::default(); (s / DT) as usize],
+        };
+        let agite = Scenario {
+            conditions: Conditions {
+                turbulence: 1.5,
+                ..Conditions::belle_journee()
+            },
+            start_agl: 1_500.0,
+            ..Scenario::rigid()
+        };
+        let cas: Vec<(&str, Scenario, Recording)> = vec![
+            ("vol scripté", Scenario::rigid(), vol_scripte(120.0)),
+            ("turbulence forte", agite, neutre(120.0)),
+            ("remorquage", scenario_remorque(), neutre(60.0)),
+            ("décollage au sol", scenario_decollage(), neutre(60.0)),
+            ("moto-planeur", Scenario::motoplaneur(), neutre(60.0)),
+        ];
+        for (nom, sc, rec) in cas {
+            assert_eq!(
+                empreinte_demi_ailes(sc, &rec, true),
+                empreinte_demi_ailes(sc, &rec, false),
+                "{nom} : le vol normal a changé"
+            );
+        }
+    }
+
+    /// Seuils écrits avant la mesure : une vrille (manche et palonnier à fond 30 s, puis palonnier opposé et manche
+    /// avant 10 s) se rejoue au bit près, et elle passe bien par le décrochage (écoulement décroché à un moment).
+    #[test]
+    fn une_vrille_se_rejoue_exactement() {
+        let mut sc = Scenario::rigid();
+        sc.start_agl = 3_000.0;
+        sc.conditions = Conditions::air_calme();
+        let controls = (0..(40.0 / DT) as usize)
+            .map(|i| {
+                let vrille = (i as f64) * DT < 30.0;
+                Controls {
+                    pitch: if vrille { 1.0 } else { -1.0 },
+                    rudder: if vrille { 1.0 } else { -1.0 },
+                    ..Default::default()
+                }
+            })
+            .collect();
+        let rec = Recording { controls };
+        assert_eq!(rec.replay(sc), rec.replay(sc));
+        let mut sim = Sim::new(sc);
+        let mut decroche = false;
+        for c in &rec.controls {
+            sim.set_controls(*c);
+            sim.step();
+            decroche |= sim.snapshot().attached < 0.5;
+        }
+        assert!(decroche, "la vrille doit passer par le décrochage");
+    }
+
     #[test]
     fn le_vol_turbulent_reste_deterministe() {
         let rec = vol_scripte(60.0);

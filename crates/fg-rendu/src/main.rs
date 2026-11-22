@@ -147,6 +147,8 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-bati` : ne charge pas les bâtiments 3D.
     pub no_buildings: bool,
+    /// `--rayon-bati m` : rayon d'affichage des bâtiments (3 000 m par défaut).
+    pub bati_radius: Option<f64>,
 }
 
 fn parse_args() -> Args {
@@ -172,6 +174,7 @@ fn parse_args() -> Args {
         water: None,
         heading_deg: None,
         no_buildings: false,
+        bati_radius: None,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -193,6 +196,7 @@ fn parse_args() -> Args {
             "--eau" => a.water = it.next().and_then(|v| v.parse().ok()),
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
+            "--rayon-bati" => a.bati_radius = it.next().and_then(|v| v.parse().ok()),
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());
                 let y = it.next().and_then(|v| v.parse().ok());
@@ -387,7 +391,10 @@ fn main() {
                         "bâti : {} bâtiments ({} doublons écartés) — source : IGN, BD TOPO",
                         info.buildings, info.duplicates
                     );
-                    Some(bati_view::BatiData::new(b))
+                    Some(bati_view::BatiData::new(
+                        b,
+                        args.bati_radius.unwrap_or(bati_view::DEFAULT_RADIUS),
+                    ))
                 }
                 Err(e) => {
                     eprintln!("bâti indisponible ({e}). Lancer tools\\telecharger-bati.ps1.");
@@ -445,7 +452,9 @@ fn main() {
         .init_resource::<Stick>()
         .init_resource::<hud::HudState>()
         .init_resource::<scene::CamMode>()
-        .insert_resource(bati.unwrap_or_else(|| bati_view::BatiData::new(Vec::new())))
+        .insert_resource(
+            bati.unwrap_or_else(|| bati_view::BatiData::new(Vec::new(), bati_view::DEFAULT_RADIUS)),
+        )
         .insert_resource(TerrainSeed {
             ground,
             seed,

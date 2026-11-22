@@ -17,9 +17,9 @@ use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
 
 /// Côté d'une cellule (m) et rayon d'affichage autour de la caméra (m).
 const CELL: f64 = 400.0;
-const RADIUS: f64 = 3_000.0;
+pub const DEFAULT_RADIUS: f64 = 4_500.0;
 /// Nombre maximal de cellules fabriquées par image (le reste attend l'image suivante).
-const BUILD_PER_FRAME: usize = 3;
+const BUILD_PER_FRAME: usize = 1;
 /// Enfoncement dans le sol (m) : le relief de 25 m et le maillage du terrain ne coïncident pas exactement.
 const EMBED: f64 = 3.0;
 
@@ -28,14 +28,17 @@ const EMBED: f64 = 3.0;
 pub struct BatiData {
     pub buildings: Arc<Vec<Building>>,
     pub cells: HashMap<(i64, i64), Vec<usize>>,
+    /// Rayon d'affichage autour de la caméra (m) : `--rayon-bati`.
+    pub radius: f64,
 }
 
 impl BatiData {
-    pub fn new(buildings: Vec<Building>) -> Self {
+    pub fn new(buildings: Vec<Building>, radius: f64) -> Self {
         let cells = grid(&buildings, CELL);
         Self {
             buildings: Arc::new(buildings),
             cells,
+            radius,
         }
     }
 }
@@ -145,14 +148,15 @@ pub fn update(
         return;
     }
     let (cx, cy) = (cam.pos.x, cam.pos.y);
-    let reach = (RADIUS / CELL).ceil() as i64 + 1;
+    let radius = data.radius;
+    let reach = (radius / CELL).ceil() as i64 + 1;
     let (c0x, c0y) = ((cx / CELL).floor() as i64, (cy / CELL).floor() as i64);
     let mut wanted: Vec<((i64, i64), f64)> = Vec::new();
     for j in c0y - reach..=c0y + reach {
         for i in c0x - reach..=c0x + reach {
             let [mx, my] = cell_center((i, j));
             let d = ((mx - cx).powi(2) + (my - cy).powi(2)).sqrt();
-            if d < RADIUS + CELL && data.cells.contains_key(&(i, j)) {
+            if d < radius + CELL && data.cells.contains_key(&(i, j)) {
                 wanted.push(((i, j), d));
             }
         }

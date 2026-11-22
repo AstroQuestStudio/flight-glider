@@ -96,10 +96,10 @@ pub fn setup(
         Exposure { ev100: 11.0 },
         DistanceFog {
             color: HAZE,
-            falloff: FogFalloff::Linear {
-                start: 6_000.0,
-                end: 150_000.0,
-            },
+            // Brume exponentielle au carré : le proche reste net, et l'horizon (au-delà de la zone photographiée,
+            // 50 à 100 km) se fond dans la couleur du ciel au lieu de montrer le terrain de repli. Visibilité de 70 km
+            // (distance où le contraste tombe à 5 %), valeur de réglage.
+            falloff: FogFalloff::from_visibility_squared(70_000.0),
             ..default()
         },
         Transform::default(),

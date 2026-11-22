@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable};
 use bevy::prelude::*;
-use fg_avionique::audio::VarioVoice;
+use fg_avionique::audio::{VarioVoice, WindVoice};
 use fg_sim::Status;
 
 use crate::{Args, Clock};
@@ -64,25 +64,87 @@ impl Decodable for VarioTone {
     }
 }
 
-/// Vitesse verticale envoyée au fil audio, et interrupteur du son.
+/// Source audio infinie : le bruit de l'air (vitesse air partagée comme pour le variomètre).
+#[derive(Asset, TypePath, Clone)]
+pub struct WindTone {
+    airspeed: Arc<AtomicU64>,
+}
+
+pub struct WindDecoder {
+    airspeed: Arc<AtomicU64>,
+    voice: WindVoice,
+}
+
+impl Iterator for WindDecoder {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        let v = f64::from_bits(self.airspeed.load(Ordering::Relaxed));
+        Some(self.voice.sample(v, SAMPLE_RATE as f64))
+    }
+}
+
+impl rodio::Source for WindDecoder {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> rodio::ChannelCount {
+        NonZero::new(1).expect("un canal")
+    }
+    fn sample_rate(&self) -> rodio::SampleRate {
+        NonZero::new(SAMPLE_RATE).expect("fréquence non nulle")
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+impl Decodable for WindTone {
+    type Decoder = WindDecoder;
+
+    fn decoder(&self) -> WindDecoder {
+        WindDecoder {
+            airspeed: self.airspeed.clone(),
+            voice: WindVoice::new(),
+        }
+    }
+}
+
+/// Vitesse verticale et vitesse air envoyées au fil audio, et interrupteur du son.
 #[derive(Resource)]
 pub struct VarioAudio {
     vz: Arc<AtomicU64>,
+    airspeed: Arc<AtomicU64>,
     pub on: bool,
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_audio_source::<VarioTone>();
+    app.add_audio_source::<VarioTone>()
+        .add_audio_source::<WindTone>();
 }
 
-pub fn setup(mut commands: Commands, mut tones: ResMut<Assets<VarioTone>>, args: Res<Args>) {
+pub fn setup(
+    mut commands: Commands,
+    mut tones: ResMut<Assets<VarioTone>>,
+    mut winds: ResMut<Assets<WindTone>>,
+    args: Res<Args>,
+) {
     let vz = Arc::new(AtomicU64::new(0f64.to_bits()));
+    let airspeed = Arc::new(AtomicU64::new(0f64.to_bits()));
     // Pas de son pendant les captures et le banc.
     if args.capture.is_none() && args.bench.is_none() {
         let handle = tones.add(VarioTone { vz: vz.clone() });
         commands.spawn(AudioPlayer::<VarioTone>(handle));
+        let wind = winds.add(WindTone {
+            airspeed: airspeed.clone(),
+        });
+        commands.spawn(AudioPlayer::<WindTone>(wind));
     }
-    commands.insert_resource(VarioAudio { vz, on: true });
+    commands.insert_resource(VarioAudio {
+        vz,
+        airspeed,
+        on: true,
+    });
 }
 
 pub fn update(mut audio: ResMut<VarioAudio>, clock: Res<Clock>, keys: Res<ButtonInput<KeyCode>>) {
@@ -96,4 +158,10 @@ pub fn update(mut audio: ResMut<VarioAudio>, clock: Res<Clock>, keys: Res<Button
         0.0
     };
     audio.vz.store(vz.to_bits(), Ordering::Relaxed);
+    let air = if audio.on && !clock.paused && s.status == Status::Flying {
+        s.airspeed
+    } else {
+        0.0
+    };
+    audio.airspeed.store(air.to_bits(), Ordering::Relaxed);
 }

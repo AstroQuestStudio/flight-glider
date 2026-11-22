@@ -258,6 +258,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 - `docs/decisions/` : décisions d'architecture (ADR), le code les suit
 - `docs/recherche/` : recherches sourcées (marché, physique, données, remorqueurs et câble)
 - `docs/mesures/` : mesures de performance, avec leur méthode
+- `docs/PLAN-ULTIME.md` : **plan « qualité maximale, coût minimal, grande carte »** (textures virtuelles, codec 2, nuages volumétriques, LOD), avec l'état mesuré
 - `docs/mesures/lyon-vole.md` : **rapport d'état « Lyon vole »** (mesures, limites, prochaines étapes)
 - `docs/images/` : captures de ce README
 - `assets/` : modèles, textures, données **optimisés** et leur `REGISTRE.md` (source, licence)

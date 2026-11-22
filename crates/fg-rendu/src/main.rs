@@ -149,6 +149,8 @@ pub struct Args {
     pub no_buildings: bool,
     /// `--rayon-bati m` : rayon d'affichage des bâtiments (3 000 m par défaut).
     pub bati_radius: Option<f64>,
+    /// `--sans-bc` : textures de sol en RGBA8 non compressé (par défaut BC1).
+    pub no_bc: bool,
 }
 
 fn parse_args() -> Args {
@@ -175,6 +177,7 @@ fn parse_args() -> Args {
         heading_deg: None,
         no_buildings: false,
         bati_radius: None,
+        no_bc: false,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -196,6 +199,7 @@ fn parse_args() -> Args {
             "--eau" => a.water = it.next().and_then(|v| v.parse().ok()),
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
+            "--sans-bc" => a.no_bc = true,
             "--rayon-bati" => a.bati_radius = it.next().and_then(|v| v.parse().ok()),
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());
@@ -405,7 +409,8 @@ fn main() {
     let ortho = args.lyon.as_ref().and_then(|dir| {
         let dir = std::path::Path::new(dir).with_file_name("ortho");
         match ortho::Ortho::load(&dir) {
-            Ok(o) => {
+            Ok(mut o) => {
+                o.compress = !args.no_bc;
                 eprintln!(
                     "photos aériennes : {} tuiles, {} Mo en mémoire — source : IGN, BD ORTHO",
                     o.len(),

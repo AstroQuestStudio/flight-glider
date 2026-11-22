@@ -1,8 +1,9 @@
 //! Tuile de hauteurs versionnée (ADR 0003 §2.4, ADR 0005 §3) : classe A, « porte la physique ».
 //!
 //! Hauteurs sur 16 bits avec **erreur bornée garantie** (`max_err` écrit dans l'en-tête), somme de contrôle CRC-32,
-//! décodage déterministe sur CPU. Le codeur est remplaçable : le format porte un champ `codec` (0 = brut aujourd'hui,
-//! d'autres plus tard, par exemple ondelettes ou zstd, sans toucher au rendu ni à la simulation).
+//! décodage déterministe sur CPU. Le codeur est remplaçable : le format porte un champ `codec` (0 = brut, 1 = prédiction +
+//! Golomb-Rice, 2 = prédiction + codeur par intervalles à contextes ; d'autres plus tard, par exemple ondelettes, sans
+//! toucher au rendu ni à la simulation). Tous les codecs sont sans perte sur les hauteurs quantifiées et restent lisibles.
 //!
 //! En-tête (72 octets, petit-boutiste) : magie `FGT1`, schéma u16, genre u8 (1 = hauteurs u16), codec u8, nx u32,
 //! ny u32 (nombre de nœuds), origine x et y f64, maille f64, décalage f64, échelle f64, erreur max f64,
@@ -15,9 +16,17 @@ use fg_base::Ground;
 pub const MAGIC: [u8; 4] = *b"FGT1";
 pub const SCHEMA: u16 = 1;
 const HEADER_LEN: usize = 72;
-/// Codecs de la charge : brut (u16 petit-boutiste) ou prédiction + Golomb-Rice adaptatif (sans perte sur les u16).
+/// Codecs de la charge : brut (u16 petit-boutiste), prédiction + Golomb-Rice adaptatif, ou prédiction + codeur par
+/// intervalles binaire adaptatif à contextes (voir `ctxcodec`) ; les deux derniers sont sans perte sur les u16.
 pub const CODEC_RAW: u8 = 0;
 pub const CODEC_PRED_RICE: u8 = 1;
+pub const CODEC_CONTEXT: u8 = 2;
+/// Plus grand nombre de nœuds accepté à la lecture (4096 × 4096) : borne la mémoire qu'un en-tête hostile peut exiger.
+const MAX_NODES: usize = 1 << 24;
+/// Chaque nœud coûte au moins 1 bit en codec 1 et au moins 0,00035 bit en codec 2 (probabilité plafonnée à 4095/4096) :
+/// d'où ces plafonds de nœuds par octet de charge, au-delà desquels la charge ne peut pas être sincère.
+const MAX_NODES_PER_BYTE_V1: usize = 8;
+const MAX_NODES_PER_BYTE_V2: usize = 22_800;
 /// Échantillons par bloc de codage Rice (un paramètre `k` de 5 bits par bloc).
 const RICE_BLOCK: usize = 32;
 /// Au-delà de ce quotient unaire, on écrit l'échappement (32 uns puis la valeur brute sur 17 bits).
@@ -186,6 +195,10 @@ fn unpack_heights(data: &[u8], nx: usize, ny: usize) -> Option<Vec<u16>> {
             idx += 1;
         }
     }
+    // Charge exactement consommée : un octet de trop trahit une tuile incohérente.
+    if r.pos != data.len() {
+        return None;
+    }
     Some(v)
 }
 
@@ -217,18 +230,32 @@ impl std::fmt::Display for TileError {
 
 impl std::error::Error for TileError {}
 
-/// CRC-32 (IEEE 802.3), bit à bit. Valeur de contrôle : « 123456789 » → 0xCBF43926.
-pub fn crc32(data: &[u8]) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in data {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
+/// Table du CRC-32 (IEEE 802.3, polynôme réfléchi 0xEDB88320), calculée à la compilation.
+const CRC_TABLE: [u32; 256] = {
+    let mut table = [0u32; 256];
+    let mut n = 0;
+    while n < 256 {
+        let mut crc = n as u32;
+        let mut k = 0;
+        while k < 8 {
             crc = if crc & 1 != 0 {
                 (crc >> 1) ^ 0xEDB8_8320
             } else {
                 crc >> 1
             };
+            k += 1;
         }
+        table[n] = crc;
+        n += 1;
+    }
+    table
+};
+
+/// CRC-32 (IEEE 802.3), par table. Valeur de contrôle : « 123456789 » → 0xCBF43926.
+pub fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc = (crc >> 8) ^ CRC_TABLE[((crc ^ u32::from(b)) & 0xFF) as usize];
     }
     !crc
 }
@@ -332,9 +359,16 @@ impl HeightTile {
         a * (1.0 - ty) + b * ty
     }
 
-    /// Tuile compressée (codec 1 : prédiction + Golomb-Rice, sans perte sur les hauteurs quantifiées).
-    pub fn to_bytes_packed(&self) -> Vec<u8> {
+    /// Tuile compressée avec le codec 1 (prédiction plane + Golomb-Rice par blocs de 32, sans perte sur les hauteurs
+    /// quantifiées). Gardé pour relire et comparer ; `to_bytes_packed` donne des tuiles plus petites.
+    pub fn to_bytes_packed_v1(&self) -> Vec<u8> {
         self.encode(CODEC_PRED_RICE, pack_heights(&self.data, self.nx))
+    }
+
+    /// Tuile compressée avec le codec 2 (prédiction plane + codeur par intervalles à contextes, sans perte sur les
+    /// hauteurs quantifiées) : environ 30 % plus petite que le codec 1 sur le relief réel.
+    pub fn to_bytes_packed(&self) -> Vec<u8> {
+        self.encode(CODEC_CONTEXT, crate::ctxcodec::pack(&self.data, self.nx))
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -384,7 +418,7 @@ impl HeightTile {
             return Err(TileError::UnsupportedCodec(b[6]));
         }
         let codec = b[7];
-        if codec != CODEC_RAW && codec != CODEC_PRED_RICE {
+        if codec != CODEC_RAW && codec != CODEC_PRED_RICE && codec != CODEC_CONTEXT {
             return Err(TileError::UnsupportedCodec(codec));
         }
         let (nx, ny) = (u32at(8) as usize, u32at(12) as usize);
@@ -405,11 +439,24 @@ impl HeightTile {
             return Err(TileError::BadSize);
         }
         let payload = b
-            .get(HEADER_LEN..HEADER_LEN + len)
+            .get(HEADER_LEN..HEADER_LEN.saturating_add(len))
             .ok_or(TileError::TooShort)?;
         let computed = crc32(payload);
         if computed != stored {
             return Err(TileError::BadCrc { stored, computed });
+        }
+        // Avant d'allouer quoi que ce soit : un en-tête incohérent avec la charge est refusé, pas exécuté.
+        let nodes = nx
+            .checked_mul(ny)
+            .filter(|&n| n <= MAX_NODES)
+            .ok_or(TileError::BadSize)?;
+        let per_byte = match codec {
+            CODEC_PRED_RICE => MAX_NODES_PER_BYTE_V1,
+            CODEC_CONTEXT => MAX_NODES_PER_BYTE_V2,
+            _ => usize::MAX,
+        };
+        if nodes > per_byte.saturating_mul(len + 8) {
+            return Err(TileError::BadSize);
         }
         let data = if codec == CODEC_RAW {
             payload
@@ -418,8 +465,10 @@ impl HeightTile {
                 .iter()
                 .map(|c| u16::from_le_bytes(*c))
                 .collect()
-        } else {
+        } else if codec == CODEC_PRED_RICE {
             unpack_heights(payload, nx, ny).ok_or(TileError::BadSize)?
+        } else {
+            crate::ctxcodec::unpack(payload, nx, ny).ok_or(TileError::BadSize)?
         };
         Ok(Self {
             origin,
@@ -665,5 +714,294 @@ mod tests {
         ));
         let court = &t.to_bytes_packed()[..HEADER_LEN + 10];
         assert!(HeightTile::from_bytes(court).is_err());
+    }
+
+    // ---- Codecs 1 et 2 : lecture, aller-retour exact, refus propre des charges mauvaises ----
+
+    /// Tuile dont les hauteurs quantifiées sont exactement `data` (en-tête arbitraire mais valide).
+    fn tuile_u16(data: Vec<u16>, nx: usize, ny: usize) -> HeightTile {
+        assert_eq!(data.len(), nx * ny);
+        HeightTile {
+            origin: (12.5, -7.0),
+            cell: 25.0,
+            nx,
+            ny,
+            offset: -4.5,
+            scale: 0.25,
+            max_err: 0.125,
+            data,
+        }
+    }
+
+    /// Générateur congruentiel (même suite sur toute machine).
+    fn lcg(x: &mut u64) -> u64 {
+        *x = x
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        *x >> 33
+    }
+
+    fn bruit_u16(n: usize, graine: u64) -> Vec<u16> {
+        let mut x = graine;
+        (0..n)
+            .map(|k| match k % 61 {
+                0 => 0,
+                1 => 65_535,
+                _ => (lcg(&mut x) % 65_536) as u16,
+            })
+            .collect()
+    }
+
+    /// Les deux codecs compressés : (nom, octets).
+    fn compresses(t: &HeightTile) -> [(&'static str, Vec<u8>); 2] {
+        [
+            ("codec 1", t.to_bytes_packed_v1()),
+            ("codec 2", t.to_bytes_packed()),
+        ]
+    }
+
+    #[test]
+    fn to_bytes_packed_ecrit_le_codec_2_et_v1_le_codec_1() {
+        let t = tuile_u16(bruit_u16(9 * 9, 1), 9, 9);
+        assert_eq!(t.to_bytes()[7], CODEC_RAW);
+        assert_eq!(t.to_bytes_packed_v1()[7], CODEC_PRED_RICE);
+        assert_eq!(t.to_bytes_packed()[7], CODEC_CONTEXT);
+    }
+
+    #[test]
+    fn les_trois_codecs_relisent_la_meme_tuile_et_le_codage_est_deterministe() {
+        let g = ProcTerrain::new(21);
+        for step in [0.1, 0.25, 0.5] {
+            let t = HeightTile::from_ground(&g, (100.0, 200.0), 25.0, 129, 97, step);
+            let (brut, v1, v2) = (t.to_bytes(), t.to_bytes_packed_v1(), t.to_bytes_packed());
+            for (nom, b) in [("brut", &brut), ("codec 1", &v1), ("codec 2", &v2)] {
+                assert_eq!(&HeightTile::from_bytes(b).unwrap(), &t, "{nom}, pas {step}");
+            }
+            assert_eq!(v2, t.to_bytes_packed(), "deux codages, mêmes octets");
+            assert!(
+                v2.len() < v1.len(),
+                "pas {step} : {} contre {}",
+                v2.len(),
+                v1.len()
+            );
+        }
+    }
+
+    #[test]
+    fn aller_retour_exact_sur_bruit_pleine_plage_et_valeurs_extremes() {
+        let (nx, ny) = (70, 53);
+        let mut damier = vec![0u16; nx * ny];
+        for (k, v) in damier.iter_mut().enumerate() {
+            *v = if (k % nx + k / nx) % 2 == 0 {
+                0
+            } else {
+                65_535
+            };
+        }
+        let cas: Vec<(&str, Vec<u16>)> = vec![
+            ("bruit", bruit_u16(nx * ny, 0x1234_5678)),
+            ("autre bruit", bruit_u16(nx * ny, 99)),
+            ("tout à 0", vec![0; nx * ny]),
+            ("tout à 65535", vec![65_535; nx * ny]),
+            ("damier 0 / 65535", damier),
+            ("plat", vec![31_337; nx * ny]),
+            (
+                "rampe",
+                (0..nx * ny)
+                    .map(|k| (k * 65_535 / (nx * ny - 1)) as u16)
+                    .collect(),
+            ),
+            (
+                "0 puis 65535 par colonnes",
+                (0..nx * ny)
+                    .map(|k| if k % nx < nx / 2 { 0 } else { 65_535 })
+                    .collect(),
+            ),
+        ];
+        for (nom, data) in cas {
+            let t = tuile_u16(data, nx, ny);
+            for (codec, b) in compresses(&t) {
+                assert_eq!(HeightTile::from_bytes(&b).unwrap(), t, "{nom}, {codec}");
+            }
+        }
+    }
+
+    #[test]
+    fn une_tuile_plate_ou_lisse_coute_presque_rien_en_codec_2() {
+        let (nx, ny) = (257, 257);
+        let plat = tuile_u16(vec![4_242; nx * ny], nx, ny);
+        let pk = plat.to_bytes_packed();
+        assert!(
+            pk.len() < HEADER_LEN + 200,
+            "{} octets pour une tuile plate",
+            pk.len()
+        );
+        assert_eq!(HeightTile::from_bytes(&pk).unwrap(), plat);
+    }
+
+    #[test]
+    fn tailles_non_carrees_et_minimales() {
+        let g = ProcTerrain::new(8);
+        for (nx, ny) in [
+            (2, 2),
+            (2, 300),
+            (300, 2),
+            (3, 5),
+            (33, 17),
+            (17, 33),
+            (5, 64),
+            (200, 7),
+        ] {
+            let t = HeightTile::from_ground(&g, (0.0, 0.0), 25.0, nx, ny, 0.1);
+            for (codec, b) in compresses(&t) {
+                assert_eq!(HeightTile::from_bytes(&b).unwrap(), t, "{nx}×{ny}, {codec}");
+            }
+            let bruit = tuile_u16(bruit_u16(nx * ny, (nx * 1000 + ny) as u64), nx, ny);
+            for (codec, b) in compresses(&bruit) {
+                assert_eq!(
+                    HeightTile::from_bytes(&b).unwrap(),
+                    bruit,
+                    "bruit {nx}×{ny}, {codec}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn une_charge_tronquee_a_chaque_octet_est_refusee() {
+        let g = ProcTerrain::new(3);
+        let t = HeightTile::from_ground(&g, (0.0, 0.0), 25.0, 33, 21, 0.1);
+        for (codec, b) in compresses(&t) {
+            // Fichier coupé n'importe où, en-tête compris : jamais de tuile, jamais de panique.
+            for k in 0..b.len() {
+                assert!(
+                    HeightTile::from_bytes(&b[..k]).is_err(),
+                    "{codec} coupé à {k} octets"
+                );
+            }
+            assert!(HeightTile::from_bytes(&b).is_ok());
+            // Charge raccourcie mais en-tête et CRC recalculés : seule la cohérence interne peut la refuser.
+            let payload = &b[HEADER_LEN..];
+            let code = b[7];
+            for k in 0..payload.len() {
+                let court = t.encode(code, payload[..k].to_vec());
+                assert!(
+                    HeightTile::from_bytes(&court).is_err(),
+                    "{codec} : charge réduite à {k} octets sur {}",
+                    payload.len()
+                );
+            }
+            // Octets en trop : refusés aussi (la charge doit être consommée exactement).
+            let mut long = payload.to_vec();
+            long.push(0);
+            assert!(
+                HeightTile::from_bytes(&t.encode(code, long)).is_err(),
+                "{codec} : octet en trop"
+            );
+        }
+    }
+
+    #[test]
+    fn un_octet_corrompu_est_detecte() {
+        let g = ProcTerrain::new(4);
+        let t = HeightTile::from_ground(&g, (0.0, 0.0), 25.0, 40, 30, 0.1);
+        for (codec, b) in compresses(&t) {
+            for k in HEADER_LEN..b.len() {
+                for masque in [0x01, 0x80, 0xFF] {
+                    let mut c = b.clone();
+                    c[k] ^= masque;
+                    assert!(
+                        matches!(HeightTile::from_bytes(&c), Err(TileError::BadCrc { .. })),
+                        "{codec}, octet {k}, masque {masque:#x}"
+                    );
+                }
+            }
+            // Un octet d'en-tête abîmé ne doit jamais faire paniquer (il peut changer une valeur sans être détecté).
+            for k in 0..HEADER_LEN {
+                let mut c = b.clone();
+                c[k] ^= 0x5A;
+                let _ = HeightTile::from_bytes(&c);
+            }
+        }
+    }
+
+    #[test]
+    fn une_charge_corrompue_avec_un_crc_valide_ne_fait_ni_paniquer_ni_boucler() {
+        let g = ProcTerrain::new(6);
+        let t = HeightTile::from_ground(&g, (0.0, 0.0), 25.0, 33, 33, 0.1);
+        for (_codec, b) in compresses(&t) {
+            let code = b[7];
+            let payload = &b[HEADER_LEN..];
+            for k in 0..payload.len() {
+                for masque in [0x01, 0x10, 0x80, 0xFF] {
+                    let mut p = payload.to_vec();
+                    p[k] ^= masque;
+                    // Refusée ou décodée en autre chose : les deux sont acceptables, une panique non.
+                    let _ = HeightTile::from_bytes(&t.encode(code, p));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn des_charges_aleatoires_au_crc_valide_ne_font_pas_paniquer() {
+        let mut x = 0xDEAD_BEEF_u64;
+        let modele = tuile_u16(vec![0; 4], 2, 2);
+        for _ in 0..400 {
+            let nx = 2 + (lcg(&mut x) % 40) as usize;
+            let ny = 2 + (lcg(&mut x) % 40) as usize;
+            let len = (lcg(&mut x) % 600) as usize;
+            let payload: Vec<u8> = (0..len).map(|_| lcg(&mut x) as u8).collect();
+            for code in [CODEC_PRED_RICE, CODEC_CONTEXT] {
+                let mut t = modele.clone();
+                t.nx = nx;
+                t.ny = ny;
+                let _ = HeightTile::from_bytes(&t.encode(code, payload.clone()));
+                // Même charge, plus de zéros : le décodeur ne doit pas lire au-delà.
+                let mut zeros = payload.clone();
+                zeros.extend(std::iter::repeat_n(0, 64));
+                let _ = HeightTile::from_bytes(&t.encode(code, zeros));
+            }
+        }
+    }
+
+    #[test]
+    fn un_en_tete_hostile_est_refuse_avant_toute_allocation() {
+        let t = tuile_u16(vec![7; 16], 4, 4);
+        for (codec, b) in compresses(&t) {
+            for (nx, ny) in [
+                (60_000u32, 60_000u32),
+                (u32::MAX, u32::MAX),
+                (1 << 20, 1 << 20),
+                (5_000, 5_000),
+            ] {
+                let mut c = b.clone();
+                c[8..12].copy_from_slice(&nx.to_le_bytes());
+                c[12..16].copy_from_slice(&ny.to_le_bytes());
+                assert_eq!(
+                    HeightTile::from_bytes(&c),
+                    Err(TileError::BadSize),
+                    "{codec}, {nx}×{ny}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn le_decodage_du_codec_2_est_rapide() {
+        // Relief procédural lisse de 257 × 257 : mesure indicative (meilleur de 5), garde-fou large. La cible est
+        // < 5 ms en profil de test sur machine au repos ; la mesure sur le vrai relief est dans `real.rs`.
+        let g = ProcTerrain::new(11);
+        let t = HeightTile::from_ground(&g, (0.0, 0.0), 25.0, 257, 257, 0.25);
+        let b = t.to_bytes_packed();
+        let mut meilleur = f64::MAX;
+        for _ in 0..5 {
+            let t0 = std::time::Instant::now();
+            let back = HeightTile::from_bytes(&b).unwrap();
+            meilleur = meilleur.min(t0.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(back.nx, 257);
+        }
+        println!("décodage codec 2, 257×257 procédural : {meilleur:.2} ms");
+        assert!(meilleur < 40.0, "décodage trop lent : {meilleur:.1} ms");
     }
 }

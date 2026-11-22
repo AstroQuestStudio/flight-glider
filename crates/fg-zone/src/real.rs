@@ -255,7 +255,7 @@ mod tests {
                 if s == 0 {
                     raw += t.to_bytes().len();
                 }
-                let pk = t.to_bytes_packed();
+                let pk = t.to_bytes_packed_v1();
                 assert_eq!(HeightTile::from_bytes(&pk).unwrap(), t);
                 packed[s] += pk.len();
             }
@@ -277,5 +277,80 @@ mod tests {
             packed[0] < raw,
             "la compression doit gagner même au pas de 0,1 m"
         );
+    }
+
+    /// Mesure du codec 2 contre le codec 1 sur les 40 mêmes tuiles réelles, aux trois pas de quantification,
+    /// avec le temps de décodage (ignorée si `data/mnt` est absent).
+    #[test]
+    fn codec_2_mesure_contre_codec_1_sur_le_vrai_relief() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/mnt");
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            eprintln!("relief absent : test ignoré");
+            return;
+        };
+        let files: Vec<_> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("bil"))
+            .collect();
+        if files.is_empty() {
+            return;
+        }
+        let steps = [0.1, 0.25, 0.5];
+        let (mut v1, mut v2) = ([0usize; 3], [0usize; 3]);
+        // Temps de décodage (CRC compris) : première lecture (à froid) et meilleure de trois (à chaud), cumulés.
+        let mut cold = [std::time::Duration::ZERO; 3];
+        let mut warm = [std::time::Duration::ZERO; 3];
+        let mut worst = std::time::Duration::ZERO;
+        let mut tiles = 0usize;
+        for p in files.iter().take(40) {
+            let h = decode_bil(&std::fs::read(p).unwrap(), 257).unwrap();
+            tiles += 1;
+            for (s, step) in steps.iter().enumerate() {
+                let t = HeightTile::from_heights(&h, (0.0, 0.0), 25.0, 257, 257, *step);
+                v1[s] += t.to_bytes_packed_v1().len();
+                let pk = t.to_bytes_packed();
+                v2[s] += pk.len();
+                let mut best = std::time::Duration::MAX;
+                for essai in 0..3 {
+                    let t0 = std::time::Instant::now();
+                    let back = HeightTile::from_bytes(&pk).unwrap();
+                    let dt = t0.elapsed();
+                    if essai == 0 {
+                        cold[s] += dt;
+                        worst = worst.max(dt);
+                    }
+                    best = best.min(dt);
+                    assert_eq!(back, t, "aller-retour exact du codec 2");
+                }
+                warm[s] += best;
+            }
+        }
+        println!("codec 2 contre codec 1, {tiles} tuiles réelles de 257×257 :");
+        for (s, step) in steps.iter().enumerate() {
+            println!(
+                "  pas {step} m : codec 1 {} octets, codec 2 {} octets, gain {:.1} %, décodage {:.2} ms par tuile à froid, {:.2} ms à chaud",
+                v1[s],
+                v2[s],
+                100.0 * (1.0 - v2[s] as f64 / v1[s] as f64),
+                cold[s].as_secs_f64() * 1000.0 / tiles as f64,
+                warm[s].as_secs_f64() * 1000.0 / tiles as f64
+            );
+        }
+        println!(
+            "  décodage le plus lent : {:.2} ms",
+            worst.as_secs_f64() * 1000.0
+        );
+        for (s, step) in steps.iter().enumerate() {
+            assert!(
+                (v2[s] as f64) < 0.8 * v1[s] as f64,
+                "le codec 2 doit être au moins 20 % plus petit que le codec 1 au pas {step} m"
+            );
+            // Garde-fou large (la cible est < 5 ms sur machine au repos) : détecte une régression de vitesse grossière.
+            assert!(
+                warm[s].as_secs_f64() * 1000.0 / (tiles as f64) < 30.0,
+                "décodage trop lent au pas {step} m"
+            );
+        }
     }
 }

@@ -93,6 +93,7 @@ pub fn update(
         (With<PropDisc>, Without<MastNode>, Without<PropBlades>),
     >,
 ) {
+    let _prof = crate::prof::scope("power_view::update");
     let Some(p) = clock.cur.power else {
         return;
     };

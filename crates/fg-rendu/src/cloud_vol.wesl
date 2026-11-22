@@ -1,0 +1,119 @@
+// Nuage volumétrique : lancer de rayons dans une ellipsoïde de densité (bruit fractal), éclairé par le soleil.
+// Le cube porté par le maillage donne l'emplacement et les demi-axes (colonnes de la matrice du modèle).
+import bevy_pbr::render::forward_io::VertexOutput;
+import bevy_pbr::render::mesh_functions;
+import bevy_pbr::render::mesh_view_bindings::view;
+
+struct Params {
+    // xyz : direction du soleil (monde, vers le soleil) ; w : durée (s) pour l'animation.
+    sun: vec4<f32>,
+    // x : nombre de pas, y : opacité (extinction), z : distance de brume (m), w : réservé.
+    tune: vec4<f32>,
+}
+@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: Params;
+
+fn hash13(p: vec3<f32>) -> f32 {
+    var q = fract(p * 0.1031);
+    q += dot(q, q.zyx + 31.32);
+    return fract((q.x + q.y) * q.z);
+}
+
+fn noise3(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(hash13(i + vec3(0.0, 0.0, 0.0)), hash13(i + vec3(1.0, 0.0, 0.0)), u.x);
+    let b = mix(hash13(i + vec3(0.0, 1.0, 0.0)), hash13(i + vec3(1.0, 1.0, 0.0)), u.x);
+    let c = mix(hash13(i + vec3(0.0, 0.0, 1.0)), hash13(i + vec3(1.0, 0.0, 1.0)), u.x);
+    let d = mix(hash13(i + vec3(0.0, 1.0, 1.0)), hash13(i + vec3(1.0, 1.0, 1.0)), u.x);
+    return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);
+}
+
+fn fbm(p: vec3<f32>) -> f32 {
+    return 0.55 * noise3(p) + 0.28 * noise3(p * 2.03 + 11.7) + 0.17 * noise3(p * 4.11 + 5.3);
+}
+
+// Densité au point p (espace de l'ellipsoïde unité), graine propre à chaque nuage.
+fn density(p: vec3<f32>, seed: vec3<f32>) -> f32 {
+    let r = length(vec3(p.x, p.y * 1.15, p.z));
+    let shape = 1.0 - smoothstep(0.25, 1.0, r);
+    let n = fbm(p * 2.4 + seed + vec3(0.0, 0.0, params.sun.w * 0.015));
+    // Base plate : le nuage ne descend pas sous le niveau de condensation.
+    let flat_base = smoothstep(-0.50, -0.32, p.y);
+    return max(0.0, shape * 1.9 - (1.0 - n) * 1.25) * flat_base;
+}
+
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    let m = mesh_functions::get_world_from_local(in.instance_index);
+    let center = m[3].xyz;
+    let radii = vec3(length(m[0].xyz), length(m[1].xyz), length(m[2].xyz)) * 0.5;
+    let ro = view.world_position;
+    let rd = normalize(in.world_position.xyz - ro);
+
+    // Intersection rayon / sphère unité dans l'espace de l'ellipsoïde.
+    let o = (ro - center) / radii;
+    let d = rd / radii;
+    let a = dot(d, d);
+    let b = dot(o, d);
+    let c = dot(o, o) - 1.0;
+    let disc = b * b - a * c;
+    if disc <= 0.0 {
+        discard;
+    }
+    let sq = sqrt(disc);
+    let t0 = max((-b - sq) / a, 0.0);
+    let t1 = (-b + sq) / a;
+    if t1 <= t0 {
+        discard;
+    }
+
+    // Graine STABLE par nuage : l'angle de rotation autour de Y (tiré de l'identifiant du nuage) se lit dans la première
+    // colonne de la matrice. Une graine tirée de la position du centre changerait à chaque pas de dérive du nuage et le
+    // ferait « se régénérer » en permanence.
+    let theta = atan2(-m[0].z, m[0].x);
+    let seed = vec3(theta * 7.3 + 3.0, theta * 3.1 + 17.0, theta * 5.7 + 31.0);
+    let steps = i32(params.tune.x);
+    let dt = (t1 - t0) / f32(steps);
+    // Direction du soleil dans l'espace de l'ellipsoïde.
+    let sun_u = normalize(params.sun.xyz / radii);
+    let sigma = params.tune.y;
+
+    var trans = 1.0;
+    var col = vec3(0.0);
+    // Décalage aléatoire du premier pas (réduit les stries).
+    var t = t0 + dt * hash13(vec3(in.position.xy, 1.0));
+    for (var i = 0; i < steps; i++) {
+        let p = o + d * t;
+        let dens = density(p, seed);
+        if dens > 0.005 {
+            // Ombre vers le soleil : trois échantillons.
+            var occl = 0.0;
+            for (var k = 1; k <= 3; k++) {
+                occl += density(p + sun_u * (0.22 * f32(k)), seed);
+            }
+            let sun_light = exp(-occl * 2.4);
+            // Éclairage : soleil direct + ciel (le dessous reste clair) ; sommets plus éclatants.
+            let up = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
+            let amb = mix(vec3(0.50, 0.58, 0.74), vec3(0.78, 0.84, 0.95), up);
+            let lit = amb * 0.50 + vec3(1.0, 0.96, 0.88) * sun_light * 1.25;
+            let step_ext = dens * sigma * dt;
+            let a_step = 1.0 - exp(-step_ext);
+            col += trans * a_step * lit;
+            trans *= 1.0 - a_step;
+            if trans < 0.02 {
+                break;
+            }
+        }
+        t += dt;
+    }
+    let alpha = 1.0 - trans;
+    if alpha < 0.003 {
+        discard;
+    }
+    // Brume de distance : le nuage lointain se fond dans l'horizon.
+    let dist = length(center - ro);
+    let haze = 1.0 - exp(-pow(dist / params.tune.z, 2.0));
+    col = mix(col, vec3(0.66, 0.78, 0.92) * alpha, haze);
+    return vec4(col, alpha);
+}

@@ -13,7 +13,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 220 tests automatiques verts. |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 221 tests automatiques verts. |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
 | **Provisoire** | Les planeur et remorqueur affichés sont des **maillages procéduraux** (profils d'ailes, fuselages effilés, winglets), plus crédibles que des boîtes mais **inventés** : Mathis les remplacera d'après des plans et photos réels, le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
@@ -123,6 +123,8 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Climat sur 30 ans (ERA5)** | 🟡 table mois × classe de journée × heure tirée de 10 776 jours ; **w\* estimé** (flux de chaleur non fourni) | juillet : 76 % de journées bonnes ou excellentes, janvier : 5 % ; **non calé** sur des vols réels |
 | **Bâti 3D (BD TOPO)** | ✅ 56 897 bâtiments extrudés (toits plats, couleur de toit par bâtiment) dans un rayon de 4,5 km autour de la caméra (réglable : `--rayon-bati`), créés à la volée | chargement 584 ms, 1,2 million de triangles au total, 0 toit à l'aire fausse ; **hauteurs par défaut (6 m) et par étage (3 m) NON VÉRIFIÉES**, toits plats, pas de façades texturées |
 | **Forêts, eau (BD TOPO), maille fine autour des aérodromes** | ⏳ à faire | — |
+| **Nuages volumétriques** | 🟡 essai `--nuages-vol` (lancer de rayons) : fonctionne, **+40 % de coût et moins défini que les sphères** : hors défaut, à raffiner | 93 i/s (sphères) contre 61-66 i/s (volumétrique), Roblox en parallèle |
+| **Apprentissage du remorquage côté remorqueur, équipage au sol, jeu en réseau (LAN)** | ⏳ vision de Mathis, voir [`docs/PLAN-ULTIME.md`](docs/PLAN-ULTIME.md) §7 | — |
 | **Codec de tuile maison (FGT1 codec 1)** | ✅ prédiction plane + Golomb-Rice, sans perte sur les hauteurs quantifiées | 40 tuiles réelles : **6,6 fois** plus petit que le BIL à 5 cm d'erreur max, **8,9 fois** à 12 cm, **11,5 fois** à 25 cm ; ÷ 20 **pas atteint** (codage arithmétique ou ondelettes à étudier) |
 
 ## Ce que le simulateur ne sait pas encore faire (à lire)
@@ -143,6 +145,7 @@ Ordinateur portable, carte graphique intégrée, **sans** synchronisation vertic
 | + moto-planeur (mât, hélice) | **152 i/s** (p99 10,3 ms) | — | ~0,9 Go |
 | **Relief réel Lyon–Pilat** (132 tuiles), ciel, planeur | **163 i/s** (p99 8,6 ms) | **95 i/s** (p99 12,3 ms) | non mesurée |
 | + photos aériennes, mipmaps, modèles 3D — **Roblox tournait en parallèle** (non comparable) | 105 i/s (p99 23,1 ms) | — | **1,07 Go** (pic résident) |
+| **Audit du 22/11** — zone dense, éclairage cuit + maillage par niveau, Roblox en parallèle (voir `docs/PLAN-ULTIME.md` §8) | **119 i/s** (p99 12,6 ms) contre 105 i/s (p99 16,5 ms) avant ; passe opaque GPU 7,6 → 4,6 ms | — | 1,29 Go |
 | Zone dense (relief, photos, bâti 4,5 km) : **BC1** contre RGBA8 — Roblox en parallèle, comparaison relative | **115 i/s** (p99 15,8 ms, max 30 ms) contre 103 i/s (p99 16,2 ms, max 86 ms) | — | **1,09 Go** contre 1,36 Go |
 
 Un pas de simulation (1/240 s) coûte **de 2,8 à 21 µs** selon le modèle, pour une cible de moins de 200 µs : la physique ne pèse pas sur la fluidité.
@@ -168,6 +171,8 @@ powershell -ExecutionPolicy Bypass -File tools\telecharger-ortho.ps1   # téléc
 powershell -ExecutionPolicy Bypass -File tools\telecharger-bati.ps1   # télécharge les bâtiments 3D (≈ 33 Mo)
 target\debug\fg-rendu.exe --lyon                # relief, photos et bâtiments, départ à Lyon-Corbas
 target\debug\fg-rendu.exe --lyon --rayon-bati 6000   # bâtiments plus loin (ou --sans-bati)
+target\debug\fg-rendu.exe --lyon --bench 25 --profil    # audit des millisecondes (CPU par système, GPU par passe)
+target\debug\fg-rendu.exe --lyon --nuages-vol           # essai de nuages volumétriques
 target\debug\fg-rendu.exe --lyon --mois 7 --heure 15 --journee excellente   # conditions tirées du climat
 target\debug\fg-rendu.exe --lyon --pos -31000 -32500 --agl 1000   # vers le Pilat
 target\debug\fg-rendu.exe --capture image.png --warp 25 --bank 0.5 --view chase   # prend une photo
@@ -258,6 +263,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 - `docs/decisions/` : décisions d'architecture (ADR), le code les suit
 - `docs/recherche/` : recherches sourcées (marché, physique, données, remorqueurs et câble)
 - `docs/mesures/` : mesures de performance, avec leur méthode
+- **Profilage** : `fg-rendu --bench 25 --profil` affiche le temps CPU par système et le temps GPU par passe (horodatages GPU) ; premier audit dans `docs/PLAN-ULTIME.md` §8
 - `docs/PLAN-ULTIME.md` : **plan « qualité maximale, coût minimal, grande carte »** (textures virtuelles, codec 2, nuages volumétriques, LOD), avec l'état mesuré
 - `docs/mesures/lyon-vole.md` : **rapport d'état « Lyon vole »** (mesures, limites, prochaines étapes)
 - `docs/images/` : captures de ce README

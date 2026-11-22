@@ -125,6 +125,22 @@ pub fn desired_chunks(cam: (f64, f64), agl: f64) -> Vec<ChunkKey> {
     out
 }
 
+/// Éclairage cuit dans les sommets : ambiant et part diffuse (N·L), valeurs de réglage (sol plat éclairé ≈ 1,0).
+const BAKE_AMBIENT: f32 = 0.74;
+const BAKE_DIFFUSE: f32 = 0.42;
+
+/// Nombre de mailles par côté d'un morceau selon son niveau : 64 (maille de 32 m) au plus près, puis de moins en moins.
+/// Valeurs de réglage, mesurées sur le coût GPU (`docs/PLAN-ULTIME.md`).
+fn grid_n(level: u8) -> usize {
+    match level {
+        0 => N,
+        1 => 48,
+        2 => 40,
+        3 => 32,
+        _ => 24,
+    }
+}
+
 /// Côté (pixels) de la texture d'un morceau selon son niveau de détail.
 fn texture_side(level: u8) -> usize {
     match level {
@@ -207,12 +223,16 @@ pub fn build_chunk(
     seed: u64,
     ortho: Option<&Ortho>,
 ) -> ChunkMesh {
+    let _prof = crate::prof::scope("terrain::build_chunk (tâches de fond)");
+    // Finesse du maillage selon le niveau : les morceaux lointains couvrent peu de pixels par maille, inutile de les
+    // mailler aussi finement (le GPU intégré est limité par le nombre de triangles).
+    let gn = grid_n(key.level);
     let s = key.size();
-    let cell = s / N as f64;
+    let cell = s / gn as f64;
     let (x0, y0) = key.min();
     let (cx, cy) = key.center();
     // Grille de hauteurs étendue d'une maille de chaque côté pour calculer les normales sans réévaluer le terrain.
-    let w = N + 3;
+    let w = gn + 3;
     let mut hs = vec![0.0f64; w * w];
     for j in 0..w {
         for i in 0..w {
@@ -244,13 +264,14 @@ pub fn build_chunk(
     });
     let mut uvs: Vec<[f32; 2]> = Vec::new();
 
-    let nv = (N + 1) * (N + 1);
-    let mut positions = Vec::with_capacity(nv + 4 * (N + 1));
-    let mut normals = Vec::with_capacity(nv + 4 * (N + 1));
-    let mut colors = Vec::with_capacity(nv + 4 * (N + 1));
+    let sun = crate::sky::sun_direction().to_array();
+    let nv = (gn + 1) * (gn + 1);
+    let mut positions = Vec::with_capacity(nv + 4 * (gn + 1));
+    let mut normals = Vec::with_capacity(nv + 4 * (gn + 1));
+    let mut colors = Vec::with_capacity(nv + 4 * (gn + 1));
 
-    for j in 0..=N {
-        for i in 0..=N {
+    for j in 0..=gn {
+        for i in 0..=gn {
             let h = hat(i, j);
             let dhdx = (hs[(j + 1) * w + (i + 2)] - hs[(j + 1) * w + i]) / (2.0 * cell);
             let dhdn = (hs[(j + 2) * w + (i + 1)] - hs[j * w + (i + 1)]) / (2.0 * cell);
@@ -260,19 +281,25 @@ pub fn build_chunk(
             let (wx, wy) = (x0 + i as f64 * cell, y0 + j as f64 * cell);
             positions.push([(wx - cx) as f32, h as f32, -(wy - cy) as f32]);
             normals.push(n);
+            // Éclairage CUIT dans la couleur du sommet (le soleil est fixe) : le terrain est ensuite affiché sans
+            // éclairage par pixel (`unlit`), ce qui coûte beaucoup moins cher sur une carte intégrée. Modéré, car la
+            // photo aérienne contient déjà ses propres ombres.
+            let ndotl = (n[0] * sun[0] + n[1] * sun[1] + n[2] * sun[2]).max(0.0);
+            let shade = BAKE_AMBIENT + BAKE_DIFFUSE * ndotl;
             if texture.is_some() {
-                colors.push([1.0, 1.0, 1.0, 1.0]);
-                uvs.push([i as f32 / N as f32, 1.0 - j as f32 / N as f32]);
+                colors.push([shade, shade, shade, 1.0]);
+                uvs.push([i as f32 / gn as f32, 1.0 - j as f32 / gn as f32]);
             } else {
-                colors.push(terrain_color(seed, wx, wy, h, n[1], key.level));
+                let c = terrain_color(seed, wx, wy, h, n[1], key.level);
+                colors.push([c[0] * shade, c[1] * shade, c[2] * shade, c[3]]);
             }
         }
     }
 
-    let mut indices = Vec::with_capacity(N * N * 6 + 4 * N * 6);
-    let v = |i: usize, j: usize| (j * (N + 1) + i) as u32;
-    for j in 0..N {
-        for i in 0..N {
+    let mut indices = Vec::with_capacity(gn * gn * 6 + 4 * gn * 6);
+    let v = |i: usize, j: usize| (j * (gn + 1) + i) as u32;
+    for j in 0..gn {
+        for i in 0..gn {
             let (a, b, c, d) = (v(i, j), v(i + 1, j), v(i, j + 1), v(i + 1, j + 1));
             indices.extend_from_slice(&[a, b, c, b, d, c]);
         }
@@ -303,28 +330,28 @@ pub fn build_chunk(
         }
     };
     skirt_edge(
-        (0..=N).map(|i| v(i, 0)).collect(),
+        (0..=gn).map(|i| v(i, 0)).collect(),
         &mut positions,
         &mut normals,
         &mut colors,
         &mut uvs,
     );
     skirt_edge(
-        (0..=N).map(|i| v(i, N)).collect(),
+        (0..=gn).map(|i| v(i, gn)).collect(),
         &mut positions,
         &mut normals,
         &mut colors,
         &mut uvs,
     );
     skirt_edge(
-        (0..=N).map(|j| v(0, j)).collect(),
+        (0..=gn).map(|j| v(0, j)).collect(),
         &mut positions,
         &mut normals,
         &mut colors,
         &mut uvs,
     );
     skirt_edge(
-        (0..=N).map(|j| v(N, j)).collect(),
+        (0..=gn).map(|j| v(gn, j)).collect(),
         &mut positions,
         &mut normals,
         &mut colors,
@@ -412,6 +439,7 @@ pub fn stream_terrain(
     mut materials: ResMut<Assets<StandardMaterial>>,
     cam: Res<crate::CameraSim>,
 ) {
+    let _prof = crate::prof::scope("terrain::stream_terrain");
     let agl = (cam.pos.z - terrain.ground.height(cam.pos.x, cam.pos.y)).max(0.0);
     let desired = desired_chunks((cam.pos.x, cam.pos.y), agl);
 
@@ -528,6 +556,7 @@ pub fn stream_terrain(
 
 /// Place chaque morceau par rapport à l'origine de rendu (jamais de coordonnée monde en f32, ADR 0003).
 pub fn place_chunks(origin: Res<RenderOrigin>, mut q: Query<(&ChunkTag, &mut Transform)>) {
+    let _prof = crate::prof::scope("terrain::place_chunks");
     for (tag, mut t) in &mut q {
         let (cx, cy) = tag.0.center();
         t.translation = to_render(fg_sim::fg_base::DVec3::new(cx, cy, 0.0), origin.0);

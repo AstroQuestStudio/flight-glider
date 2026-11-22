@@ -84,6 +84,7 @@ pub fn update(
     mut tug: Query<(&mut Transform, &mut Visibility), With<TugRoot>>,
     mut gizmos: Gizmos,
 ) {
+    let _prof = crate::prof::scope("tow_view::update");
     let Ok((mut t, mut vis)) = tug.single_mut() else {
         return;
     };

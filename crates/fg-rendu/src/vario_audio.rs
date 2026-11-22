@@ -148,6 +148,7 @@ pub fn setup(
 }
 
 pub fn update(mut audio: ResMut<VarioAudio>, clock: Res<Clock>, keys: Res<ButtonInput<KeyCode>>) {
+    let _prof = crate::prof::scope("vario_audio::update");
     if keys.just_pressed(KeyCode::KeyV) {
         audio.on = !audio.on;
     }

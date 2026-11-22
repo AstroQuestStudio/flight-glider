@@ -4,6 +4,7 @@
 //! modifie jamais la physique. Le cœur avance à pas fixe, quel que soit le nombre d'images par seconde.
 
 mod hud;
+mod models;
 mod ortho;
 mod power_view;
 mod scene;

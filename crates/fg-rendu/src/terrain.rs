@@ -142,7 +142,7 @@ pub struct ChunkMesh {
     indices: Vec<u32>,
     /// Photo aérienne rééchantillonnée du morceau (RGBA8 sRGB, selon le niveau) et coordonnées de texture associées.
     /// (côté, pixels de toute la chaîne de mipmaps).
-    texture: Option<(usize, Vec<u8>)>,
+    texture: Option<(usize, Vec<u8>, bool)>,
     uvs: Vec<[f32; 2]>,
 }
 
@@ -235,7 +235,12 @@ pub fn build_chunk(
             let c = terrain_color(seed, x, y, h, ny, key.level);
             [c[0], c[1], c[2]]
         });
-        (side, data)
+        // Compression BC1 optionnelle (`--sans-bc` la coupe) : même chaîne de mipmaps, 8 fois moins de mémoire.
+        if o.compress {
+            (side, crate::ortho::bc1_chain(&data, side), true)
+        } else {
+            (side, data, false)
+        }
     });
     let mut uvs: Vec<[f32; 2]> = Vec::new();
 
@@ -444,19 +449,29 @@ pub fn stream_terrain(
         if let Some(mut mesh) = check_ready(task) {
             // Texturé : un matériau par morceau, copie du matériau du sol avec la photo en couleur de base.
             let chunk_material = match mesh.texture.take() {
-                Some((side, data)) => {
-                    let first = side * side * 4;
-                    let mut image = Image::new(
-                        Extent3d {
-                            width: side as u32,
-                            height: side as u32,
-                            depth_or_array_layers: 1,
-                        },
-                        TextureDimension::D2,
-                        data[..first].to_vec(),
-                        TextureFormat::Rgba8UnormSrgb,
-                        RenderAssetUsages::RENDER_WORLD,
-                    );
+                Some((side, data, bc1)) => {
+                    let size = Extent3d {
+                        width: side as u32,
+                        height: side as u32,
+                        depth_or_array_layers: 1,
+                    };
+                    let mut image = if bc1 {
+                        // Texture compressée : on part de l'image par défaut et on remplace format, taille et données.
+                        let mut im = Image::default();
+                        im.texture_descriptor.size = size;
+                        im.texture_descriptor.format = TextureFormat::Bc1RgbaUnormSrgb;
+                        im.asset_usage = RenderAssetUsages::RENDER_WORLD;
+                        im
+                    } else {
+                        let first = side * side * 4;
+                        Image::new(
+                            size,
+                            TextureDimension::D2,
+                            data[..first].to_vec(),
+                            TextureFormat::Rgba8UnormSrgb,
+                            RenderAssetUsages::RENDER_WORLD,
+                        )
+                    };
                     // Chaîne de mipmaps complète fournie par le CPU, filtrage trilinéaire et anisotrope (rasant).
                     image.texture_descriptor.mip_level_count = mip_levels(side);
                     image.data = Some(data);

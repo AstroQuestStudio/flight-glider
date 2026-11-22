@@ -22,6 +22,8 @@ struct Tile {
 pub struct Ortho {
     tiles: HashMap<(i64, i64), Tile>,
     span: f64,
+    /// Compresser les textures de morceaux en BC1 (4 bits par pixel, 8 fois moins de mémoire graphique que le RGBA8).
+    pub compress: bool,
 }
 
 fn kv(text: &str, key: &str) -> Option<f64> {
@@ -74,7 +76,11 @@ impl Ortho {
         if tiles.is_empty() {
             return Err(format!("aucune photo .jpg dans {}", dir.display()));
         }
-        Ok(Self { tiles, span })
+        Ok(Self {
+            tiles,
+            span,
+            compress: true,
+        })
     }
 
     pub fn len(&self) -> usize {
@@ -193,9 +199,222 @@ impl Ortho {
     }
 }
 
+/// Encode un bloc de 4 × 4 pixels RGBA8 (64 octets, ligne par ligne) en un bloc BC1 de 8 octets, **mode 4 couleurs**
+/// (couleurs de référence 565 avec c0 > c1, deux couleurs intermédiaires), par la méthode de la boîte englobante : les
+/// extrêmes de chaque canal sont les deux couleurs de référence, rétrécies de 1/16 pour limiter l'effet des valeurs
+/// isolées. Qualité suffisante pour des photos aériennes ; pas un encodeur de référence.
+fn bc1_block(px: &[[u8; 4]; 16]) -> [u8; 8] {
+    let (mut lo, mut hi) = ([255i32; 3], [0i32; 3]);
+    for p in px {
+        for k in 0..3 {
+            lo[k] = lo[k].min(i32::from(p[k]));
+            hi[k] = hi[k].max(i32::from(p[k]));
+        }
+    }
+    let inset = |k: usize| ((hi[k] - lo[k]) >> 4, (hi[k] - lo[k]) >> 4);
+    let to565 = |c: [i32; 3]| -> u16 {
+        let r = ((c[0].clamp(0, 255) * 31 + 127) / 255) as u16;
+        let g = ((c[1].clamp(0, 255) * 63 + 127) / 255) as u16;
+        let b = ((c[2].clamp(0, 255) * 31 + 127) / 255) as u16;
+        (r << 11) | (g << 5) | b
+    };
+    let from565 = |v: u16| -> [i32; 3] {
+        let (r, g, b) = (
+            i32::from(v >> 11),
+            i32::from((v >> 5) & 63),
+            i32::from(v & 31),
+        );
+        [
+            (r * 255 + 15) / 31,
+            (g * 255 + 31) / 63,
+            (b * 255 + 15) / 31,
+        ]
+    };
+    let max_c = [hi[0] - inset(0).0, hi[1] - inset(1).0, hi[2] - inset(2).0];
+    let min_c = [lo[0] + inset(0).1, lo[1] + inset(1).1, lo[2] + inset(2).1];
+    let (mut c0, mut c1) = (to565(max_c), to565(min_c));
+    if c0 < c1 {
+        std::mem::swap(&mut c0, &mut c1);
+    }
+    let mut out = [0u8; 8];
+    out[0..2].copy_from_slice(&c0.to_le_bytes());
+    out[2..4].copy_from_slice(&c1.to_le_bytes());
+    if c0 == c1 {
+        // Bloc uni : tous les indices à 0. (c0 == c1 avec c0 > c1 impossible : le mode 4 couleurs exige c0 > c1, mais
+        // un bloc uni se décode correctement dans l'un ou l'autre mode puisque l'indice 0 renvoie c0.)
+        return out;
+    }
+    let (p0, p1) = (from565(c0), from565(c1));
+    let mut pal = [[0i32; 3]; 4];
+    pal[0] = p0;
+    pal[1] = p1;
+    for k in 0..3 {
+        pal[2][k] = (2 * p0[k] + p1[k]) / 3;
+        pal[3][k] = (p0[k] + 2 * p1[k]) / 3;
+    }
+    let mut bits = 0u32;
+    for (i, p) in px.iter().enumerate() {
+        let best = (0..4)
+            .min_by_key(|&j| {
+                (0..3)
+                    .map(|k| (i32::from(p[k]) - pal[j][k]).pow(2))
+                    .sum::<i32>()
+            })
+            .unwrap_or(0);
+        bits |= (best as u32) << (2 * i);
+    }
+    out[4..8].copy_from_slice(&bits.to_le_bytes());
+    out
+}
+
+/// Compresse une image RGBA8 `w` × `h` en BC1 (blocs de 8 octets, ligne de blocs par ligne de blocs). Les dimensions
+/// non multiples de 4 sont complétées en répétant le bord.
+pub fn bc1_encode(rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
+    let mut out = Vec::with_capacity(bw * bh * 8);
+    for by in 0..bh {
+        for bx in 0..bw {
+            let mut px = [[0u8; 4]; 16];
+            for (i, slot) in px.iter_mut().enumerate() {
+                let (x, y) = ((bx * 4 + i % 4).min(w - 1), (by * 4 + i / 4).min(h - 1));
+                let o = (y * w + x) * 4;
+                *slot = [rgba[o], rgba[o + 1], rgba[o + 2], rgba[o + 3]];
+            }
+            out.extend_from_slice(&bc1_block(&px));
+        }
+    }
+    out
+}
+
+/// Chaîne de mipmaps BC1 à partir de la chaîne RGBA8 produite par [`Ortho::chunk_texture`] : même ordre, chaque niveau
+/// compressé séparément.
+pub fn bc1_chain(rgba_chain: &[u8], side: usize) -> Vec<u8> {
+    let (mut start, mut s) = (0usize, side);
+    let mut out = Vec::new();
+    loop {
+        out.extend_from_slice(&bc1_encode(&rgba_chain[start..start + s * s * 4], s, s));
+        start += s * s * 4;
+        if s == 1 {
+            break;
+        }
+        s /= 2;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Décodeur BC1 de test (mode 4 couleurs, comme l'encodeur).
+    fn bc1_decode(blocks: &[u8], w: usize, h: usize) -> Vec<u8> {
+        let (bw, _) = (w.div_ceil(4), h.div_ceil(4));
+        let from565 = |v: u16| -> [i32; 3] {
+            let (r, g, b) = (
+                i32::from(v >> 11),
+                i32::from((v >> 5) & 63),
+                i32::from(v & 31),
+            );
+            [
+                (r * 255 + 15) / 31,
+                (g * 255 + 31) / 63,
+                (b * 255 + 15) / 31,
+            ]
+        };
+        let mut out = vec![0u8; w * h * 4];
+        for (n, blk) in blocks.chunks_exact(8).enumerate() {
+            let (c0, c1) = (
+                u16::from_le_bytes([blk[0], blk[1]]),
+                u16::from_le_bytes([blk[2], blk[3]]),
+            );
+            let (p0, p1) = (from565(c0), from565(c1));
+            let pal = [
+                p0,
+                p1,
+                [
+                    (2 * p0[0] + p1[0]) / 3,
+                    (2 * p0[1] + p1[1]) / 3,
+                    (2 * p0[2] + p1[2]) / 3,
+                ],
+                [
+                    (p0[0] + 2 * p1[0]) / 3,
+                    (p0[1] + 2 * p1[1]) / 3,
+                    (p0[2] + 2 * p1[2]) / 3,
+                ],
+            ];
+            let bits = u32::from_le_bytes([blk[4], blk[5], blk[6], blk[7]]);
+            for i in 0..16 {
+                let (x, y) = ((n % bw) * 4 + i % 4, (n / bw) * 4 + i / 4);
+                if x < w && y < h {
+                    let c = pal[((bits >> (2 * i)) & 3) as usize];
+                    let o = (y * w + x) * 4;
+                    out[o..o + 3].copy_from_slice(&[c[0] as u8, c[1] as u8, c[2] as u8]);
+                    out[o + 3] = 255;
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn bc1_a_la_bonne_taille_et_restitue_un_degrade_avec_une_erreur_faible() {
+        // Dégradé diagonal 32 × 32 avec une légère texture.
+        let (w, h) = (32usize, 32usize);
+        let mut rgba = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let v = (x * 4 + y * 3) as i32;
+                rgba.extend_from_slice(&[
+                    (v % 256) as u8,
+                    (255 - v % 256) as u8,
+                    ((x * 7 + y * 5) % 200) as u8,
+                    255,
+                ]);
+            }
+        }
+        let bc = bc1_encode(&rgba, w, h);
+        assert_eq!(bc.len(), (w / 4) * (h / 4) * 8, "4 bits par pixel");
+        let back = bc1_decode(&bc, w, h);
+        let mse: f64 = rgba
+            .chunks_exact(4)
+            .zip(back.chunks_exact(4))
+            .map(|(a, b)| {
+                (0..3)
+                    .map(|k| (f64::from(a[k]) - f64::from(b[k])).powi(2))
+                    .sum::<f64>()
+                    / 3.0
+            })
+            .sum::<f64>()
+            / (w * h) as f64;
+        let psnr = 10.0 * (255.0f64 * 255.0 / mse.max(1e-9)).log10();
+        assert!(psnr > 28.0, "PSNR {psnr:.1} dB");
+        // Un bloc uni est restitué à la quantification 565 près.
+        let uni: Vec<u8> = (0..16).flat_map(|_| [120u8, 200, 60, 255]).collect();
+        let d = bc1_decode(&bc1_encode(&uni, 4, 4), 4, 4);
+        assert!(
+            (i32::from(d[0]) - 120).abs() <= 4
+                && (i32::from(d[1]) - 200).abs() <= 3
+                && (i32::from(d[2]) - 60).abs() <= 4
+        );
+    }
+
+    #[test]
+    fn la_chaine_de_mipmaps_bc1_a_la_taille_attendue() {
+        let side = 64usize;
+        // Chaîne RGBA bidon de la bonne longueur.
+        let total: usize = (0..mip_levels(side))
+            .map(|l| (side >> l) * (side >> l))
+            .sum();
+        let rgba: Vec<u8> = (0..total * 4).map(|i| (i % 251) as u8).collect();
+        let bc = bc1_chain(&rgba, side);
+        // Niveaux 64 .. 4 : (s/4)² blocs ; niveaux 2 et 1 : un bloc chacun.
+        let blocks: usize = [64usize, 32, 16, 8, 4]
+            .iter()
+            .map(|s| (s / 4) * (s / 4))
+            .sum::<usize>()
+            + 2;
+        assert_eq!(bc.len(), blocks * 8);
+    }
 
     fn uniform(rgb: [u8; 3], n: usize) -> Tile {
         Tile {
@@ -215,7 +434,11 @@ mod tests {
         let mut tiles = HashMap::new();
         tiles.insert((0, 0), Tile { rgb, n: 4 });
         tiles.insert((1, 0), uniform([0, 255, 0], 2));
-        Ortho { tiles, span: 100.0 }
+        Ortho {
+            tiles,
+            span: 100.0,
+            compress: false,
+        }
     }
 
     #[test]

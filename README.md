@@ -13,7 +13,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 216 tests automatiques verts. |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. 218 tests automatiques verts. |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
 | **Provisoire** | Les planeur et remorqueur affichés sont des **maillages procéduraux** (profils d'ailes, fuselages effilés, winglets), plus crédibles que des boîtes mais **inventés** : Mathis les remplacera d'après des plans et photos réels, le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
@@ -69,7 +69,7 @@ Le planeur est maintenant un **maillage procédural** : fuselage effilé à sect
 ![Le planeur vu du bout d'aile](docs/images/16-planeur-bout-d-aile.jpg)
 
 ### Les photos aériennes de l'IGN
-Avec `--lyon`, le sol porte la **vraie photo aérienne** de l'IGN (BD ORTHO, Licence Ouverte) : ici Corbas et la zone industrielle vues d'un planeur. Chaque morceau de terrain reçoit sa texture (512 × 512 pour les morceaux proches, 256 puis 128 plus loin), avec **mipmaps** et **filtrage anisotrope** (pas de scintillement au loin, netteté en vue rasante). Les photos font 12,5 m par pixel partout, et **3 m par pixel autour de l'aérodrome** (capture ci-dessous : entrepôts, autoroute, champs). **Brume de distance** exponentielle (visibilité de 70 km, réglage) : l'horizon se fond dans le ciel. **Limites connues** : apparition progressive des bâtiments à 4,5 km (sans fondu), coutures visibles entre morceaux de niveaux de détail différents, pas de textures compressées par le GPU (150 Mo de photos décodées, mémoire graphique à réduire), mesures d'images/s non fiables cette nuit (Roblox tournait en parallèle : 120 i/s à 720p dans cette scène, à ne pas comparer aux autres lignes).
+Avec `--lyon`, le sol porte la **vraie photo aérienne** de l'IGN (BD ORTHO, Licence Ouverte) : ici Corbas et la zone industrielle vues d'un planeur. Chaque morceau de terrain reçoit sa texture (512 × 512 pour les morceaux proches, 256 puis 128 plus loin), avec **mipmaps** et **filtrage anisotrope** (pas de scintillement au loin, netteté en vue rasante). Les photos font 12,5 m par pixel partout, et **3 m par pixel autour de l'aérodrome** (capture ci-dessous : entrepôts, autoroute, champs). **Brume de distance** exponentielle (visibilité de 70 km, réglage) : l'horizon se fond dans le ciel. **Limites connues** : apparition progressive des bâtiments à 4,5 km (sans fondu), coutures visibles entre morceaux de niveaux de détail différents, **textures compressées en BC1 sur le GPU** (encodeur maison, 4 bits par pixel ; `--sans-bc` pour le format brut), mesures d'images/s non fiables cette nuit (Roblox tournait en parallèle : 120 i/s à 720p dans cette scène, à ne pas comparer aux autres lignes).
 
 ![Corbas et sa zone industrielle, photo aérienne de l'IGN](docs/images/14-photos-aeriennes-corbas.jpg)
 
@@ -143,6 +143,7 @@ Ordinateur portable, carte graphique intégrée, **sans** synchronisation vertic
 | + moto-planeur (mât, hélice) | **152 i/s** (p99 10,3 ms) | — | ~0,9 Go |
 | **Relief réel Lyon–Pilat** (132 tuiles), ciel, planeur | **163 i/s** (p99 8,6 ms) | **95 i/s** (p99 12,3 ms) | non mesurée |
 | + photos aériennes, mipmaps, modèles 3D — **Roblox tournait en parallèle** (non comparable) | 105 i/s (p99 23,1 ms) | — | **1,07 Go** (pic résident) |
+| Zone dense (relief, photos, bâti 4,5 km) : **BC1** contre RGBA8 — Roblox en parallèle, comparaison relative | **115 i/s** (p99 15,8 ms, max 30 ms) contre 103 i/s (p99 16,2 ms, max 86 ms) | — | **1,09 Go** contre 1,36 Go |
 
 Un pas de simulation (1/240 s) coûte **de 2,8 à 21 µs** selon le modèle, pour une cible de moins de 200 µs : la physique ne pèse pas sur la fluidité.
 **À retenir** : la scène est encore *simple* (pas d'ombres, pas de textures, pas de végétation). Ces chiffres seront refaits à chaque ajout visuel.

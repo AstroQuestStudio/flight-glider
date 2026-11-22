@@ -65,14 +65,14 @@ Le planeur est maintenant un **maillage procédural** : fuselage effilé à sect
 ![Le planeur vu du bout d'aile](docs/images/16-planeur-bout-d-aile.jpg)
 
 ### Les photos aériennes de l'IGN
-Avec `--lyon`, le sol porte la **vraie photo aérienne** de l'IGN (BD ORTHO, Licence Ouverte) : ici Corbas et la zone industrielle vues d'un planeur. Chaque morceau de terrain reçoit sa texture (512 × 512 pour les morceaux proches, 256 puis 128 plus loin), avec **mipmaps** et **filtrage anisotrope** (pas de scintillement au loin, netteté en vue rasante). Les photos font 12,5 m par pixel partout, et **3 m par pixel autour de l'aérodrome** (capture ci-dessous : entrepôts, autoroute, champs). **Brume de distance** exponentielle (visibilité de 70 km, réglage) : l'horizon se fond dans le ciel. **Limites connues** : apparition brutale des bâtiments à 3 km, coutures visibles entre morceaux de niveaux de détail différents, pas de textures compressées par le GPU (150 Mo de photos décodées, mémoire graphique à réduire), mesures d'images/s non fiables cette nuit (Roblox tournait en parallèle : 120 i/s à 720p dans cette scène, à ne pas comparer aux autres lignes).
+Avec `--lyon`, le sol porte la **vraie photo aérienne** de l'IGN (BD ORTHO, Licence Ouverte) : ici Corbas et la zone industrielle vues d'un planeur. Chaque morceau de terrain reçoit sa texture (512 × 512 pour les morceaux proches, 256 puis 128 plus loin), avec **mipmaps** et **filtrage anisotrope** (pas de scintillement au loin, netteté en vue rasante). Les photos font 12,5 m par pixel partout, et **3 m par pixel autour de l'aérodrome** (capture ci-dessous : entrepôts, autoroute, champs). **Brume de distance** exponentielle (visibilité de 70 km, réglage) : l'horizon se fond dans le ciel. **Limites connues** : apparition progressive des bâtiments à 4,5 km (sans fondu), coutures visibles entre morceaux de niveaux de détail différents, pas de textures compressées par le GPU (150 Mo de photos décodées, mémoire graphique à réduire), mesures d'images/s non fiables cette nuit (Roblox tournait en parallèle : 120 i/s à 720p dans cette scène, à ne pas comparer aux autres lignes).
 
 ![Corbas et sa zone industrielle, photo aérienne de l'IGN](docs/images/14-photos-aeriennes-corbas.jpg)
 
 ![Le sud-est lyonnais vu de 900 m au-dessus du sol : brume de distance, bâti 3D jusqu'à 3 km](docs/images/17-lyon-vue-haute.jpg)
 
 ### Le bâti en 3D
-Avec `--lyon`, les **bâtiments de la BD TOPO de l'IGN** sont extrudés en 3D autour du planeur (rayon de 3 km, par cellules de 400 m créées à la volée) : zones industrielles, lotissements, immeubles. La couleur du toit est tirée par hachage de la position (gris, ardoise, crème, tuile), **ce n'est pas la vraie couleur**. Hauteur lue dans les données, sinon 3 m par étage, sinon 6 m (les deux dernières valeurs sont **NON VÉRIFIÉES**). `--sans-bati` coupe l'affichage. Mesure : ≈ 120 i/s à 720p dans ces scènes, **avec Roblox en parallèle** (non comparable).
+Avec `--lyon`, les **bâtiments de la BD TOPO de l'IGN** sont extrudés en 3D autour du planeur (rayon de 4,5 km, une cellule de 400 m créée par image) : zones industrielles, lotissements, immeubles. La couleur du toit est tirée par hachage de la position (gris, ardoise, crème, tuile), **ce n'est pas la vraie couleur**. Hauteur lue dans les données, sinon 3 m par étage, sinon 6 m (les deux dernières valeurs sont **NON VÉRIFIÉES**). `--sans-bati` coupe l'affichage. **Coût mesuré** (zone la plus dense, 720p, Roblox en parallèle donc valeurs absolues non comparables, mais comparaison relative valable) : sans bâti 112 i/s (p99 16,2 ms), rayon 3 km 111 i/s, 4,5 km 106 i/s (p99 18,1 ms), 6 km 106 i/s ; mémoire résidente 1,07 Go sans bâti, 1,35 Go avec (+ 275 Mo).
 
 ![Zone industrielle de Corbas en 3D](docs/images/21-bati-3d-zone-industrielle.jpg)
 
@@ -117,7 +117,7 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Modèles 3D** | 🟡 planeur et remorqueur en maillages procéduraux (profils, fuselage effilé, verrière, winglets, hélice vrillée) ; à remplacer d'après des plans et des photos réels | 14 tests de cohérence des maillages ; captures lues ; pas de textures, pas de cockpit |
 | **Remorquage au sol (décollage)** | ✅ roulage des deux appareils, décollage du remorqueur puis du planeur, câble tendu dès l'arrêt | roulage ≈ 350 m, décollage du planeur à ≈ 95 km/h en 24 s (Commodore 180) ; poussée statique et géométrie du train **estimées** |
 | **Climat sur 30 ans (ERA5)** | 🟡 table mois × classe de journée × heure tirée de 10 776 jours ; **w\* estimé** (flux de chaleur non fourni) | juillet : 76 % de journées bonnes ou excellentes, janvier : 5 % ; **non calé** sur des vols réels |
-| **Bâti 3D (BD TOPO)** | ✅ 56 897 bâtiments extrudés (toits plats, couleur de toit par bâtiment) dans un rayon de 3 km autour de la caméra, créés à la volée | chargement 584 ms, 1,2 million de triangles au total, 0 toit à l'aire fausse ; **hauteurs par défaut (6 m) et par étage (3 m) NON VÉRIFIÉES**, toits plats, pas de façades texturées |
+| **Bâti 3D (BD TOPO)** | ✅ 56 897 bâtiments extrudés (toits plats, couleur de toit par bâtiment) dans un rayon de 4,5 km autour de la caméra (réglable : `--rayon-bati`), créés à la volée | chargement 584 ms, 1,2 million de triangles au total, 0 toit à l'aire fausse ; **hauteurs par défaut (6 m) et par étage (3 m) NON VÉRIFIÉES**, toits plats, pas de façades texturées |
 | **Forêts, eau (BD TOPO), maille fine autour des aérodromes** | ⏳ à faire | — |
 | **Codec de tuile maison (FGT1 codec 1)** | ✅ prédiction plane + Golomb-Rice, sans perte sur les hauteurs quantifiées | 40 tuiles réelles : **6,6 fois** plus petit que le BIL à 5 cm d'erreur max, **8,9 fois** à 12 cm, **11,5 fois** à 25 cm ; ÷ 20 **pas atteint** (codage arithmétique ou ondelettes à étudier) |
 
@@ -162,6 +162,7 @@ powershell -ExecutionPolicy Bypass -File tools\telecharger-climat.ps1   # télé
 powershell -ExecutionPolicy Bypass -File tools\telecharger-ortho.ps1   # télécharge les photos aériennes (≈ 12 Mo)
 powershell -ExecutionPolicy Bypass -File tools\telecharger-bati.ps1   # télécharge les bâtiments 3D (≈ 33 Mo)
 target\debug\fg-rendu.exe --lyon                # relief, photos et bâtiments, départ à Lyon-Corbas
+target\debug\fg-rendu.exe --lyon --rayon-bati 6000   # bâtiments plus loin (ou --sans-bati)
 target\debug\fg-rendu.exe --lyon --mois 7 --heure 15 --journee excellente   # conditions tirées du climat
 target\debug\fg-rendu.exe --lyon --pos -31000 -32500 --agl 1000   # vers le Pilat
 target\debug\fg-rendu.exe --capture image.png --warp 25 --bank 0.5 --view chase   # prend une photo

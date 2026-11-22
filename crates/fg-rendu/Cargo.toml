@@ -10,3 +10,4 @@ fg-sim.workspace = true
 bevy.workspace = true
 fg-avionique.workspace = true
 rodio.workspace = true
+image.workspace = true

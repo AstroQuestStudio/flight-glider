@@ -4,6 +4,7 @@
 //! modifie jamais la physique. Le cœur avance à pas fixe, quel que soit le nombre d'images par seconde.
 
 mod hud;
+mod ortho;
 mod power_view;
 mod scene;
 mod sky;
@@ -342,6 +343,24 @@ fn main() {
     clock.cur = clock.prev;
 
     let ground = clock.sim.ground.clone();
+    // Photos aériennes : avec `--lyon`, si le dossier `data/ortho` est là (sinon couleurs procédurales).
+    let ortho = args.lyon.as_ref().and_then(|dir| {
+        let dir = std::path::Path::new(dir).with_file_name("ortho");
+        match ortho::Ortho::load(&dir) {
+            Ok(o) => {
+                eprintln!(
+                    "photos aériennes : {} tuiles, {} Mo en mémoire — source : IGN, BD ORTHO",
+                    o.len(),
+                    o.bytes() / 1_000_000
+                );
+                Some(Arc::new(o))
+            }
+            Err(e) => {
+                eprintln!("photos aériennes indisponibles ({e}) : couleurs procédurales. Lancer tools\\telecharger-ortho.ps1.");
+                None
+            }
+        }
+    });
     let seed = sc.seed;
     // Capture et banc tournent sans synchronisation verticale : on veut mesurer la machine, pas l'écran.
     let capture_mode = args.capture.is_some() || args.bench.is_some();
@@ -375,7 +394,11 @@ fn main() {
         .init_resource::<Stick>()
         .init_resource::<hud::HudState>()
         .init_resource::<scene::CamMode>()
-        .insert_resource(TerrainSeed { ground, seed })
+        .insert_resource(TerrainSeed {
+            ground,
+            seed,
+            ortho,
+        })
         .add_systems(
             Startup,
             (
@@ -415,6 +438,8 @@ fn main() {
 pub struct TerrainSeed {
     pub ground: Arc<dyn fg_sim::fg_base::Ground>,
     pub seed: u64,
+    /// Photos aériennes de l'IGN si elles sont présentes (`--lyon`, dossier `data/ortho`).
+    pub ortho: Option<Arc<ortho::Ortho>>,
 }
 
 /// Avance le cœur à pas fixe. Au plus `MAX_STEPS` pas par image : en cas de surcharge on ralentit, on ne rattrape jamais.
@@ -460,5 +485,5 @@ fn recenter_origin(clock: Res<Clock>, mut origin: ResMut<RenderOrigin>) {
 }
 
 pub fn make_terrain(ts: &TerrainSeed, material: Handle<StandardMaterial>) -> Terrain {
-    Terrain::new(ts.ground.clone(), ts.seed, material)
+    Terrain::new(ts.ground.clone(), ts.seed, material).with_ortho(ts.ortho.clone())
 }

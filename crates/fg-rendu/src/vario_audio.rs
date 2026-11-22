@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable};
 use bevy::prelude::*;
-use fg_avionique::audio::{VarioVoice, WindVoice};
+use fg_avionique::audio::{VarioProfile, VarioVoice, WindVoice};
 use fg_sim::Status;
 
 use crate::{Args, Clock};
@@ -22,6 +22,7 @@ const SAMPLE_RATE: u32 = 44_100;
 #[derive(Asset, TypePath, Clone)]
 pub struct VarioTone {
     vz: Arc<AtomicU64>,
+    profile: VarioProfile,
 }
 
 pub struct VarioDecoder {
@@ -59,7 +60,7 @@ impl Decodable for VarioTone {
     fn decoder(&self) -> VarioDecoder {
         VarioDecoder {
             vz: self.vz.clone(),
-            voice: VarioVoice::new(),
+            voice: VarioVoice::with_profile(self.profile),
         }
     }
 }
@@ -133,7 +134,16 @@ pub fn setup(
     let airspeed = Arc::new(AtomicU64::new(0f64.to_bits()));
     // Pas de son pendant les captures et le banc.
     if args.capture.is_none() && args.bench.is_none() {
-        let handle = tones.add(VarioTone { vz: vz.clone() });
+        let profile = args
+            .vario
+            .as_deref()
+            .and_then(VarioProfile::parse)
+            .unwrap_or_default();
+        eprintln!("variomètre sonore : profil {}", profile.name());
+        let handle = tones.add(VarioTone {
+            vz: vz.clone(),
+            profile,
+        });
         commands.spawn(AudioPlayer::<VarioTone>(handle));
         let wind = winds.add(WindTone {
             airspeed: airspeed.clone(),

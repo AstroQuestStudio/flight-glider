@@ -57,6 +57,8 @@ Avec `--lyon`, le sol porte la **vraie photo aérienne** de l'IGN (BD ORTHO, Lic
 
 ![Corbas et sa zone industrielle, photo aérienne de l'IGN](docs/images/14-photos-aeriennes-corbas.jpg)
 
+![Le sud-est lyonnais vu de 900 m au-dessus du sol](docs/images/17-lyon-vue-haute.jpg)
+
 ### Le climat de Lyon sur 30 ans
 Les conditions du jour peuvent venir de **30 ans de réanalyse ERA5** (1995–2024) : `--mois 7 --heure 15 --journee excellente`. La hauteur de couche limite, le point de rosée (donc la base des cumulus), le rayonnement (donc `w*`) et le vent viennent de la table. Juillet, journée excellente : **ciel bleu**, thermiques secs (base des cumulus au-dessus de la couche convective). Janvier, journée médiocre : couche de 460 m, petits cumulus. **`w*` est une estimation** : méthode, mesures et limites dans [`docs/recherche/13`](docs/recherche/13-climat-era5.md).
 
@@ -115,6 +117,7 @@ Ordinateur portable, carte graphique intégrée, **sans** synchronisation vertic
 | + remorquage (remorqueur et câble) | **167 i/s** (p99 7,5 ms) | **109 i/s** (p99 11,5 ms) | ~0,9 Go |
 | + moto-planeur (mât, hélice) | **152 i/s** (p99 10,3 ms) | — | ~0,9 Go |
 | **Relief réel Lyon–Pilat** (132 tuiles), ciel, planeur | **163 i/s** (p99 8,6 ms) | **95 i/s** (p99 12,3 ms) | non mesurée |
+| + photos aériennes, mipmaps, modèles 3D — **Roblox tournait en parallèle** (non comparable) | 105 i/s (p99 23,1 ms) | — | **1,07 Go** (pic résident) |
 
 Un pas de simulation (1/240 s) coûte **de 2,8 à 21 µs** selon le modèle, pour une cible de moins de 200 µs : la physique ne pèse pas sur la fluidité.
 **À retenir** : la scène est encore *simple* (pas d'ombres, pas de textures, pas de végétation). Ces chiffres seront refaits à chaque ajout visuel.

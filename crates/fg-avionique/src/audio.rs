@@ -72,11 +72,104 @@ impl VarioVoice {
     }
 }
 
+/// Bruit de l'air autour du cockpit : un bruit blanc déterministe filtré (passe-bas du premier ordre) dont le volume
+/// croît avec le carré de la vitesse et dont la fréquence de coupure monte avec elle. Silencieux à l'arrêt. Les lois
+/// (270 km/h → amplitude maximale, coupures de 250 à 3 500 Hz) sont des **choix de réglage**, pas une mesure d'habitacle.
+#[derive(Clone, Debug)]
+pub struct WindVoice {
+    rng: u64,
+    lp1: f64,
+    lp2: f64,
+}
+
+/// Vitesse (m/s) pour laquelle le bruit atteint son amplitude maximale : 270 km/h (V_NE de l'ASH 31 Mi).
+pub const WIND_FULL_SPEED: f64 = 270.0 / 3.6;
+/// Amplitude maximale du bruit de vent (de 0 à 1) : plus bas que le variomètre pour ne pas le couvrir.
+pub const WIND_MAX_AMPLITUDE: f64 = 0.35;
+
+impl Default for WindVoice {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl WindVoice {
+    pub fn new() -> Self {
+        Self {
+            rng: 0x9E37_79B9_7F4A_7C15,
+            lp1: 0.0,
+            lp2: 0.0,
+        }
+    }
+
+    /// Échantillon suivant (−1..1) pour la vitesse air `airspeed` (m/s) à `sample_rate` Hz.
+    pub fn sample(&mut self, airspeed: f64, sample_rate: f64) -> f32 {
+        let k = (airspeed / WIND_FULL_SPEED).clamp(0.0, 1.0);
+        // Bruit blanc uniforme (xorshift64), de −1 à 1.
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        let white = (self.rng >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0;
+        // Deux passe-bas en cascade : coupure de 250 Hz (calme) à 3 500 Hz (vitesse maximale).
+        let cutoff = 250.0 + 3_250.0 * k;
+        let a = 1.0 - (-TAU * cutoff / sample_rate).exp();
+        self.lp1 += a * (white - self.lp1);
+        self.lp2 += a * (self.lp1 - self.lp2);
+        // Le filtre retire de l'énergie : on compense grossièrement pour garder un niveau comparable.
+        let gain = 2.2 * WIND_MAX_AMPLITUDE * k * k;
+        (gain * self.lp2).clamp(-1.0, 1.0) as f32
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const SR: f64 = 44_100.0;
+
+    fn render_wind(v: f64, seconds: f64) -> Vec<f32> {
+        let mut w = WindVoice::new();
+        (0..(seconds * SR) as usize)
+            .map(|_| w.sample(v, SR))
+            .collect()
+    }
+
+    /// Part de l'énergie au-dessus de ≈ 1 kHz, estimée par l'énergie de la différence première (filtre passe-haut).
+    fn brightness(x: &[f32]) -> f64 {
+        let e: f64 = x.iter().map(|s| (*s as f64).powi(2)).sum();
+        let d: f64 = x.windows(2).map(|w| ((w[1] - w[0]) as f64).powi(2)).sum();
+        d / e.max(1e-12)
+    }
+
+    #[test]
+    fn le_bruit_du_vent_croit_avec_la_vitesse_et_s_eclaircit() {
+        let (lent, moyen, vite) = (
+            render_wind(15.0, 1.0),
+            render_wind(40.0, 1.0),
+            render_wind(75.0, 1.0),
+        );
+        let (r1, r2, r3) = (rms(&lent), rms(&moyen), rms(&vite));
+        assert!(r1 < r2 && r2 < r3, "{r1} {r2} {r3}");
+        // À l'arrêt : silence ; à pleine vitesse : fort mais borné.
+        assert!(rms(&render_wind(0.0, 0.5)) < 1e-9);
+        assert!(r3 > 0.05 && r3 <= WIND_MAX_AMPLITUDE * 1.01, "{r3}");
+        // Plus rapide = plus aigu (la coupure monte).
+        assert!(
+            brightness(&vite) > brightness(&lent),
+            "{} {}",
+            brightness(&vite),
+            brightness(&lent)
+        );
+    }
+
+    #[test]
+    fn le_bruit_du_vent_est_deterministe_et_borne() {
+        for v in [5.0, 30.0, 90.0, 500.0] {
+            let x = render_wind(v, 0.5);
+            assert_eq!(x, render_wind(v, 0.5));
+            assert!(x.iter().all(|s| s.abs() <= 1.0 && s.is_finite()));
+        }
+    }
 
     fn render(vz: f64, seconds: f64) -> Vec<f32> {
         let mut v = VarioVoice::new();

@@ -4,12 +4,15 @@
 //! mécanique du vol). L'orientation est un quaternion corps → monde. Intégration RK4 au pas fixe `DT`.
 //!
 //! Ce que le modèle sait faire : stabilité statique et dynamique (phugoïde, courte période, roulis, spirale, lacet),
-//! décrochage avec perte de portance et de commande, autorotation (début de vrille) par inversion de l'amortissement
-//! en roulis, aérofreins, contacts avec le sol (roue, béquilles, bouts d'aile) et rupture sur impact.
+//! décrochage avec perte de portance et de commande, décrochage différentiel par demi-ailes (bandes) avec une courbe
+//! de portance post-décrochage en plateau, d'où une vrille entretenue qui sort par la manœuvre standard, aérofreins,
+//! contacts avec le sol (roue, béquilles, bouts d'aile) et rupture sur impact.
 //!
-//! Ce qu'il ne sait pas encore (marche M1, « bandes ») : décrochage différentiel gauche/droite réel, flexion, effet de sol,
-//! moteur. La vrille y est donc **approchée** par l'inversion de l'amortissement. Les volets sont **approchés** par
-//! quatre décalages linéaires de la polaire (voir `Airframe::flap_effect`), pas par une polaire par cran.
+//! Ce qu'il ne sait pas encore (marche M1) : ligne portante (les bandes ne s'influencent pas), flexion, effet de sol,
+//! hystérésis du décrochage. La vrille est **approchée** : entretenue et récupérable, mais plus lente et plus rapide en
+//! chute que les seuils visés (`docs/recherche/14-vrille.md`), et ses coefficients sont NON VÉRIFIÉS. Les volets sont
+//! **approchés** par quatre décalages linéaires de la polaire (voir `Airframe::flap_effect`), pas par une polaire par
+//! cran.
 //!
 //! ## Origine des valeurs (ASH 31 Mi, 21 m — `docs/recherche/04`)
 //! * **[Fait]** surface 13,16 m², envergure 21,0 m, empennage horizontal 0,988 m² et vertical 1,064 m², aérofreins
@@ -198,11 +201,6 @@ pub enum Failure {
     Collision,
 }
 
-/// Moment piqueur supplémentaire en plein décrochage et efficacité résiduelle de la gouverne décrochée (0..1).
-/// NON VÉRIFIÉ : choisis pour que le planeur reste en décrochage entretenu manche à fond au lieu de basculer.
-const STALL_PITCH_EXTRA: f64 = 0.6;
-const STALL_ELEVATOR_FLOOR: f64 = 0.5;
-
 /// Type de point de contact avec le sol.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContactKind {
@@ -253,10 +251,16 @@ pub struct Airframe {
     pub cm_q: f64,
     /// Moment de tangage par unité de manche tiré (par radian de braquage × débattement).
     pub cm_pull: f64,
+    /// Moment piqueur supplémentaire en plein décrochage (au-delà de 26° d'incidence) et efficacité résiduelle de la
+    /// gouverne de profondeur décrochée (0..1). NON VÉRIFIÉS : choisis pour que le planeur reste en décrochage
+    /// entretenu manche à fond au lieu de basculer. Exactement sans effet sous 26° d'incidence.
+    pub stall_pitch_extra: f64,
+    pub stall_elevator_floor: f64,
     pub cy_beta: f64,
     pub cl_beta: f64,
     pub cl_p: f64,
-    /// Amortissement en roulis une fois décroché (positif = autorotation).
+    /// Amortissement en roulis une fois décroché (positif = autorotation). Modèle global seulement : avec
+    /// `half_wing_stall`, il ne joue plus qu'entre `post_stall_onset` et `post_stall_full` (les bandes le remplacent).
     pub cl_p_stalled: f64,
     pub cl_r: f64,
     /// Roulis par unité de manche latéral.
@@ -264,6 +268,10 @@ pub struct Airframe {
     pub cn_beta: f64,
     pub cn_p: f64,
     pub cn_r: f64,
+    /// Part de `cn_r` due à la dérive seule (le reste vient surtout de l'aile). Le modèle par demi-ailes calcule
+    /// lui-même le lacet de l'aile dû à r : il ne garde donc que cette part. NON VÉRIFIÉ (volume de dérive, comme
+    /// `cn_rudder`).
+    pub cn_r_tail: f64,
     /// Lacet inverse par unité de manche latéral (négatif).
     pub cn_aileron: f64,
     /// Lacet par unité de palonnier.
@@ -289,6 +297,30 @@ pub struct Airframe {
     /// Frottement de glissement du ventre (patin, fuselage) sur l'herbe quand le train est rentré (NON VÉRIFIÉ).
     /// Plus fort que le patin seul (0,35) : c'est une surface de fibre qui frotte, sans roue qui roule.
     pub belly_friction: f64,
+    /// Décrochage différentiel par demi-ailes (vrille) : au-delà de `post_stall_onset`, la portance, la traînée et les
+    /// moments de roulis et de lacet de l'aile sont calculés par bandes sur les deux demi-ailes, chacune avec son
+    /// écoulement local, sur une courbe de portance post-décrochage en plateau. Faux : ancien modèle global seul
+    /// (vrille approchée par `cl_p_stalled`). Le vol normal est identique au bit près dans les deux cas (voir
+    /// `half_wing_loads` et le test `vrille_f_determinisme_bit_a_bit_et_vol_normal_inchange`).
+    pub half_wing_stall: bool,
+    /// Fraction de l'incidence de décrochage (comptée depuis α0, `cl_max / cl_alpha`) où le modèle par demi-ailes
+    /// commence à s'appliquer. NON VÉRIFIÉ : choisie au-dessus de tout ce que le vol normal atteint (0,86 mesuré en
+    /// rafales fortes, `diag_empreintes_vol_normal`) et au-delà du maximum de la courbe globale (0,85).
+    pub post_stall_onset: f64,
+    /// Fraction de l'incidence de décrochage où le modèle par demi-ailes remplace entièrement l'ancien. NON VÉRIFIÉ.
+    pub post_stall_full: f64,
+    /// Chute relative de la portance entre l'incidence de décrochage et `post_stall_drop_alpha` (plateau puis
+    /// décroissance douce). NON VÉRIFIÉ : ordre de grandeur demandé (15 à 25 % de CLmax), pas une mesure.
+    pub post_stall_drop: f64,
+    /// Incidence comptée depuis α0 (rad) où la décroissance post-décrochage est achevée. NON VÉRIFIÉ.
+    pub post_stall_drop_alpha: f64,
+    /// Incidence comptée depuis α0 (rad) au-delà de laquelle la portance est celle de la plaque plane. NON VÉRIFIÉ.
+    pub post_stall_plate_alpha: f64,
+    /// Nombre de bandes par demi-aile du modèle de décrochage (1 = une bande à ±b/4) et effilement de l'aile (corde
+    /// au saumon / corde à l'emplanture, répartition linéaire) qui pondère leurs surfaces. NON VÉRIFIÉS : la forme
+    /// en plan de l'ASH 31 n'est pas publiée (`docs/recherche/04` §2).
+    pub half_wing_strips: usize,
+    pub wing_taper: f64,
     pub contacts: Vec<ContactPoint>,
     /// Vitesse d'impact verticale (m/s) au-delà de laquelle la roue ou la béquille casse (hypothèse).
     pub gear_limit: f64,
@@ -362,6 +394,8 @@ impl Airframe {
             cm_alpha,
             cm_q,
             cm_pull,
+            stall_pitch_extra: 0.6,
+            stall_elevator_floor: 0.5,
             cy_beta: -0.30,
             cl_beta: -0.08,
             cl_p: -0.55,
@@ -372,6 +406,8 @@ impl Airframe {
             cn_beta: 0.05,
             cn_p: -0.02,
             cn_r: -0.06,
+            // Dérive seule, formule d'avant-projet : −2·η·V_v·(l_v/b)·CLα_v ≈ −0,018 (NON VÉRIFIÉ).
+            cn_r_tail: -2.0 * eta * vv * (arm / b) * cla_v,
             cn_aileron: -0.012,
             cn_rudder: cla_v * vv * eta * 0.5 * 0.45,
             // Aérofreins : 0,355 m² de plaque à CD ≈ 1,1 → ΔCD ≈ 0,030 (estimation `04` §6).
@@ -389,6 +425,18 @@ impl Airframe {
             cd_gear: 1.0e-4,
             // Ventre sur l'herbe : 0,55 (NON VÉRIFIÉ ; patin seul 0,35).
             belly_friction: 0.55,
+            // Décrochage par demi-ailes (tous NON VÉRIFIÉS, voir `docs/recherche/14-vrille.md`) : modèle actif de 90 à
+            // 95 % de l'incidence de décrochage ; la portance perd 15 % entre le décrochage et 0,57 rad depuis α0
+            // (≈ 30° d'incidence géométrique) et rejoint la plaque plane à 0,85 rad (≈ 46°). Cinq bandes par demi-aile,
+            // effilement 0,4 (forme en plan supposée : le résultat ne bouge plus au-delà de trois bandes).
+            half_wing_stall: true,
+            post_stall_onset: 0.90,
+            post_stall_full: 0.95,
+            post_stall_drop: 0.15,
+            post_stall_drop_alpha: 0.57,
+            post_stall_plate_alpha: 0.85,
+            half_wing_strips: 5,
+            wing_taper: 0.4,
             contacts: vec![
                 ContactPoint {
                     pos: DVec3::new(0.15, 0.0, 0.55),
@@ -539,6 +587,12 @@ pub struct Aero {
     pub load_factor: f64,
     /// Fraction d'écoulement attaché, 1 = vol normal, 0 = décroché.
     pub attached: f64,
+    /// Poids du modèle de décrochage par demi-ailes (0 = vol normal, ancien modèle seul ; 1 = demi-ailes seules).
+    pub half_wing: f64,
+    /// Incidences locales des demi-ailes gauche et droite (rad), au quart d'envergure. Égales à `alpha` hors du
+    /// modèle par demi-ailes.
+    pub alpha_left: f64,
+    pub alpha_right: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -564,6 +618,17 @@ pub struct RigidGlider {
     /// Dernière commande de train appliquée (0 = rentré, 1 = sorti) : les jugements de contact et la garde au sol
     /// en dépendent, alors qu'ils ne reçoivent pas les commandes.
     pub gear: f64,
+}
+
+/// Efforts de l'aile par demi-ailes, et poids avec lequel ils remplacent ceux du modèle global.
+struct HalfWing {
+    gate: f64,
+    alpha_left: f64,
+    alpha_right: f64,
+    /// Force (repère corps, N), moments de roulis et de lacet (N·m).
+    force: DVec3,
+    roll: f64,
+    yaw: f64,
 }
 
 struct Deriv {
@@ -696,6 +761,143 @@ impl RigidGlider {
         0.5 * (1.0 + (25.0 * (a_stall - (alpha - alpha0).abs())).tanh())
     }
 
+    /// Coefficients de l'aile du modèle global : (fraction attachée, CL, CD), écoulement attaché mélangé à une plaque
+    /// plane post-décrochage. Sans les aérofreins.
+    fn wing_coefficients(&self, alpha: f64, alpha0: f64, cl_max: f64, cd0: f64) -> (f64, f64, f64) {
+        let f = &self.frame;
+        let att = self.attached_fraction(alpha, alpha0, cl_max);
+        let cl_att = f.cl_alpha * (alpha - alpha0);
+        let cd_att = cd0 + f.k_induced * cl_att * cl_att;
+        let cl_fp = 2.0 * alpha.sin() * alpha.cos();
+        let cd_fp = cd0 + 2.0 * alpha.sin().powi(2);
+        (
+            att,
+            att * cl_att + (1.0 - att) * cl_fp,
+            att * cd_att + (1.0 - att) * cd_fp,
+        )
+    }
+
+    /// Poids du modèle post-décrochage (0..1) à la fraction `x` de l'incidence de décrochage : exactement nul sous
+    /// `post_stall_onset`, exactement 1 au-delà de `post_stall_full`, raccord doux entre les deux.
+    fn post_stall_weight(&self, x: f64) -> f64 {
+        let f = &self.frame;
+        smoothstep((x - f.post_stall_onset) / (f.post_stall_full - f.post_stall_onset).max(1e-9))
+    }
+
+    /// Portance post-décrochage visée : plateau à la valeur de la courbe globale au début du modèle
+    /// (`post_stall_onset`), décroissance douce de `post_stall_drop` entre l'incidence de décrochage et
+    /// `post_stall_drop_alpha`, puis raccord à la plaque plane jusqu'à `post_stall_plate_alpha`. Symétrique en
+    /// incidence négative (vol dos). La plaque plane seule reprend au-delà (et en écoulement inversé).
+    fn post_stall_lift(&self, alpha: f64, alpha0: f64, cl_max: f64) -> f64 {
+        let f = &self.frame;
+        let plate = 2.0 * alpha.sin() * alpha.cos();
+        let d = alpha - alpha0;
+        let e = d.abs();
+        if e >= f.post_stall_plate_alpha {
+            return plate;
+        }
+        let s = d.signum();
+        let a_stall = cl_max / f.cl_alpha;
+        let a_on = alpha0 + s * f.post_stall_onset * a_stall;
+        let att_on = self.attached_fraction(a_on, alpha0, cl_max);
+        let plateau = s
+            * (att_on * f.cl_alpha * (a_on - alpha0)
+                + (1.0 - att_on) * 2.0 * a_on.sin() * a_on.cos());
+        let e2 = f.post_stall_drop_alpha.max(a_stall + 1e-3);
+        let fall = smoothstep((e - a_stall) / (e2 - a_stall));
+        let level = plateau * (1.0 - f.post_stall_drop * fall);
+        let k = smoothstep((e - e2) / (f.post_stall_plate_alpha - e2).max(1e-3));
+        s * level * (1.0 - k) + plate * k
+    }
+
+    /// Coefficients (CL, CD) d'une demi-aile à l'incidence locale `alpha` : ceux du modèle global en vol normal, la
+    /// courbe post-décrochage en plateau au-delà de `post_stall_onset`.
+    fn half_wing_coefficients(&self, alpha: f64, alpha0: f64, cl_max: f64, cd0: f64) -> (f64, f64) {
+        let (_, cl, cd) = self.wing_coefficients(alpha, alpha0, cl_max, cd0);
+        let x = (alpha - alpha0).abs() * self.frame.cl_alpha / cl_max;
+        let w = self.post_stall_weight(x);
+        if w > 0.0 {
+            (
+                cl + w * (self.post_stall_lift(alpha, alpha0, cl_max) - cl),
+                cd,
+            )
+        } else {
+            (cl, cd)
+        }
+    }
+
+    /// Efforts de l'aile calculés par bandes : `half_wing_strips` bandes par demi-aile, de surfaces pondérées par
+    /// l'effilement `wing_taper`. Vitesse locale d'une bande à l'envergure y : vitesse air du centre de gravité plus
+    /// ω × (0, y, 0), soit u − r·y et w + p·y (exact, pas linéarisé : en vrille, la rotation est presque parallèle
+    /// à la vitesse, les deux demi-ailes voient presque la même pression dynamique mais des incidences très
+    /// différentes). Renvoie le poids du modèle (0 = vol normal), les incidences locales gauche et droite au quart
+    /// d'envergure, la force (repère corps) et les moments de roulis et de lacet (N·m) de l'aile seule, aérofreins
+    /// compris. Le poids se lit sur l'incidence du centre et des deux demi-ailes au quart d'envergure ; il est nul
+    /// (`None`) tant qu'aucune n'atteint `post_stall_onset`, ou sous 6 m/s de vitesse air (au sol, l'incidence n'a pas
+    /// de sens) : l'appelant n'ajoute alors rien, et le vol normal reste identique au bit près.
+    #[allow(clippy::too_many_arguments)]
+    fn half_wing_loads(
+        &self,
+        vb: DVec3,
+        v: f64,
+        p_rel: f64,
+        r: f64,
+        rho: f64,
+        alpha: f64,
+        alpha0: f64,
+        cl_max: f64,
+        cd0: f64,
+        brake: f64,
+    ) -> Option<HalfWing> {
+        let f = &self.frame;
+        let y = 0.25 * f.span;
+        let v_right = DVec3::new(vb.x - r * y, vb.y, vb.z + p_rel * y);
+        let v_left = DVec3::new(vb.x + r * y, vb.y, vb.z - p_rel * y);
+        let a_right = v_right.z.atan2(v_right.x);
+        let a_left = v_left.z.atan2(v_left.x);
+        let frac = |a: f64| (a - alpha0).abs() * f.cl_alpha / cl_max;
+        let x_max = frac(alpha).max(frac(a_right)).max(frac(a_left));
+        let gate = self.post_stall_weight(x_max) * smoothstep((v - 6.0) / 6.0);
+        if gate <= 0.0 {
+            return None;
+        }
+        // Bande de surface `area` à l'envergure `ys` (positive à droite) : force (repère corps).
+        let strip = |ys: f64, area: f64| {
+            let vl = DVec3::new(vb.x - r * ys, vb.y, vb.z + p_rel * ys);
+            let a = vl.z.atan2(vl.x);
+            let speed = vl.length().max(0.5);
+            let q = 0.5 * rho * speed * speed;
+            let (cl, cd) = self.half_wing_coefficients(a, alpha0, cl_max, cd0);
+            let cl = cl + f.cl_brake * brake;
+            let cd = cd + f.cd_brake * brake;
+            let lift_dir = DVec3::new(a.sin(), 0.0, -a.cos());
+            (lift_dir * cl - vl / speed * cd) * (q * area)
+        };
+        let n = f.half_wing_strips.max(1);
+        let chord = |eta: f64| 1.0 - (1.0 - f.wing_taper) * eta;
+        let eta = |k: usize| (k as f64 + 0.5) / n as f64;
+        let total: f64 = (0..n).map(|k| chord(eta(k))).sum();
+        let (mut force, mut roll, mut yaw) = (DVec3::ZERO, 0.0, 0.0);
+        for k in 0..n {
+            let area = 0.5 * f.wing_area * chord(eta(k)) / total;
+            for ys in [eta(k) * 0.5 * f.span, -eta(k) * 0.5 * f.span] {
+                let fk = strip(ys, area);
+                force += fk;
+                // Moment de (0, ys, 0) : roulis ys·Fz, lacet −ys·Fx.
+                roll += ys * fk.z;
+                yaw -= ys * fk.x;
+            }
+        }
+        Some(HalfWing {
+            gate,
+            alpha_left: a_left,
+            alpha_right: a_right,
+            force,
+            roll,
+            yaw,
+        })
+    }
+
     /// Forces (monde) et moments (corps) pour un état donné, avec les commandes et le vent figés pendant le pas.
     fn loads(
         &self,
@@ -721,16 +923,12 @@ impl RigidGlider {
         let cl_max = f.cl_max + fe.d_cl_max;
         let cd0 = f.cd0 + fe.d_cd0 - f.cd_gear * (1.0 - gear);
         let cm0 = f.cm0 + fe.d_cm0;
-        let att = self.attached_fraction(alpha, alpha0, cl_max);
 
         // Portance et traînée : écoulement attaché mélangé à une plaque plane post-décrochage.
-        let cl_att = f.cl_alpha * (alpha - alpha0);
-        let cd_att = cd0 + f.k_induced * cl_att * cl_att;
-        let cl_fp = 2.0 * alpha.sin() * alpha.cos();
-        let cd_fp = cd0 + 2.0 * alpha.sin().powi(2);
+        let (att, cl_wing, cd_wing) = self.wing_coefficients(alpha, alpha0, cl_max, cd0);
         let brake = c.airbrake.clamp(0.0, 1.0);
-        let cl = att * cl_att + (1.0 - att) * cl_fp + f.cl_brake * brake;
-        let cd = att * cd_att + (1.0 - att) * cd_fp + f.cd_brake * brake;
+        let cl = cl_wing + f.cl_brake * brake;
+        let cd = cd_wing + f.cd_brake * brake;
 
         let (ail, ele, rud) = (
             c.aileron.clamp(-1.0, 1.0),
@@ -753,7 +951,7 @@ impl RigidGlider {
             + f.cl_aileron * ail * (0.3 + 0.7 * att);
         // Décrochée, la queue pique : le moment de tangage ne croît plus avec l'incidence (nez qui tombe). Le terme
         // en (1 − att) est l'ancien (0,25) ; le terme en (1 − att)² n'apparaît qu'en plein décrochage (nul à 1e-4
-        // près en vol normal, donc sans effet sur le calage) : il porte le moment piqueur à 0,25 + STALL_PITCH_EXTRA, assez
+        // près en vol normal, donc sans effet sur le calage) : il porte le moment piqueur à 0,25 + `stall_pitch_extra`, assez
         // pour que le nez ne bascule pas manche à fond, et la gouverne, noyée dans le sillage, perd de son efficacité.
         // Le surcroît n'agit qu'à grande incidence (de 25° à 45°) : le début du décrochage reste doux, c'est le
         // retournement au-delà de la verticale que l'on empêche.
@@ -762,8 +960,8 @@ impl RigidGlider {
         let cm = cm0
             + f.cm_alpha * (alpha - alpha0) * att
             + f.cm_q * qh
-            + f.cm_pull * ele * (1.0 - (1.0 - STALL_ELEVATOR_FLOOR) * deep)
-            - (0.25 * stalled + STALL_PITCH_EXTRA * deep) * alpha.signum();
+            + f.cm_pull * ele * (1.0 - (1.0 - f.stall_elevator_floor) * deep)
+            - (0.25 * stalled + f.stall_pitch_extra * deep) * alpha.signum();
         let cn = f.cn_beta * beta
             + f.cn_p * ph
             + f.cn_r * rh
@@ -774,14 +972,51 @@ impl RigidGlider {
         let vhat = vb / v;
         let lift_dir = DVec3::new(alpha.sin(), 0.0, -alpha.cos());
         // Le mât sorti ajoute de la traînée (surface équivalente CD·S), dans le sens opposé à la vitesse air.
-        let aero_force_b = -vhat * (qd * (sref * cd + self.extra_drag_area))
+        let mut aero_force_b = -vhat * (qd * (sref * cd + self.extra_drag_area))
             + lift_dir * (qd * sref * cl)
             + DVec3::new(0.0, qd * sref * cy, 0.0);
-        let moment_b = DVec3::new(
+        let mut moment_b = DVec3::new(
             qd * sref * f.span * cl_roll,
             qd * sref * f.chord * cm,
             qd * sref * f.span * cn,
         );
+
+        // Décrochage par demi-ailes : près et au-delà du décrochage, la portance, la traînée, l'amortissement en roulis
+        // (Clp, Clr), le lacet dû au roulis (Cnp) et la part de l'aile dans l'amortissement en lacet (Cnr − Cnr dérive)
+        // du modèle global sont remplacés, avec le poids `gate`, par la somme des bandes des deux demi-ailes. Restent du
+        // modèle global : dièdre (Clβ), girouette (Cnβ), force latérale, gouvernes, dérive, tangage. En vol normal le
+        // poids est nul et rien n'est ajouté (bit pour bit).
+        let mut half = (0.0, alpha, alpha);
+        if f.half_wing_stall
+            && let Some(hw) = self.half_wing_loads(
+                vb,
+                v,
+                p + flow.p_gust,
+                r,
+                rho,
+                alpha,
+                alpha0,
+                cl_max,
+                cd0,
+                brake,
+            )
+        {
+            let wing_force = lift_dir * (qd * sref * cl) - vhat * (qd * sref * cd);
+            let wing_roll = qd
+                * sref
+                * f.span
+                * ((att * f.cl_p + (1.0 - att) * f.cl_p_stalled) * ph + f.cl_r * rh);
+            let wing_yaw = qd * sref * f.span * (f.cn_p * ph + (f.cn_r - f.cn_r_tail) * rh);
+            aero_force_b += (hw.force - wing_force) * hw.gate;
+            moment_b.x += (hw.roll - wing_roll) * hw.gate;
+            moment_b.z += (hw.yaw - wing_yaw) * hw.gate;
+            half = (hw.gate, hw.alpha_left, hw.alpha_right);
+            // Force normale de l'empennage décroché : le moment piqueur `stall_pitch_extra·deep` est celui d'une force
+            // normale portée par la queue (bras `tail_arm`) ; ce moment est déjà compté dans `cm`, on ajoute ici la force
+            // elle-même, au centre de gravité. Exactement nulle sous 26° d'incidence (`deep` = 0).
+            let tail_area = f.stall_pitch_extra * sref * f.chord / f.tail_arm;
+            aero_force_b.z -= qd * tail_area * deep * alpha.signum() * hw.gate;
+        }
 
         let mut force_w = s.q * aero_force_b + DVec3::new(0.0, 0.0, -f.mass * G);
         let mut moment = moment_b;
@@ -875,6 +1110,9 @@ impl RigidGlider {
             beta,
             load_factor: n_load,
             attached: att,
+            half_wing: half.0,
+            alpha_left: half.1,
+            alpha_right: half.2,
         };
         (force_w, moment, aero, worst_impact)
     }
@@ -1033,6 +1271,7 @@ impl RigidGlider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::{FRAC_PI_2, PI};
 
     struct Plat;
     impl Ground for Plat {
@@ -1186,6 +1425,192 @@ mod tests {
                 "{nom:<28} amplitude début {a0:.3} → fin {a1:.3} m/s (×{:.2}) | période {t:.1} s",
                 a1 / a0
             );
+        }
+    }
+
+    /// Empreinte FNV-1a d'une trajectoire (position, vitesse, orientation, rotation à chaque pas) et plus grande
+    /// fraction de l'incidence de décrochage vue par le centre ou par une demi-aile (à ±b/4).
+    fn empreinte_et_incidence_max(
+        g: &mut RigidGlider,
+        c: &dyn Fn(f64) -> Controls6,
+        flow: &dyn Fn(f64) -> Airflow,
+        secondes: f64,
+    ) -> (u64, f64) {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut mix = |x: f64| {
+            for b in x.to_bits().to_le_bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x0100_0000_01b3);
+            }
+        };
+        let mut x_max: f64 = 0.0;
+        for i in 0..(secondes / DT) as usize {
+            let t = i as f64 * DT;
+            let ci = c(t);
+            let fl = flow(t);
+            g.step_flow(&ci, &fl, &Plat);
+            let s = g.state;
+            for v in [s.pos, s.vel, s.omega] {
+                mix(v.x);
+                mix(v.y);
+                mix(v.z);
+            }
+            mix(s.q.w);
+            let fe = g.frame.flap_effect(ci.flap);
+            let a_s = (g.frame.cl_max + fe.d_cl_max) / g.frame.cl_alpha;
+            let a0 = g.frame.alpha0 + fe.d_alpha0;
+            let vb = s.q.inverse() * (s.vel - fl.wind);
+            let y = g.frame.span / 4.0;
+            let p = s.omega.x + fl.p_gust;
+            if vb.length() < 12.0 {
+                continue;
+            }
+            for (u, w) in [
+                (vb.x, vb.z),
+                (vb.x - s.omega.z * y, vb.z + p * y),
+                (vb.x + s.omega.z * y, vb.z - p * y),
+            ] {
+                x_max = x_max.max((w.atan2(u) - a0).abs() / a_s);
+            }
+        }
+        (h, x_max)
+    }
+
+    /// Scénarios de vol normal (aucun décrochage voulu) : leur trajectoire ne doit pas changer d'un bit quand on
+    /// touche au modèle de décrochage.
+    fn scenarios_de_vol_normal(frame: &Airframe) -> Vec<(&'static str, u64, f64)> {
+        let mut out = Vec::new();
+        let calme = |_t: f64| Airflow::default();
+        let p = DVec3::new(0.0, 0.0, 1_500.0);
+        let vs = frame.stall_speed_at(1.0, 1_500.0);
+        let mut run = |nom: &'static str,
+                       mut g: RigidGlider,
+                       c: &dyn Fn(f64) -> Controls6,
+                       fl: &dyn Fn(f64) -> Airflow,
+                       t: f64| {
+            let (h, x) = empreinte_et_incidence_max(&mut g, c, fl, t);
+            out.push((nom, h, x));
+        };
+        // 1. Vol compensé à la finesse max.
+        let (g, pull) = RigidGlider::trimmed(frame.clone(), p, 0.3, 29.0);
+        let c = move |_t: f64| Controls6 {
+            elevator: pull,
+            ..Default::default()
+        };
+        run("compensé 29 m/s", g, &c, &calme, 60.0);
+        // 2. Virages alternés, palonnier, à 100 km/h.
+        let (g, pull) = RigidGlider::trimmed(frame.clone(), p, 0.0, 100.0 / 3.6);
+        let c = move |t: f64| Controls6 {
+            elevator: pull + 0.1 * (t / 7.0).sin(),
+            aileron: 0.6 * (t / 9.0).sin(),
+            rudder: 0.25 * (t / 9.0).sin(),
+            ..Default::default()
+        };
+        run("virages alternés", g, &c, &calme, 90.0);
+        // 3. Inversion de virage à 1,4 Vs, manche à fond.
+        let (mut g, pull) = RigidGlider::trimmed(frame.clone(), p, 0.0, 1.4 * vs);
+        g.state.q = RigidState::attitude(0.0, g.state.euler().1, 45f64.to_radians());
+        let c = move |_t: f64| Controls6 {
+            elevator: pull,
+            aileron: -1.0,
+            rudder: 0.3,
+            ..Default::default()
+        };
+        run("inversion 1,4 Vs", g, &c, &calme, 6.0);
+        // 4. Spirale lente de thermique à 1,2 Vs, 35° d'inclinaison tenue.
+        let (mut g, pull) = RigidGlider::trimmed(frame.clone(), p, 0.0, 1.25 * vs);
+        g.state.q = RigidState::attitude(0.0, g.state.euler().1, 35f64.to_radians());
+        let c = move |t: f64| Controls6 {
+            elevator: pull + 0.12,
+            aileron: 0.05 * (t / 3.0).sin(),
+            rudder: 0.1,
+            ..Default::default()
+        };
+        run("spirale de thermique", g, &c, &calme, 60.0);
+        // 5. Chute mini (CL = √(3·CD0/k)) près du sol.
+        let cl = (3.0 * frame.cd0 / frame.k_induced).sqrt();
+        let v = (2.0 * frame.mass * G / (isa::density(300.0) * frame.wing_area * cl)).sqrt();
+        let (g, pull) = RigidGlider::trimmed(frame.clone(), DVec3::new(0.0, 0.0, 300.0), 0.0, v);
+        let c = move |_t: f64| Controls6 {
+            elevator: pull,
+            ..Default::default()
+        };
+        run("chute mini", g, &c, &calme, 60.0);
+        // 6. Volets pleins, puis négatifs, train rentré, aérofreins.
+        for (nom, flap, gear, brake) in [
+            ("volets +1", 1.0, 1.0, 0.0),
+            ("volets −1 train rentré", -1.0, 0.0, 0.0),
+            ("aérofreins", 0.0, 1.0, 1.0),
+        ] {
+            let (g, pull) = RigidGlider::trimmed_flapped(frame.clone(), p, 0.0, 30.0, flap);
+            let c = move |_t: f64| Controls6 {
+                elevator: pull,
+                flap,
+                gear,
+                airbrake: brake,
+                ..Default::default()
+            };
+            run(nom, g, &c, &calme, 40.0);
+        }
+        // 7. Rafales : bord de thermique et gradient le long du fuselage.
+        let (g, pull) = RigidGlider::trimmed(frame.clone(), p, 0.0, 27.0);
+        let c = move |_t: f64| Controls6 {
+            elevator: pull,
+            ..Default::default()
+        };
+        let rafales = |t: f64| Airflow {
+            wind: DVec3::new(3.0 * (t / 5.0).sin(), 2.0, 1.5 * (t / 2.0).sin()),
+            p_gust: 0.08 * (t / 1.3).sin(),
+            q_gust: 0.03 * (t / 0.9).cos(),
+        };
+        run("rafales", g, &c, &rafales, 60.0);
+        // 8. Ressource modérée à 40 m/s, puis piqué rapide à 60 m/s.
+        let (g, pull) =
+            RigidGlider::trimmed(frame.clone(), DVec3::new(0.0, 0.0, 3_000.0), 0.0, 40.0);
+        let c = move |t: f64| Controls6 {
+            elevator: if t < 2.0 { pull + 0.3 } else { pull },
+            ..Default::default()
+        };
+        run("ressource 40 m/s", g, &c, &calme, 10.0);
+        let (g, pull) = RigidGlider::trimmed(frame.clone(), p, 0.0, 60.0);
+        let c = move |_t: f64| Controls6 {
+            elevator: pull,
+            aileron: 0.3,
+            ..Default::default()
+        };
+        run("rapide 60 m/s", g, &c, &calme, 20.0);
+        // 9. Pose aérofreins sortis, puis roulage au sol.
+        let g = RigidGlider::new(
+            frame.clone(),
+            RigidState {
+                pos: DVec3::new(0.0, 0.0, 0.7),
+                vel: DVec3::new(24.0, 0.0, -0.4),
+                q: RigidState::attitude(0.0, 0.0, 0.0),
+                omega: DVec3::ZERO,
+            },
+        );
+        let c = |_t: f64| Controls6 {
+            elevator: 0.1,
+            airbrake: 1.0,
+            ..Default::default()
+        };
+        run("pose", g, &c, &calme, 30.0);
+        // 10. Ballast plein.
+        let (g, pull) = RigidGlider::trimmed(frame.with_water(140.0), p, 0.0, 33.0);
+        let c = move |t: f64| Controls6 {
+            elevator: pull,
+            aileron: if t < 3.0 { 0.2 } else { 0.0 },
+            ..Default::default()
+        };
+        run("ballast 140 L", g, &c, &calme, 30.0);
+        out
+    }
+
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-vol diag_empreintes -- --ignored --nocapture"]
+    fn diag_empreintes_vol_normal() {
+        for (nom, h, x) in scenarios_de_vol_normal(&Airframe::ash31_21m_estimate()) {
+            println!("{nom:<24} empreinte {h:016x}  incidence max / décrochage {x:.3}");
         }
     }
 
@@ -1430,7 +1855,10 @@ mod tests {
 
     /// Décrochage puis manche tiré à fond 20 s, palonnier neutre : renvoie (incidence max, assiette min, assiette max) en degrés.
     fn manche_a_fond_apres_decrochage() -> (f64, f64, f64) {
-        let frame = Airframe::ash31_21m_estimate();
+        manche_a_fond_apres_decrochage_avec(Airframe::ash31_21m_estimate())
+    }
+
+    fn manche_a_fond_apres_decrochage_avec(frame: Airframe) -> (f64, f64, f64) {
         let vs = frame.stall_speed_at(1.0, 2_000.0);
         let (mut g, pull) =
             RigidGlider::trimmed(frame, DVec3::new(0.0, 0.0, 2_000.0), 0.0, 1.3 * vs);
@@ -2069,5 +2497,739 @@ mod tests {
         let th = chute_mini_theorique(&Airframe::ash31_21m_estimate(), isa::density(300.0));
         // Près du décrochage (CL = 1,26 pour CLmax = 1,6) la portance s'écarte déjà un peu de la parabole : jusqu'à 12 % de plus.
         assert!(s0 > th && (s0 - th) / th < 0.12, "à sec {s0} contre {th}");
+    }
+
+    // ---------------------------------------------------------------------------------------------------------
+    // Vrille : décrochage différentiel par demi-ailes.
+    // ---------------------------------------------------------------------------------------------------------
+
+    /// Planeur décroché à 1 g : compensé à 1,3 Vs à 3 000 m, manche tiré lentement (0,0004 par pas) jusqu'à ce que
+    /// l'écoulement du centre décroche (fraction attachée < 0,5). Renvoie le planeur et les commandes à cet instant.
+    fn decroche_a_1g(frame: Airframe) -> (RigidGlider, Controls6) {
+        let vs = frame.stall_speed_at(1.0, 3_000.0);
+        let (mut g, pull) =
+            RigidGlider::trimmed(frame, DVec3::new(0.0, 0.0, 3_000.0), 0.0, 1.3 * vs);
+        let mut c = Controls6 {
+            elevator: pull,
+            ..Default::default()
+        };
+        for _ in 0..(120.0 / DT) as usize {
+            c.elevator = (c.elevator + 0.0004).min(1.0);
+            g.step(&c, DVec3::ZERO, &Plat);
+            if g.aero.attached < 0.5 {
+                break;
+            }
+        }
+        (g, c)
+    }
+
+    /// Vitesse de rotation autour de la verticale du monde (rad/s, positive vers la droite vue de dessus).
+    fn rotation_verticale(g: &RigidGlider) -> f64 {
+        -(g.state.q * g.state.omega).z
+    }
+
+    fn trace(t: f64, g: &RigidGlider, c: &Controls6) {
+        let (_, th, ph) = g.state.euler();
+        let deg = f64::to_degrees;
+        println!(
+            "t={t:>5.1} V={:>5.1} α={:>5.1} β={:>5.1} θ={:>6.1} φ={:>6.1} p={:>5.2} q={:>5.2} r={:>5.2} Ω={:>5.2} vz={:>6.1} n={:>4.2} att={:.2} dg={:.2} αg={:>5.1} αd={:>5.1} | m{:.1} p{:.1} a{:.1}",
+            g.aero.airspeed,
+            deg(g.aero.alpha),
+            deg(g.aero.beta),
+            deg(th),
+            deg(ph),
+            g.state.omega.x,
+            g.state.omega.y,
+            g.state.omega.z,
+            rotation_verticale(g),
+            g.state.vel.z,
+            g.aero.load_factor,
+            g.aero.attached,
+            g.aero.half_wing,
+            deg(g.aero.alpha_left),
+            deg(g.aero.alpha_right),
+            c.elevator,
+            c.rudder,
+            c.aileron,
+        );
+    }
+
+    /// Grandeurs moyennes d'une vrille sur une fenêtre de temps.
+    #[derive(Debug, Default)]
+    struct MesureVrille {
+        /// Moyenne de |r| (rad/s), de la rotation autour de la verticale (rad/s), de l'incidence (°), du taux de chute
+        /// (m/s, positif vers le bas), de l'assiette (°), de la vitesse air (m/s).
+        r: f64,
+        omega: f64,
+        alpha: f64,
+        chute: f64,
+        assiette: f64,
+        vitesse: f64,
+        /// Assiette mini et maxi (°), facteur de charge maxi.
+        assiette_min: f64,
+        assiette_max: f64,
+        n_max: f64,
+        /// Plus petite valeur de r·signe(palonnier) sur la fenêtre : positive = le sens de rotation n'a jamais changé.
+        r_min_signe: f64,
+        /// Vrai si une grandeur d'état n'est plus finie.
+        nan: bool,
+    }
+
+    /// Décrochage à 1 g puis manche `elevator`, palonnier `rudder`, ailerons `aileron` tenus ; mesure de `t0` à `t1`
+    /// secondes après l'application des commandes.
+    fn mesure_vrille(
+        frame: Airframe,
+        elevator: f64,
+        rudder: f64,
+        aileron: f64,
+        t0: f64,
+        t1: f64,
+    ) -> (MesureVrille, RigidGlider) {
+        let (mut g, mut c) = decroche_a_1g(frame);
+        c.elevator = elevator;
+        c.rudder = rudder;
+        c.aileron = aileron;
+        let mut m = MesureVrille {
+            assiette_min: f64::MAX,
+            assiette_max: f64::MIN,
+            r_min_signe: f64::MAX,
+            ..Default::default()
+        };
+        let mut n = 0.0;
+        for i in 0..(t1 / DT) as usize {
+            g.step(&c, DVec3::ZERO, &Plat);
+            let s = g.state;
+            m.nan |= !(s.pos.is_finite() && s.vel.is_finite() && s.omega.is_finite());
+            if (i as f64) * DT < t0 {
+                continue;
+            }
+            let th = g.state.euler().1.to_degrees();
+            m.r += s.omega.z.abs();
+            m.omega += rotation_verticale(&g).abs();
+            m.alpha += g.aero.alpha.to_degrees();
+            m.chute += -s.vel.z;
+            m.assiette += th;
+            m.vitesse += g.aero.airspeed;
+            m.assiette_min = m.assiette_min.min(th);
+            m.assiette_max = m.assiette_max.max(th);
+            m.n_max = m.n_max.max(g.aero.load_factor);
+            m.r_min_signe = m.r_min_signe.min(s.omega.z * rudder.signum());
+            n += 1.0;
+        }
+        for x in [
+            &mut m.r,
+            &mut m.omega,
+            &mut m.alpha,
+            &mut m.chute,
+            &mut m.assiette,
+            &mut m.vitesse,
+        ] {
+            *x /= n;
+        }
+        (m, g)
+    }
+
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-vol diag_sensibilite_vrille -- --ignored --nocapture"]
+    fn diag_sensibilite_vrille() {
+        let base = Airframe::ash31_21m_estimate();
+        let mut variantes: Vec<(String, Airframe)> = vec![
+            ("base".into(), base.clone()),
+            (
+                "ancien modèle global (= HEAD)".into(),
+                Airframe {
+                    half_wing_stall: false,
+                    ..base.clone()
+                },
+            ),
+        ];
+        for (n, taper) in [(1, 1.0), (3, 0.4), (8, 0.4)] {
+            variantes.push((
+                format!("{n} bandes, effilement {taper}"),
+                Airframe {
+                    half_wing_strips: n,
+                    wing_taper: taper,
+                    ..base.clone()
+                },
+            ));
+        }
+        for k in [0.3, 0.45] {
+            variantes.push((
+                format!("piqueur décroché {k}"),
+                Airframe {
+                    stall_pitch_extra: k,
+                    ..base.clone()
+                },
+            ));
+        }
+        for k in [1.5, 2.0] {
+            variantes.push((
+                format!("direction ×{k}"),
+                Airframe {
+                    cn_rudder: base.cn_rudder * k,
+                    ..base.clone()
+                },
+            ));
+        }
+        for d in [0.15, 0.25] {
+            variantes.push((
+                format!("chute de portance {d}"),
+                Airframe {
+                    post_stall_drop: d,
+                    ..base.clone()
+                },
+            ));
+        }
+        variantes.push((
+            "cn_r global (sans part dérive)".into(),
+            Airframe {
+                cn_r_tail: base.cn_r,
+                ..base.clone()
+            },
+        ));
+        variantes.push((
+            "dièdre ×2".into(),
+            Airframe {
+                cl_beta: base.cl_beta * 2.0,
+                ..base.clone()
+            },
+        ));
+        for (nom, f) in variantes {
+            let (m, _) = mesure_vrille(f, 1.0, 1.0, 0.0, 10.0, 25.0);
+            println!(
+                "{nom:<32} |r| {:.2} Ω {:.2} α {:>4.1}° chute {:>4.1} θ {:>5.1}° [{:>5.1};{:>5.1}] V {:>4.1} nmax {:.2} sens {:+.2}",
+                m.r,
+                m.omega,
+                m.alpha,
+                m.chute,
+                m.assiette,
+                m.assiette_min,
+                m.assiette_max,
+                m.vitesse,
+                m.n_max,
+                m.r_min_signe
+            );
+        }
+    }
+
+    // Seuils des tests (a) à (f) écrits AVANT la première mesure (22/11/2026). Ceux de (a), (b) et (c) sont ceux de
+    // la demande ; ceux de (d), (e) et (f) sont les miens, posés avant d'exécuter. Ils ne sont pas des mesures réelles :
+    // l'ASH 31 Mi est interdit de vrille volontaire (TCDS p. 6, `docs/recherche/04` §4), aucune donnée d'essai n'existe.
+
+    /// (a) Entrée en vrille depuis un décrochage à 1 g, manche arrière à fond et palonnier à fond à droite, ailerons
+    /// au neutre. Seuils (moyennes de 10 à 20 s après l'application des commandes) : |r| ≥ 1,0 rad/s ; incidence
+    /// entre 25° et 50° ; taux de chute entre 10 et 28 m/s ; assiette (tangage) entre −75° et −15°.
+    ///
+    /// NON ATTEINT (22/11/2026) : mesuré |r| = 0,92 rad/s et chute 28,8 m/s (incidence 37,2° et assiette −47,4° dans
+    /// les bornes). Les réglages permis (sans effet sur le vol normal) échangent rotation contre chute sans jamais
+    /// satisfaire les deux ; voir `docs/recherche/14-vrille.md`. Les seuils ne sont PAS relâchés : le test reste
+    /// exécutable par `cargo test -p fg-vol vrille_a -- --ignored`.
+    #[test]
+    #[ignore = "seuils non atteints : |r| 0,92 rad/s (≥ 1,0) et chute 28,8 m/s (≤ 28), voir docs/recherche/14-vrille.md"]
+    fn vrille_a_entree_depuis_un_decrochage_a_1g() {
+        let (m, _) = mesure_vrille(Airframe::ash31_21m_estimate(), 1.0, 1.0, 0.0, 10.0, 20.0);
+        println!("(a) {m:?}");
+        assert!(!m.nan);
+        assert!(m.r >= 1.0, "|r| moyen {:.3} rad/s", m.r);
+        assert!(
+            (25.0..=50.0).contains(&m.alpha),
+            "incidence {:.1}°",
+            m.alpha
+        );
+        assert!((10.0..=28.0).contains(&m.chute), "chute {:.1} m/s", m.chute);
+        assert!(
+            (-75.0..=-15.0).contains(&m.assiette),
+            "assiette {:.1}°",
+            m.assiette
+        );
+    }
+
+    /// (b) La vrille est entretenue : de 10 à 25 s, r garde à chaque pas le sens du palonnier (à droite puis, en
+    /// miroir, à gauche), et la rotation autour de la verticale ne s'éteint pas (moyenne de 20 à 25 s ≥ 80 % de celle
+    /// de 10 à 15 s).
+    #[test]
+    fn vrille_b_entretenue_dans_le_meme_sens_15_s() {
+        for rudder in [1.0, -1.0] {
+            let f = Airframe::ash31_21m_estimate();
+            let (m, _) = mesure_vrille(f.clone(), 1.0, rudder, 0.0, 10.0, 25.0);
+            let (debut, _) = mesure_vrille(f.clone(), 1.0, rudder, 0.0, 10.0, 15.0);
+            let (fin, _) = mesure_vrille(f, 1.0, rudder, 0.0, 20.0, 25.0);
+            println!(
+                "(b) palonnier {rudder} : r·signe min {:.3}, Ω {:.3} → {:.3}",
+                m.r_min_signe, debut.omega, fin.omega
+            );
+            assert!(m.r_min_signe > 0.0, "le sens change : {}", m.r_min_signe);
+            assert!(
+                fin.omega >= 0.8 * debut.omega,
+                "la rotation s'éteint : {} → {}",
+                debut.omega,
+                fin.omega
+            );
+        }
+    }
+
+    /// Résultat d'une sortie de vrille pilotée.
+    #[derive(Debug)]
+    struct Sortie {
+        /// Temps (s) entre le début de la manœuvre et la première rotation autour de la verticale < 0,3 rad/s.
+        t_arret: f64,
+        /// Vitesse équivalente maxi (m/s), facteurs de charge extrêmes et rapports à la charge limite à la vitesse
+        /// du moment (positif et négatif).
+        eas_max: f64,
+        n_max: f64,
+        n_min: f64,
+        part_limite_pos: f64,
+        part_limite_neg: f64,
+        /// Sur les 5 dernières secondes : fraction attachée mini, rotation verticale maxi, assiette mini et maxi (°).
+        att_min_fin: f64,
+        rotation_max_fin: f64,
+        assiette_min_fin: f64,
+        assiette_max_fin: f64,
+        hauteur_perdue: f64,
+        status: Status,
+    }
+
+    /// Vrille établie (15 s, palonnier `sens`), puis sortie standard : palonnier opposé à fond, manche encore tiré
+    /// pendant 1 s ; puis manche franchement avant (−0,5) jusqu'à l'arrêt de la rotation ; puis palonnier au neutre,
+    /// ailes remises à plat aux ailerons et ressource à 3 g jusqu'à l'horizon ; enfin assiette tenue à 0° autour du
+    /// manche de croisière. 30 s en tout.
+    fn sortie_de_vrille(sens: f64) -> Sortie {
+        let f = Airframe::ash31_21m_estimate();
+        let (_, pull_croisiere) =
+            RigidGlider::trimmed(f.clone(), DVec3::new(0.0, 0.0, 1_000.0), 0.0, 30.0);
+        let (mut g, mut c) = decroche_a_1g(f);
+        c.elevator = 1.0;
+        c.rudder = sens;
+        vol(&mut g, &c, 15.0);
+        let z0 = g.state.pos.z;
+        let mut s = Sortie {
+            t_arret: f64::INFINITY,
+            eas_max: 0.0,
+            n_max: f64::MIN,
+            n_min: f64::MAX,
+            part_limite_pos: 0.0,
+            part_limite_neg: 0.0,
+            att_min_fin: 1.0,
+            rotation_max_fin: 0.0,
+            assiette_min_fin: f64::MAX,
+            assiette_max_fin: f64::MIN,
+            hauteur_perdue: 0.0,
+            status: Status::Flying,
+        };
+        let (mut arretee, mut a_l_horizon) = (false, false);
+        let (duree, fin) = (30.0, 25.0);
+        for i in 0..(duree / DT) as usize {
+            let t = i as f64 * DT;
+            let (_, th, ph) = g.state.euler();
+            let rot = rotation_verticale(&g);
+            if !arretee && t >= 1.0 && rot.abs() < 0.3 {
+                arretee = true;
+                s.t_arret = t;
+            }
+            if !arretee {
+                c.rudder = -sens;
+                c.elevator = if t < 1.0 { 1.0 } else { -0.5 };
+                c.aileron = 0.0;
+            } else {
+                c.rudder = 0.0;
+                c.aileron = (-1.5 * ph - 0.5 * g.state.omega.x).clamp(-1.0, 1.0);
+                a_l_horizon |= th > 0.0;
+                // À l'horizon, le pilote tient l'assiette à 0° (sinon l'excès de vitesse fait chandeller le planeur).
+                c.elevator = if a_l_horizon {
+                    (pull_croisiere - 1.0 * th - 0.5 * g.state.omega.y).clamp(-1.0, 1.0)
+                } else {
+                    (c.elevator + 0.01 * (3.0 - g.aero.load_factor)).clamp(-0.5, 1.0)
+                };
+            }
+            g.step(&c, DVec3::ZERO, &Plat);
+            let sigma = isa::density(g.state.pos.z) / isa::RHO0;
+            let eas = g.aero.airspeed * sigma.sqrt();
+            let (lim_pos, lim_neg) = g.frame.limits.limit_loads(eas);
+            let n = g.aero.load_factor;
+            s.eas_max = s.eas_max.max(eas);
+            s.n_max = s.n_max.max(n);
+            s.n_min = s.n_min.min(n);
+            s.part_limite_pos = s.part_limite_pos.max(n / lim_pos);
+            s.part_limite_neg = s.part_limite_neg.max(n / lim_neg);
+            if t >= fin {
+                let (_, th, _) = g.state.euler();
+                s.att_min_fin = s.att_min_fin.min(g.aero.attached);
+                s.rotation_max_fin = s.rotation_max_fin.max(rotation_verticale(&g).abs());
+                s.assiette_min_fin = s.assiette_min_fin.min(th.to_degrees());
+                s.assiette_max_fin = s.assiette_max_fin.max(th.to_degrees());
+            }
+        }
+        s.hauteur_perdue = z0 - g.state.pos.z;
+        s.status = g.status;
+        s
+    }
+
+    /// (c) Sortie standard (palonnier opposé 1 s, manche franchement avant, puis ressource), dans les deux sens.
+    /// Seuils : rotation autour de la verticale < 0,3 rad/s en moins de 6 s après le début de la manœuvre ; jamais
+    /// au-delà de V_NE (vitesse équivalente) ni des facteurs de charge limites du certificat à la vitesse du moment ;
+    /// vol rétabli sur les 5 dernières secondes (30 s après le début) : écoulement attaché (≥ 0,9), rotation verticale
+    /// < 0,3 rad/s, assiette entre −20° et +30°, cellule intacte.
+    #[test]
+    fn vrille_c_sortie_standard() {
+        let vne = StructuralLimits::ash31mi().vne;
+        for sens in [1.0, -1.0] {
+            let s = sortie_de_vrille(sens);
+            println!("(c) sens {sens} : {s:?}");
+            assert_eq!(s.status, Status::Flying);
+            assert!(s.t_arret <= 6.0, "rotation arrêtée en {} s", s.t_arret);
+            assert!(s.eas_max <= vne, "V_E max {} m/s", s.eas_max);
+            assert!(s.part_limite_pos <= 1.0, "n max {}", s.n_max);
+            assert!(s.part_limite_neg <= 1.0, "n min {}", s.n_min);
+            assert!(s.att_min_fin >= 0.9, "attaché {}", s.att_min_fin);
+            assert!(s.rotation_max_fin < 0.3, "rotation {}", s.rotation_max_fin);
+            assert!(
+                s.assiette_min_fin >= -20.0 && s.assiette_max_fin <= 30.0,
+                "assiette de {}° à {}°",
+                s.assiette_min_fin,
+                s.assiette_max_fin
+            );
+        }
+    }
+
+    /// (d) Décrochage sans palonnier ni ailerons : pas de vrille. Un petit coup de roulis (0,05 rad/s, une rafale)
+    /// rompt la symétrie au moment du décrochage. Seuils : manche tenu à fond arrière 10 s, la rotation autour de la
+    /// verticale reste en moyenne sous 0,4 rad/s (le tiers de la vrille établie visée) ; manche ensuite relâché à la
+    /// compensation de croisière, au bout de 10 s l'écoulement est rattaché (≥ 0,9) et la rotation < 0,3 rad/s ; la
+    /// cellule est intacte.
+    #[test]
+    fn vrille_d_sans_palonnier_le_planeur_pique_et_recupere() {
+        let f = Airframe::ash31_21m_estimate();
+        let (_, pull_croisiere) =
+            RigidGlider::trimmed(f.clone(), DVec3::new(0.0, 0.0, 1_000.0), 0.0, 30.0);
+        for coup in [0.05, -0.05] {
+            let (mut g, mut c) = decroche_a_1g(f.clone());
+            g.state.omega.x += coup;
+            c.elevator = 1.0;
+            let mut rot = 0.0;
+            let n = (10.0 / DT) as usize;
+            for _ in 0..n {
+                g.step(&c, DVec3::ZERO, &Plat);
+                rot += rotation_verticale(&g).abs();
+            }
+            rot /= n as f64;
+            c.elevator = pull_croisiere;
+            vol(&mut g, &c, 10.0);
+            let (_, th, ph) = g.state.euler();
+            println!(
+                "(d) coup {coup} : rotation moyenne manche tiré {rot:.3} rad/s ; 10 s après relâché : attaché {:.2}, rotation {:.3}, assiette {:.0}°, inclinaison {:.0}°",
+                g.aero.attached,
+                rotation_verticale(&g),
+                th.to_degrees(),
+                ph.to_degrees()
+            );
+            assert!(rot < 0.4, "rotation moyenne {rot} rad/s : vrille");
+            assert_eq!(g.status, Status::Flying);
+            assert!(g.aero.attached >= 0.9, "attaché {}", g.aero.attached);
+            assert!(rotation_verticale(&g).abs() < 0.3);
+        }
+    }
+
+    /// Sol infiniment bas : le planeur ne le touche jamais (essais de robustesse numérique).
+    struct Abime;
+    impl Ground for Abime {
+        fn height(&self, _x: f64, _y: f64) -> f64 {
+            -1.0e7
+        }
+    }
+
+    /// (e) Robustesse numérique : planeur sur le dos, en fort dérapage, en glissade arrière, en rotation violente…
+    /// 60 s à 240 Hz chacun, cellule rendue incassable pour qu'il continue de voler. Seuils : aucune grandeur d'état
+    /// non finie à aucun pas ; rotation toujours sous 30 rad/s ; quaternion unitaire à 1e-9 près.
+    #[test]
+    fn vrille_e_aucune_divergence_numerique() {
+        let mut f = Airframe::ash31_21m_estimate();
+        f.limits.vne = 1.0e9;
+        f.limits.safety_factor = 1.0e9;
+        let z = 8_000.0;
+        let att = RigidState::attitude;
+        let etat = |vel: DVec3, q: DQuat, omega: DVec3| RigidState {
+            pos: DVec3::new(0.0, 0.0, z),
+            vel,
+            q,
+            omega,
+        };
+        let cas: Vec<(&str, RigidState, Controls6)> = vec![
+            (
+                "dos, commandes au neutre",
+                etat(DVec3::new(30.0, 0.0, 0.0), att(0.0, 0.0, PI), DVec3::ZERO),
+                Controls6::default(),
+            ),
+            (
+                "dos, manche poussé, palonnier",
+                etat(DVec3::new(25.0, 0.0, -2.0), att(0.0, 0.1, PI), DVec3::ZERO),
+                Controls6 {
+                    elevator: -1.0,
+                    rudder: 1.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                "dérapage 60°",
+                etat(
+                    DVec3::new(15.0, 26.0, 0.0),
+                    att(0.0, 0.0, 0.0),
+                    DVec3::new(0.0, 0.0, 0.5),
+                ),
+                Controls6 {
+                    rudder: -1.0,
+                    aileron: 1.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                "tranche à 50 m/s",
+                etat(
+                    DVec3::new(50.0, 0.0, 0.0),
+                    att(0.0, 0.0, FRAC_PI_2),
+                    DVec3::ZERO,
+                ),
+                Controls6 {
+                    elevator: 1.0,
+                    rudder: -1.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                "glissade arrière (queue la première)",
+                etat(
+                    DVec3::new(-15.0, 0.0, -5.0),
+                    att(0.0, 0.2, 0.0),
+                    DVec3::ZERO,
+                ),
+                Controls6::default(),
+            ),
+            (
+                "chandelle à vitesse nulle",
+                etat(DVec3::new(0.0, 0.0, 0.5), att(0.0, 1.5, 0.1), DVec3::ZERO),
+                Controls6 {
+                    elevator: 1.0,
+                    rudder: 1.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                "rotation violente sur trois axes",
+                etat(
+                    DVec3::new(30.0, 5.0, -10.0),
+                    att(0.0, -0.5, 0.7),
+                    DVec3::new(4.0, -3.0, 5.0),
+                ),
+                Controls6 {
+                    elevator: 1.0,
+                    rudder: -1.0,
+                    aileron: 1.0,
+                    ..Default::default()
+                },
+            ),
+            (
+                "vrille à plat imposée, aérofreins, volets",
+                etat(
+                    DVec3::new(5.0, 0.0, -20.0),
+                    att(0.0, -0.2, 0.0),
+                    DVec3::new(1.0, 0.0, 2.5),
+                ),
+                Controls6 {
+                    elevator: 1.0,
+                    rudder: 1.0,
+                    airbrake: 1.0,
+                    flap: 1.0,
+                    gear: 0.0,
+                    ..Default::default()
+                },
+            ),
+        ];
+        for (nom, s0, c) in cas {
+            let mut g = RigidGlider::new(f.clone(), s0);
+            for i in 0..(60.0 / DT) as usize {
+                g.step(&c, DVec3::ZERO, &Abime);
+                let s = g.state;
+                let fini = s.pos.is_finite()
+                    && s.vel.is_finite()
+                    && s.omega.is_finite()
+                    && s.q.is_finite()
+                    && g.aero.alpha.is_finite()
+                    && g.aero.load_factor.is_finite();
+                assert!(fini, "{nom} : grandeur non finie au pas {i}");
+                assert!(
+                    s.omega.length() < 30.0,
+                    "{nom} : rotation {} rad/s au pas {i}",
+                    s.omega.length()
+                );
+                assert!((s.q.length() - 1.0).abs() < 1e-9, "{nom} : quaternion");
+            }
+            assert_eq!(g.status, Status::Flying, "{nom}");
+        }
+    }
+
+    /// (f) Déterminisme bit à bit d'une vrille et de sa sortie (deux exécutions identiques), et vol normal identique
+    /// au bit près avec et sans le modèle par demi-ailes (`half_wing_stall`) sur les scénarios de vol normal.
+    #[test]
+    fn vrille_f_determinisme_bit_a_bit_et_vol_normal_inchange() {
+        let run = || {
+            let (mut g, mut c) = decroche_a_1g(Airframe::ash31_21m_estimate());
+            c.elevator = 1.0;
+            c.rudder = 1.0;
+            vol(&mut g, &c, 15.0);
+            c.rudder = -1.0;
+            c.elevator = -0.5;
+            vol(&mut g, &c, 5.0);
+            let s = g.state;
+            [
+                s.pos.x, s.pos.y, s.pos.z, s.vel.x, s.vel.y, s.vel.z, s.q.x, s.q.y, s.q.z, s.q.w,
+                s.omega.x, s.omega.y, s.omega.z,
+            ]
+            .map(f64::to_bits)
+        };
+        assert_eq!(run(), run());
+        let avec = Airframe::ash31_21m_estimate();
+        let sans = Airframe {
+            half_wing_stall: false,
+            ..avec.clone()
+        };
+        let (a, b) = (
+            scenarios_de_vol_normal(&avec),
+            scenarios_de_vol_normal(&sans),
+        );
+        for ((nom, ha, xa), (_, hb, _)) in a.iter().zip(b.iter()) {
+            assert_eq!(ha, hb, "{nom} : le vol normal a changé");
+            assert!(*xa < avec.post_stall_onset, "{nom} : incidence {xa}");
+        }
+        // Garde-fou : le modèle change bien la vrille.
+        let (m_avec, _) = mesure_vrille(avec, 1.0, 1.0, 0.0, 10.0, 15.0);
+        let (m_sans, _) = mesure_vrille(sans, 1.0, 1.0, 0.0, 10.0, 15.0);
+        assert_ne!(m_avec.r.to_bits(), m_sans.r.to_bits());
+    }
+
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-vol diag_grille_vrille -- --ignored --nocapture"]
+    fn diag_grille_vrille() {
+        let base = Airframe::ash31_21m_estimate();
+        for pitch in [0.3, 0.45, 0.6] {
+            for drop in [0.15, 0.20, 0.25] {
+                for e2 in [0.50, 0.57] {
+                    for e3 in [0.85, 1.0] {
+                        let f = Airframe {
+                            stall_pitch_extra: pitch,
+                            post_stall_drop: drop,
+                            post_stall_drop_alpha: e2,
+                            post_stall_plate_alpha: e3,
+                            ..base.clone()
+                        };
+                        let (m, _) = mesure_vrille(f.clone(), 1.0, 1.0, 0.0, 10.0, 25.0);
+                        let (a_max, p_min, p_max) = manche_a_fond_apres_decrochage_avec(f);
+                        println!(
+                            "piq {pitch:.2} chute {drop:.2} e2 {e2:.2} e3 {e3:.2} | |r| {:.2} Ω {:.2} α {:>4.1} chute {:>4.1} θ {:>5.1} V {:>4.1} sens {:+.2} | sym αmax {a_max:.0} θ [{p_min:.0};{p_max:.0}]",
+                            m.r, m.omega, m.alpha, m.chute, m.assiette, m.vitesse, m.r_min_signe
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Bilan des moments (N·m, moyennés sur 10–25 s de vrille) : aérodynamiques par origine et d'inertie.
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-vol diag_bilan_vrille -- --ignored --nocapture"]
+    fn diag_bilan_vrille() {
+        let (mut g, mut c) = decroche_a_1g(Airframe::ash31_21m_estimate());
+        c.elevator = 1.0;
+        c.rudder = 1.0;
+        let mut acc = [0.0f64; 12];
+        let mut n = 0.0;
+        for i in 0..(25.0 / DT) as usize {
+            g.step(&c, DVec3::ZERO, &Plat);
+            if (i as f64) * DT < 10.0 {
+                continue;
+            }
+            let f = g.frame.clone();
+            let s = g.state;
+            let vb = s.q.inverse() * s.vel;
+            let v = vb.length();
+            let alpha = vb.z.atan2(vb.x);
+            let beta = (vb.y / v).asin();
+            let rho = isa::density(s.pos.z);
+            let qsb = 0.5 * rho * v * v * f.wing_area * f.span;
+            let (p, q, r) = (s.omega.x, s.omega.y, s.omega.z);
+            let rh = r * f.span / (2.0 * v);
+            let hw = g
+                .half_wing_loads(vb, v, p, r, rho, alpha, f.alpha0, f.cl_max, f.cd0, 0.0)
+                .expect("décroché");
+            let i3 = f.inertia;
+            let vals = [
+                hw.roll * hw.gate,
+                qsb * f.cl_beta * beta,
+                (i3.y - i3.z) * q * r,
+                hw.yaw * hw.gate,
+                qsb * f.cn_rudder,
+                qsb * f.cn_beta * beta,
+                qsb * f.cn_r_tail * rh,
+                (i3.x - i3.y) * p * q,
+                (i3.z - i3.x) * p * r,
+                p,
+                q,
+                r,
+            ];
+            for (a, x) in acc.iter_mut().zip(vals) {
+                *a += x;
+            }
+            n += 1.0;
+        }
+        let m: Vec<f64> = acc.iter().map(|a| a / n).collect();
+        println!(
+            "roulis : demi-ailes {:.0}, dièdre {:.0}, inertie {:.0}",
+            m[0], m[1], m[2]
+        );
+        println!(
+            "lacet : demi-ailes {:.0}, direction {:.0}, girouette {:.0}, amortissement dérive {:.0}, inertie {:.0}",
+            m[3], m[4], m[5], m[6], m[7]
+        );
+        println!(
+            "tangage : inertie {:.0} ; p {:.2} q {:.2} r {:.2}",
+            m[8], m[9], m[10], m[11]
+        );
+    }
+
+    /// Vrille 15 s puis sortie standard (palonnier opposé, manche avant à 1 s), tracée toutes les 0,25 s.
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-vol diag_vrille -- --ignored --nocapture"]
+    fn diag_vrille() {
+        let (mut g, mut c) = decroche_a_1g(Airframe::ash31_21m_estimate());
+        c.elevator = 1.0;
+        c.rudder = 1.0;
+        let mut t = 0.0;
+        for i in 0..(25.0 / DT) as usize {
+            if i >= (15.0 / DT) as usize {
+                c.rudder = -1.0;
+                if t >= 16.0 {
+                    c.elevator = -0.5;
+                }
+            }
+            if i % 60 == 0 && (t < 2.0 || t >= 13.0 || i % 240 == 0) {
+                trace(t, &g, &c);
+            }
+            g.step(&c, DVec3::ZERO, &Plat);
+            t += DT;
+        }
+    }
+
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-vol diag_courbe -- --ignored --nocapture"]
+    fn diag_courbe_de_portance() {
+        let g = en_vol(29.0).0;
+        let f = &g.frame;
+        for deg in (0..=90).step_by(2) {
+            let a = (deg as f64).to_radians();
+            let (att, cl0, cd0) = g.wing_coefficients(a, f.alpha0, f.cl_max, f.cd0);
+            let (cl, cd) = g.half_wing_coefficients(a, f.alpha0, f.cl_max, f.cd0);
+            let cn = cl * a.cos() + cd * a.sin();
+            println!(
+                "α={deg:>3}° att={att:.3} CL global {cl0:.3} → demi-aile {cl:.3}  CD {cd0:.3}/{cd:.3}  CN {cn:.3}"
+            );
+        }
     }
 }

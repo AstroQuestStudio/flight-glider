@@ -25,12 +25,12 @@ target\debug\fg-rendu.exe --lyon --remorque --sol --cap 0 --mois 7 --heure 14 --
 
 **Honnêteté** : les images/s du banc avec photos ne sont pas fiables (Roblox consommait 5,6 Go et du processeur pendant la mesure). Aucune mesure n'a été faite sur une machine moins puissante que celle-ci ; la question du PC minimal (Q2) reste ouverte.
 
-## 3. Ce qui est validé par des tests (195 au 22/11)
-Finesse maximale 56 ± 1,5 et chute minimale 0,47 m/s (calées sur le certificat de l'ASH 31 Mi), décrochage proche de la théorie, phugoïde stable, inversion de virage, convergence du pas fixe, rejeu exact bit à bit (schéma 10), loi des deux tiers de la turbulence, rupture du faible maillon, remorqueurs recalés sur leur montée publiée, décollage remorqué au sol (cap est et cap nord), ballast (décrochage en √masse), codec de tuile sans perte.
+## 3. Ce qui est validé par des tests (216 au 22/11)
+Finesse maximale 56 ± 1,5 et chute minimale 0,47 m/s (calées sur le certificat de l'ASH 31 Mi), décrochage proche de la théorie, phugoïde stable, inversion de virage, convergence du pas fixe, rejeu exact bit à bit (schéma 10), vol normal identique bit à bit avant/après la vrille, loi des deux tiers de la turbulence, rupture du faible maillon, remorqueurs recalés sur leur montée publiée, décollage remorqué au sol (cap est et cap nord), ballast (décrochage en √masse), codec de tuile sans perte.
 
 ## 4. Ce qui n'est PAS validé (à lire avant de juger le réalisme)
 - **Modèle de vol** : seules la finesse et la chute minimale sont ancrées sur des données publiées. Inerties, dérivées de stabilité, effet des volets, traînée du train : estimations **NON VÉRIFIÉES**. Aucun pilote d'ASH 31 n'a jugé le comportement.
-- **Vrille** : approchée. Deux essais de décrochage différentiel par demi-ailes n'ont pas donné de vrille entretenue (cause identifiée : pas de plateau de portance après décrochage). Le moment de tangage après décrochage a été corrigé (plus de basculement manche à fond).
+- **Vrille** : approchée mais **entretenue** depuis le 22/11 (courbe de portance en plateau après décrochage, aile en 5 bandes par demi-aile) : sortie standard en 2 s, rotation de 0,92 rad/s (seuil visé 1,0) et chute de 28,8 m/s (seuil visé 28) : deux seuils du test d'entrée non atteints, test conservé en ignore. Voir docs/recherche/14-vrille.md. L'ASH 31 Mi étant interdit de vrille volontaire, aucune donnée réelle ne permet de caler.
 - **Remorquage** : la montée du remorqueur (4–5 m/s) est probablement surestimée ; paramètres du câble et du faible maillon = hypothèses ; poussée statique et géométrie du train au roulage = estimations.
 - **Climat** : `w*` est estimé (le flux de chaleur sensible n'est pas fourni par le service utilisé), seuils de classes non calés sur des vols réels, maille de 0,25° (pas de brises de vallée ni d'effet du Pilat).
 - **Aérodrome** : position (190 m d'écart entre deux sources), QFU, sens de remorquage habituel : non confirmés.
@@ -43,6 +43,6 @@ Fiches de vol et de câble du club de Corbas (vitesse et hauteur de remorquage, 
 ## 6. Prochaines étapes (ordre de valeur)
 1. Bâti et forêts en 3D (BD TOPO) — en cours.
 2. Mesures sur machine libre (images/s, p99, mémoire graphique) et compression GPU des textures.
-3. Vrille réelle (courbe de décrochage plus douce, puis demi-ailes).
+3. Vrille : caler sur un vol réel d'un planeur de même classe (efficacité de la direction, dièdre).
 4. Cockpit et instruments en 3D d'après des photos réelles (Mathis), son du moteur et du vent.
 5. Calage sur des vols réels (IGC, fiches du club).

@@ -53,7 +53,7 @@ Le relief vient du **RGE ALTI® de l'IGN** (Licence Ouverte, mention « Source :
 ![Envol au-dessus de Corbas, cap nord](docs/images/20-corbas-envol-cap-nord.jpg)
 
 ### Volets, train et ballast
-Les **volets** (F vers l'atterrissage, G vers la vitesse), le **train rentrant** (T) et le **ballast d'eau** (`--eau 140`, vidange avec Y) sont dans le modèle de vol. Avec 140 kg d'eau, la masse passe de 540 à 680 kg (affichée au HUD), la vitesse de décrochage suit la racine de la masse. **Les effets chiffrés des volets, le frottement du ventre et le débit de vidange sont des estimations NON VÉRIFIÉES** (seules la capacité de 140 L et la masse maximale de 700 kg viennent de la documentation). Pas encore de limite de vitesse volets (V_FE) ni de durée de rentrée du train.
+Les **volets** (F vers l'atterrissage, G vers la vitesse), le **train rentrant** (T) et le **ballast d'eau** (`--eau 140`, vidange avec Y) sont dans le modèle de vol. Avec 140 kg d'eau, la masse passe de 540 à 680 kg (affichée au HUD), la vitesse de décrochage suit la racine de la masse. **Les effets chiffrés des volets, le frottement du ventre et le débit de vidange sont des estimations NON VÉRIFIÉES** (seules la capacité de 140 L et la masse maximale de 700 kg viennent de la documentation). La V_FE du certificat (270 km/h) égale V_NE : elle est déjà couverte par la limite de flottement ; pas de durée de rentrée du train.
 
 ![Planeur lesté de 140 kg d'eau au-dessus de Lyon-Sud](docs/images/18-planeur-lest-eau.jpg)
 
@@ -243,6 +243,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 - `docs/decisions/` : décisions d'architecture (ADR), le code les suit
 - `docs/recherche/` : recherches sourcées (marché, physique, données, remorqueurs et câble)
 - `docs/mesures/` : mesures de performance, avec leur méthode
+- `docs/mesures/lyon-vole.md` : **rapport d'état « Lyon vole »** (mesures, limites, prochaines étapes)
 - `docs/images/` : captures de ce README
 - `assets/` : modèles, textures, données **optimisés** et leur `REGISTRE.md` (source, licence)
 

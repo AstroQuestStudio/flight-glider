@@ -827,8 +827,8 @@ impl RigidGlider {
     }
 
     /// Efforts de l'aile calculés par bandes : `half_wing_strips` bandes par demi-aile, de surfaces pondérées par
-    /// l'effilement `wing_taper`. Vitesse locale d'une bande à l'envergure y = vitesse air du centre de gravité
-    /// + ω × (0, y, 0), soit u − r·y et w + p·y (exact, pas linéarisé : en vrille, la rotation est presque parallèle
+    /// l'effilement `wing_taper`. Vitesse locale d'une bande à l'envergure y : vitesse air du centre de gravité plus
+    /// ω × (0, y, 0), soit u − r·y et w + p·y (exact, pas linéarisé : en vrille, la rotation est presque parallèle
     /// à la vitesse, les deux demi-ailes voient presque la même pression dynamique mais des incidences très
     /// différentes). Renvoie le poids du modèle (0 = vol normal), les incidences locales gauche et droite au quart
     /// d'envergure, la force (repère corps) et les moments de roulis et de lacet (N·m) de l'aile seule, aérofreins
@@ -2633,7 +2633,16 @@ mod tests {
     #[ignore = "diagnostic : cargo test -p fg-vol diag_sensibilite_vrille -- --ignored --nocapture"]
     fn diag_sensibilite_vrille() {
         let base = Airframe::ash31_21m_estimate();
-        let mut variantes: Vec<(String, Airframe)> = vec![("base".into(), base.clone())];
+        let mut variantes: Vec<(String, Airframe)> = vec![
+            ("base".into(), base.clone()),
+            (
+                "ancien modèle global (= HEAD)".into(),
+                Airframe {
+                    half_wing_stall: false,
+                    ..base.clone()
+                },
+            ),
+        ];
         for (n, taper) in [(1, 1.0), (3, 0.4), (8, 0.4)] {
             variantes.push((
                 format!("{n} bandes, effilement {taper}"),

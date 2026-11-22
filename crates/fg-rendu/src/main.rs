@@ -412,9 +412,8 @@ fn main() {
             Ok(mut o) => {
                 o.compress = !args.no_bc;
                 eprintln!(
-                    "photos aériennes : {} tuiles, {} Mo en mémoire — source : IGN, BD ORTHO",
-                    o.len(),
-                    o.bytes() / 1_000_000
+                    "photos aériennes : {} tuiles indexées, décodées à la demande (cache de 160 Mo au plus) — source : IGN, BD ORTHO",
+                    o.len()
                 );
                 Some(Arc::new(o))
             }

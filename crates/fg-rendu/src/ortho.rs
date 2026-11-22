@@ -6,12 +6,17 @@
 //! `(ix, iy) × étendue` dans le repère local (x est, y nord).
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// Nombre de niveaux de mipmaps d'une texture carrée de côté `side` (puissance de deux) : de `side` à 1 pixel.
 pub fn mip_levels(side: usize) -> u32 {
     side.max(1).ilog2() + 1
 }
+
+/// Mémoire maximale (octets) des photos décodées gardées en cache : au-delà, les tuiles les moins récemment utilisées
+/// sont retirées (elles se rechargent depuis le disque à la demande). Réglage : 160 Mo.
+const CACHE_BYTES: usize = 160 * 1024 * 1024;
 
 struct Tile {
     /// Pixels RGB, première ligne au nord.
@@ -19,8 +24,27 @@ struct Tile {
     n: usize,
 }
 
+/// Cache LRU des tuiles décodées.
+#[derive(Default)]
+struct Cache {
+    /// Clé : (tuile, niveau de réduction) ; niveau 0 = pleine résolution, niveau k = réduit d'un facteur 2^k.
+    map: HashMap<((i64, i64), u8), (Arc<Tile>, u64)>,
+    bytes: usize,
+    clock: u64,
+    /// Nombre de décodages depuis le disque (pour les mesures et les tests).
+    decoded: usize,
+}
+
+/// Photos aériennes **à la demande** : seuls les noms de fichiers sont gardés en mémoire ; une tuile est lue et décodée
+/// quand un morceau de terrain en a besoin, puis conservée dans un cache plafonné.
 pub struct Ortho {
-    tiles: HashMap<(i64, i64), Tile>,
+    /// Chemin et côté (pixels) de chaque photo.
+    files: HashMap<(i64, i64), (PathBuf, usize)>,
+    cache: Mutex<Cache>,
+    /// Un verrou par tuile en cours de décodage : la première tâche décode, les autres attendent le résultat au lieu de
+    /// décoder la même photo en même temps (plusieurs dizaines de Mo de mémoire temporaire chacune).
+    decoding: Mutex<HashMap<(i64, i64), Arc<Mutex<()>>>>,
+    cap: usize,
     span: f64,
     /// Compresser les textures de morceaux en BC1 (4 bits par pixel, 8 fois moins de mémoire graphique que le RGBA8).
     pub compress: bool,
@@ -36,14 +60,73 @@ fn kv(text: &str, key: &str) -> Option<f64> {
         .ok()
 }
 
+/// Couleur (RGB 0..255) au point local `(x, y)` dans la tuile `(ix, iy)` de côté `span`, interpolation bilinéaire.
+/// Réduit une tuile d'un facteur 2^lod (moyenne de blocs, lod ≥ 1).
+fn reduce(t: &Tile, lod: u8) -> Tile {
+    let f = 1usize << lod;
+    let n = (t.n / f).max(1);
+    let mut rgb = Vec::with_capacity(n * n * 3);
+    for j in 0..n {
+        for i in 0..n {
+            let mut acc = [0u32; 3];
+            let mut count = 0u32;
+            for dj in 0..f {
+                for di in 0..f {
+                    let (x, y) = ((i * f + di).min(t.n - 1), (j * f + dj).min(t.n - 1));
+                    let o = (y * t.n + x) * 3;
+                    for (a, v) in acc.iter_mut().zip(&t.rgb[o..o + 3]) {
+                        *a += u32::from(*v);
+                    }
+                    count += 1;
+                }
+            }
+            for a in acc {
+                rgb.push(((a + count / 2) / count) as u8);
+            }
+        }
+    }
+    Tile { rgb, n }
+}
+
+/// Couleur (RGB 0..255) au point local dans la tuile.
+fn sample_tile(t: &Tile, span: f64, ix: i64, iy: i64, x: f64, y: f64) -> [f32; 3] {
+    // Position en pixels dans la tuile (centres de pixels), ligne 0 au nord.
+    let u = (x - ix as f64 * span) / span * t.n as f64 - 0.5;
+    let v = (1.0 - (y - iy as f64 * span) / span) * t.n as f64 - 0.5;
+    let (u0, v0) = (u.floor(), v.floor());
+    let (fu, fv) = ((u - u0) as f32, (v - v0) as f32);
+    let px = |i: f64, j: f64| {
+        let (i, j) = (
+            i.clamp(0.0, t.n as f64 - 1.0) as usize,
+            j.clamp(0.0, t.n as f64 - 1.0) as usize,
+        );
+        let o = (j * t.n + i) * 3;
+        [t.rgb[o] as f32, t.rgb[o + 1] as f32, t.rgb[o + 2] as f32]
+    };
+    let (a, b, c, d) = (
+        px(u0, v0),
+        px(u0 + 1.0, v0),
+        px(u0, v0 + 1.0),
+        px(u0 + 1.0, v0 + 1.0),
+    );
+    let mut out = [0.0; 3];
+    for k in 0..3 {
+        let top = a[k] + (b[k] - a[k]) * fu;
+        let bot = c[k] + (d[k] - c[k]) * fu;
+        out[k] = top + (bot - top) * fv;
+    }
+    out
+}
+
 impl Ortho {
-    /// Charge toutes les photos du dossier. Erreur si le dossier est absent ou vide.
+    /// Indexe les photos du dossier (sans les décoder : seules les dimensions de l'en-tête JPEG sont lues). Erreur si le
+    /// dossier est absent ou vide, ou si une photo n'est pas carrée.
     pub fn load(dir: &Path) -> Result<Self, String> {
         let meta = std::fs::read_to_string(dir.join("origine.txt"))
             .map_err(|e| format!("{} : {e}", dir.join("origine.txt").display()))?;
         let span = kv(&meta, "cellules").ok_or("origine.txt : `cellules` absent")?
             * kv(&meta, "maille").ok_or("origine.txt : `maille` absent")?;
-        let mut tiles = HashMap::new();
+        let mut files = HashMap::new();
         let entries = std::fs::read_dir(dir).map_err(|e| format!("{} : {e}", dir.display()))?;
         for entry in entries.flatten() {
             let path = entry.path();
@@ -57,38 +140,54 @@ impl Ortho {
             let (Ok(ix), Ok(iy)) = (sx.parse::<i64>(), sy.parse::<i64>()) else {
                 continue;
             };
-            let bytes = std::fs::read(&path).map_err(|e| format!("{} : {e}", path.display()))?;
-            let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg)
-                .map_err(|e| format!("{} : {e}", path.display()))?
-                .to_rgb8();
-            if img.width() != img.height() {
+            let (w, h) =
+                image::image_dimensions(&path).map_err(|e| format!("{} : {e}", path.display()))?;
+            if w != h {
                 return Err(format!("{} : image non carrée", path.display()));
             }
-            let n = img.width() as usize;
-            tiles.insert(
-                (ix, iy),
-                Tile {
-                    rgb: img.into_raw(),
-                    n,
-                },
-            );
+            files.insert((ix, iy), (path, w as usize));
         }
-        if tiles.is_empty() {
+        if files.is_empty() {
             return Err(format!("aucune photo .jpg dans {}", dir.display()));
         }
         Ok(Self {
-            tiles,
+            files,
+            cache: Mutex::new(Cache::default()),
+            decoding: Mutex::new(HashMap::new()),
+            cap: CACHE_BYTES,
             span,
             compress: true,
         })
     }
 
+    /// Photos déjà en mémoire (tests) : aucun fichier n'est lu.
+    #[cfg(test)]
+    fn from_memory(tiles: HashMap<(i64, i64), Tile>, span: f64) -> Self {
+        let mut cache = Cache::default();
+        let mut files = HashMap::new();
+        for (k, t) in tiles {
+            cache.bytes += t.rgb.len();
+            let n = t.n;
+            cache.map.insert((k, 0), (Arc::new(t), 0));
+            files.insert(k, (PathBuf::from("memoire"), n));
+        }
+        Self {
+            files,
+            cache: Mutex::new(cache),
+            decoding: Mutex::new(HashMap::new()),
+            cap: usize::MAX,
+            span,
+            compress: false,
+        }
+    }
+
+    /// Nombre de photos disponibles.
     pub fn len(&self) -> usize {
-        self.tiles.len()
+        self.files.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.tiles.is_empty()
+        self.files.is_empty()
     }
 
     /// Le carré de côté size et de coin sud-ouest (x0, y0) touche-t-il au moins une photo ?
@@ -101,49 +200,97 @@ impl Ortho {
             (y0 / self.span).floor() as i64,
             ((y0 + size) / self.span).floor() as i64,
         );
-        (j0..=j1).any(|j| (i0..=i1).any(|i| self.tiles.contains_key(&(i, j))))
+        (j0..=j1).any(|j| (i0..=i1).any(|i| self.files.contains_key(&(i, j))))
     }
 
-    /// Mémoire occupée par les pixels décodés (octets).
-    pub fn bytes(&self) -> usize {
-        self.tiles.values().map(|t| t.rgb.len()).sum()
+    /// Mémoire occupée par les photos décodées en cache (octets) et nombre de décodages depuis le disque.
+    pub fn cache_stats(&self) -> (usize, usize) {
+        let c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        (c.bytes, c.decoded)
     }
 
+    fn cached(&self, key: (i64, i64), lod: u8) -> Option<Arc<Tile>> {
+        let mut c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        c.clock += 1;
+        let now = c.clock;
+        let (t, stamp) = c.map.get_mut(&(key, lod))?;
+        *stamp = now;
+        Some(t.clone())
+    }
+
+    /// Tuile décodée au niveau de réduction `lod` (0 = pleine résolution), depuis le cache ou le disque. Les morceaux
+    /// de terrain lointains n'ont besoin que de versions réduites : de petites images, jamais évincées en pratique.
+    /// `None` si la photo n'existe pas ou ne se décode pas.
+    fn tile(&self, key: (i64, i64), lod: u8) -> Option<Arc<Tile>> {
+        if let Some(t) = self.cached(key, lod) {
+            return Some(t);
+        }
+        let (path, _) = self.files.get(&key)?;
+        // Un seul décodage à la fois par tuile : les autres tâches attendent ici, puis trouvent la tuile en cache.
+        let gate = {
+            let mut d = self.decoding.lock().unwrap_or_else(|e| e.into_inner());
+            d.entry(key).or_default().clone()
+        };
+        let _guard = gate.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(t) = self.cached(key, lod) {
+            return Some(t);
+        }
+        let img = image::open(path).ok()?.to_rgb8();
+        let n = img.width() as usize;
+        let full = Tile {
+            rgb: img.into_raw(),
+            n,
+        };
+        let tile = Arc::new(if lod == 0 { full } else { reduce(&full, lod) });
+        let mut c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        c.decoded += 1;
+        c.clock += 1;
+        let now = c.clock;
+        if let Some((old, _)) = c.map.insert((key, lod), (tile.clone(), now)) {
+            c.bytes -= old.rgb.len();
+        }
+        c.bytes += tile.rgb.len();
+        // Éviction : on retire les tuiles les moins récemment utilisées (sauf celle qu'on vient de charger).
+        while c.bytes > self.cap && c.map.len() > 1 {
+            let Some(oldest) = c
+                .map
+                .iter()
+                .filter(|(k, _)| **k != (key, lod))
+                .min_by_key(|(_, (_, stamp))| *stamp)
+                .map(|(k, _)| *k)
+            else {
+                break;
+            };
+            if let Some((t, _)) = c.map.remove(&oldest) {
+                c.bytes -= t.rgb.len();
+            }
+        }
+        Some(tile)
+    }
+
+    /// Niveau de réduction adapté à un texel de `texel_m` mètres : on lit des photos dont le pixel est au plus aussi
+    /// fin que le texel (sinon on décoderait des millions de pixels pour en garder quelques-uns).
+    fn lod_for(&self, key: (i64, i64), texel_m: f64) -> u8 {
+        let Some((_, n)) = self.files.get(&key) else {
+            return 0;
+        };
+        let tile_px = self.span / *n as f64;
+        let max_lod = (*n).max(1).ilog2().saturating_sub(4) as f64; // jamais sous 16 × 16 pixels
+        (texel_m / tile_px)
+            .max(1.0)
+            .log2()
+            .floor()
+            .clamp(0.0, max_lod) as u8
+    }
     /// Couleur (RGB 0..255) au point local `(x, y)` par interpolation bilinéaire, `None` hors couverture.
     pub fn sample(&self, x: f64, y: f64) -> Option<[f32; 3]> {
         let (ix, iy) = (
             (x / self.span).floor() as i64,
             (y / self.span).floor() as i64,
         );
-        let t = self.tiles.get(&(ix, iy))?;
-        // Position en pixels dans la tuile (centres de pixels), ligne 0 au nord.
-        let u = (x - ix as f64 * self.span) / self.span * t.n as f64 - 0.5;
-        let v = (1.0 - (y - iy as f64 * self.span) / self.span) * t.n as f64 - 0.5;
-        let (u0, v0) = (u.floor(), v.floor());
-        let (fu, fv) = ((u - u0) as f32, (v - v0) as f32);
-        let px = |i: f64, j: f64| {
-            let (i, j) = (
-                i.clamp(0.0, t.n as f64 - 1.0) as usize,
-                j.clamp(0.0, t.n as f64 - 1.0) as usize,
-            );
-            let o = (j * t.n + i) * 3;
-            [t.rgb[o] as f32, t.rgb[o + 1] as f32, t.rgb[o + 2] as f32]
-        };
-        let (a, b, c, d) = (
-            px(u0, v0),
-            px(u0 + 1.0, v0),
-            px(u0, v0 + 1.0),
-            px(u0 + 1.0, v0 + 1.0),
-        );
-        let mut out = [0.0; 3];
-        for k in 0..3 {
-            let top = a[k] + (b[k] - a[k]) * fu;
-            let bot = c[k] + (d[k] - c[k]) * fu;
-            out[k] = top + (bot - top) * fv;
-        }
-        Some(out)
+        let t = self.tile((ix, iy), 0)?;
+        Some(sample_tile(&t, self.span, ix, iy, x, y))
     }
-
     /// Texture RGBA8 (sRGB) de `side`² pixels (puissance de deux) d'un carré de côté `size` dont le coin sud-ouest est
     /// `(x0, y0)`, **avec toute sa chaîne de mipmaps** (niveau 0, puis 1, … jusqu'à 1 pixel, mis bout à bout).
     /// Ligne 0 au nord. `fallback(x, y)` donne la couleur (RGB 0..1) hors couverture.
@@ -156,13 +303,34 @@ impl Ortho {
         fallback: &dyn Fn(f64, f64) -> [f32; 3],
     ) -> Vec<u8> {
         let n = side;
+        // Les tuiles touchées par le carré, chargées une seule fois (pas de verrou par pixel).
+        let (i0, i1) = (
+            (x0 / self.span).floor() as i64,
+            ((x0 + size) / self.span).floor() as i64,
+        );
+        let (j0, j1) = (
+            (y0 / self.span).floor() as i64,
+            ((y0 + size) / self.span).floor() as i64,
+        );
+        let mut local: HashMap<(i64, i64), Arc<Tile>> = HashMap::new();
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                if let Some(t) = self.tile((i, j), self.lod_for((i, j), size / n as f64)) {
+                    local.insert((i, j), t);
+                }
+            }
+        }
         let mut out = Vec::with_capacity(n * n * 4 * 4 / 3 + 8);
         for r in 0..n {
             let y = y0 + size * (1.0 - (r as f64 + 0.5) / n as f64);
             for c in 0..n {
                 let x = x0 + size * (c as f64 + 0.5) / n as f64;
-                let rgb = match self.sample(x, y) {
-                    Some(p) => [p[0], p[1], p[2]],
+                let key = (
+                    (x / self.span).floor() as i64,
+                    (y / self.span).floor() as i64,
+                );
+                let rgb = match local.get(&key) {
+                    Some(t) => sample_tile(t, self.span, key.0, key.1, x, y),
                     None => {
                         let f = fallback(x, y);
                         [f[0] * 255.0, f[1] * 255.0, f[2] * 255.0]
@@ -436,11 +604,7 @@ mod tests {
         let mut tiles = HashMap::new();
         tiles.insert((0, 0), Tile { rgb, n: 4 });
         tiles.insert((1, 0), uniform([0, 255, 0], 2));
-        Ortho {
-            tiles,
-            span: 100.0,
-            compress: false,
-        }
+        Ortho::from_memory(tiles, 100.0)
     }
 
     #[test]
@@ -481,6 +645,81 @@ mod tests {
         // Tuile voisine (1,0) verte, à l'est.
         let est = o.sample(150.0, 50.0).unwrap();
         assert!(est[1] > 250.0, "{est:?}");
+    }
+
+    #[test]
+    fn le_cache_decode_a_la_demande_et_evince_les_moins_recentes() {
+        // Trois photos JPEG de 64 × 64 (12 288 octets décodés chacune) ; le cache n'en garde que deux.
+        let d = std::env::temp_dir().join(format!("fg-ortho-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("origine.txt"), "maille=10\ncellules=10\n").unwrap();
+        for (k, rgb) in [(0, [200u8, 30, 30]), (1, [30, 200, 30]), (2, [30, 30, 200])] {
+            let img = image::RgbImage::from_pixel(64, 64, image::Rgb(rgb));
+            img.save(d.join(format!("{k}_0.jpg"))).unwrap();
+        }
+        let mut o = Ortho::load(&d).unwrap();
+        o.cap = 2 * 64 * 64 * 3 + 100;
+        assert_eq!(o.len(), 3);
+        // Rien n'est décodé à l'ouverture.
+        assert_eq!(o.cache_stats(), (0, 0));
+        let c0 = o.sample(50.0, 50.0).unwrap();
+        assert!(c0[0] > 150.0 && c0[1] < 80.0, "{c0:?}");
+        assert_eq!(o.cache_stats().1, 1);
+        // Une deuxième lecture dans la même tuile ne redécode pas.
+        o.sample(60.0, 40.0).unwrap();
+        assert_eq!(o.cache_stats().1, 1);
+        o.sample(150.0, 50.0).unwrap();
+        o.sample(250.0, 50.0).unwrap();
+        // Trois tuiles lues, deux gardées : la plus ancienne (0) a été évincée, elle se redécode à la demande.
+        let (bytes, decoded) = o.cache_stats();
+        assert_eq!(decoded, 3);
+        assert!(bytes <= 2 * 64 * 64 * 3 + 100, "{bytes}");
+        o.sample(50.0, 50.0).unwrap();
+        assert_eq!(o.cache_stats().1, 4, "la tuile évincée est rechargée");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn la_reduction_moyenne_les_blocs_et_les_carres_lointains_lisent_des_photos_reduites() {
+        // Damier 4 × 4 : noir/blanc ; réduit d'un facteur 2, chaque pixel est le gris moyen.
+        let mut rgb = Vec::new();
+        for j in 0..4 {
+            for i in 0..4 {
+                let v = if (i + j) % 2 == 0 { 0u8 } else { 200 };
+                rgb.extend_from_slice(&[v, v, v]);
+            }
+        }
+        let t = Tile { rgb, n: 4 };
+        let r = reduce(&t, 1);
+        assert_eq!(r.n, 2);
+        assert!(r.rgb.iter().all(|&v| v == 100), "{:?}", r.rgb);
+        let r2 = reduce(&t, 2);
+        assert_eq!((r2.n, r2.rgb[0]), (1, 100));
+        // Niveau choisi : un texel de 2 pixels de photo de large demande le niveau 1, de 4 pixels le niveau 2 ; jamais sous
+        // 16 × 16 pixels (ici 64 / 16 = 4 = 2^2).
+        let mut tiles = HashMap::new();
+        tiles.insert(
+            (0, 0),
+            Tile {
+                rgb: vec![0; 64 * 64 * 3],
+                n: 64,
+            },
+        );
+        let o = Ortho::from_memory(tiles, 640.0); // photo de 64 px sur 640 m : 10 m par pixel
+        assert_eq!(o.lod_for((0, 0), 10.0), 0);
+        assert_eq!(o.lod_for((0, 0), 20.0), 1);
+        assert_eq!(o.lod_for((0, 0), 40.0), 2);
+        assert_eq!(
+            o.lod_for((0, 0), 80.0),
+            2,
+            "plafonné par la taille minimale"
+        );
+        assert_eq!(
+            o.lod_for((0, 0), 1.0e6),
+            2,
+            "jamais sous 16 × 16 pixels : 64 / 16 = 4 = 2^2"
+        );
     }
 
     #[test]

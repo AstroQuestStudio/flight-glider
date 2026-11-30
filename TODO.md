@@ -75,7 +75,7 @@ Cible : à gauche des boutons animés, à droite des scènes cinématiques, « J
 
 - [x] (IA) Toits à deux pans pour les maisons rectangulaires (fait : `extrude_roofed_at`, hypothèse de forme NON VÉRIFIÉE) ; **reste** : toits en croupe / en L, lucarnes, forme réelle si une source la donne. Façades à fenêtres (fait : UV + texture générée, `--sans-facades`) ; **reste** : portes, balcons, volets, textures de façade réelles (pack PBR) par type de bâtiment.
 
-- [x] (IA) Tension du câble ressentie (fait : `tow_feel.rs`, vibration + sursauts de la caméra, amplitudes NON VÉRIFIÉES) ; **bloqué par des données** : remorqueur 6 ddl avec volets (polaires et coefficients sourcés par type de remorqueur) ; **reste** : son du câble, retour d'effort sur le manche.
+- [x] (IA) Tension du câble ressentie (fait : `tow_feel.rs`, vibration + sursauts de la caméra, amplitudes NON VÉRIFIÉES) ; **bloqué par des données** : remorqueur 6 ddl avec volets (polaires et coefficients sourcés par type de remorqueur) ; Son du câble (fait : `cable.rs`, réglages NON VÉRIFIÉS, jamais écouté) ; **reste** : retour d'effort sur le manche (demande du matériel), jugement d'un pilote sur le son.
 
 - [x] (IA) Nuages volumétriques : coût mesuré en alternance ≈ −10 % d'images/s (166 contre 185 i/s), plus de « +40 % » (`docs/recherche/20-…`) ; **reste** : définition plus fine, jugement visuel des artefacts de régénération.
 

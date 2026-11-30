@@ -7,10 +7,12 @@
 // ces deux lints, systématiques avec Bevy, sont écartés pour tout le client.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+mod atmo_view;
 mod bati_view;
 mod casters;
 mod cloud_vol;
 mod crew_view;
+mod gfx;
 mod ground_detail;
 mod hud;
 mod lan_play;
@@ -156,6 +158,12 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--ascendances` : démarre avec l'affichage des ascendances (touche O).
+    pub show_thermals: bool,
+    /// `--aa <mode>` (aucun, fxaa, smaa-moyen, smaa-haut, msaa4, taa) et `--qualite <leger|moyen|eleve|ultra>` : réglages
+    /// graphiques (ils priment sur `config/graphismes.txt`).
+    pub aa: Option<String>,
+    pub quality: Option<String>,
     /// `--sans-micro` : pas de détail fin du sol par shader.
     pub no_micro: bool,
     /// `--micro <force>` : force du détail fin du sol (1 par défaut ; plus pour l'exagérer et le voir).
@@ -226,6 +234,9 @@ fn parse_args() -> Args {
         vario: None,
         tug_pilot: false,
         no_trees: false,
+        show_thermals: false,
+        aa: None,
+        quality: None,
         no_micro: false,
         micro: None,
         no_shadows: false,
@@ -257,6 +268,9 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--ascendances" => a.show_thermals = true,
+            "--aa" => a.aa = it.next(),
+            "--qualite" => a.quality = it.next(),
             "--sans-micro" => a.no_micro = true,
             "--micro" => a.micro = it.next().and_then(|v| v.parse().ok()),
             "--sans-ombres" => a.no_shadows = true,
@@ -586,6 +600,29 @@ fn main() {
     let res = args.res;
 
     let profile = args.profile;
+    let show_thermals = args.show_thermals;
+    // Réglages graphiques : fichier, puis options de la ligne de commande ; sans les deux, choix d'après la carte graphique.
+    let mut gfx_settings = gfx::GfxSettings::load(gfx::GfxSettings::preset(gfx::Quality::Medium));
+    if let Some(q) = args.quality.as_deref().and_then(gfx::Quality::parse) {
+        gfx_settings = gfx::GfxSettings::preset(q);
+    }
+    if let Some(a) = args.aa.as_deref().and_then(gfx::AaMode::parse) {
+        gfx_settings.aa = a;
+    }
+    if let Some(r) = args.tree_radius {
+        gfx_settings.tree_radius = r;
+    }
+    if let Some(r) = args.bati_radius {
+        gfx_settings.building_radius = r;
+    }
+    if args.no_micro {
+        gfx_settings.micro = 0.0;
+    } else if let Some(m) = args.micro {
+        gfx_settings.micro = m;
+    }
+    let gfx_auto = !std::path::Path::new(gfx::CONFIG_FILE).exists()
+        && args.quality.is_none()
+        && args.aa.is_none();
     let lan = lan_play::Lan::from_args(&args);
     // Occulteurs des ombres cuites : les bâtiments et les forêts déjà chargés pour l'affichage (`--sans-ombres` les coupe).
     let casters = if args.no_shadows {
@@ -666,6 +703,9 @@ fn main() {
         )
         .insert_resource(TowTraining(trainer))
         .insert_resource(lan)
+        .insert_resource(gfx_settings)
+        .insert_resource(gfx::GfxAuto(gfx_auto))
+        .insert_resource(atmo_view::AtmoOverlay { on: show_thermals })
         .insert_resource(sun)
         .insert_resource(TrainingEvents(training_events))
         .insert_resource(
@@ -710,10 +750,17 @@ fn main() {
                 power_view::update,
                 vario_audio::update,
                 terrain::stream_terrain,
-                terrain::place_chunks,
+                (
+                    gfx::auto_detect,
+                    terrain::place_chunks,
+                    gfx::hotkeys,
+                    gfx::apply_settings,
+                    gfx::taa_reset_on_recenter,
+                )
+                    .chain(),
                 bati_view::update,
                 trees_view::update,
-                crew_view::update,
+                (crew_view::update, atmo_view::toggle, atmo_view::draw).chain(),
                 hud::update,
                 scene::capture,
                 scene::bench,

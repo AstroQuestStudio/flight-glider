@@ -13,7 +13,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. **417 tests automatiques verts** (16 autres, des diagnostics, sont ignorés). |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. **465 tests automatiques verts** (16 autres, des diagnostics, sont ignorés). |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
 | **Provisoire** | Les planeur et remorqueur affichés sont des **maillages procéduraux** (profils d'ailes, fuselages effilés, winglets), plus crédibles que des boîtes mais **inventés** : Mathis les remplacera d'après des plans et photos réels, le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
@@ -44,9 +44,27 @@ Le soleil suit sa **position réelle** à Lyon (mois et heure UTC de la partie, 
 ![Soleil du soir (17 h UTC)](docs/images/34-soleil-17h.jpg)
 
 ### Détail fin du sol par shader
-Un matériau étendu (`ground_detail.wesl`) ajoute au sol, **sans aucune texture en plus**, des détails plus fins que la photo : brins d'herbe et ondulations, **sillons de cultures orientés par parcelle**, mottes et grains sur sol nu, gravillons et taches sur bitume et toits. La photo reste la source de couleur ; le shader classe le sol d'après la couleur (verdeur, saturation, luminance), module la photo par multiplication, s'efface entre 120 et 600 m et éteint chaque octave quand elle deviendrait plus fine qu'un pixel (pas de scintillement). Le bruit est calculé en repère local : il ne saute pas quand le rendu est recentré. Options : `--sans-micro`, `--micro <force>` (2 par défaut ; 6 pour l'exagérer). **Coût** : 2 à 4 % sur machine bridée à 1,2 GHz, **dans le bruit de mesure** (à refaire machine reposée). Ce n'est pas encore le sol « niveau Unreal » : pas de normales ni de rugosité (ce sera le système de packs PBR).
+Un matériau étendu (`ground_detail.wesl`) ajoute au sol, **sans aucune texture en plus**, des détails plus fins que la photo : brins d'herbe et ondulations, **sillons de cultures orientés par parcelle**, mottes et grains sur sol nu, gravillons et taches sur bitume et toits. La photo reste la source de couleur ; le shader classe le sol d'après la couleur (verdeur, saturation, luminance), module la photo par multiplication, s'efface entre 120 et 600 m et éteint chaque octave quand elle deviendrait plus fine qu'un pixel (pas de scintillement). Le bruit est calculé en repère local : il ne saute pas quand le rendu est recentré. Options : `--sans-micro`, `--micro <force>` (6 pour l'exagérer). **Coût mesuré** (Iris Xe, 720p, somme des passes GPU, trois alternances avec et sans) : environ **+0,2 ms (3 à 4 %)** après optimisation (classes de sol calculées par branches, fondu raccourci à 70-320 m) ; la première version coûtait environ 1,2 ms. Ce n'est pas encore le sol « niveau Unreal » : pas de normales ni de rugosité (ce sera le système de packs PBR).
 
 ![Détail fin du sol (herbe, sillons, mottes) près de la piste](docs/images/35-detail-sol-shader.jpg)
+
+### Réglages graphiques et anticrénelage
+Les arêtes qui oscillent (bâtiments, ailes, câble) sont du **crénelage**. Le simulateur propose maintenant plusieurs techniques et des **préréglages de qualité** (léger, moyen, élevé, ultra), choisis d'après la carte graphique au premier lancement (intégrée : moyen ; dédiée : élevé), sauvegardés dans `config/graphismes.txt`.
+
+| Mode (`--aa`) | Technique | Coût GPU mesuré (Iris Xe, 720p, par rapport à « aucun ») |
+|---|---|---|
+| `aucun` | rien | référence |
+| `fxaa` | filtre en post-traitement, très léger | mesure non fiable (à refaire) |
+| `smaa-moyen`, `smaa-haut` | SMAA (détection d'arêtes) | **environ +0,6 à +0,75 ms** (haut) |
+| `msaa4` | 4 échantillons par pixel | environ +1,5 ms |
+| `taa` | anticrénelage temporel (supprime aussi le scintillement en mouvement), avec prépasse de profondeur et de vecteurs de mouvement | **environ +2,2 ms** : réservé aux cartes dédiées |
+
+Préréglages (`--qualite leger|moyen|eleve|ultra`) : léger = SMAA moyen, pas de détail fin du sol, arbres à 600 m ; moyen = SMAA haut, détail du sol 1,5, arbres à 1 km ; élevé = TAA + netteté adaptative (CAS), arbres à 2,5 km ; ultra = idem à 5 km. Touches : **F5** qualité, **F6** anticrénelage, **F7** netteté. L'historique de TAA est remis à zéro quand le rendu est recentré (pas de traînée). **DLSS** : prévu derrière une fonction Cargo (kit NVIDIA, carte RTX, Vulkan) ; **non compilé et jamais essayé** sur la machine de développement (Intel Iris Xe). **Les mesures ci-dessus sont dispersées** (la machine dérive d'une série à l'autre : à refaire machine reposée) ; seuls les ordres de grandeur sont fiables.
+
+### Touche O : les ascendances
+**O** affiche l'activité atmosphérique **réelle du modèle** (`fg_atmo`), pas un décor : chaque thermique est une colonne verticale colorée par la force de sa montée au centre (vert faible, jaune, rouge fort), avec trois cercles à son rayon, un anneau bleu clair à deux rayons (là où l'air descend) et le sommet de la couche. Aide à l'apprentissage et à la mise au point du modèle ; en vol réel on ne voit pas les thermiques. `--ascendances` démarre avec l'affichage allumé.
+
+![Ascendances affichées par la touche O](docs/images/36-ascendances-touche-o.jpg)
 
 ### Forêts en 3D
 Dans un rayon de 1,2 km, des **arbres déterministes** (feuillus en icosaèdre aplati, conifères en cône) sont éparpillés dans les zones de végétation de la BD TOPO de l'IGN ; au-delà, la forêt reste visible sur la photo aérienne. Formes et hauteurs sont des **valeurs d'essai, NON VÉRIFIÉES** ; les haies, vignes et vergers ne reçoivent pas d'arbres.

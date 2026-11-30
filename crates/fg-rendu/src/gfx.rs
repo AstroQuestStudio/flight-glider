@@ -1,0 +1,492 @@
+//! Réglages graphiques : préréglages de qualité (léger, moyen, élevé, ultra), anticrénelage (FXAA, SMAA, MSAA, TAA), netteté
+//! adaptative (CAS), distances d'affichage et force du détail du sol. Appliqués à la caméra principale et aux ressources du
+//! rendu à chaque changement ; sauvegardés dans `config/graphismes.txt`.
+//!
+//! Les arêtes qui oscillent (bâtiments, câble, ailes) sont du crénelage : SMAA (peu coûteux, bon sur carte intégrée) en
+//! réduit l'essentiel ; TAA (temporel) supprime aussi le scintillement en mouvement, mais impose un prépasse de profondeur
+//! et de vecteurs de mouvement (coûteux sur une carte intégrée : voir `docs/PLAN-ULTIME.md`). DLSS : voir `dlss_note`.
+
+use bevy::{
+    anti_alias::{
+        contrast_adaptive_sharpening::ContrastAdaptiveSharpening,
+        fxaa::Fxaa,
+        smaa::{Smaa, SmaaPreset},
+        taa::TemporalAntiAliasing,
+    },
+    core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass},
+    prelude::*,
+    render::camera::{MipBias, TemporalJitter},
+};
+
+use crate::{
+    RenderOrigin, bati_view::BatiData, ground_detail::GroundMaterial, scene::MainCamera,
+    trees_view::TreesData,
+};
+
+/// Fichier de réglages (relatif au dossier de lancement).
+pub const CONFIG_FILE: &str = "config/graphismes.txt";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AaMode {
+    Off,
+    Fxaa,
+    SmaaMedium,
+    SmaaHigh,
+    Msaa4,
+    Taa,
+}
+
+impl AaMode {
+    pub const ALL: [AaMode; 6] = [
+        AaMode::Off,
+        AaMode::Fxaa,
+        AaMode::SmaaMedium,
+        AaMode::SmaaHigh,
+        AaMode::Msaa4,
+        AaMode::Taa,
+    ];
+
+    /// Nom court (ligne de commande, fichier de réglages) : sans accent.
+    pub fn name(self) -> &'static str {
+        match self {
+            AaMode::Off => "aucun",
+            AaMode::Fxaa => "fxaa",
+            AaMode::SmaaMedium => "smaa-moyen",
+            AaMode::SmaaHigh => "smaa-haut",
+            AaMode::Msaa4 => "msaa4",
+            AaMode::Taa => "taa",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.name() == s.trim())
+    }
+
+    /// Mode suivant dans le cycle (touche de réglage).
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|m| *m == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quality {
+    Light,
+    Medium,
+    High,
+    Ultra,
+}
+
+impl Quality {
+    pub const ALL: [Quality; 4] = [
+        Quality::Light,
+        Quality::Medium,
+        Quality::High,
+        Quality::Ultra,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Quality::Light => "leger",
+            Quality::Medium => "moyen",
+            Quality::High => "eleve",
+            Quality::Ultra => "ultra",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        let t = s.trim().to_lowercase().replace(['é', 'è'], "e");
+        match t.as_str() {
+            "leger" | "light" => Some(Quality::Light),
+            "moyen" | "medium" => Some(Quality::Medium),
+            "eleve" | "high" => Some(Quality::High),
+            "ultra" => Some(Quality::Ultra),
+            _ => None,
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let i = Self::ALL.iter().position(|q| *q == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+}
+
+/// Réglages graphiques courants.
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct GfxSettings {
+    pub quality: Quality,
+    pub aa: AaMode,
+    /// Netteté adaptative (CAS) après l'anticrénelage.
+    pub sharpen: bool,
+    /// Force du détail fin du sol (0 = coupé).
+    pub micro: f32,
+    /// Rayon (m) d'affichage des arbres et des bâtiments.
+    pub tree_radius: f64,
+    pub building_radius: f64,
+}
+
+impl GfxSettings {
+    /// Préréglage de qualité. « Moyen » reproduit l'aspect par défaut d'avant les réglages, avec SMAA en plus.
+    pub fn preset(q: Quality) -> Self {
+        match q {
+            Quality::Light => Self {
+                quality: q,
+                aa: AaMode::SmaaMedium,
+                sharpen: false,
+                // Léger : pas de détail fin du sol (≈ 1 ms de GPU à 720p sur Iris Xe, mesuré).
+                micro: 0.0,
+                tree_radius: 600.0,
+                building_radius: 3_000.0,
+            },
+            Quality::Medium => Self {
+                quality: q,
+                aa: AaMode::SmaaHigh,
+                sharpen: false,
+                micro: 1.5,
+                tree_radius: 1_000.0,
+                building_radius: 4_500.0,
+            },
+            Quality::High => Self {
+                quality: q,
+                aa: AaMode::Taa,
+                sharpen: true,
+                micro: 2.5,
+                tree_radius: 2_500.0,
+                building_radius: 6_000.0,
+            },
+            Quality::Ultra => Self {
+                quality: q,
+                aa: AaMode::Taa,
+                sharpen: true,
+                micro: 3.0,
+                tree_radius: 5_000.0,
+                building_radius: 9_000.0,
+            },
+        }
+    }
+
+    /// Préréglage choisi d'après la carte graphique : intégrée → moyen, dédiée → élevé.
+    pub fn auto(integrated: bool) -> Self {
+        Self::preset(if integrated {
+            Quality::Medium
+        } else {
+            Quality::High
+        })
+    }
+
+    /// Lit un fichier de réglages (`clé=valeur`, `#` commentaire). Les clés inconnues et les valeurs illisibles sont
+    /// ignorées (on garde `base`) ; rien n'est deviné.
+    pub fn from_text(text: &str, base: Self) -> Self {
+        let mut s = base;
+        for raw in text.lines() {
+            let line = raw.split('#').next().unwrap_or("").trim();
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let (k, v) = (k.trim(), v.trim());
+            match k {
+                // Le préréglage remplace tout ; les clés suivantes le précisent.
+                "qualite" => {
+                    if let Some(q) = Quality::parse(v) {
+                        s = Self::preset(q);
+                    }
+                }
+                "anticrenelage" => {
+                    if let Some(a) = AaMode::parse(v) {
+                        s.aa = a;
+                    }
+                }
+                "nettete" => s.sharpen = matches!(v, "oui" | "1" | "vrai"),
+                "detail-sol" => {
+                    if let Ok(x) = v.replace(',', ".").parse::<f32>()
+                        && x.is_finite()
+                    {
+                        s.micro = x.clamp(0.0, 8.0);
+                    }
+                }
+                "rayon-arbres" => {
+                    if let Ok(x) = v.parse::<f64>()
+                        && x.is_finite()
+                    {
+                        s.tree_radius = x.clamp(0.0, 12_000.0);
+                    }
+                }
+                "rayon-batiments" => {
+                    if let Ok(x) = v.parse::<f64>()
+                        && x.is_finite()
+                    {
+                        s.building_radius = x.clamp(0.0, 20_000.0);
+                    }
+                }
+                _ => {}
+            }
+        }
+        s
+    }
+
+    pub fn to_text(&self) -> String {
+        format!(
+            "# Réglages graphiques (écrits par le simulateur ; modifiables à la main).\nqualite={}\nanticrenelage={}\nnettete={}\ndetail-sol={}\nrayon-arbres={}\nrayon-batiments={}\n",
+            self.quality.name(),
+            self.aa.name(),
+            if self.sharpen { "oui" } else { "non" },
+            self.micro,
+            self.tree_radius,
+            self.building_radius,
+        )
+    }
+
+    /// Lit `config/graphismes.txt` s'il existe.
+    pub fn load(base: Self) -> Self {
+        match std::fs::read_to_string(CONFIG_FILE) {
+            Ok(t) => Self::from_text(&t, base),
+            Err(_) => base,
+        }
+    }
+
+    pub fn save(&self) {
+        if std::fs::create_dir_all("config").is_ok() {
+            let _ = std::fs::write(CONFIG_FILE, self.to_text());
+        }
+    }
+
+    /// Libellé court pour le HUD.
+    pub fn label(&self) -> String {
+        format!(
+            "qualite {}, anticrenelage {}{}",
+            self.quality.name(),
+            self.aa.name(),
+            if self.sharpen { " + nettete" } else { "" }
+        )
+    }
+}
+
+/// Note sur DLSS : le support DLSS de Bevy (`bevy/dlss`) exige le kit NVIDIA (variable `DLSS_SDK`), une carte RTX et Vulkan ;
+/// il n'est pas compilé par défaut. Il n'a pas été essayé ici (le portable de développement est une Intel Iris Xe).
+pub fn dlss_note() -> &'static str {
+    "DLSS : non compilé par défaut (kit NVIDIA et carte RTX requis), jamais essayé sur la machine de développement"
+}
+
+/// Vrai tant que les réglages doivent être choisis d'après la carte graphique (ni fichier, ni option de qualité).
+#[derive(Resource)]
+pub struct GfxAuto(pub bool);
+
+/// Choisit le préréglage selon la carte graphique (intégrée : moyen ; dédiée : élevé) quand rien n'a été demandé, et note la
+/// carte détectée. Le fabricant (NVIDIA : 0x10DE) servira à ouvrir des réglages propres à une carte.
+pub fn auto_detect(
+    mut auto: ResMut<GfxAuto>,
+    adapter: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
+    mut settings: ResMut<GfxSettings>,
+) {
+    if !auto.0 {
+        return;
+    }
+    let Some(info) = adapter else { return };
+    auto.0 = false;
+    let integrated = format!("{:?}", info.device_type) == "IntegratedGpu";
+    eprintln!(
+        "carte graphique : {} (fabricant {:#06x}, {:?}) → préréglage {}",
+        info.name,
+        info.vendor,
+        info.device_type,
+        if integrated { "moyen" } else { "élevé" }
+    );
+    // Fabricant NVIDIA : DLSS serait possible (kit et fonction Cargo requis) ; on le dit une fois.
+    if info.vendor == 0x10DE {
+        eprintln!("{}", dlss_note());
+    }
+    *settings = GfxSettings::auto(integrated);
+}
+
+/// Applique les réglages à la caméra principale et aux ressources de rendu quand ils changent.
+pub fn apply_settings(
+    mut commands: Commands,
+    settings: Res<GfxSettings>,
+    cam: Query<Entity, With<MainCamera>>,
+    mut trees: ResMut<TreesData>,
+    mut bati: ResMut<BatiData>,
+    mut materials: ResMut<Assets<GroundMaterial>>,
+) {
+    if !settings.is_changed() {
+        return;
+    }
+    let _prof = crate::prof::scope("gfx::apply_settings");
+    trees.radius = settings.tree_radius;
+    bati.radius = settings.building_radius;
+    let ids: Vec<_> = materials.ids().collect();
+    for id in ids {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.extension.tune.x = settings.micro;
+        }
+    }
+    let Ok(e) = cam.single() else { return };
+    let mut cam = commands.entity(e);
+    // On retire tout l'anticrénelage (et les composants que TAA impose : prépasses, gigue, biais de mip), puis on remet le
+    // mode choisi : un prépasse inutile coûterait cher sur une carte intégrée.
+    cam.remove::<(
+        Fxaa,
+        Smaa,
+        TemporalAntiAliasing,
+        ContrastAdaptiveSharpening,
+        TemporalJitter,
+        MipBias,
+        DepthPrepass,
+        MotionVectorPrepass,
+    )>();
+    match settings.aa {
+        AaMode::Off => {
+            cam.insert(Msaa::Off);
+        }
+        AaMode::Fxaa => {
+            cam.insert((Msaa::Off, Fxaa::default()));
+        }
+        AaMode::SmaaMedium => {
+            cam.insert((
+                Msaa::Off,
+                Smaa {
+                    preset: SmaaPreset::Medium,
+                },
+            ));
+        }
+        AaMode::SmaaHigh => {
+            cam.insert((
+                Msaa::Off,
+                Smaa {
+                    preset: SmaaPreset::High,
+                },
+            ));
+        }
+        AaMode::Msaa4 => {
+            cam.insert(Msaa::Sample4);
+        }
+        AaMode::Taa => {
+            cam.insert((Msaa::Off, TemporalAntiAliasing::default()));
+        }
+    }
+    if settings.sharpen {
+        cam.insert(ContrastAdaptiveSharpening {
+            enabled: true,
+            sharpening_strength: 0.5,
+            denoise: false,
+        });
+    }
+}
+
+/// Touches : F5 change le préréglage de qualité, F6 le mode d'anticrénelage, F7 la netteté. Sauvegarde à chaque changement.
+pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<GfxSettings>) {
+    let mut s = settings.clone();
+    if keys.just_pressed(KeyCode::F5) {
+        s = Self_preset(s.quality.next());
+    }
+    if keys.just_pressed(KeyCode::F6) {
+        s.aa = s.aa.next();
+    }
+    if keys.just_pressed(KeyCode::F7) {
+        s.sharpen = !s.sharpen;
+    }
+    if s != *settings {
+        s.save();
+        eprintln!("réglages graphiques : {}", s.label());
+        *settings = s;
+    }
+}
+
+#[allow(non_snake_case)]
+fn Self_preset(q: Quality) -> GfxSettings {
+    GfxSettings::preset(q)
+}
+
+/// Quand le rendu est recentré (tous les 6 km), les vecteurs de mouvement sautent une image : on remet l'historique de TAA à
+/// zéro pour éviter une traînée.
+pub fn taa_reset_on_recenter(origin: Res<RenderOrigin>, mut q: Query<&mut TemporalAntiAliasing>) {
+    if origin.is_changed() {
+        for mut t in &mut q {
+            t.reset = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn les_noms_des_modes_se_relisent_et_le_cycle_boucle() {
+        for m in AaMode::ALL {
+            assert_eq!(AaMode::parse(m.name()), Some(m));
+        }
+        let mut m = AaMode::Off;
+        for _ in 0..AaMode::ALL.len() {
+            m = m.next();
+        }
+        assert_eq!(m, AaMode::Off);
+        assert_eq!(AaMode::parse("inconnu"), None);
+    }
+
+    #[test]
+    fn les_qualites_se_lisent_avec_ou_sans_accent_et_en_anglais() {
+        assert_eq!(Quality::parse("léger"), Some(Quality::Light));
+        assert_eq!(Quality::parse("ÉLEVÉ"), Some(Quality::High));
+        assert_eq!(Quality::parse("ultra"), Some(Quality::Ultra));
+        assert_eq!(Quality::parse("medium"), Some(Quality::Medium));
+        assert_eq!(Quality::parse("x"), None);
+        assert_eq!(Quality::Ultra.next(), Quality::Light);
+    }
+
+    #[test]
+    fn les_prereglages_montent_en_qualite() {
+        let p: Vec<GfxSettings> = Quality::ALL.into_iter().map(GfxSettings::preset).collect();
+        for w in p.windows(2) {
+            assert!(w[1].tree_radius >= w[0].tree_radius);
+            assert!(w[1].building_radius >= w[0].building_radius);
+            assert!(w[1].micro >= w[0].micro);
+        }
+        // Léger : pas de prépasse (SMAA) ; élevé et ultra : TAA.
+        assert!(matches!(p[0].aa, AaMode::SmaaMedium));
+        assert_eq!(p[2].aa, AaMode::Taa);
+        assert_eq!(p[3].aa, AaMode::Taa);
+    }
+
+    #[test]
+    fn auto_choisit_selon_la_carte() {
+        assert_eq!(GfxSettings::auto(true).quality, Quality::Medium);
+        assert_eq!(GfxSettings::auto(false).quality, Quality::High);
+    }
+
+    #[test]
+    fn le_fichier_fait_l_aller_retour() {
+        for q in Quality::ALL {
+            let mut s = GfxSettings::preset(q);
+            s.aa = AaMode::Fxaa;
+            s.sharpen = !s.sharpen;
+            s.micro = 1.5;
+            let t = s.to_text();
+            let r = GfxSettings::from_text(&t, GfxSettings::preset(Quality::Light));
+            // `qualite` est relu avant les autres clés : le résultat est identique.
+            assert_eq!(r.aa, s.aa);
+            assert_eq!(r.sharpen, s.sharpen);
+            assert!((r.micro - 1.5).abs() < 1e-6);
+            assert_eq!(r.quality, q);
+            assert_eq!(r.tree_radius, s.tree_radius);
+        }
+    }
+
+    #[test]
+    fn un_fichier_abime_ne_change_rien_et_ne_panique_pas() {
+        let base = GfxSettings::preset(Quality::Medium);
+        for t in [
+            "",
+            "n'importe quoi",
+            "qualite=???\nanticrenelage=zzz\ndetail-sol=NaN\nrayon-arbres=inf",
+            "detail-sol=1e99\nrayon-arbres=-5",
+        ] {
+            let r = GfxSettings::from_text(t, base.clone());
+            assert!(
+                r.micro.is_finite() && (0.0..=8.0).contains(&r.micro),
+                "{t:?}"
+            );
+            assert!(r.tree_radius >= 0.0 && r.tree_radius.is_finite());
+        }
+        assert_eq!(GfxSettings::from_text("", base.clone()), base);
+    }
+}

@@ -17,8 +17,8 @@ use crate::RenderOrigin;
 
 /// Force par défaut du détail (1 = amplitude nominale du shader) et distances (m) où il s'efface.
 pub const DEFAULT_STRENGTH: f32 = 2.0;
-pub const FADE_START_M: f32 = 120.0;
-pub const FADE_END_M: f32 = 600.0;
+pub const FADE_START_M: f32 = 70.0;
+pub const FADE_END_M: f32 = 320.0;
 
 /// Période (m) à laquelle l'origine de rendu est ramenée pour le bruit : assez grande pour ne rien répéter de visible,
 /// assez petite pour que les nombres flottants du shader restent précis.

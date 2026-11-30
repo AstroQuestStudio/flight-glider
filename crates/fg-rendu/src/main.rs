@@ -573,6 +573,8 @@ fn main() {
 
     let profile = args.profile;
     let lan = lan_play::Lan::from_args(&args);
+    // Soleil initial : mois et heure de la partie (heure de départ du scénario).
+    let sun = sky::SunState::at(args.month.unwrap_or(7), clock.cur.time / 3600.0);
     let mut app = App::new();
     app.add_plugins({
         let plugins = DefaultPlugins.set(WindowPlugin {
@@ -631,6 +633,7 @@ fn main() {
         )
         .insert_resource(TowTraining(trainer))
         .insert_resource(lan)
+        .insert_resource(sun)
         .insert_resource(TrainingEvents(training_events))
         .insert_resource(
             trees.unwrap_or_else(|| {
@@ -668,7 +671,7 @@ fn main() {
                 scene::update_glider,
                 scene::update_camera,
                 scene::update_mirror,
-                sky::update,
+                (sky::update_sun, sky::update).chain(),
                 tow_view::update,
                 power_view::update,
                 vario_audio::update,

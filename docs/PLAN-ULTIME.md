@@ -107,6 +107,9 @@ Mesuré (portable, Roblox en parallèle donc relatif) : la scène complète (rel
 
 **Nuages volumétriques en vol** : l'artefact « se régénèrent » venait d'une graine de bruit tirée de la **position** du nuage (qui dérive avec le vent) ; elle est maintenant tirée de l'**identifiant** du nuage (rotation stable lue dans la matrice). À revérifier visuellement en vol réel.
 
+## 10. Cap qualité (décisions de Mathis, 30/11/2026)
+Plancher : 120 i/s en 720p, 60 en 1080p. Ordre : ombres cuites → détail du sol (shader, puis packs PBR niveau Unreal pour les textures de l'artiste, sol sur mesure sinon) → imposteurs d'arbres jusqu'à 5 km → nuages hybrides (volumétrique de près, imposteurs au loin) → LOD des bâtiments (toits, façades) → clipmaps → mode streamé IGN en ligne avec cache. **Soleil mobile** (lent) : recuisson progressive en tâche de fond. Jeu livrable : 20 Go visés, 40 Go au plus. **Fait** : cœur des ombres cuites (`fg_zone::shadow`), position solaire (`fg_atmo::sun`), soleil mobile avec recuisson progressive du sol. **À faire** : application des ombres à la texture, détail du sol, imposteurs, nuages hybrides, packs PBR.
+
 ## 9. Bilan des dix chantiers au 30/11/2026 (main = PR #62)
 
 *Fait = fusionné dans `main`, fmt, clippy `-D warnings` et tests verts (417 tests), README et docs à jour. « Non atteint » dit ce qui manque.*

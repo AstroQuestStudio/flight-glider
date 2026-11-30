@@ -153,6 +153,8 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--formation <nom>` : scénario de formation au remorquage (implique `--remorqueur-pilote`).
+    pub training: Option<String>,
     /// `--sans-detail` : ignore la couche de photos détaillées (`data/ortho-detail`).
     pub no_detail: bool,
     pub tree_radius: Option<f64>,
@@ -210,6 +212,7 @@ fn parse_args() -> Args {
         vario: None,
         tug_pilot: false,
         no_trees: false,
+        training: None,
         no_detail: false,
         tree_radius: None,
     };
@@ -234,6 +237,10 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--formation" => {
+                a.training = it.next();
+                a.tug_pilot = true;
+            }
             "--sans-detail" => a.no_detail = true,
             "--rayon-arbres" => a.tree_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-bc" => a.no_bc = true,
@@ -298,7 +305,21 @@ fn main() {
     } else {
         Scenario::rigid()
     };
-    if let Some(kind) = args.tow {
+    // Scénario de formation : remplace le scénario de base (remorquage, vent, turbulence, faible maillon) ; ses
+    // événements scriptés (largage prématuré, baisse de gaz) sont appliqués dans `advance_sim`.
+    let training = args.training.as_deref().and_then(training_scenario);
+    if let Some(name) = args.training.as_deref()
+        && training.is_none()
+    {
+        eprintln!(
+            "scénario de formation inconnu : {name} (standard, vent, turbulence, rupture, largage, cable)"
+        );
+    }
+    if let Some(ts) = training {
+        sc = ts.scenario();
+        sc.model = fg_sim::FlightModel::Rigid;
+        eprintln!("formation : {} — {}", ts.nom(), ts.description());
+    } else if let Some(kind) = args.tow {
         sc = Scenario {
             tow: Some(fg_sim::TowSetup {
                 tug: kind,
@@ -403,6 +424,7 @@ fn main() {
         },
         None => Sim::new(sc),
     };
+    let training_events = training.map(|t| t.evenements());
     let trainer = if args.tug_pilot {
         sc.tow.as_ref().map(fg_sim::training::TowTrainer::pour)
     } else {
@@ -580,6 +602,7 @@ fn main() {
             bati.unwrap_or_else(|| bati_view::BatiData::new(Vec::new(), bati_view::DEFAULT_RADIUS)),
         )
         .insert_resource(TowTraining(trainer))
+        .insert_resource(TrainingEvents(training_events))
         .insert_resource(
             trees.unwrap_or_else(|| {
                 trees_view::TreesData::new(Vec::new(), trees_view::DEFAULT_RADIUS)
@@ -632,6 +655,24 @@ fn main() {
         .run();
 }
 
+/// Événements scriptés du scénario de formation choisi (largage prématuré du planeur, baisse de gaz du remorqueur).
+#[derive(Resource, Default)]
+pub struct TrainingEvents(pub Option<fg_sim::training::ScriptedEvents>);
+
+/// Nom court (`--formation`) vers scénario de formation.
+fn training_scenario(name: &str) -> Option<fg_sim::training::TrainingScenario> {
+    use fg_sim::training::TrainingScenario as T;
+    match name {
+        "standard" => Some(T::Standard),
+        "vent" => Some(T::VentDeTravers),
+        "turbulence" => Some(T::Turbulence),
+        "rupture" => Some(T::RuptureDuFaibleMaillon),
+        "largage" => Some(T::LargagePrematureDuPlaneur),
+        "cable" => Some(T::CableMou),
+        _ => None,
+    }
+}
+
 /// Notation de la séance quand le joueur pilote le remorqueur (`--remorqueur-pilote`) : outil d'entraînement, seuils NON VÉRIFIÉS.
 #[derive(Resource)]
 pub struct TowTraining(pub Option<fg_sim::training::TowTrainer>);
@@ -651,6 +692,7 @@ fn advance_sim(
     stick: Res<Stick>,
     args: Res<Args>,
     mut training: ResMut<TowTraining>,
+    events: Res<TrainingEvents>,
 ) {
     let _prof = crate::prof::scope("main::advance_sim");
     const MAX_STEPS: u32 = 256;
@@ -676,7 +718,7 @@ fn advance_sim(
         tug_pitch: 0.0,
     };
     // Joueur dans le remorqueur : le planeur est piloté par l'IA de test, le joueur commande le virage et le largage.
-    let c = if args.tug_pilot && clock.cur.tow.is_some() {
+    let mut c = if args.tug_pilot && clock.cur.tow.is_some() {
         let mut ai = fg_sim::tow::autopilot(&clock.cur);
         ai.tug_turn = stick.roll;
         ai.tug_throttle = 1.0 - stick.tug_throttle_cut;
@@ -686,6 +728,9 @@ fn advance_sim(
     } else {
         c
     };
+    if let Some(ev) = &events.0 {
+        ev.apply(clock.sim.time(), &mut c);
+    }
     clock.sim.set_controls(c);
     let mut n = 0;
     while clock.acc >= DT && n < MAX_STEPS {

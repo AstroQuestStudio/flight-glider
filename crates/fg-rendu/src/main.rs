@@ -723,14 +723,33 @@ fn advance_sim(
     stick: Res<Stick>,
     args: Res<Args>,
     mut training: ResMut<TowTraining>,
-    events: Res<TrainingEvents>,
+    mut events: ResMut<TrainingEvents>,
     mut lan: ResMut<lan_play::Lan>,
+    keys: Res<ButtonInput<KeyCode>>,
 ) {
     let _prof = crate::prof::scope("main::advance_sim");
     const MAX_STEPS: u32 = 256;
     // Client LAN : pas de simulation locale, l'état vient de l'hôte (voir `lan_play::client_frame`).
     if clock.paused || lan.is_client() {
         return;
+    }
+    // Mode instructeur (séance au poste du remorqueur) : 1 fait larguer le planeur, 2 coupe les gaz du remorqueur 4 s.
+    if args.tug_pilot {
+        let t = clock.sim.time();
+        if keys.just_pressed(KeyCode::Digit1) {
+            events
+                .0
+                .get_or_insert_with(Default::default)
+                .glider_release_at_s = Some(t);
+            eprintln!("instructeur : largage du planeur à {t:.1} s");
+        }
+        if keys.just_pressed(KeyCode::Digit2) {
+            events
+                .0
+                .get_or_insert_with(Default::default)
+                .tug_throttle_dip = Some((t, 4.0, 0.7));
+            eprintln!("instructeur : baisse de gaz du remorqueur à {t:.1} s");
+        }
     }
     let dt = time.delta_secs_f64().min(0.1) * clock.speed;
     clock.acc += dt;

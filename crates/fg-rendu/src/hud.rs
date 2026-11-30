@@ -220,7 +220,7 @@ pub fn update(
         ));
         if args.tug_pilot {
             text.0.push_str(
-                "\nVOUS PILOTEZ LE REMORQUEUR : A/D virage, W/S tangage, U/J gaz, L largage ; le planeur (IA) vous suit",
+                "\nVOUS PILOTEZ LE REMORQUEUR : A/D virage, W/S tangage, U/J gaz, L largage ; instructeur : 1 largage du planeur, 2 baisse de gaz",
             );
         }
         if let Some(l) = lan.label() {

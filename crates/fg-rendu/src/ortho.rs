@@ -18,6 +18,10 @@ pub fn mip_levels(side: usize) -> u32 {
 /// sont retirées (elles se rechargent depuis le disque à la demande). Réglage : 160 Mo.
 const CACHE_BYTES: usize = 160 * 1024 * 1024;
 
+/// Largeur (m) du fondu entre la couche de détail et la couche large, le long du bord de la couche de détail : sans lui, la
+/// netteté passe d'un coup de 0,5 m à 3 m par pixel.
+const FEATHER_M: f64 = 60.0;
+
 struct Tile {
     /// Pixels RGB, première ligne au nord.
     rgb: Vec<u8>,
@@ -192,6 +196,49 @@ impl Ortho {
         self
     }
 
+    /// Distance (m) du point `(x, y)` à la plus proche tuile **absente** parmi les huit voisines de sa tuile (`f64::MAX` s'il
+    /// n'y en a pas) : c'est la distance au bord de la couverture, au plus près des tuiles manquantes.
+    fn edge_distance(&self, x: f64, y: f64) -> f64 {
+        let (ix, iy) = (
+            (x / self.span).floor() as i64,
+            (y / self.span).floor() as i64,
+        );
+        let mut d = f64::MAX;
+        for dj in -1..=1 {
+            for di in -1..=1 {
+                let k = (ix + di, iy + dj);
+                if (di, dj) == (0, 0) || self.files.contains_key(&k) {
+                    continue;
+                }
+                let (x0, y0) = (k.0 as f64 * self.span, k.1 as f64 * self.span);
+                let dx = (x0 - x).max(0.0).max(x - (x0 + self.span));
+                let dy = (y0 - y).max(0.0).max(y - (y0 + self.span));
+                d = d.min(dx.hypot(dy));
+            }
+        }
+        d
+    }
+
+    /// Poids (0 à 1) de la couche de détail au point `(x, y)` : 1 loin du bord de sa couverture, 0 au bord, avec un
+    /// lissage sur [`FEATHER_M`] mètres.
+    fn detail_weight(&self, x: f64, y: f64) -> f32 {
+        let t = (self.edge_distance(x, y) / FEATHER_M).clamp(0.0, 1.0) as f32;
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// Toutes les tuiles touchées par le carré existent-elles ?
+    fn covers_all(&self, x0: f64, y0: f64, size: f64) -> bool {
+        let (i0, i1) = (
+            (x0 / self.span).floor() as i64,
+            ((x0 + size) / self.span).floor() as i64,
+        );
+        let (j0, j1) = (
+            (y0 / self.span).floor() as i64,
+            ((y0 + size) / self.span).floor() as i64,
+        );
+        (j0..=j1).all(|j| (i0..=i1).all(|i| self.files.contains_key(&(i, j))))
+    }
+
     /// Le carré de côté `size` (coin sud-ouest `(x0, y0)`) touche-t-il la couche de détail ?
     pub fn detail_covers(&self, x0: f64, y0: f64, size: f64) -> bool {
         self.detail.as_ref().is_some_and(|d| d.covers(x0, y0, size))
@@ -363,6 +410,11 @@ impl Ortho {
         // Les tuiles touchées par le carré, chargées une seule fois par couche (pas de verrou par pixel).
         let local = self.local_tiles(x0, y0, size, n);
         let local_detail = self.detail.as_ref().map(|d| d.local_tiles(x0, y0, size, n));
+        // Fondu au bord de la couche de détail : seulement pour les morceaux qui touchent ce bord (ailleurs, poids 1).
+        let feather = self
+            .detail
+            .as_ref()
+            .is_some_and(|d| !d.covers_all(x0 - FEATHER_M, y0 - FEATHER_M, size + 2.0 * FEATHER_M));
         let mut out = Vec::with_capacity(n * n * 4 * 4 / 3 + 8);
         for r in 0..n {
             // Texels CALÉS SUR LES BORDS : le premier et le dernier texel sont exactement sur l'arête du carré. Deux morceaux
@@ -375,12 +427,29 @@ impl Ortho {
                     (Some(d), Some(l)) => d.texel(l, x, y),
                     _ => None,
                 };
-                let rgb = match detailed.or_else(|| self.texel(&local, x, y)) {
+                let base = |this: &Self| match this.texel(&local, x, y) {
                     Some(c) => c,
                     None => {
                         let f = fallback(x, y);
                         [f[0] * 255.0, f[1] * 255.0, f[2] * 255.0]
                     }
+                };
+                let rgb = match (detailed, &self.detail) {
+                    (Some(c), Some(d)) if feather => {
+                        let w = d.detail_weight(x, y);
+                        if w >= 1.0 {
+                            c
+                        } else {
+                            let b = base(self);
+                            [
+                                b[0] + (c[0] - b[0]) * w,
+                                b[1] + (c[1] - b[1]) * w,
+                                b[2] + (c[2] - b[2]) * w,
+                            ]
+                        }
+                    }
+                    (Some(c), _) => c,
+                    (None, _) => base(self),
                 };
                 out.extend_from_slice(&[
                     rgb[0].round().clamp(0.0, 255.0) as u8,
@@ -681,13 +750,68 @@ mod tests {
         assert!(dedans[1] > 150.0 && dedans[0] < 50.0, "{dedans:?}");
         let dehors = o.sample(600.0, 600.0).unwrap();
         assert!(dehors[0] > 150.0 && dehors[1] < 50.0, "{dehors:?}");
-        // Un carré de 500 m à cheval : son coin sud-ouest vient du détail (vert), son coin nord-est de la couche large (rouge).
+        // Un carré à cheval : son coin sud-ouest vient du détail (vert), son coin nord-est de la couche large (rouge).
         let n = 16;
-        let t = o.chunk_texture(0.0, 0.0, 500.0, n, &|_, _| [0.0, 0.0, 1.0]);
+        // Carré de 400 m dont le coin sud-ouest (100, 100) est à plus de FEATHER_M du bord de la couverture : détail pur.
+        let t = o.chunk_texture(100.0, 100.0, 400.0, n, &|_, _| [0.0, 0.0, 1.0]);
         let sud_ouest = &t[((n - 1) * n) * 4..((n - 1) * n) * 4 + 3];
         let nord_est = &t[(n - 1) * 4..(n - 1) * 4 + 3];
         assert!(sud_ouest[1] > 150 && sud_ouest[0] < 50, "{sud_ouest:?}");
         assert!(nord_est[0] > 150 && nord_est[1] < 50, "{nord_est:?}");
+    }
+
+    #[test]
+    fn le_detail_se_fond_dans_la_couche_large_au_bord_de_sa_couverture() {
+        let mut det = HashMap::new();
+        det.insert((0, 0), uniform([0, 200, 0], 8));
+        let d = Ortho::from_memory(det, 1000.0);
+        // Loin du bord (tuiles voisines absentes à plus de FEATHER_M) : poids 1 ; au bord : 0 ; entre les deux : continu.
+        assert!((d.detail_weight(500.0, 500.0) - 1.0).abs() < 1e-6);
+        assert!(d.detail_weight(0.0, 500.0) < 1e-6);
+        let (a, b) = (d.detail_weight(20.0, 500.0), d.detail_weight(40.0, 500.0));
+        assert!(0.0 < a && a < b && b < 1.0, "{a} {b}");
+        // Pleine couverture : aucune tuile absente à proximité, donc aucun fondu.
+        let mut tout = HashMap::new();
+        for j in -1..=1 {
+            for i in -1..=1 {
+                tout.insert((i, j), uniform([0, 200, 0], 8));
+            }
+        }
+        let t = Ortho::from_memory(tout, 1000.0);
+        assert!((t.detail_weight(5.0, 5.0) - 1.0).abs() < 1e-6);
+        assert!(t.covers_all(-900.0, -900.0, 1800.0));
+        assert!(!t.covers_all(-1100.0, 0.0, 100.0));
+    }
+
+    #[test]
+    fn un_carre_au_bord_du_detail_a_un_degrade_de_couleur() {
+        // Base rouge de 1000 m ; détail vert sur la seule tuile de 250 m à l'origine.
+        let mut base = HashMap::new();
+        base.insert((0, 0), uniform([200, 0, 0], 8));
+        let mut det = HashMap::new();
+        det.insert((0, 0), uniform([0, 200, 0], 8));
+        let o = Ortho::from_memory(base, 1000.0).with_detail(Ortho::from_memory(det, 250.0));
+        // Ligne de texels le long de y = 125, de x = 150 à x = 250 : vert pur puis de plus en plus rouge vers le bord.
+        let n = 16;
+        let t = o.chunk_texture(150.0, 100.0, 100.0, n, &|_, _| [0.0, 0.0, 1.0]);
+        let row = n / 2;
+        let px = |c: usize| {
+            let o = (row * n + c) * 4;
+            (t[o] as i32, t[o + 1] as i32)
+        };
+        let (r_gauche, g_gauche) = px(0);
+        let (r_droite, g_droite) = px(n - 1);
+        assert!(
+            g_gauche > r_gauche,
+            "loin du bord : vert ({r_gauche},{g_gauche})"
+        );
+        assert!(
+            r_droite > g_droite,
+            "au bord : rouge ({r_droite},{g_droite})"
+        );
+        // Monotone : le rouge ne baisse jamais en approchant du bord.
+        let rouges: Vec<i32> = (0..n).map(|c| px(c).0).collect();
+        assert!(rouges.windows(2).all(|w| w[1] >= w[0] - 1), "{rouges:?}");
     }
 
     #[test]

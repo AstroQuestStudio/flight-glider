@@ -81,6 +81,8 @@ Cible : à gauche des boutons animés, à droite des scènes cinématiques, « J
 
 - [x] (IA) Eau en surface (fait : `eau.rs` + `eau_view.rs`, `--sans-eau`, `--rayon-eau`, coût nul mesuré) ; **reste** : îles (trous), reflet du ciel (carte d'environnement), vagues, berges, courants.
 
+- [x] (IA) LOD des bâtiments : **non justifié par la mesure** (supprimer tous les bâtiments ne gagne que ≈ 3 %, `docs/recherche/20-…`) ; à revoir si le volume de bâti augmente ou sur GPU faible.
+
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
 

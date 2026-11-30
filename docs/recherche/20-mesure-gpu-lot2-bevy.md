@@ -68,3 +68,15 @@ Série alternée de 3 tours, 720p, 12 s par cas, sans anticrénélage, `--agl 15
 | avec nuages volumétriques | 160 | 169 | 170 | 166 i/s |
 
 **Lecture** : coût moyen ≈ **−10 %** (le bruit entre tours atteint ±15 % ; le tour 1 « sans » est une valeur haute isolée). Cela recoupe le « +11 % » mesuré plus tôt et **contredit le « +40 % »** de la liste de chantiers, qui date d'une version antérieure. Plancher de 120 i/s tenu dans les deux cas. Ce qui reste du chantier 6 : affiner la définition des nuages et juger à l'œil les artefacts de régénération en vol (fondu et hystérésis déjà fusionnés) : **non jugé ici**, aucune image fixe ne le montre.
+
+## Annexe : borne haute du gain d'un LOD des bâtiments (30/11, fin de nuit)
+
+Série alternée de 3 tours, 720p, 12 s par cas, sans anticrénélage, `--agl 700`.
+
+| Cas | tour 1 | tour 2 | tour 3 | moyenne |
+|---|---|---|---|---|
+| bâtiments à 4,5 km (défaut) | 174 | 153 | 173 | 167 i/s |
+| bâtiments à 1,5 km (`--rayon-bati 1500`) | 176 | 174 | 176 | 175 i/s |
+| sans bâtiments (`--sans-bati`) | 175 | 170 | 171 | 172 i/s |
+
+**Lecture** : même en **supprimant tous les bâtiments**, on ne gagne que ≈ 3 % (172 contre 167 i/s), dans le bruit de la machine (±10 %). Un LOD des bâtiments (formes simplifiées au loin, fondu) ne peut donc pas apporter plus que cela : **non justifié par la mesure, non construit**. À revoir si le nombre de bâtiments augmente fortement (autre agglomération, rayon > 6 km) ou sur un GPU plus faible. Le fondu visuel du bord (apparition des cellules à 4,5 km) reste un sujet esthétique, indépendant du coût ; il est caché par la brume à cette distance.

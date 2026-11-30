@@ -18,3 +18,5 @@ fab-raw/
 *.las
 # Copies de travail isolées des sous-agents
 .claude/worktrees/
+config/graphismes.txt
+config/cockpit.txt

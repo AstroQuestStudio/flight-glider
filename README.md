@@ -36,6 +36,12 @@ Le regard est libre : **clic droit + souris** pour regarder autour (clic du mili
 | ![Arbres 3D, photos à 0,5 m et nuages blancs](docs/images/31-nuages-blancs-arbres-detail.jpg) | ![Rétroviseur du remorqueur en vrai miroir](docs/images/26-retroviseur-remorqueur.jpg) |
 | **Arbres 3D** (BD TOPO) et **photos à 0,5 m** sur 6,4 km autour de la piste | **Rétroviseur** du remorqueur en vrai miroir, note de formation dans le HUD |
 
+**Menu principal et réglages graphiques** : lancé **sans argument** (ou `--menu`), le simulateur ouvre d'abord un menu (souris, ou flèches + Entrée + Échap) qui démarre le vol choisi avec les bonnes options ; l'écran de réglages (`--reglages` pour y aller directement) change la qualité, l'anticrénelage, la netteté, le détail fin du sol et la distance des arbres, et les enregistre dans `config/graphismes.txt`. Toutes les options en ligne de commande existantes marchent comme avant (`--sans-menu` force le simulateur seul).
+
+| | |
+|---|---|
+| ![Menu principal](docs/images/45-menu-principal.jpg) | ![Réglages graphiques](docs/images/46-menu-reglages.jpg) |
+
 Aussi : **anticrénelage** (SMAA, FXAA, MSAA, TAA, netteté CAS) et préréglages de qualité (`F5`, `F6`, `F7`), **jeu en réseau local** (un joueur remorqueur, un joueur planeur), **scénarios de formation** notés, sons de variomètre LXNAV et Borgelt, relevé compressé à ×29,7. Chaque ligne est détaillée plus bas, **avec ce qui n'est pas fait** (DLSS non compilé, aucun son écouté par un pilote, LAN jamais essayé sur deux machines, cockpit modélisé encore provisoire). Le plan d'amélioration du moteur Bevy lui-même est dans [`TODO.md`](TODO.md) §5 bis.
 
 ## En un coup d'œil
@@ -267,7 +273,8 @@ Prérequis : Windows, [Rust](https://rustup.rs/) stable. Compiler Bevy demande *
 
 ```powershell
 cargo build -j 1 -p fg-rendu
-target\debug\fg-rendu.exe                       # vol libre, corps rigide
+target\debug\fg-rendu.exe                       # menu principal (voler, formation, réglages graphiques)
+target\debug\fg-rendu.exe --sans-menu          # vol libre direct, corps rigide
 target\debug\fg-rendu.exe --aide                # niveau Découverte (aides actives)
 target\debug\fg-rendu.exe --remorque            # départ en remorquage (Commodore 180)
 target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee, supercub, wilga, husky, do27

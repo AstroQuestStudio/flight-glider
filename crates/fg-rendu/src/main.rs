@@ -11,6 +11,7 @@ mod atmo_view;
 mod bati_view;
 mod casters;
 mod cloud_vol;
+mod cockpit_view;
 mod crew_view;
 mod gfx;
 mod ground_detail;
@@ -646,19 +647,28 @@ fn main() {
     let sun = sky::SunState::at(args.month.unwrap_or(7), clock.cur.time / 3600.0);
     let mut app = App::new();
     app.add_plugins({
-        let plugins = DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "flight-glider (nom provisoire)".into(),
-                resolution: res.into(),
-                present_mode: if capture_mode {
-                    PresentMode::AutoNoVsync
-                } else {
-                    PresentMode::AutoVsync
-                },
+        // Dossier des assets (modèles du cockpit et du pilote) : `assets/` du dossier de lancement, pas celui de l'exécutable.
+        let assets_dir = std::env::current_dir()
+            .map(|d| d.join("assets").to_string_lossy().into_owned())
+            .unwrap_or_else(|_| "assets".into());
+        let plugins = DefaultPlugins
+            .set(AssetPlugin {
+                file_path: assets_dir,
                 ..default()
-            }),
-            ..default()
-        });
+            })
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "flight-glider (nom provisoire)".into(),
+                    resolution: res.into(),
+                    present_mode: if capture_mode {
+                        PresentMode::AutoNoVsync
+                    } else {
+                        PresentMode::AutoVsync
+                    },
+                    ..default()
+                }),
+                ..default()
+            });
         if profile {
             // Horodatages GPU par passe de rendu (si la carte les supporte).
             use bevy::render::{
@@ -704,6 +714,8 @@ fn main() {
         .insert_resource(TowTraining(trainer))
         .insert_resource(lan)
         .insert_resource(gfx_settings)
+        .insert_resource(cockpit_view::Head::load())
+        .init_resource::<cockpit_view::Parts>()
         .insert_resource(gfx::GfxAuto(gfx_auto))
         .insert_resource(atmo_view::AtmoOverlay { on: show_thermals })
         .insert_resource(sun)
@@ -733,7 +745,7 @@ fn main() {
             ),
         )
         // Le mât et l'hélice s'accrochent au planeur : il doit déjà exister.
-        .add_systems(PostStartup, power_view::setup)
+        .add_systems(PostStartup, (power_view::setup, cockpit_view::setup))
         .add_systems(
             Update,
             (
@@ -760,7 +772,16 @@ fn main() {
                     .chain(),
                 bati_view::update,
                 trees_view::update,
-                (crew_view::update, atmo_view::toggle, atmo_view::draw).chain(),
+                (
+                    crew_view::update,
+                    atmo_view::toggle,
+                    atmo_view::draw,
+                    cockpit_view::head_keys,
+                    cockpit_view::update_visibility,
+                    cockpit_view::link_parts,
+                    cockpit_view::animate,
+                )
+                    .chain(),
                 hud::update,
                 scene::capture,
                 scene::bench,

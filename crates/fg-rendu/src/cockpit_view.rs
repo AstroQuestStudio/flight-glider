@@ -1,0 +1,370 @@
+//! Cockpit : intérieur chargé depuis `assets/models/cockpit.glb` et `pilote.glb` (générés par `tools/blender`, génériques et
+//! provisoires, pas ceux d'un planeur réel), **tête du pilote réglable**, vue « **décor seul** » (sans cockpit ni planeur,
+//! pour ceux qui ont un cockpit réel et ne veulent que le paysage), **fil de laine** animé par le dérapage, et animation du
+//! manche, du palonnier et des leviers d'après les commandes réellement appliquées.
+//!
+//! Sans les fichiers `.glb` le simulateur vole quand même : la vue cockpit n'a alors que le fil de laine et les ailes.
+
+use std::collections::HashMap;
+
+use bevy::prelude::*;
+
+use crate::{
+    Clock,
+    scene::{CamMode, GliderRoot},
+};
+
+/// Point d'œil du pilote par défaut, dans le repère du modèle du planeur (x droite, y haut, z arrière ; nez vers −Z).
+pub const EYE: Vec3 = Vec3::new(0.0, 0.42, -0.9);
+/// Fichier où le réglage de la tête est sauvegardé.
+pub const HEAD_FILE: &str = "config/cockpit.txt";
+/// Vitesse (m/s) du déplacement de la tête quand une touche du pavé numérique est tenue.
+const HEAD_SPEED: f32 = 0.15;
+/// Limites (m) du déplacement de la tête autour du point d'œil par défaut.
+const HEAD_LIMIT: Vec3 = Vec3::new(0.25, 0.20, 0.30);
+
+/// Déplacement de la tête du pilote par rapport au point d'œil par défaut (m, repère du planeur).
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Default)]
+pub struct Head(pub Vec3);
+
+impl Head {
+    /// Lit `config/cockpit.txt` (`x=…`, `y=…`, `z=…`, en mètres) ; valeurs illisibles ou non finies ignorées, bornées.
+    pub fn from_text(text: &str) -> Self {
+        let mut v = Vec3::ZERO;
+        for raw in text.lines() {
+            let line = raw.split('#').next().unwrap_or("").trim();
+            let Some((k, val)) = line.split_once('=') else {
+                continue;
+            };
+            let Ok(x) = val.trim().replace(',', ".").parse::<f32>() else {
+                continue;
+            };
+            if !x.is_finite() {
+                continue;
+            }
+            match k.trim() {
+                "x" => v.x = x,
+                "y" => v.y = x,
+                "z" => v.z = x,
+                _ => {}
+            }
+        }
+        Self(v.clamp(-HEAD_LIMIT, HEAD_LIMIT))
+    }
+
+    pub fn to_text(self) -> String {
+        format!(
+            "# Position de la tête du pilote par rapport au point d'œil par défaut (m ; x droite, y haut, z arrière).\n# Pavé numérique en vol : 4/6 gauche-droite, 8/2 avant-arrière, 9/3 haut-bas, 5 remise à zéro.\nx={}\ny={}\nz={}\n",
+            self.0.x, self.0.y, self.0.z
+        )
+    }
+
+    pub fn load() -> Self {
+        std::fs::read_to_string(HEAD_FILE)
+            .map(|t| Self::from_text(&t))
+            .unwrap_or_default()
+    }
+
+    pub fn save(self) {
+        if std::fs::create_dir_all("config").is_ok() {
+            let _ = std::fs::write(HEAD_FILE, self.to_text());
+        }
+    }
+
+    /// Position de l'œil dans le repère du planeur.
+    pub fn eye(self) -> Vec3 {
+        EYE + self.0
+    }
+}
+
+/// Maillages extérieurs du planeur qui cacheraient le cockpit (fuselage, verrière extérieure) : masqués en vue cockpit.
+#[derive(Component)]
+pub struct ExteriorBody;
+
+#[derive(Component)]
+pub struct CockpitRoot;
+
+#[derive(Component)]
+pub struct PilotRoot;
+
+/// Un segment du fil de laine (indice de la base vers l'extrémité).
+#[derive(Component)]
+pub struct WoolSegment(pub usize);
+
+const WOOL_SEGMENTS: usize = 8;
+const WOOL_SEGMENT_LEN: f32 = 0.032;
+
+/// Nœuds nommés du cockpit retrouvés après le chargement : nom → (entité, rotation de repos, position de repos).
+#[derive(Resource, Default)]
+pub struct Parts(pub HashMap<String, (Entity, Quat, Vec3)>);
+
+/// Charge le cockpit et le pilote s'ils existent, crée le fil de laine.
+pub fn setup(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    glider: Query<Entity, With<GliderRoot>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Ok(root) = glider.single() else { return };
+    let present = |f: &str| std::path::Path::new("assets/models").join(f).exists();
+    if present("cockpit.glb") {
+        let scene = assets.load("models/cockpit.glb#Scene0");
+        commands.spawn((
+            WorldAssetRoot(scene),
+            Transform::default(),
+            Visibility::Hidden,
+            CockpitRoot,
+            ChildOf(root),
+        ));
+    }
+    if present("pilote.glb") {
+        let scene = assets.load("models/pilote.glb#Scene0");
+        commands.spawn((
+            WorldAssetRoot(scene),
+            Transform::default(),
+            Visibility::Hidden,
+            PilotRoot,
+            ChildOf(root),
+        ));
+    }
+    // Fil de laine : laine rouge, segments fins qui suivent l'écoulement de l'air.
+    let wool = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.85, 0.12, 0.10),
+        perceptual_roughness: 0.95,
+        ..default()
+    });
+    let seg = meshes.add(Cuboid::new(0.004, 0.004, WOOL_SEGMENT_LEN));
+    for i in 0..WOOL_SEGMENTS {
+        commands.spawn((
+            Mesh3d(seg.clone()),
+            MeshMaterial3d(wool.clone()),
+            Transform::from_translation(EYE + Vec3::new(0.0, 0.2, -0.55)),
+            Visibility::Hidden,
+            WoolSegment(i),
+            ChildOf(root),
+        ));
+    }
+}
+
+/// Visibilité selon le mode de caméra : cockpit et pilote en vue cockpit seulement ; fuselage extérieur masqué en vue
+/// cockpit ; tout le planeur masqué en vue « décor seul ».
+pub fn update_visibility(
+    mode: Res<CamMode>,
+    mut root: Query<&mut Visibility, (With<GliderRoot>, Without<CockpitRoot>, Without<PilotRoot>)>,
+    mut cockpit: Query<
+        &mut Visibility,
+        (
+            Or<(With<CockpitRoot>, With<PilotRoot>, With<WoolSegment>)>,
+            Without<GliderRoot>,
+            Without<ExteriorBody>,
+        ),
+    >,
+    mut exterior: Query<
+        &mut Visibility,
+        (
+            With<ExteriorBody>,
+            Without<GliderRoot>,
+            Without<CockpitRoot>,
+        ),
+    >,
+) {
+    let (in_cockpit, scenery) = (*mode == CamMode::Cockpit, *mode == CamMode::Scenery);
+    for mut v in &mut root {
+        *v = if scenery {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+    }
+    for mut v in &mut cockpit {
+        *v = if in_cockpit {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+    for mut v in &mut exterior {
+        *v = if in_cockpit {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+    }
+}
+
+/// Pavé numérique : 4/6 gauche-droite, 8/2 avant-arrière, 9/3 haut-bas, 5 remise à zéro. Sauvegarde au relâchement.
+pub fn head_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    time: Res<Time>,
+    mut head: ResMut<Head>,
+    mode: Res<CamMode>,
+) {
+    if !matches!(*mode, CamMode::Cockpit | CamMode::Scenery) {
+        return;
+    }
+    let pressed = |k: KeyCode| f32::from(u8::from(keys.pressed(k)));
+    let dt = time.delta_secs().min(0.1);
+    let mut d = Vec3::new(
+        pressed(KeyCode::Numpad6) - pressed(KeyCode::Numpad4),
+        pressed(KeyCode::Numpad9) - pressed(KeyCode::Numpad3),
+        // Avant = −Z : 8 avance la tête, 2 la recule.
+        pressed(KeyCode::Numpad2) - pressed(KeyCode::Numpad8),
+    );
+    if d != Vec3::ZERO {
+        d = d.normalize() * HEAD_SPEED * dt;
+        head.0 = (head.0 + d).clamp(-HEAD_LIMIT, HEAD_LIMIT);
+    }
+    if keys.just_pressed(KeyCode::Numpad5) {
+        head.0 = Vec3::ZERO;
+    }
+    let released = [
+        KeyCode::Numpad4,
+        KeyCode::Numpad6,
+        KeyCode::Numpad8,
+        KeyCode::Numpad2,
+        KeyCode::Numpad9,
+        KeyCode::Numpad3,
+        KeyCode::Numpad5,
+    ]
+    .iter()
+    .any(|k| keys.just_released(*k));
+    if released {
+        head.save();
+    }
+}
+
+/// Retient chaque nœud nommé du cockpit dès qu'il apparaît (une seule fois par nœud).
+pub fn link_parts(new: Query<(Entity, &Name, &Transform), Added<Name>>, mut parts: ResMut<Parts>) {
+    for (e, name, t) in &new {
+        parts
+            .0
+            .insert(name.as_str().to_string(), (e, t.rotation, t.translation));
+    }
+}
+
+/// Anime le manche, le palonnier et les leviers d'après les commandes appliquées, et le fil de laine d'après le dérapage.
+pub fn animate(
+    clock: Res<Clock>,
+    time: Res<Time>,
+    parts: Res<Parts>,
+    mode: Res<CamMode>,
+    mut transforms: Query<&mut Transform, Without<WoolSegment>>,
+    anchors: Query<&GlobalTransform>,
+    root: Query<&GlobalTransform, With<GliderRoot>>,
+    mut wool: Query<(&WoolSegment, &mut Transform)>,
+    mut side: Local<f32>,
+) {
+    if *mode != CamMode::Cockpit {
+        return;
+    }
+    let _prof = crate::prof::scope("cockpit_view::animate");
+    let s = &clock.cur;
+    let c = s.controls;
+    let rot = |name: &str,
+               f: &dyn Fn(Quat) -> Quat,
+               transforms: &mut Query<&mut Transform, Without<WoolSegment>>| {
+        if let Some((e, rest, _)) = parts.0.get(name)
+            && let Ok(mut t) = transforms.get_mut(*e)
+        {
+            t.rotation = f(*rest);
+        }
+    };
+    let (pitch, roll) = (c.pitch as f32, c.roll as f32);
+    // Tirer le manche (pitch > 0) : le haut va vers l'arrière (+Z) ; roulis à droite : le haut va vers la droite (+X).
+    rot(
+        "stick",
+        &|r| r * Quat::from_rotation_x(0.30 * pitch) * Quat::from_rotation_z(-0.35 * roll),
+        &mut transforms,
+    );
+    rot(
+        "airbrake_handle",
+        &|r| r * Quat::from_rotation_x(-0.8 * (c.airbrake as f32).clamp(0.0, 1.0)),
+        &mut transforms,
+    );
+    rot(
+        "flap_lever",
+        &|r| r * Quat::from_rotation_x(0.35 * (s.flap as f32).clamp(-1.0, 1.0)),
+        &mut transforms,
+    );
+    rot(
+        "gear_lever",
+        &|r| r * Quat::from_rotation_x(if s.gear > 0.5 { 0.0 } else { 0.9 }),
+        &mut transforms,
+    );
+    // Palonnier : un pied avance, l'autre recule (rudder > 0 : pied droit en avant, donc −Z).
+    let rud = c.rudder as f32;
+    for (name, sign) in [("pedal_right", -1.0), ("pedal_left", 1.0)] {
+        if let Some((e, _, rest)) = parts.0.get(name)
+            && let Ok(mut t) = transforms.get_mut(*e)
+        {
+            t.translation = *rest + Vec3::new(0.0, 0.0, 0.05 * sign * rud);
+        }
+    }
+    if let Some((e, _, rest)) = parts.0.get("release_handle")
+        && let Ok(mut t) = transforms.get_mut(*e)
+    {
+        t.translation = *rest + Vec3::new(0.0, 0.0, 0.06 * c.release as f32);
+    }
+
+    // Fil de laine : il s'aligne sur l'écoulement relatif. Le dérapage β (vitesse latérale sur vitesse avant, repère
+    // corps) le dévie vers le côté d'où vient l'air, avec un retard de 0,25 s et un battement qui croît avec l'incidence.
+    let v_body = s.quat.conjugate() * s.vel;
+    let beta = (v_body.y.atan2(v_body.x.max(1.0))) as f32;
+    let k = 1.0 - (-time.delta_secs() / 0.25).exp();
+    *side += (beta - *side) * k;
+    let t = time.elapsed_secs();
+    let flutter = (0.5 * ((t * 9.0).sin() + (t * 14.3 + 1.7).sin()))
+        * (0.03 + 0.25 * (s.alpha as f32).abs().min(0.6));
+    let a = (-*side + flutter).clamp(-1.2, 1.2);
+    // Point d'attache : le nœud `yaw_string_anchor` s'il existe, converti dans le repère du planeur, sinon un point par
+    // défaut au-dessus de la planche.
+    let anchor = parts
+        .0
+        .get("yaw_string_anchor")
+        .and_then(|(e, _, _)| anchors.get(*e).ok())
+        .zip(root.single().ok())
+        .map(|(g, r)| r.affine().inverse().transform_point3(g.translation()))
+        .unwrap_or(EYE + Vec3::new(0.0, 0.2, -0.55));
+    // Le fil part vers l'arrière (+Z) et s'incline de `a` autour de la verticale ; chaque segment s'incline un peu plus.
+    let mut p = anchor;
+    for (seg, mut tr) in &mut wool {
+        let ang = a * (0.55 + 0.45 * seg.0 as f32 / WOOL_SEGMENTS as f32);
+        let dir = Vec3::new(
+            ang.sin(),
+            -0.04 * seg.0 as f32 / WOOL_SEGMENTS as f32,
+            ang.cos(),
+        )
+        .normalize();
+        let mid = p + dir * (0.5 * WOOL_SEGMENT_LEN);
+        tr.translation = mid;
+        tr.rotation = Quat::from_rotation_arc(Vec3::Z, dir);
+        p += dir * WOOL_SEGMENT_LEN;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_tete_se_relit_et_reste_dans_ses_limites() {
+        let h = Head(Vec3::new(0.1, -0.05, 0.2));
+        assert_eq!(Head::from_text(&h.to_text()), h);
+        // Valeurs hors limites bornées, valeurs illisibles ou non finies ignorées.
+        let r = Head::from_text("x=9\ny=-9\nz=nan\nx2=1\nn'importe quoi");
+        assert_eq!(r.0.x, HEAD_LIMIT.x);
+        assert_eq!(r.0.y, -HEAD_LIMIT.y);
+        assert_eq!(r.0.z, 0.0);
+        assert_eq!(Head::from_text(""), Head(Vec3::ZERO));
+    }
+
+    #[test]
+    fn l_oeil_suit_le_decalage_de_la_tete() {
+        assert_eq!(Head::default().eye(), EYE);
+        assert_eq!(
+            Head(Vec3::new(0.0, 0.1, 0.0)).eye(),
+            EYE + Vec3::new(0.0, 0.1, 0.0)
+        );
+    }
+}

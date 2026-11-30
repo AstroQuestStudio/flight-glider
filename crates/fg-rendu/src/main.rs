@@ -11,6 +11,7 @@ mod bati_view;
 mod cloud_vol;
 mod crew_view;
 mod hud;
+mod lan_play;
 mod models;
 mod ortho;
 mod power_view;
@@ -153,6 +154,11 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--heberger [port]` : héberge une partie LAN (l'hôte pilote le planeur) ; `--rejoindre ip:port` : rejoint une
+    /// partie (rôle de `--role remorqueur|planeur|observateur`, remorqueur par défaut).
+    pub lan_host: Option<u16>,
+    pub lan_join: Option<String>,
+    pub lan_role: Option<String>,
     /// `--formation <nom>` : scénario de formation au remorquage (implique `--remorqueur-pilote`).
     pub training: Option<String>,
     /// `--sans-detail` : ignore la couche de photos détaillées (`data/ortho-detail`).
@@ -212,6 +218,9 @@ fn parse_args() -> Args {
         vario: None,
         tug_pilot: false,
         no_trees: false,
+        lan_host: None,
+        lan_join: None,
+        lan_role: None,
         training: None,
         no_detail: false,
         tree_radius: None,
@@ -237,6 +246,15 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--heberger" => {
+                a.lan_host = Some(
+                    it.next_if(|v| v.parse::<u16>().is_ok())
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(lan_play::DEFAULT_PORT),
+                )
+            }
+            "--rejoindre" => a.lan_join = it.next(),
+            "--role" => a.lan_role = it.next(),
             "--formation" => {
                 a.training = it.next();
                 a.tug_pilot = true;
@@ -293,6 +311,15 @@ fn parse_args() -> Args {
             }
             _ => {}
         }
+    }
+    // Client LAN : par défaut la vue du rôle joué (poste du remorqueur pour le remorqueur).
+    if a.lan_join.is_some() && a.view.is_none() {
+        let tug = a
+            .lan_role
+            .as_deref()
+            .and_then(lan_play::parse_role)
+            .is_none_or(|r| r == fg_net::Role::Tug);
+        a.view = Some(if tug { "tug" } else { "chase" }.into());
     }
     a
 }
@@ -545,6 +572,7 @@ fn main() {
     let res = args.res;
 
     let profile = args.profile;
+    let lan = lan_play::Lan::from_args(&args);
     let mut app = App::new();
     app.add_plugins({
         let plugins = DefaultPlugins.set(WindowPlugin {
@@ -602,6 +630,7 @@ fn main() {
             bati.unwrap_or_else(|| bati_view::BatiData::new(Vec::new(), bati_view::DEFAULT_RADIUS)),
         )
         .insert_resource(TowTraining(trainer))
+        .insert_resource(lan)
         .insert_resource(TrainingEvents(training_events))
         .insert_resource(
             trees.unwrap_or_else(|| {
@@ -632,7 +661,9 @@ fn main() {
             Update,
             (
                 scene::input,
+                lan_play::host_poll,
                 advance_sim,
+                lan_play::client_frame,
                 recenter_origin,
                 scene::update_glider,
                 scene::update_camera,
@@ -693,10 +724,12 @@ fn advance_sim(
     args: Res<Args>,
     mut training: ResMut<TowTraining>,
     events: Res<TrainingEvents>,
+    mut lan: ResMut<lan_play::Lan>,
 ) {
     let _prof = crate::prof::scope("main::advance_sim");
     const MAX_STEPS: u32 = 256;
-    if clock.paused {
+    // Client LAN : pas de simulation locale, l'état vient de l'hôte (voir `lan_play::client_frame`).
+    if clock.paused || lan.is_client() {
         return;
     }
     let dt = time.delta_secs_f64().min(0.1) * clock.speed;
@@ -731,6 +764,10 @@ fn advance_sim(
     if let Some(ev) = &events.0 {
         ev.apply(clock.sim.time(), &mut c);
     }
+    // Hôte LAN : les commandes du remorqueur viennent du client (s'il y en a un), celles du planeur du joueur local.
+    if let lan_play::Lan::Host(h) = &*lan {
+        c = h.merge(&c);
+    }
     clock.sim.set_controls(c);
     let mut n = 0;
     while clock.acc >= DT && n < MAX_STEPS {
@@ -747,6 +784,8 @@ fn advance_sim(
         clock.acc = 0.0;
         clock.dropped += 1;
     }
+    let snap = clock.cur;
+    lan_play::host_send(&mut lan, &snap);
 }
 
 /// Recentre l'origine de rendu quand le planeur s'en éloigne de plus de 6 km (ADR 0003 : ~8 km chez Veystralis).

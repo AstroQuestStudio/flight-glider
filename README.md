@@ -57,7 +57,7 @@ Le relief vient du **RGE ALTI® de l'IGN** (Licence Ouverte, mention « Source :
 ![Envol au-dessus de Corbas, cap nord](docs/images/20-corbas-envol-cap-nord.jpg)
 
 ### Piloter le remorqueur (formation du pilote remorqueur : premier pas)
-`--remorqueur-pilote` met le joueur **aux commandes du remorqueur** : `A`/`D` pour virer (jusqu'à 0,10 rad/s, environ 17° d'inclinaison), `L` pour larguer, vue depuis le remorqueur tournée vers le planeur. Le planeur est conduit par l'IA de test, qui suit le cap et l'inclinaison du remorqueur. Test : un virage de 72° à droite, planeur suivi au bout du câble (distance max 66 m pour 60 m de câble, tension max 2,06 kN, faible maillon intact). **Limites** : le remorqueur reste **cinématique** (pas de 6 ddl, vitesse et montée imposées par son modèle de performance), pas de commande de gaz ni de volets, pas de cockpit ni de rétroviseur modélisés, l'IA du planeur ne fait ni erreurs ni oscillations de débutant, pas d'équipage au sol ; plan complet dans [`docs/PLAN-ULTIME.md`](docs/PLAN-ULTIME.md) §7.2.
+`--remorqueur-pilote` met le joueur **aux commandes du remorqueur** : `A`/`D` pour virer (jusqu'à 0,15 rad/s, environ 24° d'inclinaison), `W`/`S` pour le tangage (piqué/cabré), `U`/`J` pour les gaz du remorqueur, `L` pour larguer, vue depuis le remorqueur tournée vers le planeur. Le planeur est conduit par l'IA de test, qui suit le cap et l'inclinaison du remorqueur. Test : un virage de 72° à droite, planeur suivi au bout du câble (distance max 66 m pour 60 m de câble, tension max 2,06 kN, faible maillon intact). **Limites** : le remorqueur reste **cinématique** (pas de 6 ddl, vitesse et montée imposées par son modèle de performance), pas de volets, pas de cockpit ni de rétroviseur modélisés, l'IA du planeur ne fait ni erreurs ni oscillations de débutant, pas d'équipage au sol ; plan complet dans [`docs/PLAN-ULTIME.md`](docs/PLAN-ULTIME.md) §7.2.
 
 ![Vue depuis le poste du remorqueur : le planeur à IA derrière, au-dessus de Corbas](docs/images/23-pilote-du-remorqueur.jpg)
 
@@ -173,7 +173,7 @@ target\debug\fg-rendu.exe --aide                # niveau Découverte (aides acti
 target\debug\fg-rendu.exe --remorque            # départ en remorquage (Commodore 180)
 target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee, supercub, wilga, husky, do27
 target\debug\fg-rendu.exe --remorque --sol        # décollage au sol remorqué
-target\debug\fg-rendu.exe --lyon --remorqueur-pilote --cap 0   # vous pilotez le remorqueur (A/D virage, L largage)
+target\debug\fg-rendu.exe --lyon --remorqueur-pilote --cap 0   # vous pilotez le remorqueur (A/D virage, W/S tangage, U/J gaz, L largage)
 target\debug\fg-rendu.exe --lyon --remorque --sol --cap 0   # dans l'axe nord de la piste de Corbas
 target\debug\fg-rendu.exe --moto                # moto-planeur : mât, moteur
 target\debug\fg-rendu.exe --eau 140             # planeur lesté de 140 kg d'eau (F/G volets, T train, Y vidange)

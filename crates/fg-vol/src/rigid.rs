@@ -2744,6 +2744,29 @@ mod tests {
         );
     }
 
+    /// (a') Garde de non-régression de (a) : mêmes commandes, mêmes bornes d'incidence et d'assiette, mais seuils posés
+    /// **sur ce que le modèle tient** (mesuré le 22/11/2026 : |r| 0,92 rad/s, chute 28,8 m/s) avec une marge de 8 %. Ce
+    /// ne sont pas des seuils de réalité (aucune mesure de vrille de l'ASH 31 Mi n'existe) : ils empêchent seulement une
+    /// régression silencieuse de la vrille entretenue, tandis que (a) garde les seuils d'origine comme cible non atteinte.
+    #[test]
+    fn vrille_a_prime_valeurs_mesurees_avec_marge() {
+        let (m, _) = mesure_vrille(Airframe::ash31_21m_estimate(), 1.0, 1.0, 0.0, 10.0, 20.0);
+        println!("(a') {m:?}");
+        assert!(!m.nan);
+        assert!(m.r >= 0.85, "|r| moyen {:.3} rad/s", m.r);
+        assert!(
+            (25.0..=50.0).contains(&m.alpha),
+            "incidence {:.1}°",
+            m.alpha
+        );
+        assert!((10.0..=31.0).contains(&m.chute), "chute {:.1} m/s", m.chute);
+        assert!(
+            (-75.0..=-15.0).contains(&m.assiette),
+            "assiette {:.1}°",
+            m.assiette
+        );
+    }
+
     /// (b) La vrille est entretenue : de 10 à 25 s, r garde à chaque pas le sens du palonnier (à droite puis, en
     /// miroir, à gauche), et la rotation autour de la verticale ne s'éteint pas (moyenne de 20 à 25 s ≥ 80 % de celle
     /// de 10 à 15 s).

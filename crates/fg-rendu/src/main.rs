@@ -170,6 +170,8 @@ pub struct Args {
     pub no_hud: bool,
     /// `--toits-plats` : pas de toits en pente (toits plats partout).
     pub flat_roofs: bool,
+    /// `--sans-facades` : murs unis, sans fenêtres.
+    pub no_facades: bool,
     /// `--suivi-tete [port]` : écoute d'un suivi de tête OpenTrack (UDP, 4242 par défaut) ; `Some(None)` = port par défaut.
     pub head_track: Option<Option<u16>>,
     /// `--nmea [ip:port]` : phrases NMEA en UDP vers XCSoar (127.0.0.1:4353 par défaut) ; `--igc [dossier]` : trace IGC de simulation.
@@ -262,6 +264,7 @@ fn parse_args() -> Args {
         no_trees: false,
         no_hud: false,
         flat_roofs: false,
+        no_facades: false,
         head_track: None,
         nmea: None,
         igc: None,
@@ -306,6 +309,7 @@ fn parse_args() -> Args {
             "--sans-arbres" => a.no_trees = true,
             "--sans-hud" => a.no_hud = true,
             "--toits-plats" => a.flat_roofs = true,
+            "--sans-facades" => a.no_facades = true,
             "--plein-ecran" => a.fullscreen = Some(true),
             "--fenetre" => a.fullscreen = Some(false),
             "--sans-bordure" => a.borderless = true,

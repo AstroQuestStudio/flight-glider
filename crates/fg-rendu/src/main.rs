@@ -8,6 +8,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod bati_view;
+mod casters;
 mod cloud_vol;
 mod crew_view;
 mod hud;
@@ -154,6 +155,8 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--sans-ombres` : pas d'ombres cuites dans la texture du sol.
+    pub no_shadows: bool,
     /// `--heberger [port]` : héberge une partie LAN (l'hôte pilote le planeur) ; `--rejoindre ip:port` : rejoint une
     /// partie (rôle de `--role remorqueur|planeur|observateur`, remorqueur par défaut).
     pub lan_host: Option<u16>,
@@ -218,6 +221,7 @@ fn parse_args() -> Args {
         vario: None,
         tug_pilot: false,
         no_trees: false,
+        no_shadows: false,
         lan_host: None,
         lan_join: None,
         lan_role: None,
@@ -246,6 +250,7 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--sans-ombres" => a.no_shadows = true,
             "--heberger" => {
                 a.lan_host = Some(
                     it.next_if(|v| v.parse::<u16>().is_ok())
@@ -573,6 +578,24 @@ fn main() {
 
     let profile = args.profile;
     let lan = lan_play::Lan::from_args(&args);
+    // Occulteurs des ombres cuites : les bâtiments et les forêts déjà chargés pour l'affichage (`--sans-ombres` les coupe).
+    let casters = if args.no_shadows {
+        None
+    } else {
+        casters::Casters::new(
+            bati.as_ref()
+                .map_or_else(Default::default, |b| b.buildings.clone()),
+            bati.as_ref()
+                .map_or_else(Default::default, |b| b.cells.clone()),
+            trees
+                .as_ref()
+                .map_or_else(Default::default, |t| t.forests.clone()),
+            trees
+                .as_ref()
+                .map_or_else(Default::default, |t| t.cells.clone()),
+        )
+        .map(Arc::new)
+    };
     // Soleil initial : mois et heure de la partie (heure de départ du scénario).
     let sun = sky::SunState::at(args.month.unwrap_or(7), clock.cur.time / 3600.0);
     let mut app = App::new();
@@ -643,6 +666,7 @@ fn main() {
         .insert_resource(TerrainSeed {
             ground,
             seed,
+            casters,
             ortho,
         })
         .add_systems(
@@ -715,6 +739,8 @@ pub struct TowTraining(pub Option<fg_sim::training::TowTrainer>);
 pub struct TerrainSeed {
     pub ground: Arc<dyn fg_sim::fg_base::Ground>,
     pub seed: u64,
+    /// Occulteurs (bâtiments, forêts) des ombres cuites dans la texture du sol.
+    pub casters: Option<Arc<casters::Casters>>,
     /// Photos aériennes de l'IGN si elles sont présentes (`--lyon`, dossier `data/ortho`).
     pub ortho: Option<Arc<ortho::Ortho>>,
 }
@@ -821,5 +847,7 @@ fn recenter_origin(clock: Res<Clock>, mut origin: ResMut<RenderOrigin>) {
 }
 
 pub fn make_terrain(ts: &TerrainSeed, material: Handle<StandardMaterial>) -> Terrain {
-    Terrain::new(ts.ground.clone(), ts.seed, material).with_ortho(ts.ortho.clone())
+    Terrain::new(ts.ground.clone(), ts.seed, material)
+        .with_ortho(ts.ortho.clone())
+        .with_casters(ts.casters.clone())
 }

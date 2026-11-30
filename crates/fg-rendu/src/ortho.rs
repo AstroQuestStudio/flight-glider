@@ -406,7 +406,22 @@ impl Ortho {
         side: usize,
         fallback: &dyn Fn(f64, f64) -> [f32; 3],
     ) -> Vec<u8> {
+        self.chunk_texture_shaded(x0, y0, size, side, fallback, None)
+    }
+
+    /// Comme [`Ortho::chunk_texture`], avec un masque d'ombre facultatif (`side × side` octets, 255 = soleil) appliqué au
+    /// niveau 0 **avant** le calcul des mipmaps : les niveaux réduits portent donc aussi les ombres.
+    pub fn chunk_texture_shaded(
+        &self,
+        x0: f64,
+        y0: f64,
+        size: f64,
+        side: usize,
+        fallback: &dyn Fn(f64, f64) -> [f32; 3],
+        shade: Option<&[u8]>,
+    ) -> Vec<u8> {
         let n = side;
+        let shade = shade.filter(|m| m.len() == n * n);
         // Les tuiles touchées par le carré, chargées une seule fois par couche (pas de verrou par pixel).
         let local = self.local_tiles(x0, y0, size, n);
         let local_detail = self.detail.as_ref().map(|d| d.local_tiles(x0, y0, size, n));
@@ -451,10 +466,11 @@ impl Ortho {
                     (Some(c), _) => c,
                     (None, _) => base(self),
                 };
+                let k = shade.map_or(1.0, |m| f32::from(m[r * n + c]) / 255.0);
                 out.extend_from_slice(&[
-                    rgb[0].round().clamp(0.0, 255.0) as u8,
-                    rgb[1].round().clamp(0.0, 255.0) as u8,
-                    rgb[2].round().clamp(0.0, 255.0) as u8,
+                    (rgb[0] * k).round().clamp(0.0, 255.0) as u8,
+                    (rgb[1] * k).round().clamp(0.0, 255.0) as u8,
+                    (rgb[2] * k).round().clamp(0.0, 255.0) as u8,
                     255,
                 ]);
             }

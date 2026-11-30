@@ -104,3 +104,42 @@ Fichiers audio du dépôt (`Data/sound/`) : `beep_bweep.wav`, `beep_clear.wav`, 
 3. Zander/SDI, Flarm/Butterfly/Air Avionics, Borgelt B800, LXNAV S100 : non traités.
 4. Valeurs par défaut LXNAV (fréquences, cadence) : chercher une version du manuel avec les tableaux, ou une mesure sur appareil.
 5. Planeurs courants (§3) et enregistrements libres (§4) : non traités.
+
+## Implémentation (`crates/fg-avionique/src/audio.rs`)
+
+Ajoutée le 2026-11-30. Principe : tout ce qui vient d'une source lue est repris tel quel et figé par un test ; tout ce qui manque est choisi « plausible », marqué **NON VÉRIFIÉ** dans la documentation de la constante, et réglable.
+
+### API
+
+- `VarioProfile` : `Generic` (réglage maison), `XcSoar`, `Lxnav`, `Borgelt`, `None` (pneumatique). `parse` accepte `lxnav` et `borgelt` en plus des noms existants.
+- `VarioSpec` : vario d'un planeur (`profile`, `volume` 0–1, `filter_s` 0,1–5 s, `deadband`, `lxnav: LxnavTuning`, `stf: Option<StfStyle>`). `VarioSpec::pneumatic()` = silence. `VarioVoice::with_spec` ; `with_profile` donne les réglages d'usine du profil et reste identique à l'ancien comportement pour `Generic` et `XcSoar`.
+- Son de vitesse à adopter : `stf_cue(cible, actuelle) -> StfCue` (`Silence`, `Faster`, `Slower`), `stf_cue_with_band`, `StfVoice` (styles `StfStyle::XcSoar` et `StfStyle::Borgelt`), `StfVoice::from_spec`.
+- Toute entrée non finie (NaN, infini) donne un signal fini borné à [−1, 1] ; une cadence d'échantillonnage invalide donne le silence.
+
+### Tiré de sources (figé par des tests)
+
+| Élément | Source |
+|---|---|
+| XCSoar : 200 / 500 / 1 500 Hz à −5 / 0 / +5 m/s, période 600 ms à 150 ms, silence = 1/3 de la période, ton continu en descente | code XCSoar (§2) |
+| XCSoar : bande morte −0,30 à +0,10 m/s, **désactivée** par défaut | code XCSoar |
+| STF XCSoar : bande calme ±2 m/s, pseudo-variomètre −signe(e)·√\|e\| borné ±5, négatif = grave continu = accélérer, positif = pulsé = ralentir | `VarioAudioValue.cpp` |
+| LXNAV « Linear positive » : ton interrompu en montée, cadence des coupures croissant avec la fréquence ; continu à zéro et en descente, fréquence linéaire ; trois fréquences réglables (0 %, +100 %, −100 %) | manuels V7 FR et 80xx/90xx DE |
+| LXNAV : filtre du vario sonore 0,1 à 5 s, défaut 1,5 s | manuel 80xx/90xx DE |
+| LXNAV : interruption de « quelques ms » | manuel V7 FR (formulé ainsi) |
+| Borgelt : ton haché en montée saturant à 15 kt (≈ 7,72 m/s) ; ton plein en descente, clics au-delà de −5 kt (≈ −2,57 m/s) | manuel B50 |
+| STF Borgelt : alternance rapide = « fly faster », lente = « fly slower » | manuel B50 |
+
+### NON VÉRIFIÉ (choisi plausible, réglable, à valider avec des pilotes ou un manuel plus complet)
+
+- LXNAV : fréquences par défaut (600 Hz à 0 %, 1 200 Hz à +100 %, 200 Hz à −100 %) ; échelle de 100 % (5 m/s, reprise de XCSoar) ; cadence des coupures (1,5 Hz juste au-dessus de 0, 8 Hz à +100 %, linéaire en vz) ; durée d'une coupure (40 ms).
+- Borgelt : toutes les fréquences (haché de 600 à 1 200 Hz ; ton plein de 450 Hz à 200 Hz au seuil des clics ; clics à 150 Hz), cadence du hachage (2 à 8 Hz, rapport cyclique 50 %), cadence des clics (8/s, 15 ms chacun) ; filtre Borgelt (aucun) ; aucune bande morte par défaut (le manuel ne décrit que la bande du STF).
+- STF Borgelt : hauteurs des deux tons (900 et 600 Hz) et cadences d'alternance (4 cycles/s pour « fly faster », 1 cycle/s pour « fly slower »).
+- Profil `Generic` : lois inventées, inchangées.
+- Forme d'onde : sinusoïde partout (XCSoar utilise une sinusoïde ; les LXNAV proposent sinus, triangle ou harmoniques, non implémentés). Enveloppe de 8 ms : choix de réglage anti-claquement, pas une mesure.
+- Quel planeur a quel instrument : **aucune table planeur → vario** (§3 reste MANQUE). Le crate fournit les briques, pas l'attribution.
+
+### Pas fait
+
+- Modes LXNAV autres que « Linear positive » (Linear negative, Linear, Digital, SC…) : le sens des tons SC est MANQUANT ; le profil `Lxnav` n'a donc pas de STF par défaut.
+- Cambridge, Winter, Zander, Flarm : aucune source lue (voir « Reste à faire »).
+- Branchement dans `fg-rendu` (hors périmètre de ce lot) : `vario_audio.rs` utilise toujours `VarioVoice::with_profile` ; le STF n'est pas encore joué.

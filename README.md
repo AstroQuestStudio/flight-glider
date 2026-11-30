@@ -21,6 +21,10 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 **Cockpit intérieur** : planche de bord avec **cadrans animés** (badin, variomètre, altimètre, compas), verrière transparente, manche, palonnier et leviers animés par les commandes, corps du pilote (modèles **génériques et provisoires** générés par script Blender, pas ceux d'un planeur réel ; valeurs des cadrans NON VÉRIFIÉES).
 
+Le regard est libre : **clic droit + souris** pour regarder autour (clic du milieu pour revenir devant), ou `--regard <lacet> <tangage>` ; le suivi de tête (OpenTrack, TrackIR) écrira dans le même réglage. En baissant les yeux : jambes et harnais du pilote, main sur le manche (animé), poignées d'aérofreins (bleue) et de largage (jaune), consoles en carbone.
+
+![Cockpit vu en baissant les yeux : pilote, manche, harnais, poignées](docs/images/44-cockpit-regard-bas.jpg)
+
 **Trois vues cockpit** (touche `C`) : **décor seul** (pour ceux qui ont un cockpit réel et ne veulent que le paysage), **décor + fil de laine**, et **cockpit intérieur** ; tête du pilote réglable au pavé numérique, fil de laine animé par le dérapage réel. Le **multi-projecteurs** (`--vues`) est en place (zone de fenêtre, lacet et champ par vue) :
 
 ![Trois vues côte à côte pour trois projecteurs](docs/images/40-trois-ecrans.jpg)

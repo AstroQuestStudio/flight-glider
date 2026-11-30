@@ -160,6 +160,8 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--regard <lacet> <tangage>` : regard de départ en vue cockpit (degrés ; clic droit + souris pour bouger).
+    pub look: Option<(f32, f32)>,
     /// `--vues [fichier]` : plusieurs vues (vidéoprojecteurs), par défaut `config/vues.txt`.
     pub views: Option<String>,
     /// `--ascendances` : démarre avec l'affichage des ascendances (touche O).
@@ -238,6 +240,7 @@ fn parse_args() -> Args {
         vario: None,
         tug_pilot: false,
         no_trees: false,
+        look: None,
         views: None,
         show_thermals: false,
         aa: None,
@@ -273,6 +276,13 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--regard" => {
+                let y = it.next().and_then(|v| v.parse().ok());
+                let p = it.next().and_then(|v| v.parse().ok());
+                if let (Some(y), Some(p)) = (y, p) {
+                    a.look = Some((y, p));
+                }
+            }
             "--vues" => {
                 a.views = Some(
                     it.next_if(|v| !v.starts_with("--"))
@@ -611,6 +621,14 @@ fn main() {
     let res = args.res;
 
     let profile = args.profile;
+    let look_start = args
+        .look
+        .map_or_else(cockpit_view::HeadLook::default, |(y, p)| {
+            cockpit_view::HeadLook {
+                yaw_deg: y,
+                pitch_deg: p,
+            }
+        });
     // Vues multiples (projecteurs) : lues dans le fichier demandé ; erreur signalée, une seule vue sinon.
     let views = match args.views.as_deref().map(|f| {
         std::fs::read_to_string(f)
@@ -739,6 +757,7 @@ fn main() {
         .insert_resource(gfx_settings)
         .insert_resource(views::Views(views))
         .insert_resource(cockpit_view::Head::load())
+        .insert_resource(look_start)
         .init_resource::<cockpit_view::Parts>()
         .insert_resource(gfx::GfxAuto(gfx_auto))
         .insert_resource(atmo_view::AtmoOverlay { on: show_thermals })
@@ -804,6 +823,7 @@ fn main() {
                     atmo_view::toggle,
                     atmo_view::draw,
                     cockpit_view::head_keys,
+                    cockpit_view::look_mouse,
                     cockpit_view::update_visibility,
                     cockpit_view::link_parts,
                     cockpit_view::fix_glass,

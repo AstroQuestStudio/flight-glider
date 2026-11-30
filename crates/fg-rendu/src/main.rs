@@ -19,6 +19,7 @@ mod scene;
 mod sky;
 mod terrain;
 mod tow_view;
+mod trees_view;
 mod vario_audio;
 
 use std::sync::Arc;
@@ -150,6 +151,9 @@ pub struct Args {
     pub water: Option<f64>,
     /// `--cap deg` : cap de départ et de la piste en degrés boussole (0 = nord, 90 = est). Corbas : pistes 18/36.
     pub heading_deg: Option<f64>,
+    /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
+    pub no_trees: bool,
+    pub tree_radius: Option<f64>,
     /// `--sans-bati` : ne charge pas les bâtiments 3D.
     pub no_buildings: bool,
     /// `--rayon-bati m` : rayon d'affichage des bâtiments (3 000 m par défaut).
@@ -203,6 +207,8 @@ fn parse_args() -> Args {
         prepass: false,
         vario: None,
         tug_pilot: false,
+        no_trees: false,
+        tree_radius: None,
     };
     let mut it = std::env::args().skip(1).peekable();
     while let Some(k) = it.next() {
@@ -224,6 +230,8 @@ fn parse_args() -> Args {
             "--eau" => a.water = it.next().and_then(|v| v.parse().ok()),
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
+            "--sans-arbres" => a.no_trees = true,
+            "--rayon-arbres" => a.tree_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-bc" => a.no_bc = true,
             "--nuages-vol" => a.vol_clouds = true,
             "--profil" => a.profile = true,
@@ -446,6 +454,30 @@ fn main() {
                 }
             }
         });
+    // Arbres (zones de végétation de la BD TOPO) : avec `--lyon`, si `data/vegetation` est là. `--sans-arbres` les coupe.
+    let trees = args
+        .lyon
+        .as_ref()
+        .filter(|_| !args.no_trees)
+        .and_then(|dir| {
+            let dir = std::path::Path::new(dir).with_file_name("vegetation");
+            match fg_sim::fg_zone::vegetation::load_forests(&dir) {
+                Ok((f, info)) => {
+                    eprintln!(
+                        "végétation : {} zones ({} doublons écartés) — source : IGN, BD TOPO",
+                        info.items, info.duplicates
+                    );
+                    Some(trees_view::TreesData::new(
+                        f,
+                        args.tree_radius.unwrap_or(trees_view::DEFAULT_RADIUS),
+                    ))
+                }
+                Err(e) => {
+                    eprintln!("végétation indisponible ({e}). Lancer tools\\telecharger-sols.ps1.");
+                    None
+                }
+            }
+        });
     let ortho = args.lyon.as_ref().and_then(|dir| {
         let dir = std::path::Path::new(dir).with_file_name("ortho");
         match ortho::Ortho::load(&dir) {
@@ -525,6 +557,11 @@ fn main() {
         .insert_resource(
             bati.unwrap_or_else(|| bati_view::BatiData::new(Vec::new(), bati_view::DEFAULT_RADIUS)),
         )
+        .insert_resource(
+            trees.unwrap_or_else(|| {
+                trees_view::TreesData::new(Vec::new(), trees_view::DEFAULT_RADIUS)
+            }),
+        )
         .insert_resource(TerrainSeed {
             ground,
             seed,
@@ -539,6 +576,7 @@ fn main() {
                 tow_view::setup,
                 vario_audio::setup,
                 bati_view::setup,
+                trees_view::setup,
                 crew_view::setup,
             ),
         )
@@ -560,6 +598,7 @@ fn main() {
                 terrain::stream_terrain,
                 terrain::place_chunks,
                 bati_view::update,
+                trees_view::update,
                 crew_view::update,
                 hud::update,
                 scene::capture,

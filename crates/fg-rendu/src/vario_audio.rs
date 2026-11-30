@@ -158,7 +158,7 @@ impl VarioAudio {
         match self.mode.load(Ordering::Relaxed) {
             1 => "vitesse (XCSoar)",
             2 => "vitesse (Borgelt)",
-            _ => "variomètre",
+            _ => "variometre",
         }
     }
 }

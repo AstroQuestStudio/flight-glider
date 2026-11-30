@@ -279,6 +279,130 @@ mod tests {
         );
     }
 
+    /// Mesure du codec 3 (perte bornée) sur le vrai relief : taille contre le BIL f32 d'origine (264 196 octets par
+    /// tuile) et contre le codec 2, erreur maximale **mesurée** contre les hauteurs f64 du BIL, temps de décodage.
+    /// Première partie : les 40 premières tuiles (triées par nom) ; seconde partie : toutes (ignorée si `data/mnt`
+    /// est absent).
+    #[test]
+    fn codec_3_mesure_sur_le_vrai_relief() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/mnt");
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            eprintln!("relief absent : test ignoré");
+            return;
+        };
+        let mut files: Vec<_> = rd
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("bil"))
+            .collect();
+        if files.is_empty() {
+            return;
+        }
+        files.sort();
+        let sources: Vec<(usize, Vec<f64>)> = files
+            .iter()
+            .map(|p| {
+                let bytes = std::fs::read(p).unwrap();
+                (bytes.len(), decode_bil(&bytes, 257).unwrap())
+            })
+            .collect();
+        let ecart = |t: &HeightTile, h: &[f64]| {
+            (0..257 * 257)
+                .map(|k| (t.node(k % 257, k / 257) - h[k]).abs())
+                .fold(0.0, f64::max)
+        };
+        let premieres = sources.len().min(40);
+        let bil: usize = sources[..premieres].iter().map(|(n, _)| n).sum();
+        let sans_perte: usize = sources[..premieres]
+            .iter()
+            .map(|(_, h)| {
+                HeightTile::from_heights(h, (0.0, 0.0), 25.0, 257, 257, 0.1)
+                    .to_bytes_packed()
+                    .len()
+            })
+            .sum();
+        println!(
+            "codec 3 sur {premieres} tuiles réelles : BIL {bil} octets, codec 2 sans perte (pas 0,1 m) {sans_perte} octets, soit ×{:.1}",
+            bil as f64 / sans_perte as f64
+        );
+        let mut facteur_a_0_5 = 0.0;
+        for eps in [0.25, 0.5, 1.0] {
+            let (mut c2, mut c3, mut c3_u16) = (0usize, 0usize, 0usize);
+            let (mut pire, mut pire_u16, mut max_err) = (0.0f64, 0.0f64, 0.0f64);
+            let (mut decodage, mut le_plus_lent) =
+                (std::time::Duration::ZERO, std::time::Duration::ZERO);
+            for (_, h) in &sources[..premieres] {
+                let t = HeightTile::from_heights(h, (0.0, 0.0), 25.0, 257, 257, 0.1);
+                // Codec 2 sans perte à un pas de 2 ε : même erreur garantie, sans codec de plus.
+                let gros = HeightTile::from_heights(h, (0.0, 0.0), 25.0, 257, 257, 2.0 * eps);
+                c2 += gros.to_bytes_packed().len();
+                let b = t.to_bytes_lossy_from(h, eps);
+                c3 += b.len();
+                let mut meilleur = std::time::Duration::MAX;
+                for _ in 0..3 {
+                    let t0 = std::time::Instant::now();
+                    let back = HeightTile::from_bytes(&b).unwrap();
+                    meilleur = meilleur.min(t0.elapsed());
+                    max_err = max_err.max(back.max_err);
+                    pire = pire.max(ecart(&back, h));
+                }
+                decodage += meilleur;
+                le_plus_lent = le_plus_lent.max(meilleur);
+                let b = t.to_bytes_lossy(eps);
+                c3_u16 += b.len();
+                pire_u16 = pire_u16.max(ecart(&HeightTile::from_bytes(&b).unwrap(), h));
+            }
+            let facteur = bil as f64 / c3 as f64;
+            if eps == 0.5 {
+                facteur_a_0_5 = facteur;
+            }
+            println!(
+                "  ε = {eps} m : codec 2 au pas {} m {c2} octets (×{:.1}) ; codec 3 {c3} octets (×{facteur:.1}), \
+                 écart mesuré {pire:.6} m, max_err écrit {max_err:.6} m ; codec 3 depuis les u16 {c3_u16} octets (×{:.1}), \
+                 écart {pire_u16:.6} m ; décodage {:.2} ms par tuile, au plus {:.2} ms",
+                2.0 * eps,
+                bil as f64 / c2 as f64,
+                bil as f64 / c3_u16 as f64,
+                decodage.as_secs_f64() * 1000.0 / premieres as f64,
+                le_plus_lent.as_secs_f64() * 1000.0
+            );
+            assert!(pire <= eps + 1e-9, "écart {pire} m > ε = {eps} m");
+            assert!(
+                pire_u16 <= eps + 1e-9,
+                "écart {pire_u16} m > ε = {eps} m (u16)"
+            );
+            assert!(max_err <= eps + 1e-9 && pire <= max_err + 1e-9);
+        }
+        assert!(
+            facteur_a_0_5 >= 20.0,
+            "objectif ×20 à ε = 0,5 m manqué : ×{facteur_a_0_5:.2}"
+        );
+        // Toutes les tuiles : erreur garantie à chaque ε.
+        for eps in [0.25, 0.5, 1.0] {
+            let (mut total, mut pire, mut bil_total) = (0usize, 0.0f64, 0usize);
+            for (n, h) in &sources {
+                let t = HeightTile::from_heights(h, (0.0, 0.0), 25.0, 257, 257, 0.1);
+                let b = t.to_bytes_lossy_from(h, eps);
+                let back = HeightTile::from_bytes(&b).unwrap();
+                assert!(back.max_err <= eps + 1e-9);
+                let e = ecart(&back, h);
+                assert!(
+                    e <= back.max_err + 1e-9,
+                    "écart {e} > max_err {}",
+                    back.max_err
+                );
+                pire = pire.max(e);
+                total += b.len();
+                bil_total += n;
+            }
+            println!(
+                "  toutes les {} tuiles, ε = {eps} m : {total} octets pour {bil_total} (×{:.1}), écart maximal mesuré {pire:.6} m",
+                sources.len(),
+                bil_total as f64 / total as f64
+            );
+        }
+    }
+
     /// Mesure du codec 2 contre le codec 1 sur les 40 mêmes tuiles réelles, aux trois pas de quantification,
     /// avec le temps de décodage (ignorée si `data/mnt` est absent).
     #[test]

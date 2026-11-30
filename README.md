@@ -47,6 +47,10 @@ Le regard est libre : **clic droit + souris** pour regarder autour (clic du mili
 
 **Ce qui n'est pas fait** : pas de vidéo mp4 (Bevy ne la lit pas ; les scènes sont des images en travelling), pas de manette, pas de choix du planeur (un seul modèle provisoire), pas de résolution ni de plein écran, liste des sites choisie par l'équipe **NON VÉRIFIÉE** par la FFVP, libellés sans accents (police de l'interface).
 
+**Plein écran et fenêtre de poste de pilotage** : `--plein-ecran` (sans bordure, sur l'écran courant), `--fenetre` (force la fenêtre), `--sans-bordure`, `--position X Y` (placer la fenêtre sur un bureau étendu, par exemple à cheval sur trois projecteurs avec `--res` et `--vues`), touche **F11** pour basculer ; le menu a l'option « Plein écran » ; réglages dans `config/fenetre.txt`. **Vérifié** sur le portable : la fenêtre prend bien 1920×1200 en (0, 0) et F11 la ramène en fenêtre (capture ci-dessous : remorquage en plein écran, 66 i/s synchronisé sur l'écran). **Non vérifié** : bureau à plusieurs écrans, placement à cheval sur des projecteurs.
+
+![Remorquage en plein écran 1920×1200](docs/images/50-plein-ecran-remorquage.jpg)
+
 **Fusion des bords pour projecteurs qui se recouvrent** : `fondu=0.1` (ou `fondu_g`, `fondu_d`) dans `config/vues.txt` assombrit la bande de bord de chaque vue ; les champs voisins doivent se recouvrir (modèle : `config/vues.exemple.txt`, champ 56° au lieu de 50° et bandes de 10 %). Le mélange de l'interface se fait en lumière linéaire, donc l'opacité vaut `1 − u` (lumière `u`) : la somme de deux projecteurs voisins est uniforme (testé). **Mesuré** : la luminosité tombe de 0,99 à 0,09 sur la bande, 0,70 à mi-bande (= u^0,45 en signal, comme prévu).
 
 ![Trois vues avec fusion des bords : fondu noir aux jointures](docs/images/49-fusion-des-bords.jpg)
@@ -298,6 +302,7 @@ Prérequis : Windows, [Rust](https://rustup.rs/) stable. Compiler Bevy demande *
 cargo build -j 1 -p fg-rendu
 target\debug\fg-rendu.exe                       # menu principal (voler, formation, réglages graphiques)
 target\debug\fg-rendu.exe --sans-menu          # vol libre direct, corps rigide
+target\debug\fg-rendu.exe --lyon --remorque --cap 0 --plein-ecran   # plein écran sans bordure (F11 : bascule)
 target\debug\fg-rendu.exe --aide                # niveau Découverte (aides actives)
 target\debug\fg-rendu.exe --remorque            # départ en remorquage (Commodore 180)
 target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee, supercub, wilga, husky, do27

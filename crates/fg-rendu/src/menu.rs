@@ -25,6 +25,7 @@ use bevy::{
 use crate::gfx::{GfxSettings, Quality};
 use crate::hud::ascii;
 use crate::menu_map::{self, MapView, Site};
+use crate::window_cfg::WindowCfg;
 
 const BG: Color = Color::srgb(0.03, 0.05, 0.09);
 const ACCENT: Color = Color::srgb(1.0, 0.62, 0.15);
@@ -127,6 +128,7 @@ enum Action {
     ToggleSharpen,
     CycleMicro,
     CycleTrees,
+    ToggleFullscreen,
     SelectSite(usize),
     CycleTug,
     CycleMonth,
@@ -165,6 +167,8 @@ impl Default for Loadout {
 struct MenuState {
     screen: Screen,
     settings: GfxSettings,
+    /// Mode de fenêtre (plein écran), enregistré dans `config/fenetre.txt` à chaque changement.
+    window: WindowCfg,
     selected: usize,
     /// L'interface doit être reconstruite.
     dirty: bool,
@@ -271,6 +275,7 @@ pub fn run() {
         .insert_resource(MenuState {
             screen,
             settings,
+            window: WindowCfg::load(),
             selected: 0,
             dirty: true,
             cascade: true,
@@ -291,6 +296,7 @@ pub fn run() {
                 animate_markers,
                 cinema_tick,
                 fit_ui_scale,
+                sync_window_mode,
             )
                 .chain(),
         )
@@ -521,7 +527,7 @@ fn next_in<T: PartialEq + Copy>(steps: &[T], current: T) -> T {
 }
 
 /// (libellé, indication, action) des réglages graphiques.
-fn settings_entries(s: &GfxSettings) -> Vec<(String, &'static str, Action)> {
+fn settings_entries(s: &GfxSettings, window: &WindowCfg) -> Vec<(String, &'static str, Action)> {
     vec![
         (
             format!("Qualite : {}", s.quality.name()),
@@ -550,6 +556,14 @@ fn settings_entries(s: &GfxSettings) -> Vec<(String, &'static str, Action)> {
             format!("Distance des arbres : {:.0} m", s.tree_radius),
             "Rayon d'affichage des arbres en 3D",
             Action::CycleTrees,
+        ),
+        (
+            format!(
+                "Plein ecran : {}",
+                if window.fullscreen { "oui" } else { "non" }
+            ),
+            "Sans bordure ; F11 en vol ; config/fenetre.txt",
+            Action::ToggleFullscreen,
         ),
         ("RETOUR".into(), "", Action::Back),
     ]
@@ -798,8 +812,9 @@ fn rebuild(
                 ..default()
             });
             kids.push(title);
-            for (i, (label, hint, action)) in
-                settings_entries(&state.settings).into_iter().enumerate()
+            for (i, (label, hint, action)) in settings_entries(&state.settings, &state.window)
+                .into_iter()
+                .enumerate()
             {
                 kids.push(spawn_button(
                     &mut commands,
@@ -1063,6 +1078,10 @@ fn apply(state: &mut MenuState, action: &Action) {
         Action::CycleTrees => {
             state.settings.tree_radius = next_in(&TREE_STEPS, state.settings.tree_radius)
         }
+        Action::ToggleFullscreen => {
+            state.window.fullscreen = !state.window.fullscreen;
+            state.window.save();
+        }
         Action::SelectSite(i) => state.site = (*i).min(state.sites.len() - 1),
         Action::CycleTug => state.loadout.tug = (state.loadout.tug + 1) % TUGS.len(),
         Action::CycleMonth => state.loadout.month = state.loadout.month % 12 + 1,
@@ -1113,7 +1132,7 @@ fn interact(
 fn current_actions(state: &MenuState) -> Vec<Action> {
     match state.screen {
         Screen::Main => main_entries().into_iter().map(|e| e.2).collect(),
-        Screen::Settings => settings_entries(&state.settings)
+        Screen::Settings => settings_entries(&state.settings, &state.window)
             .into_iter()
             .map(|e| e.2)
             .collect(),
@@ -1280,6 +1299,24 @@ fn fit_ui_scale(window: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<U
     }
 }
 
+/// La fenêtre du menu suit le réglage « plein écran ».
+fn sync_window_mode(state: Res<MenuState>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
+    use bevy::window::{MonitorSelection, WindowMode};
+    if !state.is_changed() {
+        return;
+    }
+    if let Ok(mut w) = windows.single_mut() {
+        let want = if state.window.fullscreen {
+            WindowMode::BorderlessFullscreen(MonitorSelection::Current)
+        } else {
+            WindowMode::Windowed
+        };
+        if w.mode != want {
+            w.mode = want;
+        }
+    }
+}
+
 fn smoothstep(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
@@ -1386,6 +1423,7 @@ mod tests {
         MenuState {
             screen: Screen::Main,
             settings: GfxSettings::preset(Quality::Medium),
+            window: WindowCfg::default(),
             selected: 0,
             dirty: false,
             cascade: false,
@@ -1436,7 +1474,7 @@ mod tests {
         for (label, hint, _) in main_entries() {
             assert!(label.is_ascii() && hint.is_ascii(), "{label}");
         }
-        for (label, hint, _) in settings_entries(&s) {
+        for (label, hint, _) in settings_entries(&s, &WindowCfg::default()) {
             assert!(label.is_ascii() && hint.is_ascii(), "{label}");
         }
         for sc in SCENES {

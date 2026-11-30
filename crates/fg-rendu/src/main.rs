@@ -32,6 +32,7 @@ mod tow_view;
 mod trees_view;
 mod vario_audio;
 mod views;
+mod window_cfg;
 
 use std::sync::Arc;
 
@@ -171,6 +172,11 @@ pub struct Args {
     /// `--nmea [ip:port]` : phrases NMEA en UDP vers XCSoar (127.0.0.1:4353 par défaut) ; `--igc [dossier]` : trace IGC de simulation.
     pub nmea: Option<Option<String>>,
     pub igc: Option<Option<String>>,
+    /// `--plein-ecran` / `--fenetre` : force le plein écran sans bordure ou la fenêtre (sinon `config/fenetre.txt`).
+    pub fullscreen: Option<bool>,
+    /// `--sans-bordure` : fenêtre sans barre de titre ; `--position X Y` : place la fenêtre (bureau étendu, projecteurs).
+    pub borderless: bool,
+    pub win_pos: Option<(i32, i32)>,
     /// `--regard <lacet> <tangage>` : regard de départ en vue cockpit (degrés ; clic droit + souris pour bouger).
     pub look: Option<(f32, f32)>,
     /// `--vues [fichier]` : plusieurs vues (vidéoprojecteurs), par défaut `config/vues.txt`.
@@ -255,6 +261,9 @@ fn parse_args() -> Args {
         head_track: None,
         nmea: None,
         igc: None,
+        fullscreen: None,
+        borderless: false,
+        win_pos: None,
         look: None,
         views: None,
         show_thermals: false,
@@ -292,6 +301,16 @@ fn parse_args() -> Args {
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
             "--sans-hud" => a.no_hud = true,
+            "--plein-ecran" => a.fullscreen = Some(true),
+            "--fenetre" => a.fullscreen = Some(false),
+            "--sans-bordure" => a.borderless = true,
+            "--position" => {
+                let x = it.next().and_then(|v| v.parse().ok());
+                let y = it.next().and_then(|v| v.parse().ok());
+                if let (Some(x), Some(y)) = (x, y) {
+                    a.win_pos = Some((x, y));
+                }
+            }
             "--nmea" => a.nmea = Some(it.next_if(|v| !v.starts_with("--"))),
             "--igc" => a.igc = Some(it.next_if(|v| !v.starts_with("--"))),
             "--suivi-tete" => {
@@ -653,6 +672,21 @@ fn main() {
 
     let profile = args.profile;
     let hud_visible = !args.no_hud;
+    // Mode de fenêtre : fichier, puis options ; en capture on garde la fenêtre telle quelle (taille exacte demandée).
+    let wcfg = {
+        let mut c = window_cfg::WindowCfg::load();
+        if let Some(f) = args.fullscreen {
+            c.fullscreen = f;
+        }
+        c.borderless |= args.borderless;
+        if args.win_pos.is_some() {
+            c.position = args.win_pos;
+        }
+        if args.capture.is_some() || args.bench.is_some() {
+            c.fullscreen = false;
+        }
+        c
+    };
     let track_input = args.head_track.and_then(head_track::TrackInput::open);
     let data_out = if args.nmea.is_some() || args.igc.is_some() {
         data_out::DataOut::open(
@@ -751,6 +785,9 @@ fn main() {
                 primary_window: Some(Window {
                     title: "flight-glider (nom provisoire)".into(),
                     resolution: res.into(),
+                    mode: wcfg.mode(),
+                    decorations: !wcfg.borderless,
+                    position: wcfg.window_position(),
                     present_mode: if capture_mode {
                         PresentMode::AutoNoVsync
                     } else {
@@ -876,6 +913,7 @@ fn main() {
                     cockpit_view::head_keys,
                     cockpit_view::look_mouse,
                     head_track::poll,
+                    window_cfg::toggle_fullscreen,
                     data_out::emit,
                     cockpit_view::update_visibility,
                     cockpit_view::link_parts,

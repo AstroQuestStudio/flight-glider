@@ -35,8 +35,18 @@
 ## Décisions
 
 1. **Lot 2 (CPU de rendu) : abandonné** pour la 0.20.1. À revoir si une machine à processeur faible devient la cible.
-2. **La cible réelle d'optimisation est le GPU** : texture du sol (2048 px par morceau près de la piste : bande passante mémoire de l'Iris Xe), nombre de morceaux, coût du shader de détail. Pistes mesurables : texture de détail à 1024 px au-delà de 150 m, mipmap plus agressif, passe de profondeur pour le terrain, rendu à résolution dynamique (#24280 + #25226, lot 5).
-3. Refaire la série A/B **sur machine reposée** (horloge CPU lue, aucun autre programme) avant de modifier quoi que ce soit.
+2. **L'image est limitée par le GPU** (passe principale ≈ 3 ms à 720p sur Iris Xe), mais **le détail fin du sol n'est pas le coupable** : voir la correction ci-dessous. Pistes encore ouvertes, à mesurer avant d'agir : bâtiments (≈ 0,5 ms), SMAA (0,57 ms), nombre de morceaux de terrain, rendu à résolution dynamique (#24280 + #25226, lot 5).
+3. Refaire les séries A/B **sur machine reposée** (horloge CPU lue, aucun autre programme) avant de modifier quoi que ce soit.
+
+## Correction du même jour : série alternée A/B/A/B (720p, 12 s par cas, sans AA)
+
+| Cas | tour 0 (i/s) | tour 1 (i/s) |
+|---|---|---|
+| base | 178 | 195 |
+| `--micro 0` (mêmes morceaux, détail fin coupé) | 198 | 193 |
+| `--sans-detail` (sans photos à 0,5 m) | 151 | 150 |
+
+**Lecture** : le bruit entre deux tours du même cas atteint ±10 %. Couper le détail fin ne change rien de mesurable (198/193 contre 178/195) : **l'estimation « ≈ 1,3 ms » de la première série était un artefact** (`--sans-micro` change aussi le nombre de morceaux chargés). Sans les photos à 0,5 m, c'est même **plus lent** (150 i/s), probablement parce que le chemin de repli recrée plus de morceaux. Aucune optimisation de la texture du sol n'est justifiée par ces mesures ; la cible reste à trouver, et le plancher visé (120 i/s à 720p) est tenu avec marge sur cette machine (≥ 178 i/s).
 
 **Non vérifié** : le détail par fonction ci-dessus (une seule série bruitée) ; l'effet réel d'une texture de détail plus petite ; le comportement sur une carte dédiée.
 

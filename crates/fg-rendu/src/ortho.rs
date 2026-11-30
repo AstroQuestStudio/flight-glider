@@ -48,6 +48,9 @@ pub struct Ortho {
     span: f64,
     /// Compresser les textures de morceaux en BC1 (4 bits par pixel, 8 fois moins de mémoire graphique que le RGBA8).
     pub compress: bool,
+    /// Couche de photos plus fines (tuiles plus petites, pixel plus fin) consultée **en priorité** là où elle existe ;
+    /// la couche large sert partout ailleurs. `None` si le dossier `ortho-detail` est absent.
+    detail: Option<Box<Ortho>>,
 }
 
 fn kv(text: &str, key: &str) -> Option<f64> {
@@ -157,6 +160,7 @@ impl Ortho {
             cap: CACHE_BYTES,
             span,
             compress: true,
+            detail: None,
         })
     }
 
@@ -178,7 +182,24 @@ impl Ortho {
             cap: usize::MAX,
             span,
             compress: false,
+            detail: None,
         }
+    }
+
+    /// Ajoute la couche de détail (voir `detail`). Elle garde son propre cache plafonné.
+    pub fn with_detail(mut self, detail: Ortho) -> Self {
+        self.detail = Some(Box::new(detail));
+        self
+    }
+
+    /// Le carré de côté `size` (coin sud-ouest `(x0, y0)`) touche-t-il la couche de détail ?
+    pub fn detail_covers(&self, x0: f64, y0: f64, size: f64) -> bool {
+        self.detail.as_ref().is_some_and(|d| d.covers(x0, y0, size))
+    }
+
+    /// Nombre de photos de la couche de détail (0 si absente).
+    pub fn detail_len(&self) -> usize {
+        self.detail.as_ref().map_or(0, |d| d.len())
     }
 
     /// Nombre de photos disponibles.
@@ -284,6 +305,9 @@ impl Ortho {
     }
     /// Couleur (RGB 0..255) au point local `(x, y)` par interpolation bilinéaire, `None` hors couverture.
     pub fn sample(&self, x: f64, y: f64) -> Option<[f32; 3]> {
+        if let Some(c) = self.detail.as_ref().and_then(|d| d.sample(x, y)) {
+            return Some(c);
+        }
         let (ix, iy) = (
             (x / self.span).floor() as i64,
             (y / self.span).floor() as i64,
@@ -291,6 +315,39 @@ impl Ortho {
         let t = self.tile((ix, iy), 0)?;
         Some(sample_tile(&t, self.span, ix, iy, x, y))
     }
+    /// Tuiles de cette couche touchées par le carré de côté `size` (coin sud-ouest `(x0, y0)`), lues au niveau de réduction
+    /// qui convient à des texels de `size / n` mètres.
+    fn local_tiles(&self, x0: f64, y0: f64, size: f64, n: usize) -> HashMap<(i64, i64), Arc<Tile>> {
+        let (i0, i1) = (
+            (x0 / self.span).floor() as i64,
+            ((x0 + size) / self.span).floor() as i64,
+        );
+        let (j0, j1) = (
+            (y0 / self.span).floor() as i64,
+            ((y0 + size) / self.span).floor() as i64,
+        );
+        let mut local = HashMap::new();
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                if let Some(t) = self.tile((i, j), self.lod_for((i, j), size / n as f64)) {
+                    local.insert((i, j), t);
+                }
+            }
+        }
+        local
+    }
+
+    /// Couleur (RGB 0..255) au point local `(x, y)` d'après les tuiles déjà chargées, `None` hors couverture.
+    fn texel(&self, local: &HashMap<(i64, i64), Arc<Tile>>, x: f64, y: f64) -> Option<[f32; 3]> {
+        let key = (
+            (x / self.span).floor() as i64,
+            (y / self.span).floor() as i64,
+        );
+        local
+            .get(&key)
+            .map(|t| sample_tile(t, self.span, key.0, key.1, x, y))
+    }
+
     /// Texture RGBA8 (sRGB) de `side`² pixels (puissance de deux) d'un carré de côté `size` dont le coin sud-ouest est
     /// `(x0, y0)`, **avec toute sa chaîne de mipmaps** (niveau 0, puis 1, … jusqu'à 1 pixel, mis bout à bout).
     /// Ligne 0 au nord. `fallback(x, y)` donne la couleur (RGB 0..1) hors couverture.
@@ -303,23 +360,9 @@ impl Ortho {
         fallback: &dyn Fn(f64, f64) -> [f32; 3],
     ) -> Vec<u8> {
         let n = side;
-        // Les tuiles touchées par le carré, chargées une seule fois (pas de verrou par pixel).
-        let (i0, i1) = (
-            (x0 / self.span).floor() as i64,
-            ((x0 + size) / self.span).floor() as i64,
-        );
-        let (j0, j1) = (
-            (y0 / self.span).floor() as i64,
-            ((y0 + size) / self.span).floor() as i64,
-        );
-        let mut local: HashMap<(i64, i64), Arc<Tile>> = HashMap::new();
-        for j in j0..=j1 {
-            for i in i0..=i1 {
-                if let Some(t) = self.tile((i, j), self.lod_for((i, j), size / n as f64)) {
-                    local.insert((i, j), t);
-                }
-            }
-        }
+        // Les tuiles touchées par le carré, chargées une seule fois par couche (pas de verrou par pixel).
+        let local = self.local_tiles(x0, y0, size, n);
+        let local_detail = self.detail.as_ref().map(|d| d.local_tiles(x0, y0, size, n));
         let mut out = Vec::with_capacity(n * n * 4 * 4 / 3 + 8);
         for r in 0..n {
             // Texels CALÉS SUR LES BORDS : le premier et le dernier texel sont exactement sur l'arête du carré. Deux morceaux
@@ -328,12 +371,12 @@ impl Ortho {
             let y = y0 + size * (1.0 - r as f64 / (n - 1) as f64);
             for c in 0..n {
                 let x = x0 + size * c as f64 / (n - 1) as f64;
-                let key = (
-                    (x / self.span).floor() as i64,
-                    (y / self.span).floor() as i64,
-                );
-                let rgb = match local.get(&key) {
-                    Some(t) => sample_tile(t, self.span, key.0, key.1, x, y),
+                let detailed = match (&self.detail, &local_detail) {
+                    (Some(d), Some(l)) => d.texel(l, x, y),
+                    _ => None,
+                };
+                let rgb = match detailed.or_else(|| self.texel(&local, x, y)) {
+                    Some(c) => c,
                     None => {
                         let f = fallback(x, y);
                         [f[0] * 255.0, f[1] * 255.0, f[2] * 255.0]
@@ -623,6 +666,38 @@ mod tests {
             (milieu[0] - 127.5).abs() < 1.0 && (milieu[2] - 127.5).abs() < 1.0,
             "{milieu:?}"
         );
+    }
+
+    #[test]
+    fn la_couche_de_detail_passe_avant_la_couche_large() {
+        // Couche large : une tuile rouge de 1000 m. Détail : une tuile verte de 250 m à l'origine.
+        let mut base = HashMap::new();
+        base.insert((0, 0), uniform([200, 0, 0], 8));
+        let mut det = HashMap::new();
+        det.insert((0, 0), uniform([0, 200, 0], 8));
+        let o = Ortho::from_memory(base, 1000.0).with_detail(Ortho::from_memory(det, 250.0));
+        assert_eq!(o.detail_len(), 1);
+        let dedans = o.sample(100.0, 100.0).unwrap();
+        assert!(dedans[1] > 150.0 && dedans[0] < 50.0, "{dedans:?}");
+        let dehors = o.sample(600.0, 600.0).unwrap();
+        assert!(dehors[0] > 150.0 && dehors[1] < 50.0, "{dehors:?}");
+        // Un carré de 500 m à cheval : son coin sud-ouest vient du détail (vert), son coin nord-est de la couche large (rouge).
+        let n = 16;
+        let t = o.chunk_texture(0.0, 0.0, 500.0, n, &|_, _| [0.0, 0.0, 1.0]);
+        let sud_ouest = &t[((n - 1) * n) * 4..((n - 1) * n) * 4 + 3];
+        let nord_est = &t[(n - 1) * 4..(n - 1) * 4 + 3];
+        assert!(sud_ouest[1] > 150 && sud_ouest[0] < 50, "{sud_ouest:?}");
+        assert!(nord_est[0] > 150 && nord_est[1] < 50, "{nord_est:?}");
+    }
+
+    #[test]
+    fn sans_detail_le_comportement_est_inchange() {
+        let mut base = HashMap::new();
+        base.insert((0, 0), uniform([200, 0, 0], 8));
+        let o = Ortho::from_memory(base, 1000.0);
+        assert_eq!(o.detail_len(), 0);
+        let c = o.sample(100.0, 100.0).unwrap();
+        assert!(c[0] > 150.0 && c[1] < 50.0);
     }
 
     #[test]

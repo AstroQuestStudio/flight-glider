@@ -81,6 +81,7 @@ fn tension_color(tension: f32, weak_link: f32) -> Color {
 pub fn update(
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
+    mode: Res<crate::scene::CamMode>,
     mut tug: Query<(&mut Transform, &mut Visibility), With<TugRoot>>,
     mut gizmos: Gizmos,
 ) {
@@ -90,7 +91,8 @@ pub fn update(
     };
     let (Some(prev), Some(cur)) = (clock.prev.tow, clock.cur.tow) else {
         *vis = match clock.cur.tow {
-            Some(_) => Visibility::Visible,
+            Some(_) if *mode != crate::scene::CamMode::Tug => Visibility::Visible,
+            Some(_) => Visibility::Hidden,
             None => Visibility::Hidden,
         };
         if let Some(cur) = clock.cur.tow {
@@ -100,7 +102,12 @@ pub fn update(
         return;
     };
     let a = clock.alpha();
-    *vis = Visibility::Visible;
+    // Vue depuis le remorqueur : on est dedans, son maillage (sans cockpit modélisé) boucherait la vue.
+    *vis = if *mode == crate::scene::CamMode::Tug {
+        Visibility::Hidden
+    } else {
+        Visibility::Visible
+    };
     t.translation = to_render(prev.tug_pos.lerp(cur.tug_pos, a), origin.0);
     t.rotation = quat_to_render(prev.tug_quat.slerp(cur.tug_quat, a).normalize());
 

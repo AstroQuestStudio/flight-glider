@@ -57,3 +57,14 @@
 ## Annexe : piège multi-caméras (fusion des bords)
 
 Une caméra 2D supplémentaire (MSAA par défaut) sur la même fenêtre que des caméras 3D à MSAA coupé **fausse le mélange** : les bandes de fusion sortaient presque noires quelle que soit l'opacité, puis, une fois le MSAA coupé sur cette caméra 2D, les vues voisines devenaient vides. Solution retenue : aucune caméra 2D de plus, l'interface de fusion cible la caméra 3D de chaque vue (`UiTargetCamera`).
+
+## Annexe : coût des nuages volumétriques (`--nuages-vol`), 30/11 en fin de nuit
+
+Série alternée de 3 tours, 720p, 12 s par cas, sans anticrénélage, `--agl 1500 --mois 7 --heure 14` (cumulus présents).
+
+| Cas | tour 1 | tour 2 | tour 3 | moyenne |
+|---|---|---|---|---|
+| sans nuages volumétriques | 223 | 158 | 175 | 185 i/s |
+| avec nuages volumétriques | 160 | 169 | 170 | 166 i/s |
+
+**Lecture** : coût moyen ≈ **−10 %** (le bruit entre tours atteint ±15 % ; le tour 1 « sans » est une valeur haute isolée). Cela recoupe le « +11 % » mesuré plus tôt et **contredit le « +40 % »** de la liste de chantiers, qui date d'une version antérieure. Plancher de 120 i/s tenu dans les deux cas. Ce qui reste du chantier 6 : affiner la définition des nuages et juger à l'œil les artefacts de régénération en vol (fondu et hystérésis déjà fusionnés) : **non jugé ici**, aucune image fixe ne le montre.

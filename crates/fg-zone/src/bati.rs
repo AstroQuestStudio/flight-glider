@@ -33,7 +33,7 @@ pub const DEFAULT_HEIGHT: f64 = 6.0;
 /// pas une grandeur physique.
 const MIN_AREA: f64 = 0.01;
 /// Deux points consécutifs plus proches que cela (m) sont fusionnés.
-const MERGE_DIST: f64 = 1e-4;
+pub(crate) const MERGE_DIST: f64 = 1e-4;
 
 /// Un bâtiment : emprise et hauteur, en repère local.
 #[derive(Clone, Debug, PartialEq)]
@@ -342,13 +342,13 @@ pub fn grid(buildings: &[Building], cell: f64) -> HashMap<(i64, i64), Vec<usize>
 // Lecture
 // ---------------------------------------------------------------------------------------------------------------
 
-fn number(v: Option<&Value>) -> Option<f64> {
+pub(crate) fn number(v: Option<&Value>) -> Option<f64> {
     v.and_then(Value::as_f64).filter(|x| x.is_finite())
 }
 
 /// Anneau GeoJSON (Lambert-93, 2 ou 3 coordonnées par point) → anneau local nettoyé et orienté dans le sens
 /// trigonométrique ; `None` si la géométrie est invalide.
-fn read_ring(v: &Value, origin: (f64, f64)) -> Option<Vec<[f64; 2]>> {
+pub(crate) fn read_ring(v: &Value, origin: (f64, f64)) -> Option<Vec<[f64; 2]>> {
     let mut ring: Vec<[f64; 2]> = Vec::new();
     for pt in v.as_array()? {
         let c = pt.as_array()?;
@@ -462,10 +462,9 @@ fn read_geojson(
     Ok(())
 }
 
-/// Charge tous les fichiers `.geojson` du dossier (voir l'en-tête du module pour la disposition). Les géométries
-/// invalides sont comptées dans [`BatiInfo::invalid`] et ignorées ; un fichier illisible ou qui n'est pas du GeoJSON
-/// est une erreur.
-pub fn load_dir(dir: &Path) -> Result<(Vec<Building>, BatiInfo), String> {
+/// Lit `origine.txt` d'un dossier de tuiles GeoJSON et liste ses fichiers `.geojson` (triés). Partagé avec
+/// [`crate::vegetation`], dont les dossiers ont la même disposition.
+pub(crate) fn open_dir(dir: &Path) -> Result<((f64, f64), Vec<PathBuf>), String> {
     let meta_path = dir.join("origine.txt");
     let meta = std::fs::read_to_string(&meta_path)
         .map_err(|e| format!("{} : {e}", meta_path.display()))?;
@@ -480,6 +479,14 @@ pub fn load_dir(dir: &Path) -> Result<(Vec<Building>, BatiInfo), String> {
         return Err(format!("aucun fichier .geojson dans {}", dir.display()));
     }
     files.sort();
+    Ok((origin, files))
+}
+
+/// Charge tous les fichiers `.geojson` du dossier (voir l'en-tête du module pour la disposition). Les géométries
+/// invalides sont comptées dans [`BatiInfo::invalid`] et ignorées ; un fichier illisible ou qui n'est pas du GeoJSON
+/// est une erreur.
+pub fn load_dir(dir: &Path) -> Result<(Vec<Building>, BatiInfo), String> {
+    let (origin, files) = open_dir(dir)?;
     let mut info = BatiInfo {
         files: files.len(),
         buildings: 0,

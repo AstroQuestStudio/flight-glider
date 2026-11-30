@@ -9,6 +9,7 @@ pub mod bati;
 mod ctxcodec;
 pub mod real;
 pub mod tile;
+pub mod vegetation;
 
 /// Altitude de l'aérodrome d'essai (m). Valeur d'essai, sans source réelle.
 pub const AIRFIELD_ALT: f64 = 250.0;

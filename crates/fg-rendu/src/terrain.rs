@@ -6,6 +6,7 @@
 
 use std::{collections::HashMap, sync::Arc};
 
+use crate::ground_detail::GroundMaterial;
 use bevy::{
     asset::RenderAssetUsages,
     image::{ImageSampler, ImageSamplerDescriptor},
@@ -432,13 +433,13 @@ pub struct Terrain {
     pub ground: Arc<dyn Ground>,
     pub seed: u64,
     chunks: HashMap<ChunkKey, Chunk>,
-    material: Handle<StandardMaterial>,
+    material: Handle<GroundMaterial>,
     ortho: Option<Arc<Ortho>>,
     casters: Option<Arc<crate::casters::Casters>>,
 }
 
 impl Terrain {
-    pub fn new(ground: Arc<dyn Ground>, seed: u64, material: Handle<StandardMaterial>) -> Self {
+    pub fn new(ground: Arc<dyn Ground>, seed: u64, material: Handle<GroundMaterial>) -> Self {
         Self {
             ground,
             seed,
@@ -491,7 +492,7 @@ pub fn stream_terrain(
     mut terrain: ResMut<Terrain>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<GroundMaterial>>,
     cam: Res<crate::CameraSim>,
     sun: Res<crate::sky::SunState>,
 ) {
@@ -646,9 +647,9 @@ pub fn stream_terrain(
 fn make_material(
     mesh: &mut ChunkMesh,
     images: &mut Assets<Image>,
-    materials: &mut Assets<StandardMaterial>,
-    material: &Handle<StandardMaterial>,
-) -> Handle<StandardMaterial> {
+    materials: &mut Assets<GroundMaterial>,
+    material: &Handle<GroundMaterial>,
+) -> Handle<GroundMaterial> {
     match mesh.texture.take() {
         Some((side, data, bc1)) => {
             let size = Extent3d {
@@ -681,8 +682,8 @@ fn make_material(
                 ..ImageSamplerDescriptor::linear()
             });
             let mut m = materials.get(material).cloned().unwrap_or_default();
-            m.base_color = Color::WHITE;
-            m.base_color_texture = Some(images.add(image));
+            m.base.base_color = Color::WHITE;
+            m.base.base_color_texture = Some(images.add(image));
             materials.add(m)
         }
         None => material.clone(),

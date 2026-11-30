@@ -159,6 +159,9 @@ Ordinateur portable, carte graphique intégrée, **sans** synchronisation vertic
 | + photos aériennes, mipmaps, modèles 3D — **Roblox tournait en parallèle** (non comparable) | 105 i/s (p99 23,1 ms) | — | **1,07 Go** (pic résident) |
 | **Audit du 22/11** — zone dense, éclairage cuit + maillage par niveau, Roblox en parallèle (voir `docs/PLAN-ULTIME.md` §8) | **119 i/s** (p99 12,6 ms) contre 105 i/s (p99 16,5 ms) avant ; passe opaque GPU 7,6 → 4,6 ms | — | 1,29 Go |
 | Zone dense (relief, photos, bâti 4,5 km) : **BC1** contre RGBA8 — Roblox en parallèle, comparaison relative | **115 i/s** (p99 15,8 ms, max 30 ms) contre 103 i/s (p99 16,2 ms, max 86 ms) | — | **1,09 Go** contre 1,36 Go |
+| **Machine libre (30/11/2026, Roblox fermé)** — scène complète : relief réel, photos BC1, bâti 4,5 km, ciel, 228 morceaux, 720p | **211 i/s** (moyenne 4,73 ms, p99 5,74 ms, max 15,7 ms) ; GPU : passe opaque 2,93 ms, somme des passes 3,26 ms | — | non mesurée |
+| Idem en **1080p** | **169 i/s** (5,92 ms, p99 7,68 ms) ; GPU : somme des passes 5,60 ms | — | — |
+| Idem 720p avec **nuages volumétriques** (`--nuages-vol`) | **191 i/s** (5,24 ms, p99 7,28 ms) : **+0,5 ms (+11 %)**, et non +40 % (ce chiffre venait des mesures avec Roblox) | — | — |
 
 Un pas de simulation (1/240 s) coûte **de 2,8 à 21 µs** selon le modèle, pour une cible de moins de 200 µs : la physique ne pèse pas sur la fluidité.
 **À retenir** : la scène est encore *simple* (pas d'ombres, pas de textures, pas de végétation). Ces chiffres seront refaits à chaque ajout visuel.

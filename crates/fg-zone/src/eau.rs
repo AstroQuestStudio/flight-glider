@@ -2,8 +2,8 @@
 //! une largeur) en rubans qui suivent l'altitude du terrain. Maillages **dans le repère de rendu Bevy** (x est, y haut,
 //! z = −nord), relatifs à un centre, comme [`crate::bati::BuildingMesh`], toutes normales vers le haut.
 //!
-//! Limites assumées : les **îles** d'un plan d'eau ne sont pas gérées (un plan d'eau avec trou est laissé de côté plutôt que
-//! recouvrir l'île) ; les rubans de rivière n'ont pas de berges ; les largeurs viennent de la BD TOPO (`largeur` ou classe
+//! Les **îles** des plans d'eau sont découpées (chaque trou est relié à la rive par un pont avant la triangulation).
+//! Limites assumées : les rubans de rivière n'ont pas de berges ; les largeurs viennent de la BD TOPO (`largeur` ou classe
 //! de largeur, valeurs de repli **NON VÉRIFIÉES**, voir [`crate::vegetation::DEFAULT_RIVER_WIDTH`]).
 
 use crate::bati::{signed_area, triangulate};
@@ -43,9 +43,81 @@ fn to_render(p: [f64; 2], alt: f64, center: [f64; 2]) -> [f32; 3] {
     ]
 }
 
-/// Plan d'eau à l'altitude `level` (m). `None` si l'objet a des îles (trous), pas d'anneau ou moins de 3 points.
+fn dist2(a: [f64; 2], b: [f64; 2]) -> f64 {
+    (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)
+}
+
+fn same(a: [f64; 2], b: [f64; 2]) -> bool {
+    (a[0] - b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9
+}
+
+/// Intersection **propre** (en un point intérieur aux deux) des segments [a, b] et [c, d].
+fn segs_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let o = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+        (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    };
+    o(a, b, c) * o(a, b, d) < 0.0 && o(c, d, a) * o(c, d, b) < 0.0
+}
+
+/// Le point est-il dans l'anneau (lancer de rayon vers l'est) ?
+fn in_ring(ring: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let n = ring.len();
+    let mut inside = false;
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[(i + 1) % n]);
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+        {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+/// Fusionne un trou (anneau en sens horaire) dans l'anneau extérieur (sens trigonométrique) par un **pont** : un segment
+/// aller-retour entre le sommet le plus à l'est du trou et le sommet extérieur visible le plus proche. Le résultat est un seul
+/// polygone, faiblement simple (le pont est parcouru deux fois), que le découpage d'oreilles sait trianguler.
+fn bridge_hole(outer: &[[f64; 2]], hole: &[[f64; 2]]) -> Option<Vec<[f64; 2]>> {
+    let im = (0..hole.len()).max_by(|&a, &b| hole[a][0].total_cmp(&hole[b][0]))?;
+    let m = hole[im];
+    let mut order: Vec<usize> = (0..outer.len()).collect();
+    order.sort_by(|&a, &b| dist2(outer[a], m).total_cmp(&dist2(outer[b], m)));
+    for iv in order {
+        let v = outer[iv];
+        if same(v, m) {
+            continue;
+        }
+        let blocked = |ring: &[[f64; 2]]| {
+            (0..ring.len()).any(|k| {
+                let (p, q) = (ring[k], ring[(k + 1) % ring.len()]);
+                !same(p, v) && !same(q, v) && !same(p, m) && !same(q, m) && segs_cross(m, v, p, q)
+            })
+        };
+        if blocked(outer) || blocked(hole) {
+            continue;
+        }
+        // Le pont doit passer dans l'eau (pas par-dessus la rive d'un polygone concave).
+        if !in_ring(outer, [(m[0] + v[0]) * 0.5, (m[1] + v[1]) * 0.5]) {
+            continue;
+        }
+        let mut out = Vec::with_capacity(outer.len() + hole.len() + 3);
+        out.extend_from_slice(&outer[..=iv]);
+        for k in 0..=hole.len() {
+            out.push(hole[(im + k) % hole.len()]);
+        }
+        out.push(v);
+        out.extend_from_slice(&outer[iv + 1..]);
+        return Some(out);
+    }
+    None
+}
+
+/// Plan d'eau à l'altitude `level` (m), **îles comprises** (les anneaux suivants du `WaterBody` sont des trous : chacun est
+/// relié à l'extérieur par un pont avant la triangulation). `None` si l'anneau extérieur a moins de 3 points, si `level` n'est
+/// pas fini ou si une île ne peut pas être reliée (géométrie dégénérée : le plan d'eau est alors omis plutôt que faux).
+/// Les trous dégénérés (moins de 3 points, aire nulle) sont ignorés.
 pub fn pond_mesh(w: &WaterBody, level: f64, center: [f64; 2]) -> Option<WaterMesh> {
-    if w.rings.len() != 1 || !level.is_finite() {
+    if w.rings.is_empty() || !level.is_finite() {
         return None;
     }
     let mut ring = w.rings[0].clone();
@@ -55,6 +127,23 @@ pub fn pond_mesh(w: &WaterBody, level: f64, center: [f64; 2]) -> Option<WaterMes
     // Sens trigonométrique en (est, nord) : face visible vue d'en haut.
     if signed_area(&ring) < 0.0 {
         ring.reverse();
+    }
+    // Trous en sens horaire, les plus à l'est d'abord (leurs ponts ne se croisent pas).
+    let mut holes: Vec<Vec<[f64; 2]>> = w.rings[1..]
+        .iter()
+        .filter(|h| h.len() >= 3 && signed_area(h).abs() > 1e-9)
+        .map(|h| {
+            let mut h = h.clone();
+            if signed_area(&h) > 0.0 {
+                h.reverse();
+            }
+            h
+        })
+        .collect();
+    let max_x = |h: &Vec<[f64; 2]>| h.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+    holes.sort_by(|a, b| max_x(b).total_cmp(&max_x(a)));
+    for h in &holes {
+        ring = bridge_hole(&ring, h)?;
     }
     let tri = triangulate(&ring);
     if tri.is_empty() {
@@ -187,13 +276,89 @@ mod tests {
         }
     }
 
+    fn up_area(m: &WaterMesh) -> f64 {
+        tri_up_areas(m).iter().sum()
+    }
+
     #[test]
-    fn les_plans_d_eau_avec_ile_ou_degeneres_sont_laisses_de_cote() {
-        let mut with_island = pond(vec![[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]]);
-        with_island
-            .rings
-            .push(vec![[5.0, 5.0], [8.0, 5.0], [8.0, 8.0]]);
-        assert!(pond_mesh(&with_island, 0.0, [0.0, 0.0]).is_none());
+    fn les_iles_sont_decoupees_et_l_aire_est_exacte() {
+        let outer = vec![[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]];
+        // Une île triangulaire (aire 4,5) donnée dans un sens ou dans l'autre.
+        for island in [
+            vec![[5.0, 5.0], [8.0, 5.0], [8.0, 8.0]],
+            vec![[8.0, 8.0], [8.0, 5.0], [5.0, 5.0]],
+        ] {
+            let mut w = pond(outer.clone());
+            w.rings.push(island);
+            let m = pond_mesh(&w, 0.0, [0.0, 0.0]).expect("plan d'eau avec île");
+            let areas = tri_up_areas(&m);
+            assert!(
+                areas.iter().all(|a| *a >= -1e-9),
+                "triangle à l'envers : {areas:?}"
+            );
+            assert!(
+                (up_area(&m) - (400.0 - 4.5)).abs() < 1e-6,
+                "{}",
+                up_area(&m)
+            );
+        }
+        // Une grande île carrée de 6 × 6 au centre et une petite île à l'est : 400 − 36 − 4.
+        let mut w = pond(outer.clone());
+        w.rings
+            .push(vec![[7.0, 7.0], [13.0, 7.0], [13.0, 13.0], [7.0, 13.0]]);
+        w.rings
+            .push(vec![[16.0, 3.0], [18.0, 3.0], [18.0, 5.0], [16.0, 5.0]]);
+        let m = pond_mesh(&w, 0.0, [0.0, 0.0]).unwrap();
+        assert!(
+            (up_area(&m) - (400.0 - 36.0 - 4.0)).abs() < 1e-6,
+            "{}",
+            up_area(&m)
+        );
+        // Aucun triangle ne recouvre le centre de l'île : le point (10, 10) n'est dans aucun triangle.
+        let inside = m.indices.chunks(3).any(|t| {
+            let p = |i: u32| {
+                let q = m.positions[i as usize];
+                [f64::from(q[0]), f64::from(-q[2])]
+            };
+            let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
+            let o = |p: [f64; 2], q: [f64; 2], r: [f64; 2]| {
+                (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+            };
+            let x = [10.0, 10.0];
+            let (d1, d2, d3) = (o(a, b, x), o(b, c, x), o(c, a, x));
+            (d1 >= 0.0 && d2 >= 0.0 && d3 >= 0.0) || (d1 <= 0.0 && d2 <= 0.0 && d3 <= 0.0)
+        });
+        assert!(!inside, "l'île est recouverte d'eau");
+    }
+
+    #[test]
+    fn un_plan_d_eau_concave_avec_ile_et_les_cas_degeneres() {
+        // Un « C » avec une île dans la branche du bas.
+        let mut c = pond(vec![
+            [0.0, 0.0],
+            [30.0, 0.0],
+            [30.0, 8.0],
+            [8.0, 8.0],
+            [8.0, 16.0],
+            [30.0, 16.0],
+            [30.0, 24.0],
+            [0.0, 24.0],
+        ]);
+        c.rings
+            .push(vec![[14.0, 2.0], [20.0, 2.0], [20.0, 5.0], [14.0, 5.0]]);
+        let want = 30.0 * 24.0 - 22.0 * 8.0 - 18.0;
+        let m = pond_mesh(&c, 0.0, [0.0, 0.0]).expect("C avec île");
+        assert!(
+            (up_area(&m) - want).abs() < 1e-6,
+            "{} contre {want}",
+            up_area(&m)
+        );
+        // Trou dégénéré ou réduit à deux points : ignoré, plan d'eau entier.
+        let mut d = pond(vec![[0.0, 0.0], [20.0, 0.0], [20.0, 20.0], [0.0, 20.0]]);
+        d.rings.push(vec![[5.0, 5.0], [6.0, 6.0]]);
+        d.rings.push(vec![[9.0, 9.0], [10.0, 10.0], [11.0, 11.0]]);
+        assert!((up_area(&pond_mesh(&d, 0.0, [0.0, 0.0]).unwrap()) - 400.0).abs() < 1e-6);
+        // Anneau extérieur dégénéré ou altitude folle : rien.
         assert!(pond_mesh(&pond(vec![[0.0, 0.0], [1.0, 1.0]]), 0.0, [0.0, 0.0]).is_none());
         let ok = pond(vec![[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]]);
         assert!(pond_mesh(&ok, f64::NAN, [0.0, 0.0]).is_none());
@@ -248,5 +413,69 @@ mod tests {
         assert_eq!(all.positions.len(), 8);
         assert_eq!(all.indices.len(), 12);
         assert!(all.indices.iter().all(|&i| (i as usize) < 8));
+    }
+
+    /// Mesure sur les vraies données (`cargo test -p fg-zone --release eau_reelle -- --ignored --nocapture`) ; dossier des
+    /// données dans `FG_DATA` (par défaut `../../data`).
+    #[test]
+    #[ignore = "demande data/eau (FG_DATA pour la situer)"]
+    fn mesure_sur_la_vraie_eau() {
+        let root = std::env::var("FG_DATA").unwrap_or_else(|_| "../../data".into());
+        let (ponds, info) = crate::vegetation::load_water(&std::path::Path::new(&root).join("eau"))
+            .expect("data/eau");
+        let (mut with_holes, mut built, mut failed, mut bad_area) = (0, 0, 0, 0);
+        let mut worst = 0.0f64;
+        for p in &ponds {
+            let holes = p.rings.len() > 1;
+            with_holes += usize::from(holes);
+            // Aire attendue : extérieur moins trous valides (sans recouvrement, hypothèse de la BD TOPO).
+            let want = signed_area(&p.rings[0]).abs()
+                - p.rings[1..]
+                    .iter()
+                    .filter(|h| h.len() >= 3)
+                    .map(|h| signed_area(h).abs())
+                    .sum::<f64>();
+            match pond_mesh(p, 0.0, [0.0, 0.0]) {
+                Some(m) => {
+                    built += 1;
+                    let got = up_area(&m);
+                    let rel = (got - want).abs() / want.abs().max(1.0);
+                    worst = worst.max(rel);
+                    if rel > 1e-3 {
+                        bad_area += 1;
+                    }
+                }
+                None => failed += 1,
+            }
+        }
+        // Où se trouve le plus grand plan d'eau avec îles (pour une capture : `--pos x y`).
+        if let Some(p) = ponds.iter().filter(|p| p.rings.len() > 1).max_by(|a, b| {
+            signed_area(&a.rings[0])
+                .abs()
+                .total_cmp(&signed_area(&b.rings[0]).abs())
+        }) && let Some((x0, y0, x1, y1)) = p.bounds()
+        {
+            eprintln!(
+                "plus grand plan d'eau avec îles : centre ({:.0}, {:.0}), {} île(s), aire {:.0} m²",
+                (x0 + x1) * 0.5,
+                (y0 + y1) * 0.5,
+                p.rings.len() - 1,
+                signed_area(&p.rings[0]).abs()
+            );
+        }
+        eprintln!(
+            "eau réelle : {} plans d'eau ({} fichiers), {} avec îles ; construits {built}, omis {failed} ; aire fausse (> 0,1 %) : {bad_area} ; pire écart relatif {worst:.2e}",
+            ponds.len(),
+            info.files,
+            with_holes
+        );
+        assert!(
+            failed * 20 <= ponds.len().max(1),
+            "plus de 5 % omis : {failed}"
+        );
+        assert!(
+            bad_area * 20 <= built.max(1),
+            "plus de 5 % d'aires fausses : {bad_area}"
+        );
     }
 }

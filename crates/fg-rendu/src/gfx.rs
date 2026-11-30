@@ -302,7 +302,7 @@ pub fn auto_detect(
 pub fn apply_settings(
     mut commands: Commands,
     settings: Res<GfxSettings>,
-    cam: Query<Entity, With<MainCamera>>,
+    cam: Query<Entity, Or<(With<MainCamera>, With<crate::views::ViewCamera>)>>,
     mut trees: ResMut<TreesData>,
     mut bati: ResMut<BatiData>,
     mut materials: ResMut<Assets<GroundMaterial>>,
@@ -319,7 +319,13 @@ pub fn apply_settings(
             m.extension.tune.x = settings.micro;
         }
     }
-    let Ok(e) = cam.single() else { return };
+    // Caméra principale et vues supplémentaires (multi-projecteurs) : mêmes réglages d'anticrénelage.
+    for e in &cam {
+        apply_to_camera(&mut commands, e, &settings);
+    }
+}
+
+fn apply_to_camera(commands: &mut Commands, e: Entity, settings: &GfxSettings) {
     let mut cam = commands.entity(e);
     // On retire tout l'anticrénelage (et les composants que TAA impose : prépasses, gigue, biais de mip), puis on remet le
     // mode choisi : un prépasse inutile coûterait cher sur une carte intégrée.

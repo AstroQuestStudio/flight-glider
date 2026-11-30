@@ -179,6 +179,7 @@ target\debug\fg-rendu.exe --aide                # niveau Découverte (aides acti
 target\debug\fg-rendu.exe --remorque            # départ en remorquage (Commodore 180)
 target\debug\fg-rendu.exe --remorque pawnee     # ou commodore150, dr400, pawnee, supercub, wilga, husky, do27
 target\debug\fg-rendu.exe --remorque --sol        # décollage au sol remorqué
+target\debug\fg-rendu.exe --lyon data\mnt-fgt   # relief compressé par fgpack (codec 3, 1 m d'erreur max)
 target\debug\fg-rendu.exe --lyon --remorqueur-pilote --cap 0   # vous pilotez le remorqueur (A/D virage, W/S tangage, U/J gaz, L largage)
 target\debug\fg-rendu.exe --lyon --remorque --sol --cap 0   # dans l'axe nord de la piste de Corbas
 target\debug\fg-rendu.exe --moto                # moto-planeur : mât, moteur

@@ -7,9 +7,15 @@
 //! Format : `nom = lacet=-40 tangage=0 champ=50 x=0 y=0 l=0.3333 h=1`, `#` commence un commentaire. Exemple à trois
 //! écrans : voir `config/vues.exemple.txt`.
 //!
+//! **Fusion des bords** (projecteurs qui se recouvrent) : `fondu_g=0.1 fondu_d=0.1` (ou `fondu=0.1` pour les deux) assombrit
+//! la bande de bord de la vue (fraction de sa largeur) avec une courbe qui tient compte du gamma 2,2 : la somme des deux
+//! projecteurs donne une lumière uniforme dans le recouvrement. Il faut que les champs des vues voisines se recouvrent
+//! réellement (champ plus large que l'écran, même contenu dans la bande). **Vérifié en capture seulement, pas avec de vrais
+//! projecteurs.**
+//!
 //! Limite : projection symétrique par vue (chaque projecteur vise son écran en face de lui : lacet et champ réglés pour
-//! cela) ; le décalage de lentille (projection hors axe) et la fusion des bords ne sont pas encore faits. Chaque vue
-//! supplémentaire rend la scène une fois de plus : prévu pour une carte dédiée.
+//! cela) ; le décalage de lentille (projection hors axe) et la correction géométrique d'un écran courbe ne sont pas faits.
+//! Chaque vue supplémentaire rend la scène une fois de plus : prévu pour une carte dédiée.
 
 use bevy::{
     camera::{Exposure, Viewport},
@@ -31,6 +37,44 @@ pub struct ViewCfg {
     pub y: f32,
     pub w: f32,
     pub h: f32,
+    /// Largeur (fraction de la vue) de la bande de bord assombrie à gauche et à droite, pour la fusion des projecteurs.
+    pub blend_l: f32,
+    pub blend_r: f32,
+}
+
+/// Opacité du voile noir à la position `u` de la bande de fusion (0 = au bord extérieur de la vue, 1 = à l'intérieur de la
+/// bande). Le mélange de l'interface se fait **en lumière linéaire** (tampon de fenêtre sRGB) : une opacité `1 − u` multiplie
+/// donc la lumière par `u`, et les deux projecteurs voisins (`u` et `1 − u`) s'additionnent en lumière uniforme. La courbe de
+/// gamma des projecteurs s'applique ensuite aux deux de la même façon.
+pub fn blend_alpha(u: f32) -> f32 {
+    1.0 - u.clamp(0.0, 1.0)
+}
+
+/// Rampe d'opacité en texture (256 × 1, noir, alpha de 1 au bord extérieur à 0 à l'intérieur de la bande).
+fn blend_ramp_image() -> Image {
+    use bevy::{
+        asset::RenderAssetUsages,
+        render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    };
+    let n = 256usize;
+    let mut data = Vec::with_capacity(n * 4);
+    for i in 0..n {
+        let u = i as f32 / (n - 1) as f32;
+        data.extend([0, 0, 0, (blend_alpha(u) * 255.0).round() as u8]);
+    }
+    let mut img = Image::new(
+        Extent3d {
+            width: n as u32,
+            height: 1,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    img.sampler = bevy::image::ImageSampler::linear();
+    img
 }
 
 /// Lit le fichier des vues. Une ligne illisible est une erreur qui nomme sa ligne ; les valeurs sont bornées.
@@ -54,6 +98,8 @@ pub fn parse(text: &str) -> Result<Vec<ViewCfg>, String> {
             y: 0.0,
             w: 1.0,
             h: 1.0,
+            blend_l: 0.0,
+            blend_r: 0.0,
         };
         if v.name.is_empty() {
             return Err(at("nom de vue vide"));
@@ -77,6 +123,12 @@ pub fn parse(text: &str) -> Result<Vec<ViewCfg>, String> {
                 "y" => v.y = x.clamp(0.0, 0.99),
                 "l" => v.w = x.clamp(0.01, 1.0),
                 "h" => v.h = x.clamp(0.01, 1.0),
+                "fondu" => {
+                    v.blend_l = x.clamp(0.0, 0.4);
+                    v.blend_r = v.blend_l;
+                }
+                "fondu_g" => v.blend_l = x.clamp(0.0, 0.4),
+                "fondu_d" => v.blend_r = x.clamp(0.0, 0.4),
                 _ => return Err(at(&format!("option inconnue « {k} »"))),
             }
         }
@@ -132,6 +184,77 @@ pub fn spawn_views(mut commands: Commands, views: Res<Views>) {
             Transform::default(),
             ViewCamera(i),
         ));
+    }
+}
+
+/// Voiles noirs en dégradé sur les bords des vues qui ont `fondu_*`. Chaque voile est une interface ciblée sur **la caméra 3D
+/// de sa vue** (`UiTargetCamera`) : elle est tracée juste après la scène de cette vue, dans sa zone de fenêtre, sans
+/// caméra supplémentaire (une caméra 2D de plus avec un autre MSAA faussait le mélange des vues voisines : essayé et mesuré).
+/// Tourne une seule fois, quand toutes les caméras existent.
+pub fn spawn_blend(
+    mut commands: Commands,
+    views: Res<Views>,
+    mut images: ResMut<Assets<Image>>,
+    main: Query<Entity, With<MainCamera>>,
+    extra: Query<(Entity, &ViewCamera)>,
+    mut done: Local<bool>,
+) {
+    if *done || views.0.len() < 2 {
+        return;
+    }
+    let Ok(main) = main.single() else { return };
+    if extra.iter().count() + 1 < views.0.len() {
+        return;
+    }
+    *done = true;
+    let ramp = images.add(blend_ramp_image());
+    for (i, v) in views.0.iter().enumerate() {
+        if v.blend_l <= 0.0 && v.blend_r <= 0.0 {
+            continue;
+        }
+        let cam = if i == 0 {
+            main
+        } else {
+            match extra.iter().find(|(_, vc)| vc.0 == i) {
+                Some((e, _)) => e,
+                None => continue,
+            }
+        };
+        let root = commands
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100),
+                    height: percent(100),
+                    ..default()
+                },
+                UiTargetCamera(cam),
+            ))
+            .id();
+        for (frac, left) in [(v.blend_l, true), (v.blend_r, false)] {
+            if frac <= 0.0 {
+                continue;
+            }
+            let band = commands
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(frac * 100.0),
+                        height: percent(100),
+                        left: if left { px(0) } else { Val::Auto },
+                        right: if left { Val::Auto } else { px(0) },
+                        ..default()
+                    },
+                    ImageNode {
+                        image: ramp.clone(),
+                        flip_x: !left,
+                        image_mode: NodeImageMode::Stretch,
+                        ..default()
+                    },
+                ))
+                .id();
+            commands.entity(root).add_child(band);
+        }
     }
 }
 
@@ -228,6 +351,36 @@ mod tests {
         assert_eq!(v[0].yaw_deg, 180.0);
         assert_eq!(v[0].fov_h_deg, 10.0);
         assert!(v[0].x + v[0].w <= 1.0 + 1e-6 && v[0].h >= 0.01);
+    }
+
+    #[test]
+    fn la_fusion_des_bords_donne_une_lumiere_uniforme() {
+        // Deux projecteurs voisins : positions u et 1 − u dans la bande. Le mélange se fait en lumière linéaire : la lumière
+        // transmise vaut 1 − alpha, et la somme des deux doit valoir 1 partout.
+        for k in 0..=20 {
+            let u = k as f32 / 20.0;
+            let light = |u: f32| 1.0 - blend_alpha(u);
+            assert!((light(u) + light(1.0 - u) - 1.0).abs() < 1e-6, "{u}");
+        }
+        assert!((blend_alpha(0.0) - 1.0).abs() < 1e-6 && blend_alpha(1.0).abs() < 1e-6);
+        assert!(blend_alpha(0.3) > blend_alpha(0.6));
+        // La texture de rampe : opaque au bord extérieur, transparente à l'intérieur.
+        let img = blend_ramp_image();
+        let d = img.data.as_ref().unwrap();
+        assert_eq!((d[3], d[d.len() - 1]), (255, 0));
+    }
+
+    #[test]
+    fn le_fondu_se_lit_et_reste_dans_les_bornes() {
+        let v = parse(
+            "a = fondu=0.1
+b = fondu_g=0.2 fondu_d=9
+c = champ=50",
+        )
+        .unwrap();
+        assert_eq!((v[0].blend_l, v[0].blend_r), (0.1, 0.1));
+        assert_eq!((v[1].blend_l, v[1].blend_r), (0.2, 0.4));
+        assert_eq!((v[2].blend_l, v[2].blend_r), (0.0, 0.0));
     }
 
     #[test]

@@ -39,3 +39,11 @@
 3. Refaire la série A/B **sur machine reposée** (horloge CPU lue, aucun autre programme) avant de modifier quoi que ce soit.
 
 **Non vérifié** : le détail par fonction ci-dessus (une seule série bruitée) ; l'effet réel d'une texture de détail plus petite ; le comportement sur une carte dédiée.
+
+## Annexe : test de fumée (30/11, main = PR #84)
+
+20 modes lancés en capture 640×360 (`essai`, `--moto`, `--ancien`, remorquage, au sol, formation, remorqueur piloté, vues aile / loin / cockpit / fil / décor, AA TAA et MSAA, qualités léger et ultra, nuages volumétriques, ascendances, regard libre, journée excellente) : **20 sur 20 produisent une image, aucune panique**. Limite : on ne contrôle que l'absence de plantage et la production de l'image, pas son contenu.
+
+## Annexe : piège multi-caméras (fusion des bords)
+
+Une caméra 2D supplémentaire (MSAA par défaut) sur la même fenêtre que des caméras 3D à MSAA coupé **fausse le mélange** : les bandes de fusion sortaient presque noires quelle que soit l'opacité, puis, une fois le MSAA coupé sur cette caméra 2D, les vues voisines devenaient vides. Solution retenue : aucune caméra 2D de plus, l'interface de fusion cible la caméra 3D de chaque vue (`UiTargetCamera`).

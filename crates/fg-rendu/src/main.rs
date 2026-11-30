@@ -882,6 +882,7 @@ fn main() {
                     cockpit_view::fix_glass,
                     cockpit_view::animate,
                     views::update_views,
+                    views::spawn_blend,
                 )
                     .chain(),
                 hud::update,

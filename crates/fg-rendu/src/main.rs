@@ -806,6 +806,7 @@ fn main() {
                     cockpit_view::head_keys,
                     cockpit_view::update_visibility,
                     cockpit_view::link_parts,
+                    cockpit_view::fix_glass,
                     cockpit_view::animate,
                     views::update_views,
                 )

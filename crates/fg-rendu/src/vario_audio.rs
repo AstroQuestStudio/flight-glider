@@ -11,18 +11,42 @@ use std::time::Duration;
 
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable};
 use bevy::prelude::*;
-use fg_avionique::audio::{StfStyle, StfVoice, VarioProfile, VarioVoice, WindVoice};
+use fg_avionique::audio::{StfStyle, StfVoice, VarioProfile, VarioSpec, VarioVoice, WindVoice};
 use fg_sim::Status;
 
 use crate::{Args, Clock};
 
 const SAMPLE_RATE: u32 = 44_100;
 
+/// Nom du seul planeur simulé aujourd'hui (clé du fichier `config/vario-par-planeur.txt`).
+const GLIDER_NAME: &str = "ASH 31 Mi";
+
+/// Variomètre du planeur d'après `config/vario-par-planeur.txt`, s'il existe et s'il cite ce planeur. Une ligne illisible
+/// est signalée et ignorée (rien n'est deviné).
+fn fleet_spec() -> Option<VarioSpec> {
+    let text = std::fs::read_to_string("config/vario-par-planeur.txt").ok()?;
+    match fg_avionique::fleet::parse_vario_config(&text) {
+        Ok(entries) => {
+            let spec = fg_avionique::fleet::spec_for(&entries, GLIDER_NAME).copied();
+            if spec.is_none() {
+                eprintln!(
+                    "config/vario-par-planeur.txt : pas de ligne pour « {GLIDER_NAME} » (profil par défaut)"
+                );
+            }
+            spec
+        }
+        Err(e) => {
+            eprintln!("config/vario-par-planeur.txt illisible, ignoré : {e}");
+            None
+        }
+    }
+}
+
 /// Source audio infinie : le variomètre.
 #[derive(Asset, TypePath, Clone)]
 pub struct VarioTone {
     vz: Arc<AtomicU64>,
-    profile: VarioProfile,
+    spec: VarioSpec,
     /// Vitesse à voler (m/s), vitesse air (m/s) et mode du son : 0 variomètre, 1 vitesse (style XCSoar), 2 vitesse (style Borgelt).
     target: Arc<AtomicU64>,
     airspeed: Arc<AtomicU64>,
@@ -83,7 +107,7 @@ impl Decodable for VarioTone {
     fn decoder(&self) -> VarioDecoder {
         VarioDecoder {
             vz: self.vz.clone(),
-            voice: VarioVoice::with_profile(self.profile),
+            voice: VarioVoice::with_spec(self.spec),
             target: self.target.clone(),
             airspeed: self.airspeed.clone(),
             mode: self.mode.clone(),
@@ -180,15 +204,17 @@ pub fn setup(
     let mode = Arc::new(AtomicU64::new(0));
     // Pas de son pendant les captures et le banc.
     if args.capture.is_none() && args.bench.is_none() {
-        let profile = args
-            .vario
-            .as_deref()
-            .and_then(VarioProfile::parse)
-            .unwrap_or_default();
+        // Priorité : `--vario` ; sinon le fichier du club (`config/vario-par-planeur.txt`) pour ce planeur ; sinon le
+        // profil par défaut. Aucune affectation n'est inventée : un planeur absent du fichier garde le défaut.
+        let spec = match args.vario.as_deref().and_then(VarioProfile::parse) {
+            Some(p) => VarioSpec::new(p),
+            None => fleet_spec().unwrap_or_else(|| VarioSpec::new(VarioProfile::default())),
+        };
+        let profile = spec.profile;
         eprintln!("variomètre sonore : profil {}", profile.name());
         let handle = tones.add(VarioTone {
             vz: vz.clone(),
-            profile,
+            spec,
             target: target.clone(),
             airspeed: airspeed.clone(),
             mode: mode.clone(),

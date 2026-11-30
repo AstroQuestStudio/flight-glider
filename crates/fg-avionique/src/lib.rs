@@ -4,6 +4,7 @@
 //! Tout est pur (aucune horloge, aucune fenêtre) : les instruments reçoivent des instantanés et un pas de temps.
 
 pub mod audio;
+pub mod fleet;
 
 use std::collections::VecDeque;
 

@@ -1,0 +1,7 @@
+# Variomètre sonore par planeur (copier en config/vario-par-planeur.txt pour l'activer).
+# Format : nom du planeur = profil [volume=0.8] [filtre=1.5] [bande-morte=0.3]
+# Profils : generique, xcsoar, lxnav, borgelt, aucun (variomètre pneumatique, sans son).
+#
+# ATTENTION : ces lignes sont des EXEMPLES de syntaxe, pas des affectations vérifiées. Le simulateur ne sait pas quel
+# instrument équipe quel planeur du club : c'est à compléter avec les vraies fiches.
+ASH 31 Mi = lxnav volume=0.8 filtre=1.5

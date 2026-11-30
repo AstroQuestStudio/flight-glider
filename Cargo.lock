@@ -2667,6 +2667,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fg-lan"
+version = "0.1.0"
+dependencies = [
+ "fg-base",
+ "fg-net",
+ "fg-sim",
+]
+
+[[package]]
 name = "fg-net"
 version = "0.1.0"
 dependencies = [

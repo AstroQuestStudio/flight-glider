@@ -9,6 +9,7 @@ members = [
     "crates/fg-avionique",
     "crates/fg-es",
     "crates/fg-net",
+    "crates/fg-lan",
     "crates/fg-rendu",
 ]
 
@@ -27,6 +28,7 @@ fg-vol = { path = "crates/fg-vol" }
 fg-sim = { path = "crates/fg-sim" }
 fg-avionique = { path = "crates/fg-avionique" }
 fg-es = { path = "crates/fg-es" }
+fg-net = { path = "crates/fg-net" }
 
 # Bevy épinglé (ADR 0002). Seul fg-rendu en dépend.
 bevy = { version = "=0.20.1", default-features = false, features = ["3d", "ui", "bevy_audio"] }

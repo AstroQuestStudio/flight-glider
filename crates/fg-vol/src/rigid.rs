@@ -2754,7 +2754,11 @@ mod tests {
         println!("(a') {m:?}");
         assert!(!m.nan);
         assert!(m.r >= 0.85, "|r| moyen {:.3} rad/s", m.r);
-        assert!((25.0..=50.0).contains(&m.alpha), "incidence {:.1}°", m.alpha);
+        assert!(
+            (25.0..=50.0).contains(&m.alpha),
+            "incidence {:.1}°",
+            m.alpha
+        );
         assert!((10.0..=31.0).contains(&m.chute), "chute {:.1} m/s", m.chute);
         assert!(
             (-75.0..=-15.0).contains(&m.assiette),

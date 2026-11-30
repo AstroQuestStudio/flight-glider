@@ -242,6 +242,82 @@ pub fn lxwp0(
     ))
 }
 
+impl GeoAnchor {
+    /// Ancre à partir de l'origine Lambert-93 du relief réel (`origine.txt`, voir `fg_zone::real`).
+    pub fn from_l93(x93: f64, y93: f64) -> Self {
+        Self { x93, y93 }
+    }
+}
+
+/// Ce que la simulation donne aux sorties (NMEA vers XCSoar, trace IGC) à un instant.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FeedSample {
+    /// Secondes depuis minuit (heure de la partie).
+    pub time_s: f64,
+    /// Position dans le plan local (m) et altitude (m).
+    pub x: f64,
+    pub y: f64,
+    pub alt_m: f64,
+    /// Vitesse sol dans le plan local (m/s, est, nord).
+    pub vx: f64,
+    pub vy: f64,
+    /// Variomètre (m/s) et vitesse indiquée (m/s).
+    pub vario: f64,
+    pub ias_ms: f64,
+    /// Cap du nez, degrés boussole (0 = nord).
+    pub heading_deg: f64,
+}
+
+impl FeedSample {
+    pub fn ground_speed(&self) -> f64 {
+        self.vx.hypot(self.vy)
+    }
+    /// Route sol, degrés boussole (0 = nord, 90 = est).
+    pub fn track_deg(&self) -> f64 {
+        self.vx.atan2(self.vy).to_degrees().rem_euclid(360.0)
+    }
+}
+
+/// Les trois phrases envoyées à XCSoar : RMC (position, vitesse sol, route), GGA (altitude), LXWP0 (variomètre, vitesse
+/// air, cap ; vent à zéro car non connu du pilote).
+pub fn feed_sentences(anchor: &GeoAnchor, s: &FeedSample, date: (u32, u32, u32)) -> [String; 3] {
+    let (lon, lat) = anchor.to_lonlat(s.x, s.y);
+    [
+        rmc(s.time_s, lat, lon, s.ground_speed(), s.track_deg(), date),
+        gga(s.time_s, lat, lon, s.alt_m),
+        lxwp0(s.ias_ms, s.alt_m, s.vario, s.heading_deg, 0.0, 0.0),
+    ]
+}
+
+/// Enregistrement de trace IGC correspondant (altitude pression = altitude GNSS : pas de modèle de pression ici).
+pub fn feed_fix(anchor: &GeoAnchor, s: &FeedSample) -> Fix {
+    let (lon, lat) = anchor.to_lonlat(s.x, s.y);
+    let alt = s.alt_m.round() as i32;
+    Fix {
+        time_s: s.time_s.rem_euclid(86_400.0) as u32,
+        lat,
+        lon,
+        press_alt: alt,
+        gnss_alt: alt,
+    }
+}
+
+/// Date civile (jour, mois, année sur deux chiffres) d'un horodatage Unix en secondes (UTC).
+pub fn date_from_unix(secs: u64) -> (u32, u32, u32) {
+    // Algorithme de Howard Hinnant (jours depuis 1970 → date civile du calendrier grégorien).
+    let z = (secs / 86_400) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let y = if m <= 2 { y + 1 } else { y };
+    (d, m, (y % 100) as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -364,5 +440,73 @@ mod tests {
     fn lxwp0_forme() {
         let l = lxwp0(27.8, 1_000.0, 1.5, 90.0, 270.0, 5.0);
         assert!(l.starts_with("$LXWP0,N,100.1,1000.0,1.50,"), "{l}");
+    }
+
+    #[test]
+    fn les_phrases_de_sortie_ont_une_somme_valide_et_la_bonne_position() {
+        let a = GeoAnchor::from_l93(GeoAnchor::corbas().x93, GeoAnchor::corbas().y93);
+        let s = FeedSample {
+            time_s: 12.0 * 3600.0 + 34.0 * 60.0 + 56.0,
+            x: 0.0,
+            y: 1000.0,
+            alt_m: 1234.4,
+            vx: 0.0,
+            vy: 25.0,
+            vario: 1.5,
+            ias_ms: 27.78,
+            heading_deg: 0.0,
+        };
+        let [rmc, gga, lx] = feed_sentences(&a, &s, (30, 11, 26));
+        for sentence in [&rmc, &gga, &lx] {
+            assert!(
+                sentence.starts_with('$')
+                    && sentence.ends_with(
+                        "
+"
+                    )
+            );
+            let (body, sum) = sentence[1..sentence.len() - 2].split_once('*').unwrap();
+            assert_eq!(nmea_checksum(body), sum, "{sentence}");
+        }
+        // Route plein nord, vitesse sol 25 m/s = 48,6 nœuds, date 30/11/26, heure 12:34:56.
+        assert!(rmc.starts_with("$GPRMC,123456.00,A,45"), "{rmc}");
+        assert!(rmc.contains(",48.6,0.0,301126,"), "{rmc}");
+        // 1 km au nord de Corbas : latitude 45° 39,5' environ (45,656° + 0,009°).
+        assert!(
+            gga.contains("GPGGA,123456.00,4539.") || gga.contains("GPGGA,123456.00,4540."),
+            "{gga}"
+        );
+        assert!(gga.contains(",1234.4,M"), "{gga}");
+        assert!(lx.starts_with("$LXWP0,N,100.0,1234.4,1.50,"), "{lx}");
+        let f = feed_fix(&a, &s);
+        assert_eq!((f.time_s, f.gnss_alt, f.press_alt), (45_296, 1234, 1234));
+        assert!(
+            (f.lat - 45.665).abs() < 0.002 && (f.lon - 4.910).abs() < 0.01,
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn route_sol_et_dates() {
+        let mut s = FeedSample {
+            time_s: 0.0,
+            x: 0.0,
+            y: 0.0,
+            alt_m: 0.0,
+            vx: 10.0,
+            vy: 0.0,
+            vario: 0.0,
+            ias_ms: 0.0,
+            heading_deg: 0.0,
+        };
+        assert!((s.track_deg() - 90.0).abs() < 1e-9);
+        s.vx = -10.0;
+        assert!((s.track_deg() - 270.0).abs() < 1e-9);
+        assert_eq!(date_from_unix(0), (1, 1, 70));
+        assert_eq!(date_from_unix(1_000_000_000), (9, 9, 1));
+        // 29 février 2024 12:00 UTC.
+        assert_eq!(date_from_unix(1_709_208_000), (29, 2, 24));
+        // 31 décembre 1999 23:59:59.
+        assert_eq!(date_from_unix(946_684_799), (31, 12, 99));
     }
 }

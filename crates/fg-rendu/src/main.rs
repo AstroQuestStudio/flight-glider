@@ -13,6 +13,7 @@ mod casters;
 mod cloud_vol;
 mod cockpit_view;
 mod crew_view;
+mod data_out;
 mod gfx;
 mod ground_detail;
 mod head_track;
@@ -167,6 +168,9 @@ pub struct Args {
     pub no_hud: bool,
     /// `--suivi-tete [port]` : écoute d'un suivi de tête OpenTrack (UDP, 4242 par défaut) ; `Some(None)` = port par défaut.
     pub head_track: Option<Option<u16>>,
+    /// `--nmea [ip:port]` : phrases NMEA en UDP vers XCSoar (127.0.0.1:4353 par défaut) ; `--igc [dossier]` : trace IGC de simulation.
+    pub nmea: Option<Option<String>>,
+    pub igc: Option<Option<String>>,
     /// `--regard <lacet> <tangage>` : regard de départ en vue cockpit (degrés ; clic droit + souris pour bouger).
     pub look: Option<(f32, f32)>,
     /// `--vues [fichier]` : plusieurs vues (vidéoprojecteurs), par défaut `config/vues.txt`.
@@ -249,6 +253,8 @@ fn parse_args() -> Args {
         no_trees: false,
         no_hud: false,
         head_track: None,
+        nmea: None,
+        igc: None,
         look: None,
         views: None,
         show_thermals: false,
@@ -286,6 +292,8 @@ fn parse_args() -> Args {
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
             "--sans-hud" => a.no_hud = true,
+            "--nmea" => a.nmea = Some(it.next_if(|v| !v.starts_with("--"))),
+            "--igc" => a.igc = Some(it.next_if(|v| !v.starts_with("--"))),
             "--suivi-tete" => {
                 a.head_track = Some(
                     it.next_if(|v| v.parse::<u16>().is_ok())
@@ -498,6 +506,7 @@ fn main() {
         }
     }
     // Relief : terrain d'essai, ou tuiles IGN de la région de Lyon si `--lyon` (et que les données sont là).
+    let mut origin_l93: Option<(f64, f64)> = None;
     let sim = match &args.lyon {
         Some(dir) => match fg_sim::fg_zone::real::load_mosaic(std::path::Path::new(dir), 200.0) {
             Ok((mosaic, info)) => {
@@ -510,6 +519,7 @@ fn main() {
                     info.origin_l93.0,
                     info.origin_l93.1
                 );
+                origin_l93 = Some(info.origin_l93);
                 Sim::with_ground(sc, Arc::new(mosaic))
             }
             Err(e) => {
@@ -644,6 +654,17 @@ fn main() {
     let profile = args.profile;
     let hud_visible = !args.no_hud;
     let track_input = args.head_track.and_then(head_track::TrackInput::open);
+    let data_out = if args.nmea.is_some() || args.igc.is_some() {
+        data_out::DataOut::open(
+            args.nmea
+                .as_ref()
+                .map(|t| t.as_deref().unwrap_or(data_out::DEFAULT_NMEA)),
+            args.igc.as_ref().map(|d| d.as_deref().unwrap_or("traces")),
+            origin_l93,
+        )
+    } else {
+        None
+    };
     let look_start = args
         .look
         .map_or_else(cockpit_view::HeadLook::default, |(y, p)| {
@@ -712,6 +733,9 @@ fn main() {
     let mut app = App::new();
     if let Some(t) = track_input {
         app.insert_resource(t);
+    }
+    if let Some(d) = data_out {
+        app.insert_resource(d);
     }
     app.add_plugins({
         // Dossier des assets (modèles du cockpit et du pilote) : `assets/` du dossier de lancement, pas celui de l'exécutable.
@@ -852,6 +876,7 @@ fn main() {
                     cockpit_view::head_keys,
                     cockpit_view::look_mouse,
                     head_track::poll,
+                    data_out::emit,
                     cockpit_view::update_visibility,
                     cockpit_view::link_parts,
                     cockpit_view::fix_glass,

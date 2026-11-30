@@ -51,6 +51,16 @@ Le regard est libre : **clic droit + souris** pour regarder autour (clic du mili
 
 ![Suivi de tête : la vue cockpit tourne de 60° vers l'aile droite](docs/images/48-suivi-de-tete.jpg)
 
+**Sorties de données** : `--nmea [ip:port]` envoie en UDP, à 5 Hz, les phrases NMEA **RMC, GGA et LXWP0** (position, altitude, vitesse sol, route, variomètre, vitesse indiquée, cap) vers XCSoar ou un autre ordinateur de bord (cible par défaut `127.0.0.1:4353`, à régler comme appareil UDP dans XCSoar) ; `--igc [dossier]` écrit une **trace IGC de simulation** (jamais homologuée FAI), un point par seconde, dans `traces/`. La position vient de l'origine Lambert-93 du relief réel (`--lyon`) : **vérifiée** contre une source indépendante (Corbas d'OurAirports : 45,654° N, 4,914° E ; le simulateur envoie 45°39,22' N 4°54,81' E, soit 45,654° N 4,914° E). Exemple reçu :
+
+```
+$GPRMC,110004.10,A,4539.2826,N,00454.8173,E,59.1,358.8,301126,,,A*6A
+$GPGGA,110004.10,4539.2826,N,00454.8173,E,1,12,0.8,265.7,M,0.0,M,,*59
+$LXWP0,N,104.8,265.7,-0.20,,,,,,356,0,0.0*79
+```
+
+**Non vérifié** : aucun essai avec XCSoar lui-même (phrases reçues par un récepteur UDP de test) ; le vent est envoyé à zéro ; sans `--lyon` la position est fictive ; pas de sortie série (cockpit physique à Arduino) ni de données moteur.
+
 Aussi : **anticrénelage** (SMAA, FXAA, MSAA, TAA, netteté CAS) et préréglages de qualité (`F5`, `F6`, `F7`), **jeu en réseau local** (un joueur remorqueur, un joueur planeur), **scénarios de formation** notés, sons de variomètre LXNAV et Borgelt, relevé compressé à ×29,7. Chaque ligne est détaillée plus bas, **avec ce qui n'est pas fait** (DLSS non compilé, aucun son écouté par un pilote, LAN jamais essayé sur deux machines, cockpit modélisé encore provisoire). Le plan d'amélioration du moteur Bevy lui-même est dans [`TODO.md`](TODO.md) §5 bis.
 
 ## En un coup d'œil

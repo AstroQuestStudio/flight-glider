@@ -20,3 +20,4 @@ fab-raw/
 .claude/worktrees/
 config/graphismes.txt
 config/cockpit.txt
+traces/

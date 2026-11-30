@@ -233,6 +233,7 @@ pub fn build_chunk(
     seed: u64,
     ortho: Option<&Ortho>,
     sun: [f32; 3],
+    casters: Option<&crate::casters::Casters>,
 ) -> ChunkMesh {
     let _prof = crate::prof::scope("terrain::build_chunk (tâches de fond)");
     // Finesse du maillage selon le niveau : les morceaux lointains couvrent peu de pixels par maille, inutile de les
@@ -263,13 +264,24 @@ pub fn build_chunk(
         texture_side(key.level)
     };
     let texture = ortho.filter(|o| o.covers(x0, y0, s)).map(|o| {
-        let data = o.chunk_texture(x0, y0, s, side, &|x, y| {
-            let h = ground.height(x, y);
-            let (gx, gy) = ground.gradient(x, y, cell.max(1.0));
-            let ny = (1.0 / (1.0 + gx * gx + gy * gy).sqrt()) as f32;
-            let c = terrain_color(seed, x, y, h, ny, key.level);
-            [c[0], c[1], c[2]]
-        });
+        // Ombres cuites des bâtiments et des arbres (niveau 0 seulement : plus loin, un texel dépasse la taille des objets).
+        let shade = casters
+            .filter(|_| key.level == 0)
+            .and_then(|c| c.mask(x0, y0, s, side, sun));
+        let data = o.chunk_texture_shaded(
+            x0,
+            y0,
+            s,
+            side,
+            &|x, y| {
+                let h = ground.height(x, y);
+                let (gx, gy) = ground.gradient(x, y, cell.max(1.0));
+                let ny = (1.0 / (1.0 + gx * gx + gy * gy).sqrt()) as f32;
+                let c = terrain_color(seed, x, y, h, ny, key.level);
+                [c[0], c[1], c[2]]
+            },
+            shade.as_deref(),
+        );
         // Compression BC1 optionnelle (`--sans-bc` la coupe) : même chaîne de mipmaps, 8 fois moins de mémoire.
         if o.compress {
             (side, crate::ortho::bc1_chain(&data, side), true)
@@ -422,6 +434,7 @@ pub struct Terrain {
     chunks: HashMap<ChunkKey, Chunk>,
     material: Handle<StandardMaterial>,
     ortho: Option<Arc<Ortho>>,
+    casters: Option<Arc<crate::casters::Casters>>,
 }
 
 impl Terrain {
@@ -432,7 +445,14 @@ impl Terrain {
             chunks: HashMap::new(),
             material,
             ortho: None,
+            casters: None,
         }
+    }
+
+    /// Branche les occulteurs (bâtiments, arbres) dont les ombres sont cuites dans la texture du sol.
+    pub fn with_casters(mut self, casters: Option<Arc<crate::casters::Casters>>) -> Self {
+        self.casters = casters;
+        self
     }
 
     /// Branche les photos aériennes : les morceaux qui touchent la zone couverte sont texturés.
@@ -498,9 +518,17 @@ pub fn stream_terrain(
             break;
         }
         let (ground, seed, ortho) = (terrain.ground.clone(), terrain.seed, terrain.ortho.clone());
+        let casters = terrain.casters.clone();
         let sun_dir = sun.dir.to_array();
         let task = pool.spawn(async move {
-            build_chunk(ground.as_ref(), key, seed, ortho.as_deref(), sun_dir)
+            build_chunk(
+                ground.as_ref(),
+                key,
+                seed,
+                ortho.as_deref(),
+                sun_dir,
+                casters.as_deref(),
+            )
         });
         terrain
             .chunks
@@ -594,9 +622,17 @@ pub fn stream_terrain(
             };
             let (ground, seed, ortho) =
                 (terrain.ground.clone(), terrain.seed, terrain.ortho.clone());
+            let casters = terrain.casters.clone();
             let sun_dir = sun.dir.to_array();
             let task = pool.spawn(async move {
-                build_chunk(ground.as_ref(), key, seed, ortho.as_deref(), sun_dir)
+                build_chunk(
+                    ground.as_ref(),
+                    key,
+                    seed,
+                    ortho.as_deref(),
+                    sun_dir,
+                    casters.as_deref(),
+                )
             });
             terrain
                 .chunks
@@ -718,6 +754,7 @@ mod tests {
             1,
             None,
             crate::sky::sun_direction().to_array(),
+            None,
         );
         assert_eq!(m.positions.len(), m.normals.len());
         assert_eq!(m.positions.len(), m.colors.len());

@@ -87,3 +87,18 @@ Ajouté le 30/11/2026 pour brancher `fg-net` sur `fg_sim::Sim` **sans toucher au
 1. Le **client Bevy** (`fg-rendu`) : options `--heberger` / `--rejoindre`, choix du rôle, appel de `LanHost::step_frame` et `LanViewer::frame` dans la boucle de Bevy, affichage de la `Pose` (planeur, remorqueur, fil du câble), HUD à partir de `BodyPose`. Non compilé ni essayé avec Bevy.
 2. Découverte des parties (diffusion UDP), pare-feu Windows, essai à deux machines, réglage du tampon de rendu mesuré sur un vrai réseau.
 3. Plusieurs planeurs et biplace (§4, étapes 1 et 6), événements fiables (largage, rupture), vitesse air et nœuds du câble dans le protocole (version 2).
+
+## 8. Branchement dans le client (`--heberger`, `--rejoindre`)
+
+Fait le 30/11/2026 (`crates/fg-rendu/src/lan_play.rs`). L'hôte garde sa simulation locale et fusionne les commandes par rôle
+(`fg_lan::merge_controls`) ; le client n'a pas de simulation locale : il envoie les commandes de son rôle et affiche l'état
+interpolé de l'hôte (`fg_lan::LanViewer`), sur le modèle du remorqueur du client (vue du poste du pilote, rétroviseur).
+
+* **Essai réel (même machine, hôte et client en mode banc, 45 s)** : 60 états par seconde reçus, RTT ≈ 8,5 ms (deux processus
+  Bevy se partagent le portable : la valeur inclut l'attente de la boucle de rendu), aucune coupure.
+* **Défaut trouvé par cet essai et corrigé** : le démarrage du client fige la fenêtre une dizaine de secondes ; avec un délai
+  d'hôte de 2 s, l'hôte le croyait parti puis lui répondait `UnknownSession`. Maintenant : le client n'ouvre sa liaison qu'après
+  60 images rapides, l'hôte attend 8 s, et le client se reconnecte seul.
+* **Limites** : jamais essayé sur deux machines ni sur un vrai réseau (pare-feu Windows à autoriser pour l'hôte) ; pas de
+  découverte automatique des parties (on tape l'adresse) ; les instruments qui ne voyagent pas (vitesse air, facteur de charge,
+  nœuds du câble) ne sont pas ceux de l'hôte côté client ; les nuages du client sont figés ; le tampon de 100 ms n'est pas mesuré.

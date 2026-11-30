@@ -88,6 +88,7 @@ pub fn update(
     args: Res<crate::Args>,
     audio: Res<crate::vario_audio::VarioAudio>,
     training: Res<crate::TowTraining>,
+    lan: Res<crate::lan_play::Lan>,
     mut hud: ResMut<HudState>,
     mut main: Query<(&mut Text, &mut Visibility), (With<HudMain>, Without<HudHelp>)>,
     mut help: Query<&mut Visibility, (With<HudHelp>, Without<HudMain>)>,
@@ -221,6 +222,12 @@ pub fn update(
             text.0.push_str(
                 "\nVOUS PILOTEZ LE REMORQUEUR : A/D virage, W/S tangage, U/J gaz, L largage ; le planeur (IA) vous suit",
             );
+        }
+        if let Some(l) = lan.label() {
+            text.0.push_str(&format!(
+                "
+{l}"
+            ));
         }
         if let Some(tr) = &training.0 {
             let r = tr.rapport();

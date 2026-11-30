@@ -8,6 +8,7 @@ use fg_base::{Ground, hash_cell, smoothstep, unit};
 pub mod bati;
 mod ctxcodec;
 pub mod real;
+pub mod shadow;
 pub mod tile;
 pub mod vegetation;
 

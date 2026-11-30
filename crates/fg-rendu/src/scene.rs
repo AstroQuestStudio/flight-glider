@@ -18,7 +18,7 @@ use crate::{
 
 /// Couleur du ciel d'essai (en attendant l'atmosphère de Bevy ou la nôtre).
 pub const SKY: Color = Color::srgb(0.42, 0.62, 0.90);
-const HAZE: Color = Color::srgb(0.66, 0.78, 0.92);
+pub const HAZE: Color = Color::srgb(0.66, 0.78, 0.92);
 
 #[derive(Component)]
 pub struct GliderRoot;
@@ -43,7 +43,10 @@ pub enum CamMode {
     #[default]
     Chase,
     Cockpit,
-    /// Vue « décor seul » : au point d'œil du pilote, sans planeur ni cockpit (pour ceux qui ont un cockpit réel).
+    /// Vue « décor + fil de laine » : au point d'œil du pilote, sans planeur ni cockpit, avec seulement le fil de laine
+    /// (pour ceux qui ont un cockpit réel mais veulent le fil de laine à l'écran).
+    Wool,
+    /// Vue « décor seul » : au point d'œil du pilote, sans planeur, sans cockpit, sans fil de laine.
     Scenery,
     Wing,
     Far,
@@ -55,7 +58,8 @@ impl CamMode {
     fn next(self) -> Self {
         match self {
             Self::Chase => Self::Cockpit,
-            Self::Cockpit => Self::Scenery,
+            Self::Cockpit => Self::Wool,
+            Self::Wool => Self::Scenery,
             Self::Scenery => Self::Wing,
             Self::Wing => Self::Far,
             Self::Far => Self::Tug,
@@ -66,6 +70,7 @@ impl CamMode {
         match self {
             Self::Chase => "poursuite",
             Self::Cockpit => "cockpit",
+            Self::Wool => "decor + fil de laine",
             Self::Scenery => "decor seul",
             Self::Wing => "bout d'aile",
             Self::Far => "lointaine",
@@ -219,6 +224,7 @@ pub fn setup(
         *mode = match v.as_str() {
             "cockpit" => CamMode::Cockpit,
             "decor" | "décor" | "scenery" => CamMode::Scenery,
+            "fil" | "laine" | "wool" => CamMode::Wool,
             "wing" => CamMode::Wing,
             "far" => CamMode::Far,
             "tug" | "remorqueur" => CamMode::Tug,
@@ -543,14 +549,14 @@ pub fn update_camera(
             target + rot * Vec3::new(11.5, 1.6, 3.0),
             target + rot * Vec3::new(0.0, 0.2, -2.0),
         ),
-        CamMode::Cockpit | CamMode::Scenery => {
+        CamMode::Cockpit | CamMode::Wool | CamMode::Scenery => {
             // Point d'œil du pilote (réglable : pavé numérique), regard vers l'avant du planeur.
             let eye = target + rot * head.eye();
             (eye, eye + rot * Vec3::NEG_Z * 10.0)
         }
     };
     // En cockpit l'horizon penche avec le planeur ; ailleurs la caméra reste à plat.
-    let up = if matches!(*mode, CamMode::Cockpit | CamMode::Scenery) {
+    let up = if matches!(*mode, CamMode::Cockpit | CamMode::Wool | CamMode::Scenery) {
         rot * Vec3::Y
     } else {
         Vec3::Y

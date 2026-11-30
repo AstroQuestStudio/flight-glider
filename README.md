@@ -9,13 +9,34 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 *Capture du simulateur : décollage dans l'axe nord de Corbas, remorquage, vue au-dessus de Lyon-Sud. Relief, photos et bâtiments : IGN (RGE ALTI, BD ORTHO, BD TOPO, Licence Ouverte). Planeur et remorqueur : maillages procéduraux provisoires.*
 
+## Nouveautés du 30/11/2026 (tout est dans `main`)
+
+![Le soleil réel de Lyon se déplace : 7 h, 11 h, 17 h UTC](docs/images/gif-soleil-mobile.gif)
+
+**Soleil mobile** : position réelle à Lyon (mois et heure de la partie), qui avance avec la simulation ; ciel, lumière, nuages et **ombres cuites** (bâtiments, arbres) suivent, le sol étant recuit petit à petit en tâche de fond.
+
+![Les trois vues cockpit : décor seul, décor + fil de laine, cockpit](docs/images/gif-vues-cockpit.gif)
+
+**Trois vues cockpit** (touche `C`) : **décor seul** (pour ceux qui ont un cockpit réel et ne veulent que le paysage), **décor + fil de laine**, et **cockpit intérieur** ; tête du pilote réglable au pavé numérique, fil de laine animé par le dérapage réel. Le **multi-projecteurs** (`--vues`) est en place (zone de fenêtre, lacet et champ par vue) :
+
+![Trois vues côte à côte pour trois projecteurs](docs/images/40-trois-ecrans.jpg)
+
+| | |
+|---|---|
+| ![Ascendances affichées par la touche O](docs/images/36-ascendances-touche-o.jpg) | ![Détail fin du sol par shader](docs/images/35-detail-sol-shader.jpg) |
+| **Touche O** : les ascendances réelles du modèle (colonnes colorées par la force de la montée) | **Détail fin du sol** par shader (herbe, sillons, mottes), sans texture en plus |
+| ![Arbres 3D, photos à 0,5 m et nuages blancs](docs/images/31-nuages-blancs-arbres-detail.jpg) | ![Rétroviseur du remorqueur en vrai miroir](docs/images/26-retroviseur-remorqueur.jpg) |
+| **Arbres 3D** (BD TOPO) et **photos à 0,5 m** sur 6,4 km autour de la piste | **Rétroviseur** du remorqueur en vrai miroir, note de formation dans le HUD |
+
+Aussi : **anticrénelage** (SMAA, FXAA, MSAA, TAA, netteté CAS) et préréglages de qualité (`F5`, `F6`, `F7`), **jeu en réseau local** (un joueur remorqueur, un joueur planeur), **scénarios de formation** notés, sons de variomètre LXNAV et Borgelt, relevé compressé à ×29,7. Chaque ligne est détaillée plus bas, **avec ce qui n'est pas fait** (DLSS non compilé, aucun son écouté par un pilote, LAN jamais essayé sur deux machines, cockpit modélisé encore provisoire). Le plan d'amélioration du moteur Bevy lui-même est dans [`TODO.md`](TODO.md) §5 bis.
+
 ## En un coup d'œil
 
 | | |
 |---|---|
 | **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. **465 tests automatiques verts** (16 autres, des diagnostics, sont ignorés). |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
-| **Fluidité mesurée** | **152 à 184 images/s en 720p**, **104 à 124 en 1080p** (sans synchronisation verticale, scène encore simple). Détail plus bas. |
+| **Fluidité mesurée** | **126 à 211 images/s en 720p** et **84 à 169 en 1080p** selon la qualité choisie et l'état de la machine (le portable se bride après de longues compilations : mesures dispersées, voir `docs/PLAN-ULTIME.md` §8). Scène complète : relief réel, photos à 0,5 m, bâtiments et arbres 3D. |
 | **Provisoire** | Les planeur et remorqueur affichés sont des **maillages procéduraux** (profils d'ailes, fuselages effilés, winglets), plus crédibles que des boîtes mais **inventés** : Mathis les remplacera d'après des plans et photos réels, le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
 | **Suivre à distance** | Ce README, [`docs/ROADMAP.md`](docs/ROADMAP.md), [`TODO.md`](TODO.md) et les [pull requests](../../pulls?q=is%3Apr). |
 
@@ -202,6 +223,7 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Forêts, eau et cours d'eau (BD TOPO) — données** | 🟡 `tools	elecharger-sols.ps1` + `fg-zone::vegetation` : chargeurs, index par cellules, **arbres éparpillés de façon déterministe** dans les polygones (trous exclus, cellules voisines sans doublon) ; **affichés dans le client** (arbres à facettes dans un rayon de 1,2 km, `--sans-arbres`, `--rayon-arbres`) : coût mesuré **208 i/s contre 209 i/s** sans arbres (+0,12 ms de CPU, +0,35 ms de GPU), eau **pas encore affichée** (la photo la montre déjà) | 4 tuiles autour de Corbas : 4 659 zones de végétation (dont 2 262 reçoivent des arbres : bois, forêts, peupleraies), 370 surfaces d'eau, 561 tronçons ; **~11 Mo** sur disque. Hauteurs d'arbres **NON VÉRIFIÉES** ; voir [`docs/recherche/16`](docs/recherche/16-vegetation-et-eau.md) |
 | **Ombres cuites dans la texture du sol** | ✅ `fg_zone::shadow` (bâtiments en prismes, arbres en ellipsoïdes, pénombre de ±1 texel, soleil quelconque, bords communs identiques entre carrés voisins) **appliqué à la texture** des morceaux de niveau 0, avant les mipmaps, **recuit avec le soleil** (voir « Soleil mobile ») ; `--sans-ombres` pour comparer ; coût d'affichage nul, 75 % de l'ombre franche (la photo a déjà ses ombres) ; **effet discret** là où la photo en contient déjà, net près des arbres et des bâtiments récents | 21 tests ; **32 à 50 ms** pour 2048² texels avec 2 000 bâtiments et 20 000 arbres (profil dev, machine possiblement bridée : majorant) ; sol supposé plat sous chaque objet (NON VÉRIFIÉ), pas d'ombre du relief |
 | **Formation au remorquage : notation et scénarios** | 🟡 `fg_sim::training` : `TowTrainer` mesure câble, montée, vitesse, virages, position du planeur vu du remorqueur et largage ; `TowReport` donne une **note de 0 à 100** et des remarques en français ; 6 scénarios (standard, vent de travers, turbulence, rupture du faible maillon, largage prématuré, câble mou) ; **affichée dans le client** avec `--remorqueur-pilote` : note en direct dans le HUD, puis les 3 remarques les plus graves après le largage ; **scénarios sélectionnables** : `--formation standard|vent|turbulence|rupture|largage|cable` (implique `--remorqueur-pilote`) ; **mode instructeur** pendant la séance : touche `1` fait larguer le planeur, touche `2` coupe les gaz du remorqueur 4 s (**touches non essayées au clavier réel**, même mécanisme que les scénarios scriptés, vérifié en vol) | 15 tests ; remorquage standard **88/100**, virage brutal **9/100** (rupture du faible maillon) ; **tous les seuils sont NON VÉRIFIÉS** (à valider avec les instructeurs de Corbas, voir [`docs/recherche/17`](docs/recherche/17-formation-remorquage.md)) ; la note mesure aussi l'IA du planeur ; outil d'entraînement, **pas une évaluation officielle** |
+| **Cockpit : trois vues, tête réglable, fil de laine, multi-projecteurs** | 🟡 touche `C` : **cockpit**, **décor + fil de laine**, **décor seul** ; tête du pilote réglable (pavé numérique 4/6/8/2/9/3, 5 remet à zéro, sauvegardé dans `config/cockpit.txt`) ; **fil de laine** animé par le dérapage réel ; `--vues [fichier]` : plusieurs vues pour plusieurs projecteurs (lacet, champ horizontal, zone de fenêtre ; modèle `config/vues.exemple.txt`) ; l'intérieur (planche de bord, manche, pilote) est chargé depuis `assets/models/` quand les modèles existent | 48 tests `fg-rendu` ; vues multiples **essayées en capture seulement** (pas sur de vrais projecteurs) ; **pas de projection hors axe ni de fusion des bords** ; modèles de cockpit et de pilote : générés par script Blender, **génériques et provisoires, pas ceux d'un planeur réel** (en cours) |
 | **Jeu en réseau local (LAN) : un joueur remorqueur, un joueur planeur** | 🟡 `--heberger [port]` (l'hôte pilote le planeur, simulation autoritaire) et `--rejoindre ip:port [--role remorqueur|planeur|observateur]` (le client envoie les commandes de son rôle, reçoit l'état, l'interpole avec 100 ms de retard) ; un client ne peut piloter que son rôle, si le joueur part l'IA du remorqueur reprend ; la connexion attend que la fenêtre soit stable et se rétablit seule | **essai réel sur la même machine** (hôte et client en banc, 45 s) : 60 états/s reçus, **RTT ≈ 8,5 ms**, aucune coupure ; 77 tests (`fg-net` 57, `fg-lan` 20, dont 20 % de perte + 50 ms de gigue simulés : 3 m d'écart, rejeu exact) ; **jamais essayé sur deux machines ni sur un vrai réseau** ; le client n'a ni vitesse air ni nœuds du câble (protocole v1) et ses nuages sont figés ; un seul planeur, pas de biplace |
 
 ## Ce que le simulateur ne sait pas encore faire (à lire)

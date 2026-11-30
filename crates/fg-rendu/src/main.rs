@@ -27,6 +27,7 @@ mod terrain;
 mod tow_view;
 mod trees_view;
 mod vario_audio;
+mod views;
 
 use std::sync::Arc;
 
@@ -159,6 +160,8 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--vues [fichier]` : plusieurs vues (vidéoprojecteurs), par défaut `config/vues.txt`.
+    pub views: Option<String>,
     /// `--ascendances` : démarre avec l'affichage des ascendances (touche O).
     pub show_thermals: bool,
     /// `--aa <mode>` (aucun, fxaa, smaa-moyen, smaa-haut, msaa4, taa) et `--qualite <leger|moyen|eleve|ultra>` : réglages
@@ -235,6 +238,7 @@ fn parse_args() -> Args {
         vario: None,
         tug_pilot: false,
         no_trees: false,
+        views: None,
         show_thermals: false,
         aa: None,
         quality: None,
@@ -269,6 +273,12 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--vues" => {
+                a.views = Some(
+                    it.next_if(|v| !v.starts_with("--"))
+                        .unwrap_or_else(|| "config/vues.txt".into()),
+                )
+            }
             "--ascendances" => a.show_thermals = true,
             "--aa" => a.aa = it.next(),
             "--qualite" => a.quality = it.next(),
@@ -601,6 +611,19 @@ fn main() {
     let res = args.res;
 
     let profile = args.profile;
+    // Vues multiples (projecteurs) : lues dans le fichier demandé ; erreur signalée, une seule vue sinon.
+    let views = match args.views.as_deref().map(|f| {
+        std::fs::read_to_string(f)
+            .map_err(|e| format!("{f} : {e}"))
+            .and_then(|t| views::parse(&t))
+    }) {
+        Some(Ok(v)) => v,
+        Some(Err(e)) => {
+            eprintln!("vues ignorées : {e}");
+            Vec::new()
+        }
+        None => Vec::new(),
+    };
     let show_thermals = args.show_thermals;
     // Réglages graphiques : fichier, puis options de la ligne de commande ; sans les deux, choix d'après la carte graphique.
     let mut gfx_settings = gfx::GfxSettings::load(gfx::GfxSettings::preset(gfx::Quality::Medium));
@@ -714,6 +737,7 @@ fn main() {
         .insert_resource(TowTraining(trainer))
         .insert_resource(lan)
         .insert_resource(gfx_settings)
+        .insert_resource(views::Views(views))
         .insert_resource(cockpit_view::Head::load())
         .init_resource::<cockpit_view::Parts>()
         .insert_resource(gfx::GfxAuto(gfx_auto))
@@ -745,7 +769,10 @@ fn main() {
             ),
         )
         // Le mât et l'hélice s'accrochent au planeur : il doit déjà exister.
-        .add_systems(PostStartup, (power_view::setup, cockpit_view::setup))
+        .add_systems(
+            PostStartup,
+            (power_view::setup, cockpit_view::setup, views::spawn_views),
+        )
         .add_systems(
             Update,
             (
@@ -780,6 +807,7 @@ fn main() {
                     cockpit_view::update_visibility,
                     cockpit_view::link_parts,
                     cockpit_view::animate,
+                    views::update_views,
                 )
                     .chain(),
                 hud::update,

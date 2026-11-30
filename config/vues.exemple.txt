@@ -1,0 +1,7 @@
+# Plusieurs vues (vidéoprojecteurs) : copier en config/vues.txt et lancer avec --vues
+# Format : nom = lacet=<degrés> tangage=<degrés> champ=<degrés horizontaux> x=<0..1> y=<0..1> l=<largeur 0..1> h=<hauteur 0..1>
+# La première ligne est la vue de la caméra principale (elle porte l'interface : H la masque). La fenêtre doit couvrir
+# tous les projecteurs (bureau étendu, plein écran). Exemple : trois écrans en arc, 45° de part et d'autre.
+centre = lacet=0 champ=50 x=0.3333 y=0 l=0.3334 h=1
+gauche = lacet=-45 champ=50 x=0 y=0 l=0.3333 h=1
+droite = lacet=45 champ=50 x=0.6667 y=0 l=0.3333 h=1

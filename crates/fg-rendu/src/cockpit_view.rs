@@ -147,17 +147,28 @@ pub fn setup(
     }
 }
 
-/// Visibilité selon le mode de caméra : cockpit et pilote en vue cockpit seulement ; fuselage extérieur masqué en vue
-/// cockpit ; tout le planeur masqué en vue « décor seul ».
+/// Visibilité selon le mode de caméra : cockpit et pilote en vue cockpit seulement ; fil de laine en vue cockpit et en vue
+/// « décor + fil de laine » ; fuselage extérieur masqué en vue cockpit ; tout le planeur masqué en vues « décor ».
 pub fn update_visibility(
     mode: Res<CamMode>,
     mut root: Query<&mut Visibility, (With<GliderRoot>, Without<CockpitRoot>, Without<PilotRoot>)>,
     mut cockpit: Query<
         &mut Visibility,
         (
-            Or<(With<CockpitRoot>, With<PilotRoot>, With<WoolSegment>)>,
+            Or<(With<CockpitRoot>, With<PilotRoot>)>,
             Without<GliderRoot>,
             Without<ExteriorBody>,
+            Without<WoolSegment>,
+        ),
+    >,
+    mut wool: Query<
+        &mut Visibility,
+        (
+            With<WoolSegment>,
+            Without<GliderRoot>,
+            Without<ExteriorBody>,
+            Without<CockpitRoot>,
+            Without<PilotRoot>,
         ),
     >,
     mut exterior: Query<
@@ -169,7 +180,19 @@ pub fn update_visibility(
         ),
     >,
 ) {
-    let (in_cockpit, scenery) = (*mode == CamMode::Cockpit, *mode == CamMode::Scenery);
+    let (in_cockpit, scenery) = (
+        *mode == CamMode::Cockpit,
+        matches!(*mode, CamMode::Scenery | CamMode::Wool),
+    );
+    let wool_on = matches!(*mode, CamMode::Cockpit | CamMode::Wool);
+    for mut v in &mut wool {
+        // Le fil est un enfant du planeur : en vue « décor + fil », le planeur est masqué, donc le fil est forcé visible.
+        *v = match *mode {
+            CamMode::Wool => Visibility::Visible,
+            _ if wool_on => Visibility::Inherited,
+            _ => Visibility::Hidden,
+        };
+    }
     for mut v in &mut root {
         *v = if scenery {
             Visibility::Hidden
@@ -200,7 +223,7 @@ pub fn head_keys(
     mut head: ResMut<Head>,
     mode: Res<CamMode>,
 ) {
-    if !matches!(*mode, CamMode::Cockpit | CamMode::Scenery) {
+    if !matches!(*mode, CamMode::Cockpit | CamMode::Wool | CamMode::Scenery) {
         return;
     }
     let pressed = |k: KeyCode| f32::from(u8::from(keys.pressed(k)));
@@ -255,7 +278,7 @@ pub fn animate(
     mut wool: Query<(&WoolSegment, &mut Transform)>,
     mut side: Local<f32>,
 ) {
-    if *mode != CamMode::Cockpit {
+    if !matches!(*mode, CamMode::Cockpit | CamMode::Wool) {
         return;
     }
     let _prof = crate::prof::scope("cockpit_view::animate");

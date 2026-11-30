@@ -18,6 +18,7 @@ use fg_zone::ProcTerrain;
 pub mod difficulty;
 pub mod replay;
 pub mod tow;
+pub mod training;
 
 pub use difficulty::Difficulty;
 pub use fg_atmo;

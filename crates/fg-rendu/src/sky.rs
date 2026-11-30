@@ -154,11 +154,11 @@ pub fn setup(
     // Parc de nuages : chaque emplacement est un parent invisible portant quelques boules aplaties.
     let puff = meshes.add(Sphere::new(1.0).mesh().ico(2).expect("sphère de détail 2"));
     let cloud_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
+        // Blanc très légèrement chaud : le soleil éclaire le dessus, l'émission (diffusion du ciel) évite un dessous noir.
+        base_color: Color::srgb(1.0, 0.99, 0.96),
         perceptual_roughness: 1.0,
         reflectance: 0.0,
-        // Un peu d'émission pour que le dessous ne soit jamais noir (diffusion du ciel).
-        emissive: LinearRgba::rgb(0.42, 0.44, 0.48),
+        emissive: LinearRgba::rgb(0.60, 0.62, 0.67),
         ..default()
     });
     let vol = args.vol_clouds.then(|| {

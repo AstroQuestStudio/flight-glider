@@ -43,6 +43,10 @@ Le ciel est un dégradé qui se fond dans la brume à l'horizon. Les **cumulus s
 
 ![Cumulus après fondu d'apparition, Lyon, 220 i/s](docs/images/25-cumulus-fondus.jpg)
 
+**Nuages plus blancs** (30/11) : émission du matériau relevée (blanc légèrement chaud, dessous éclairé par la diffusion du ciel), sans coût mesurable ; les sphères restent des formes simples, **pas des nuages volumétriques de qualité** (`--nuages-vol` reste hors défaut). Capture à 222 i/s avec arbres et photos de détail :
+
+![Nuages plus blancs, arbres 3D et photos de détail, 222 i/s](docs/images/31-nuages-blancs-arbres-detail.jpg)
+
 ![Vol en poursuite avec des cumulus](docs/images/01-vol-et-nuages.jpg)
 
 ### Cockpit et virage

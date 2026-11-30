@@ -106,3 +106,22 @@ Mesuré (portable, Roblox en parallèle donc relatif) : la scène complète (rel
 **Ancien constat (avec Roblox)** : un écart d'environ 3,5 ms par image entre le temps GPU des passes mesurées (≈ 5 ms) et l'image (8,4 ms) ; le plancher du moteur sur cette machine, scène d'essai minimale, est ≈ 5,4 ms (184 i/s). L'écart restant n'est **pas localisé** (thread de rendu, présentation, concurrence avec Roblox ?) : à mesurer machine libre avec un profil `release` et un traceur (Tracy). Pistes : instancier ou fusionner les 230 morceaux de terrain, GPU-driven culling, résolution dynamique.
 
 **Nuages volumétriques en vol** : l'artefact « se régénèrent » venait d'une graine de bruit tirée de la **position** du nuage (qui dérive avec le vent) ; elle est maintenant tirée de l'**identifiant** du nuage (rotation stable lue dans la matrice). À revérifier visuellement en vol réel.
+
+## 9. Bilan des dix chantiers au 30/11/2026 (main = PR #62)
+
+*Fait = fusionné dans `main`, fmt, clippy `-D warnings` et tests verts (417 tests), README et docs à jour. « Non atteint » dit ce qui manque.*
+
+| # | Chantier | État | Ce qui est fait, ce qui ne l'est pas, et pourquoi |
+|---|---|---|---|
+| 1 | Codec 3 du relief | **Fait** | ×21,8 à 0,5 m, **×29,7 à 1 m** (132 tuiles réelles), `fgpack` + lecture `.fgt` (`--lyon data\mnt-fgt`). Mathis accepte 1 à 3 m d'erreur. Le BIL reste le défaut ; l'effet visuel de 1 à 2 m sur la pente n'est vu qu'à l'œil. |
+| 2 | Remorqueur dynamique au clavier | **Fait, seuil non atteint** | W/S tangage, U/J gaz, virage 0,15 rad/s. La perte de montée en virage serré vaut 0,08 m/s, pas 0,3 : ce seuil était une estimation non sourcée. |
+| 3 | Vrille | **Partiel** | Garde de non-régression (a') active sur les valeurs mesurées. Les seuils d'origine (|r| ≥ 1,0 ; descente ≤ 28 m/s) ne sont **pas atteints** (0,92 ; 28,8) et restent un test ignoré ; l'ASH 31 Mi n'a aucune mesure de vrille (interdite par son manuel). |
+| 4 | Performance | **Fait** | Machine libre : **211 i/s à 720p**, 169 i/s à 1080p (scène complète). L'écart de 3,5 ms était surtout Roblox (1,5 ms restants, plancher CPU non localisé sans Tracy). Instancing, clipmaps, LOD des bâtiments avec fondu : **non faits**, non justifiés avec 3,5 fois de marge sur 60 i/s. |
+| 5 | Textures virtuelles | **Partiel** | Pas de table de pages. À la place : couche de **photos à 0,5 m sur 6,4 km** (24 Mo), textures de 2048 px près de la piste (1 m par texel), 197 i/s, pic 1 190 Mo. La netteté s'arrête au bord du carré (marche visible). |
+| 6 | Nuages volumétriques | **Partiel** | Régénérations corrigées (fondus, hystérésis, fantômes), vérifié sur capture, **pas éprouvé en vol prolongé par Mathis**. Volumétrique : +11 % (0,5 ms) sur machine libre. La définition visuelle n'est pas affinée. |
+| 7 | Vario | **Partiel** | Profils LXNAV et Borgelt, son de vitesse à adopter (touche `K`), recherche sourcée. **Aucun son n'a été écouté**, fréquences LXNAV/Borgelt NON VÉRIFIÉES, Cambridge/Winter inaccessibles, pas de table planeur → vario. |
+| 8 | Formation au remorquage | **Partiel** | Note 0-100 et remarques, 6 scénarios sélectionnables (`--formation`), rétroviseur, vue du poste du pilote. **Non fait** : 6 ddl complet et volets du remorqueur, tension ressentie, vrai miroir (sans inversion), cockpit (modèles de Mathis), gestes réglementaires de l'équipage, mode instructeur. Seuils NON VÉRIFIÉS. |
+| 9 | LAN | **Partiel** | Protocole, hôte autoritaire, client interpolé, essai réel sur **une seule machine** (60 états/s, RTT 8,5 ms). **Jamais essayé sur deux machines**, ni biplace, ni plusieurs planeurs ; pas de découverte des parties ; protocole v1 sans vitesse air ni nœuds du câble. |
+| 10 | Forêts, eau, toits, façades | **Partiel** | **Arbres 3D** (BD TOPO, 1,2 km, coût nul). Eau : données chargées, **pas affichée** (la photo la montre déjà). Toits en pente et façades : pas de donnée de forme de toit dans la BD TOPO, pas de textures de façade. Maillage plus fin près des pistes : **non fait** (cellules de 32 m au niveau 0 pour une donnée de 25 m ; gain faible, à reprendre avec un relief plus fin). |
+
+**Ce qui dépend de Mathis (rien ne bloque, mais ça débloque la suite)** : écouter les sons de vario et fournir de vrais enregistrements ; les procédures de Corbas (signaux, vitesses, câble, faible maillon) pour valider les seuils de notation ; un essai LAN sur deux ordinateurs ; ses modèles 3D (planeur, remorqueur, cockpit) ; une confirmation que 1 à 3 m d'erreur de relief reste « reconnaissable » à son goût sur la pente ; son opinion sur l'ADR 0006.

@@ -167,6 +167,8 @@ pub struct Args {
     pub no_trees: bool,
     /// `--sans-hud` : texte du HUD masqué dès le départ (captures de scènes cinématiques).
     pub no_hud: bool,
+    /// `--toits-plats` : pas de toits en pente (toits plats partout).
+    pub flat_roofs: bool,
     /// `--suivi-tete [port]` : écoute d'un suivi de tête OpenTrack (UDP, 4242 par défaut) ; `Some(None)` = port par défaut.
     pub head_track: Option<Option<u16>>,
     /// `--nmea [ip:port]` : phrases NMEA en UDP vers XCSoar (127.0.0.1:4353 par défaut) ; `--igc [dossier]` : trace IGC de simulation.
@@ -258,6 +260,7 @@ fn parse_args() -> Args {
         tug_pilot: false,
         no_trees: false,
         no_hud: false,
+        flat_roofs: false,
         head_track: None,
         nmea: None,
         igc: None,
@@ -301,6 +304,7 @@ fn parse_args() -> Args {
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
             "--sans-hud" => a.no_hud = true,
+            "--toits-plats" => a.flat_roofs = true,
             "--plein-ecran" => a.fullscreen = Some(true),
             "--fenetre" => a.fullscreen = Some(false),
             "--sans-bordure" => a.borderless = true,
@@ -600,10 +604,12 @@ fn main() {
                         "bâti : {} bâtiments ({} doublons écartés) — source : IGN, BD TOPO",
                         info.buildings, info.duplicates
                     );
-                    Some(bati_view::BatiData::new(
+                    let mut data = bati_view::BatiData::new(
                         b,
                         args.bati_radius.unwrap_or(bati_view::DEFAULT_RADIUS),
-                    ))
+                    );
+                    data.flat_roofs = args.flat_roofs;
+                    Some(data)
                 }
                 Err(e) => {
                     eprintln!("bâti indisponible ({e}). Lancer tools\\telecharger-bati.ps1.");

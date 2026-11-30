@@ -243,6 +243,11 @@ pub fn extrude(b: &Building, ground_h: f64) -> BuildingMesh {
 /// Murs verticaux (une face plate par arête, normale sortante) puis toit plat (normale +y) triangulé. Pas de plancher :
 /// il n'est jamais vu. Triangles à l'endroit (sens trigonométrique vu de l'extérieur, convention de Bevy).
 pub fn extrude_at(b: &Building, ground_h: f64, center: [f64; 2]) -> BuildingMesh {
+    extrude_core(b, ground_h, center, true)
+}
+
+/// Murs et, si `flat_roof`, toit plat (voir [`extrude_at`]).
+fn extrude_core(b: &Building, ground_h: f64, center: [f64; 2], flat_roof: bool) -> BuildingMesh {
     let mut ring: Vec<[f64; 2]> = b.footprint.clone();
     if ring.len() < 3 {
         return BuildingMesh::default();
@@ -287,6 +292,9 @@ pub fn extrude_at(b: &Building, ground_h: f64, center: [f64; 2]) -> BuildingMesh
         mesh.indices
             .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
     }
+    if !flat_roof {
+        return mesh;
+    }
     let roof = mesh.positions.len() as u32;
     for p in &ring {
         mesh.positions.push(to_render(*p, top));
@@ -295,6 +303,183 @@ pub fn extrude_at(b: &Building, ground_h: f64, center: [f64; 2]) -> BuildingMesh
     for t in triangulate(&ring) {
         mesh.indices.extend([roof + t[0], roof + t[1], roof + t[2]]);
     }
+    mesh
+}
+
+/// Aire (m²) en dessous de laquelle une emprise rectangulaire reçoit un toit à deux pans (maisons, annexes).
+pub const GABLE_MAX_AREA: f64 = 400.0;
+/// Surface minimale (m²) d'un toit à deux pans (en dessous : cabanon, on garde le toit plat).
+pub const GABLE_MIN_AREA: f64 = 25.0;
+/// Hauteur maximale (m) d'un bâtiment à toit en pente (au-delà : immeuble, toit plat ou terrasse).
+pub const GABLE_MAX_HEIGHT: f64 = 12.0;
+/// Rapport hauteur du faîtage / largeur du bâtiment : pente de ≈ 35° pour 0,7 (tuiles canal du Lyonnais).
+/// NON VÉRIFIÉ : ordre de grandeur courant, pas une valeur relevée sur le terrain ; la BD TOPO ne donne pas la forme du toit.
+pub const GABLE_RISE_RATIO: f64 = 0.35;
+/// Remplissage minimal (aire de l'emprise / aire du rectangle orienté) pour tenir l'emprise pour un rectangle.
+const GABLE_MIN_FILL: f64 = 0.93;
+
+/// Rectangle orienté qui enveloppe l'emprise : axe long unitaire `u`, centre, demi-longueur, demi-largeur et remplissage.
+struct OrientedRect {
+    centre: [f64; 2],
+    u: [f64; 2],
+    half_long: f64,
+    half_short: f64,
+    fill: f64,
+}
+
+fn oriented_rect(ring: &[[f64; 2]]) -> Option<OrientedRect> {
+    let n = ring.len();
+    if n < 3 {
+        return None;
+    }
+    // L'axe de départ est la direction de la plus longue arête (les bâtiments sont presque tous rectilignes).
+    let (mut best, mut axis) = (0.0f64, [1.0, 0.0]);
+    for i in 0..n {
+        let (p, q) = (ring[i], ring[(i + 1) % n]);
+        let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+        let l = dx.hypot(dy);
+        if l > best {
+            best = l;
+            axis = [dx / l, dy / l];
+        }
+    }
+    if best < 1e-6 {
+        return None;
+    }
+    let extent = |u: [f64; 2]| {
+        let v = [-u[1], u[0]];
+        let (mut u0, mut u1, mut v0, mut v1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+        for p in ring {
+            let (a, b) = (p[0] * u[0] + p[1] * u[1], p[0] * v[0] + p[1] * v[1]);
+            u0 = u0.min(a);
+            u1 = u1.max(a);
+            v0 = v0.min(b);
+            v1 = v1.max(b);
+        }
+        (u0, u1, v0, v1)
+    };
+    let (mut u, mut e) = (axis, extent(axis));
+    // Si l'étendue selon la perpendiculaire est la plus grande, c'est elle l'axe long.
+    if e.3 - e.2 > e.1 - e.0 {
+        u = [-axis[1], axis[0]];
+        e = extent(u);
+    }
+    let v = [-u[1], u[0]];
+    let (lu, lv) = (e.1 - e.0, e.3 - e.2);
+    if lu < 1e-6 || lv < 1e-6 {
+        return None;
+    }
+    let (mu, mv) = ((e.0 + e.1) * 0.5, (e.2 + e.3) * 0.5);
+    Some(OrientedRect {
+        centre: [mu * u[0] + mv * v[0], mu * u[1] + mv * v[1]],
+        u,
+        half_long: lu * 0.5,
+        half_short: lv * 0.5,
+        fill: signed_area(ring).abs() / (lu * lv),
+    })
+}
+
+/// Hauteur du faîtage au-dessus de l'égout (m) si le bâtiment reçoit un toit à deux pans, sinon `None`.
+/// Critères : aire entre [`GABLE_MIN_AREA`] et [`GABLE_MAX_AREA`], rectangle (remplissage ≥ 93 %), hauteur ≤
+/// [`GABLE_MAX_HEIGHT`], largeur ≥ 3 m.
+pub fn gable_rise(b: &Building) -> Option<f64> {
+    let area = signed_area(&b.footprint).abs();
+    if !(GABLE_MIN_AREA..=GABLE_MAX_AREA).contains(&area)
+        || !(3.0..=GABLE_MAX_HEIGHT).contains(&b.height)
+    {
+        return None;
+    }
+    let r = oriented_rect(&b.footprint)?;
+    if r.fill < GABLE_MIN_FILL || r.half_short * 2.0 < 3.0 {
+        return None;
+    }
+    // Le faîtage ne dépasse jamais la moitié de la hauteur totale (les murs gardent au moins 50 %).
+    Some(
+        (GABLE_RISE_RATIO * r.half_short * 2.0)
+            .clamp(0.8, 3.5)
+            .min(0.5 * b.height),
+    )
+}
+
+/// Ajoute une face plane convexe (3 ou 4 sommets) dont la normale est choisie du côté de `outward` (winding corrigé).
+fn push_face(mesh: &mut BuildingMesh, pts: &[[f32; 3]], outward: [f32; 3]) {
+    let sub = |a: [f32; 3], b: [f32; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let (a, b, c) = (pts[0], pts[1], pts[2]);
+    let (e1, e2) = (sub(b, a), sub(c, a));
+    let mut n = [
+        e1[1] * e2[2] - e1[2] * e2[1],
+        e1[2] * e2[0] - e1[0] * e2[2],
+        e1[0] * e2[1] - e1[1] * e2[0],
+    ];
+    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if len < 1e-9 {
+        return;
+    }
+    n = [n[0] / len, n[1] / len, n[2] / len];
+    let flip = n[0] * outward[0] + n[1] * outward[1] + n[2] * outward[2] < 0.0;
+    if flip {
+        n = [-n[0], -n[1], -n[2]];
+    }
+    let base = mesh.positions.len() as u32;
+    for p in pts {
+        mesh.positions.push(*p);
+        mesh.normals.push(n);
+    }
+    for k in 1..(pts.len() as u32 - 1) {
+        if flip {
+            mesh.indices.extend([base, base + k + 1, base + k]);
+        } else {
+            mesh.indices.extend([base, base + k, base + k + 1]);
+        }
+    }
+}
+
+/// Comme [`extrude_at`], mais les petites emprises rectangulaires reçoivent un **toit à deux pans** (faîtage selon l'axe
+/// long) : les murs montent à l'égout, le faîtage est à la hauteur totale du bâtiment (la `hauteur` de la BD TOPO est celle du
+/// point haut). Les autres bâtiments gardent le toit plat. La forme du toit est une hypothèse de modélisation, **pas une
+/// donnée** (voir [`GABLE_RISE_RATIO`]).
+pub fn extrude_roofed_at(b: &Building, ground_h: f64, center: [f64; 2]) -> BuildingMesh {
+    let Some(rise) = gable_rise(b) else {
+        return extrude_at(b, ground_h, center);
+    };
+    let Some(r) = oriented_rect(&b.footprint) else {
+        return extrude_at(b, ground_h, center);
+    };
+    let eave = Building {
+        footprint: b.footprint.clone(),
+        height: b.height - rise,
+        ground: b.ground,
+    };
+    let mut mesh = extrude_core(&eave, ground_h, center, false);
+    let (eave_alt, top_alt) = (ground_h + b.height - rise, ground_h + b.height);
+    let v = [-r.u[1], r.u[0]];
+    // Point du rectangle : a le long de l'axe long, bb sur la perpendiculaire (depuis le centre), puis repère de rendu.
+    let pt = |a: f64, bb: f64, alt: f64| -> [f32; 3] {
+        let x = r.centre[0] + a * r.u[0] + bb * v[0];
+        let y = r.centre[1] + a * r.u[1] + bb * v[1];
+        [
+            (x - center[0]) as f32,
+            alt as f32,
+            (-(y - center[1])) as f32,
+        ]
+    };
+    let (hl, hs) = (r.half_long, r.half_short);
+    let (ur, vr) = (
+        [r.u[0] as f32, 0.0, -r.u[1] as f32],
+        [v[0] as f32, 0.0, -v[1] as f32],
+    );
+    let (a, b2, c, d) = (
+        pt(-hl, -hs, eave_alt),
+        pt(hl, -hs, eave_alt),
+        pt(hl, hs, eave_alt),
+        pt(-hl, hs, eave_alt),
+    );
+    let (r1, r2) = (pt(-hl, 0.0, top_alt), pt(hl, 0.0, top_alt));
+    // Deux pans (normale vers le haut, du côté de leur égout) et deux pignons (normale le long de l'axe long).
+    push_face(&mut mesh, &[a, b2, r2, r1], [-vr[0], 1.0, -vr[2]]);
+    push_face(&mut mesh, &[c, d, r1, r2], [vr[0], 1.0, vr[2]]);
+    push_face(&mut mesh, &[d, a, r1], [-ur[0], 0.0, -ur[2]]);
+    push_face(&mut mesh, &[b2, c, r2], [ur[0], 0.0, ur[2]]);
     mesh
 }
 
@@ -1024,5 +1209,116 @@ mod tests {
             "plus de 1 % de toits mal triangulés : {bad} sur {}",
             bs.len()
         );
+    }
+
+    fn rect(w: f64, d: f64, rot: f64, height: f64) -> Building {
+        let (c, s) = (rot.cos(), rot.sin());
+        let pts = [[0.0, 0.0], [w, 0.0], [w, d], [0.0, d]];
+        Building {
+            footprint: pts
+                .iter()
+                .map(|p| [100.0 + p[0] * c - p[1] * s, 200.0 + p[0] * s + p[1] * c])
+                .collect(),
+            height,
+            ground: 0.0,
+        }
+    }
+
+    fn tri_normal_and_area(m: &BuildingMesh, t: &[u32]) -> ([f32; 3], f64) {
+        let (a, b, c) = (
+            m.positions[t[0] as usize],
+            m.positions[t[1] as usize],
+            m.positions[t[2] as usize],
+        );
+        let (e1, e2) = (
+            [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+            [c[0] - a[0], c[1] - a[1], c[2] - a[2]],
+        );
+        let cr = [
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        ];
+        let l = (cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]).sqrt();
+        (cr, 0.5 * f64::from(l))
+    }
+
+    #[test]
+    fn une_maison_rectangulaire_recoit_un_toit_a_deux_pans_dans_toute_orientation() {
+        for rot in [0.0, 0.4, 1.0, 2.3, -0.7] {
+            let b = rect(12.0, 8.0, rot, 7.0);
+            let rise = gable_rise(&b).expect("maison à toit en pente");
+            // Largeur 8 m : faîtage 0,35 × 8 = 2,8 m.
+            assert!((rise - 2.8).abs() < 1e-9, "{rise}");
+            let m = extrude_roofed_at(&b, 0.0, centroid(&b.footprint));
+            // Le point le plus haut est le faîtage (hauteur totale), les murs montent à l'égout.
+            let max_y = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+            let min_y = m.positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+            assert!(
+                (max_y - 7.0).abs() < 1e-4 && min_y.abs() < 1e-4,
+                "{max_y} {min_y}"
+            );
+            // Normales unitaires ; les pans (normale vers le haut) ont une pente de ≈ 35° : y entre 0,7 et 0,95.
+            for n in &m.normals {
+                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                assert!((l - 1.0).abs() < 1e-4);
+            }
+            let slopes: Vec<&[f32; 3]> = m.normals.iter().filter(|n| n[1] > 0.3).collect();
+            assert_eq!(slopes.len(), 8, "deux pans de 4 sommets");
+            assert!(
+                slopes.iter().all(|n| n[1] > 0.7 && n[1] < 0.95),
+                "{slopes:?}"
+            );
+            // Aire des pans = aire du rectangle / cos(pente) : 96 m² / (4 / hypot(4 ; 2,8)).
+            let area: f64 = m
+                .indices
+                .chunks(3)
+                .filter(|t| m.normals[t[0] as usize][1] > 0.3)
+                .map(|t| tri_normal_and_area(&m, t).1)
+                .sum();
+            let want = 96.0 / (4.0f64 / (4.0f64.powi(2) + 2.8f64.powi(2)).sqrt());
+            assert!((area - want).abs() < 0.05, "{area} contre {want}");
+            // Triangles à l'endroit : la normale géométrique va du côté de la normale déclarée.
+            for t in m.indices.chunks(3) {
+                let (cr, _) = tri_normal_and_area(&m, t);
+                let n = m.normals[t[0] as usize];
+                assert!(
+                    cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] > 0.0,
+                    "triangle à l'envers"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn les_autres_batiments_gardent_le_toit_plat() {
+        // Trop grand, trop haut, trop petit, trop étroit : pas de toit en pente, maillage identique à l'extrusion plate.
+        for b in [
+            rect(40.0, 30.0, 0.3, 7.0), // 1200 m²
+            rect(12.0, 8.0, 0.3, 20.0), // immeuble
+            rect(4.0, 4.0, 0.3, 3.5),   // cabanon (16 m²)
+            rect(30.0, 2.5, 0.3, 6.0),  // 2,5 m de large
+        ] {
+            assert!(gable_rise(&b).is_none(), "{:?}", b.footprint);
+            let c = centroid(&b.footprint);
+            assert_eq!(extrude_roofed_at(&b, 0.0, c), extrude_at(&b, 0.0, c));
+        }
+        // Un « L » (remplissage trop faible) reste plat.
+        let l = Building {
+            footprint: vec![
+                [0.0, 0.0],
+                [20.0, 0.0],
+                [20.0, 6.0],
+                [6.0, 6.0],
+                [6.0, 16.0],
+                [0.0, 16.0],
+            ],
+            height: 7.0,
+            ground: 0.0,
+        };
+        assert!(gable_rise(&l).is_none());
+        // Une maison basse : le faîtage ne dépasse pas la moitié de la hauteur.
+        let low = rect(12.0, 8.0, 0.0, 3.0);
+        assert!((gable_rise(&low).unwrap() - 1.5).abs() < 1e-9);
     }
 }

@@ -73,6 +73,8 @@ Cible : à gauche des boutons animés, à droite des scènes cinématiques, « J
 - [ ] (IA) Vidéo mp4 réelle dans le menu : décodeur externe à étudier ; en attendant, images en travelling.
 - [ ] (IA) Honnêteté : les aérodromes autres que Corbas ne sont pas simulés ; écrire « données absentes » dans l'interface, pas « bientôt ».
 
+- [x] (IA) Toits à deux pans pour les maisons rectangulaires (fait : `extrude_roofed_at`, hypothèse de forme NON VÉRIFIÉE) ; **reste** : toits en croupe / en L, lucarnes, textures de façade, forme réelle si une source la donne.
+
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
 

@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable};
 use bevy::prelude::*;
-use fg_avionique::audio::{VarioProfile, VarioVoice, WindVoice};
+use fg_avionique::audio::{StfStyle, StfVoice, VarioProfile, VarioVoice, WindVoice};
 use fg_sim::Status;
 
 use crate::{Args, Clock};
@@ -23,19 +23,42 @@ const SAMPLE_RATE: u32 = 44_100;
 pub struct VarioTone {
     vz: Arc<AtomicU64>,
     profile: VarioProfile,
+    /// Vitesse à voler (m/s), vitesse air (m/s) et mode du son : 0 variomètre, 1 vitesse (style XCSoar), 2 vitesse (style Borgelt).
+    target: Arc<AtomicU64>,
+    airspeed: Arc<AtomicU64>,
+    mode: Arc<AtomicU64>,
 }
 
 pub struct VarioDecoder {
     vz: Arc<AtomicU64>,
     voice: VarioVoice,
+    target: Arc<AtomicU64>,
+    airspeed: Arc<AtomicU64>,
+    mode: Arc<AtomicU64>,
+    stf_xcsoar: StfVoice,
+    stf_borgelt: StfVoice,
 }
 
 impl Iterator for VarioDecoder {
     type Item = f32;
 
     fn next(&mut self) -> Option<f32> {
-        let vz = f64::from_bits(self.vz.load(Ordering::Relaxed));
-        Some(self.voice.sample(vz, SAMPLE_RATE as f64))
+        let sr = SAMPLE_RATE as f64;
+        Some(match self.mode.load(Ordering::Relaxed) {
+            1 | 2 => {
+                let target = f64::from_bits(self.target.load(Ordering::Relaxed));
+                let air = f64::from_bits(self.airspeed.load(Ordering::Relaxed));
+                if self.mode.load(Ordering::Relaxed) == 1 {
+                    self.stf_xcsoar.sample(target, air, sr)
+                } else {
+                    self.stf_borgelt.sample(target, air, sr)
+                }
+            }
+            _ => {
+                let vz = f64::from_bits(self.vz.load(Ordering::Relaxed));
+                self.voice.sample(vz, sr)
+            }
+        })
     }
 }
 
@@ -61,6 +84,11 @@ impl Decodable for VarioTone {
         VarioDecoder {
             vz: self.vz.clone(),
             voice: VarioVoice::with_profile(self.profile),
+            target: self.target.clone(),
+            airspeed: self.airspeed.clone(),
+            mode: self.mode.clone(),
+            stf_xcsoar: StfVoice::new(StfStyle::XcSoar),
+            stf_borgelt: StfVoice::new(StfStyle::Borgelt),
         }
     }
 }
@@ -116,7 +144,23 @@ impl Decodable for WindTone {
 pub struct VarioAudio {
     vz: Arc<AtomicU64>,
     airspeed: Arc<AtomicU64>,
+    target: Arc<AtomicU64>,
+    mode: Arc<AtomicU64>,
     pub on: bool,
+}
+
+/// MacCready utilisé pour la vitesse à adopter (m/s) : valeur fixe en attendant un réglage par le pilote.
+const MACCREADY: f64 = 1.0;
+
+impl VarioAudio {
+    /// Libellé du mode sonore pour le HUD.
+    pub fn label(&self) -> &'static str {
+        match self.mode.load(Ordering::Relaxed) {
+            1 => "vitesse (XCSoar)",
+            2 => "vitesse (Borgelt)",
+            _ => "variomètre",
+        }
+    }
 }
 
 pub fn plugin(app: &mut App) {
@@ -132,6 +176,8 @@ pub fn setup(
 ) {
     let vz = Arc::new(AtomicU64::new(0f64.to_bits()));
     let airspeed = Arc::new(AtomicU64::new(0f64.to_bits()));
+    let target = Arc::new(AtomicU64::new(0f64.to_bits()));
+    let mode = Arc::new(AtomicU64::new(0));
     // Pas de son pendant les captures et le banc.
     if args.capture.is_none() && args.bench.is_none() {
         let profile = args
@@ -143,6 +189,9 @@ pub fn setup(
         let handle = tones.add(VarioTone {
             vz: vz.clone(),
             profile,
+            target: target.clone(),
+            airspeed: airspeed.clone(),
+            mode: mode.clone(),
         });
         commands.spawn(AudioPlayer::<VarioTone>(handle));
         let wind = winds.add(WindTone {
@@ -153,6 +202,8 @@ pub fn setup(
     commands.insert_resource(VarioAudio {
         vz,
         airspeed,
+        target,
+        mode,
         on: true,
     });
 }
@@ -161,6 +212,11 @@ pub fn update(mut audio: ResMut<VarioAudio>, clock: Res<Clock>, keys: Res<Button
     let _prof = crate::prof::scope("vario_audio::update");
     if keys.just_pressed(KeyCode::KeyV) {
         audio.on = !audio.on;
+    }
+    // K : variomètre → vitesse à adopter (XCSoar) → vitesse à adopter (Borgelt) → variomètre.
+    if keys.just_pressed(KeyCode::KeyK) {
+        let m = (audio.mode.load(Ordering::Relaxed) + 1) % 3;
+        audio.mode.store(m, Ordering::Relaxed);
     }
     let s = &clock.cur;
     let vz = if audio.on && !clock.paused && s.status == Status::Flying {
@@ -175,4 +231,8 @@ pub fn update(mut audio: ResMut<VarioAudio>, clock: Res<Clock>, keys: Res<Button
         0.0
     };
     audio.airspeed.store(air.to_bits(), Ordering::Relaxed);
+    // Vitesse à voler de MacCready (polaire générique de `fg-avionique`, pas celle du planeur : NON VÉRIFIÉ), air
+    // montant ou descendant pris sur place, sans vent de face.
+    let target = fg_avionique::speed_to_fly(MACCREADY, s.air_w, 0.0);
+    audio.target.store(target.to_bits(), Ordering::Relaxed);
 }

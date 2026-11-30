@@ -66,6 +66,7 @@ pub fn update(
     time: Res<Time>,
     mode: Res<CamMode>,
     args: Res<crate::Args>,
+    audio: Res<crate::vario_audio::VarioAudio>,
     mut hud: ResMut<HudState>,
     mut main: Query<(&mut Text, &mut Visibility), (With<HudMain>, Without<HudHelp>)>,
     mut help: Query<&mut Visibility, (With<HudHelp>, Without<HudMain>)>,
@@ -188,11 +189,12 @@ pub fn update(
             mode.label(),
         );
         text.0.push_str(&format!(
-            "\nVOLETS {:>+4.1}   TRAIN {}   MASSE {:>4.0} kg{}   F/G volets  T train  Y vidange  V son",
+            "\nVOLETS {:>+4.1}   TRAIN {}   MASSE {:>4.0} kg{}   F/G volets  T train  Y vidange  V son  K mode : {}",
             s.flap,
             if s.gear > 0.5 { "sorti" } else { "RENTRE" },
             s.mass_kg,
             if s.mass_kg > 540.0 { " (eau)" } else { "" },
+            audio.label(),
         ));
         if args.tug_pilot {
             text.0.push_str(

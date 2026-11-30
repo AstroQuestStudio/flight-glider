@@ -68,7 +68,7 @@ Cible : à gauche des boutons animés, à droite des scènes cinématiques, « J
 - [x] (IA) Scènes cinématiques (fait : 5 captures réelles, fondu et travelling) à droite : captures réelles du simulateur (Lyon, remorquage, cockpit, thermique) en fondu enchaîné avec lent travelling (Ken Burns), légende de chaque scène. Vidéo mp4 : Bevy ne la lit pas en natif ; piste = séquence d'images ou décodeur externe, à étudier après la v2.
 - [x] (IA) Carte de France (fait : contour Etalab, 20 sites, seul Corbas jouable) : contour (source libre, simplifié), aérodromes de vol à voile cliquables, fiche du site (nom, altitude, piste, vols possibles) ; seul Corbas est jouable tant que les données manquent (les autres : grisés, honnêtement « données absentes »).
 - [x] (IA) Après « Jouer » (fait sauf le choix du planeur : un seul modèle provisoire) : choix du planeur, du remorqueur, de la météo (mois, heure, type de journée), difficulté, puis « Décoller ».
-- [ ] (IA) Réglages : résolution, plein écran, sons, commandes ; vérifier à la manette. **Reste à faire.**
+- [ ] (IA) Réglages : plein écran (fait : `window_cfg.rs`, F11, menu), résolution, sons, commandes ; vérifier à la manette. **Reste : résolution, sons, manette.**
 - [ ] (IA) Choix du planeur dans la préparation du vol (dépend de plusieurs planeurs jouables) ; fiche de site avec altitude et piste (données à sourcer : BD TOPO / SIA).
 - [ ] (IA) Vidéo mp4 réelle dans le menu : décodeur externe à étudier ; en attendant, images en travelling.
 - [ ] (IA) Honnêteté : les aérodromes autres que Corbas ne sont pas simulés ; écrire « données absentes » dans l'interface, pas « bientôt ».

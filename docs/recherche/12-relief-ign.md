@@ -43,4 +43,8 @@ FGT1 **codec 2** : prédiction plane (comme le codec 1), résidu binarisé faço
 | 0,25 m (12 cm) | 1 189 614 o | 827 890 o | 30,4 % | ×12,8 | 5,2 ms |
 | 0,5 m (25 cm) | 918 991 o | 644 625 o | 29,9 % | ×16,4 | 4,4 ms |
 
-Essais sans gain : filtres adaptatifs (NLMS), mélanges de prédicteurs (MED, moyennes), correction de biais par contexte, contextes de grande fenêtre. `from_bytes` lit les trois codecs et refuse proprement les charges tronquées, corrompues (CRC) ou les en-têtes hostiles avant toute allocation. **Reste** : ÷ 20 non atteint ; piste suivante, ondelettes (CDF 5/3) avec quantification bornée.
+Essais sans gain : filtres adaptatifs (NLMS), mélanges de prédicteurs (MED, moyennes), correction de biais par contexte, contextes de grande fenêtre. `from_bytes` lit les trois codecs et refuse proprement les charges tronquées, corrompues (CRC) ou les en-têtes hostiles avant toute allocation. **Reste** : ÷ 20 non atteint **sans perte** ; voir le codec 3 ci-dessous.
+
+### Codec 3 (perte bornée)
+
+Prédiction plane en boucle fermée sur les valeurs reconstruites, résidu quantifié par un pas entier `q` (jusqu'à `2 ε` quand on part des hauteurs sources f64 avec `to_bytes_lossy_from`), même codeur à contextes que le codec 2, décodage entier. L'écart maximal **mesuré** (le codeur rejoue le décodage) est écrit dans l'en-tête (`max_err`). Mesuré sur 40 tuiles réelles de 257 × 257 contre le BIL f32 : **×16,4** (ε = 0,25 m), **×21,8** (ε = 0,5 m), **×29,9** (ε = 1,0 m), écart maximal mesuré égal à ε ; décodage 4 à 6 ms. Essais sans gain face au plan : prédicteurs lissés, LMS, interpolation hiérarchique (les ondelettes CDF 5/3 n'ont donc pas été retenues). `from_bytes` lit les codecs 0 à 3 et refuse pas nul, prédicteur inconnu, erreur absurde, charge tronquée ou corrompue.

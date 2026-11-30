@@ -436,6 +436,38 @@ struct Cell {
     info: u32,
 }
 
+/// Contextes du pixel `pos` à partir de ses voisins déjà traités (gauche, haut, haut-gauche, haut-droite et les
+/// deux plus lointains à gauche et en haut).
+#[inline(always)]
+fn context(cells: &[Cell], pos: usize, stride: usize) -> Ctx {
+    let up = pos - stride;
+    let (cw, cn, cnw, cne) = (cells[pos - 1], cells[up], cells[up - 1], cells[up + 1]);
+    let (iww, inn, innn) = (
+        cells[pos - 2].info,
+        cells[up - stride].info,
+        cells[up - 2 * stride].info,
+    );
+    let (iw, i_n, inw, ine) = (cw.info, cn.info, cnw.info, cne.info);
+    let (aw, an) = (mag_of(iw), mag_of(i_n));
+    let (anw, ane) = (mag_of(inw), mag_of(ine));
+    let far = anw + ane + mag_of(iww) + mag_of(inn);
+    let energy = log_class(2 * aw + 2 * an + anw + ane).min(N_ENERGY - 1);
+    let dup = usize::from(iw & SAME_N != 0) << 3
+        | usize::from(i_n & SAME_N != 0) << 2
+        | usize::from(inn & SAME_N != 0) << 1
+        | usize::from(innn & SAME_N != 0);
+    let pattern = dup << 2 | usize::from(i_n & SAME_W != 0) << 1 | usize::from(iw & SAME_W != 0);
+    Ctx {
+        energy,
+        coarse: energy * N_DUP + dup,
+        fine: ((log_class(aw).min(6) * 7 + log_class(an).min(6)) * 2 + log_class(far).min(11) / 6)
+            * N_PATTERN
+            + pattern,
+        info: [iw, i_n, inw, ine],
+        near: [cw.val, cn.val, cnw.val, cne.val],
+    }
+}
+
 /// Parcourt la grille : prédit, code le résidu, reconstruit. Au codage, `v` contient les hauteurs ;
 /// au décodage, il est rempli au fil de l'eau (renvoie `None` si un résidu sort de la plage u16).
 fn run<C: Coder>(c: &mut C, v: &mut [u16], nx: usize, ny: usize) -> Option<()> {
@@ -455,36 +487,9 @@ fn run<C: Coder>(c: &mut C, v: &mut [u16], nx: usize, ny: usize) -> Option<()> {
         let row = (j + PAD_T) * stride + PAD_L;
         for i in 0..nx {
             let pos = row + i;
-            let up = pos - stride;
-            let (cw, cn, cnw, cne) = (cells[pos - 1], cells[up], cells[up - 1], cells[up + 1]);
-            let (iww, inn, innn) = (
-                cells[pos - 2].info,
-                cells[up - stride].info,
-                cells[up - 2 * stride].info,
-            );
-            let (w, n, nw, ne) = (cw.val, cn.val, cnw.val, cne.val);
+            let cx = context(&cells, pos, stride);
+            let [w, n, nw, _] = cx.near;
             let pred = (w + n - nw).clamp(0, 65_535);
-            let (iw, i_n, inw, ine) = (cw.info, cn.info, cnw.info, cne.info);
-            let (aw, an) = (mag_of(iw), mag_of(i_n));
-            let (anw, ane) = (mag_of(inw), mag_of(ine));
-            let far = anw + ane + mag_of(iww) + mag_of(inn);
-            let energy = log_class(2 * aw + 2 * an + anw + ane).min(N_ENERGY - 1);
-            let dup = usize::from(iw & SAME_N != 0) << 3
-                | usize::from(i_n & SAME_N != 0) << 2
-                | usize::from(inn & SAME_N != 0) << 1
-                | usize::from(innn & SAME_N != 0);
-            let pattern =
-                dup << 2 | usize::from(i_n & SAME_W != 0) << 1 | usize::from(iw & SAME_W != 0);
-            let cx = Ctx {
-                energy,
-                coarse: energy * N_DUP + dup,
-                fine: ((log_class(aw).min(6) * 7 + log_class(an).min(6)) * 2
-                    + log_class(far).min(11) / 6)
-                    * N_PATTERN
-                    + pattern,
-                info: [iw, i_n, inw, ine],
-                near: [w, n, nw, ne],
-            };
             let r = if C::ENC {
                 i32::from(v[j * nx + i]) - pred
             } else {
@@ -524,6 +529,121 @@ pub fn unpack(data: &[u8], nx: usize, ny: usize) -> Option<Vec<u16>> {
     let mut dec = Decoder::new(data);
     let mut v = vec![0u16; total];
     run(&mut dec, &mut v, nx, ny)?;
+    if dec.overrun || dec.pos != data.len() {
+        return None;
+    }
+    Some(v)
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Codec 3 : avec perte bornée (« near-lossless », comme JPEG-LS ou SZ). Prédiction plane en boucle fermée sur les
+// valeurs **reconstruites** ; le résidu est quantifié par un pas entier `q` : ĥ = clamp(prédiction + k × q), et `k`
+// est codé par le même modèle à contextes que le codec 2. Le codeur choisit `k` pour que l'écart entre la cible et
+// ĥ ne dépasse pas `q / 2` (unités de quantification) ; le décodeur ne fait que des additions et multiplications
+// d'entiers : même résultat sur toute machine.
+//
+// Mesuré sur le relief réel (voir `real.rs`), les variantes suivantes ont été écartées : prédicteurs lissés ou
+// moindres carrés (LMS adaptatif, plans ajustés sur 5 à 6 voisins) et interpolation hiérarchique à la SZ3 (ancrages
+// puis niveaux à demi-pas, linéaire ou cubique) : de 25 à 45 % plus gros que le plan, parce que le relief
+// d'IGN est rééchantillonné par plus proche voisin (cellules dupliquées de façon irrégulière) et que la
+// prédiction plane conserve ces duplications exactes ; un pas de quantification plus fin que 2 × ε avec choix
+// du multiple le plus petit dans la tolérance : plus gros aussi.
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Choix du codeur : parmi les multiples du pas dont l'écart à la cible ne dépasse pas `tol`, le plus petit en valeur
+/// absolue (le moins cher à coder) ; à défaut, le plus proche.
+fn choose_k(t: f64, pred: i32, q: i64, tol: f64) -> i32 {
+    let k0 = ((t - f64::from(pred)) / q as f64).round() as i64;
+    let mut nearest = (f64::MAX, 0i64);
+    let mut allowed = (i64::MAX, f64::MAX, 0i64);
+    for k in k0 - 1..=k0 + 1 {
+        let h = (i64::from(pred) + k * q).clamp(0, 65_535);
+        let e = (h as f64 - t).abs();
+        if (e, k.abs()) < (nearest.0, nearest.1.abs()) {
+            nearest = (e, k);
+        }
+        if e <= tol && (k.abs(), e) < (allowed.0, allowed.1) {
+            allowed = (k.abs(), e, k);
+        }
+    }
+    (if allowed.0 == i64::MAX {
+        nearest.1
+    } else {
+        allowed.2
+    }) as i32
+}
+
+/// Parcourt la grille : prédit (plan sur les voisins reconstruits), quantifie, code `k`, reconstruit. Au codage,
+/// `targets` contient les cibles ; au décodage, il est vide et `v` se remplit au fil de l'eau.
+fn run_lossy<C: Coder>(
+    c: &mut C,
+    targets: &[f64],
+    v: &mut [u16],
+    nx: usize,
+    ny: usize,
+    (q, tol): (i64, f64),
+) -> Option<()> {
+    let mut m = Models::new();
+    let stride = nx + PAD_L + PAD_R;
+    let mut cells = vec![
+        Cell {
+            val: 0,
+            info: INFO_ZERO
+        };
+        stride * (ny + PAD_T)
+    ];
+    for j in 0..ny {
+        if c.exhausted() {
+            return None;
+        }
+        let row = (j + PAD_T) * stride + PAD_L;
+        for i in 0..nx {
+            let pos = row + i;
+            let cx = context(&cells, pos, stride);
+            let [w, n, nw, _] = cx.near;
+            let pred = (w + n - nw).clamp(0, 65_535);
+            let k = if C::ENC {
+                choose_k(targets[j * nx + i], pred, q, tol)
+            } else {
+                0
+            };
+            let k = code_residual(c, &mut m, &cx, k);
+            let h = (i64::from(pred) + i64::from(k) * q).clamp(0, 65_535) as i32;
+            v[j * nx + i] = h as u16;
+            cells[pos] = Cell {
+                val: h,
+                info: k.unsigned_abs().min(0xFFFF)
+                    | ((k.signum() + 1) as u32) << 16
+                    | if h == n { SAME_N } else { 0 }
+                    | if h == w { SAME_W } else { 0 },
+            };
+        }
+    }
+    Some(())
+}
+
+/// Compresse des cibles (hauteurs en unités de quantification, réelles, dans [0, 65535], rangées par lignes de `nx`)
+/// avec le pas de résidu `q` (≥ 1). `tol` est l'écart maximal visé entre cible et reconstruction (unités) ; il est
+/// respecté dès que `q ≤ 2 × tol`. Renvoie le flux et la reconstruction que le décodeur retrouvera exactement.
+pub fn pack_lossy(targets: &[f64], nx: usize, q: u32, tol: f64) -> (Vec<u8>, Vec<u16>) {
+    debug_assert!(nx > 0 && q >= 1 && targets.len().is_multiple_of(nx));
+    let ny = targets.len() / nx;
+    let mut enc = Encoder::new();
+    let mut recon = vec![0u16; targets.len()];
+    run_lossy(&mut enc, targets, &mut recon, nx, ny, (i64::from(q), tol))
+        .expect("le codage ne peut pas échouer");
+    (enc.finish(), recon)
+}
+
+/// Décode `nx × ny` hauteurs du codec 3 ; `None` si la charge est tronquée, trop longue ou incohérente.
+pub fn unpack_lossy(data: &[u8], nx: usize, ny: usize, q: u32) -> Option<Vec<u16>> {
+    if q == 0 {
+        return None;
+    }
+    let total = nx.checked_mul(ny)?;
+    let mut dec = Decoder::new(data);
+    let mut v = vec![0u16; total];
+    run_lossy(&mut dec, &[], &mut v, nx, ny, (i64::from(q), 0.0))?;
     if dec.overrun || dec.pos != data.len() {
         return None;
     }
@@ -663,6 +783,95 @@ mod tests {
         let _ = unpack(&octets, nx + 1, ny);
         assert!(unpack(&octets, usize::MAX, 2).is_none());
         assert!(unpack(&[], 4, 4).is_none());
+    }
+
+    /// Cibles pseudo-relief : rampes, bosses, bruit, valeurs extrêmes (réelles, dans [0, 65535]).
+    fn cibles(nx: usize, ny: usize, graine: u64) -> Vec<f64> {
+        let mut x = graine;
+        (0..nx * ny)
+            .map(|k| {
+                let (i, j) = ((k % nx) as f64, (k / nx) as f64);
+                let v = 20_000.0 + 40.0 * i + 25.0 * j + 800.0 * (i / 9.0).sin() * (j / 7.0).cos();
+                let bruit = (lcg(&mut x) % 4_000) as f64 / 100.0;
+                match k % 211 {
+                    0 => 0.0,
+                    1 => 65_535.0,
+                    2 => (lcg(&mut x) % 65_536) as f64,
+                    _ => (v + bruit).clamp(0.0, 65_535.0),
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn le_codec_avec_perte_borne_l_ecart_et_le_decodeur_retrouve_la_reconstruction() {
+        let (nx, ny) = (41, 29);
+        let t = cibles(nx, ny, 3);
+        for q in [1u32, 2, 3, 10, 101, 4_000, 65_535] {
+            let tol = f64::from(q) / 2.0;
+            let (octets, rec) = pack_lossy(&t, nx, q, tol);
+            assert_eq!(
+                unpack_lossy(&octets, nx, ny, q).as_deref(),
+                Some(&rec[..]),
+                "q = {q}"
+            );
+            let pire = t
+                .iter()
+                .zip(&rec)
+                .map(|(a, &r)| (a - f64::from(r)).abs())
+                .fold(0.0, f64::max);
+            assert!(pire <= tol + 1e-9, "q = {q} : écart {pire} > {tol}");
+            // Un autre pas ne décode pas la même chose (le pas fait partie du format).
+            if q > 1 {
+                assert_ne!(
+                    unpack_lossy(&octets, nx, ny, q - 1).as_deref(),
+                    Some(&rec[..])
+                );
+            }
+        }
+        // Cibles entières, pas 1 : sans perte.
+        let entieres: Vec<f64> = t.iter().map(|v| v.round()).collect();
+        let (octets, rec) = pack_lossy(&entieres, nx, 1, 0.5);
+        let attendu: Vec<u16> = entieres.iter().map(|&v| v as u16).collect();
+        assert_eq!(rec, attendu);
+        assert_eq!(unpack_lossy(&octets, nx, ny, 1), Some(attendu));
+    }
+
+    #[test]
+    fn unpack_lossy_refuse_les_charges_incoherentes() {
+        let (nx, ny) = (24, 19);
+        let t = cibles(nx, ny, 5);
+        let (octets, rec) = pack_lossy(&t, nx, 7, 3.5);
+        assert_eq!(unpack_lossy(&octets, nx, ny, 7), Some(rec));
+        for k in 0..octets.len() {
+            assert!(
+                unpack_lossy(&octets[..k], nx, ny, 7).is_none(),
+                "coupé à {k}"
+            );
+        }
+        let mut long = octets.clone();
+        long.push(0);
+        assert!(unpack_lossy(&long, nx, ny, 7).is_none());
+        assert!(unpack_lossy(&octets, nx, ny, 0).is_none(), "pas nul");
+        assert!(unpack_lossy(&octets, usize::MAX, 2, 7).is_none());
+        assert!(unpack_lossy(&[], 4, 4, 7).is_none());
+        let _ = unpack_lossy(&octets, ny, nx, 7);
+    }
+
+    #[test]
+    fn le_codage_avec_perte_est_deterministe_et_son_format_est_fige() {
+        let (nx, ny) = (300, 7);
+        let t = cibles(nx, ny, 99);
+        let (a, _) = pack_lossy(&t, nx, 10, 5.0);
+        assert_eq!(a, pack_lossy(&t, nx, 10, 5.0).0);
+        let empreinte = a.iter().fold(0xCBF2_9CE4_8422_2325u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)
+        });
+        assert_eq!(
+            (empreinte, a.len()),
+            (0x01f9_b287_fef2_21ab, 1098),
+            "le flux du codec 3 a changé : c'est un nouveau format, pas une correction"
+        );
     }
 
     #[test]

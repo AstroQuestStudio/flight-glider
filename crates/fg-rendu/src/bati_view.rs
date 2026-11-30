@@ -1,7 +1,8 @@
 //! Bâti en 3D (BD TOPO de l'IGN) : les bâtiments proches de la caméra sont extrudés (murs et toit plat) et fusionnés
 //! en un maillage par cellule de 400 m, créé à la volée et retiré quand la caméra s'éloigne.
 //!
-//! Version volontairement simple : toits plats, une seule couleur, pas de textures de façade, pas de végétation.
+//! Version simple : toits à deux pans pour les petites maisons rectangulaires (hypothèse de forme, la BD TOPO ne donne que
+//! l'emprise et la hauteur), toits plats sinon ; murs crème et toits teintés par bâtiment ; pas de textures de façade.
 //! Les données viennent de `tools/telecharger-bati.ps1` (dossier `data/bati`), absentes : rien n'est affiché.
 
 use std::collections::{HashMap, HashSet};
@@ -11,7 +12,9 @@ use bevy::{
     asset::RenderAssetUsages, mesh::Indices, prelude::*, render::render_resource::PrimitiveTopology,
 };
 use fg_sim::fg_base::{DVec3, Ground};
-use fg_sim::fg_zone::bati::{Building, BuildingMesh, centroid, extrude_at, grid, merge};
+use fg_sim::fg_zone::bati::{
+    Building, BuildingMesh, centroid, extrude_at, extrude_roofed_at, grid, merge,
+};
 
 use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
 
@@ -30,6 +33,8 @@ pub struct BatiData {
     pub cells: HashMap<(i64, i64), Vec<usize>>,
     /// Rayon d'affichage autour de la caméra (m) : `--rayon-bati`.
     pub radius: f64,
+    /// `--toits-plats` : tous les toits plats (comparaison de coût, ou goût).
+    pub flat_roofs: bool,
 }
 
 impl BatiData {
@@ -39,6 +44,7 @@ impl BatiData {
             buildings: Arc::new(buildings),
             cells,
             radius,
+            flat_roofs: false,
         }
     }
 }
@@ -88,6 +94,29 @@ fn building_color(x: f64, y: f64) -> [f32; 4] {
     [c[0] * k, c[1] * k, c[2] * k, 1.0]
 }
 
+/// Couleur d'un sommet selon la pente de sa face (`ny` = composante verticale de la normale) : murs crème (légèrement teintés
+/// par la couleur du bâtiment), pans de toit en tuiles (terre cuite, brun ou ardoise selon le bâtiment), toit plat inchangé.
+fn face_color(base: [f32; 4], ny: f32, x: f64, y: f64) -> [f32; 4] {
+    const WALL: [f32; 3] = [0.84, 0.80, 0.72];
+    const TILES: [[f32; 3]; 3] = [[0.60, 0.31, 0.22], [0.46, 0.34, 0.28], [0.36, 0.38, 0.42]];
+    if ny > 0.99 {
+        // Toit plat (immeubles, entrepôts) : la couleur du bâtiment.
+        base
+    } else if ny > 0.3 {
+        // Pan incliné : la tuile dépend du bâtiment (même hachage que sa couleur), jamais du sommet.
+        let h =
+            fg_sim::fg_base::hash_cell(29, (x * 0.5).floor() as i64, (y * 0.5).floor() as i64, 0);
+        let t = TILES[(h % TILES.len() as u64) as usize];
+        // Légère variation de luminosité par bâtiment (± 6 %), reprise de la couleur de base.
+        let k = 0.94 + 0.12 * (base[0] + base[1] + base[2]).fract();
+        [t[0] * k, t[1] * k, t[2] * k, 1.0]
+    } else {
+        // Mur : crème, avec un quart de la couleur du bâtiment pour varier les façades.
+        let m = |i: usize| WALL[i] * 0.75 + base[i] * 0.25;
+        [m(0), m(1), m(2), 1.0]
+    }
+}
+
 /// Maillage fusionné de tous les bâtiments d'une cellule, centré sur le centre de la cellule, avec une couleur de
 /// sommet par bâtiment.
 fn build_cell(
@@ -110,11 +139,13 @@ fn build_cell(
                 height: b.height + EMBED,
                 ground: b.ground,
             };
-            let m = extrude_at(&taller, gh, center);
-            colors.extend(std::iter::repeat_n(
-                building_color(cx, cy),
-                m.positions.len(),
-            ));
+            let m = if data.flat_roofs {
+                extrude_at(&taller, gh, center)
+            } else {
+                extrude_roofed_at(&taller, gh, center)
+            };
+            let base = building_color(cx, cy);
+            colors.extend(m.normals.iter().map(|n| face_color(base, n[1], cx, cy)));
             m
         })
         .collect();

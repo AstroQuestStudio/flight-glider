@@ -2667,6 +2667,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fg-net"
+version = "0.1.0"
+dependencies = [
+ "fg-base",
+]
+
+[[package]]
 name = "fg-rendu"
 version = "0.1.0"
 dependencies = [

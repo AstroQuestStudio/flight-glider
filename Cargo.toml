@@ -8,6 +8,7 @@ members = [
     "crates/fg-sim",
     "crates/fg-avionique",
     "crates/fg-es",
+    "crates/fg-net",
     "crates/fg-rendu",
 ]
 

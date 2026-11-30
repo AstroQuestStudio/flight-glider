@@ -179,3 +179,6 @@ cargo test -j 1 -p fg-vol diag_sensibilite_vrille -- --ignored --nocapture
 cargo test -j 1 -p fg-vol diag_grille_vrille -- --ignored --nocapture
 cargo test -j 1 -p fg-vol diag_empreintes -- --ignored --nocapture   # empreintes du vol normal
 ```
+
+## 9. Garde de non-régression (a')
+Le test (a) garde ses seuils d'origine (|r| ≥ 1,0 rad/s, chute ≤ 28 m/s), **non atteints** et ignorés. Ces seuils ont été posés avant toute mesure et ne sont pas des données réelles (vrille interdite sur l'ASH 31 Mi). Le test (a') `vrille_a_prime_valeurs_mesurees_avec_marge`, **actif**, impose |r| ≥ 0,85 rad/s et chute ≤ 31 m/s (mesuré 0,92 et 28,8, marge ≈ 8 %), avec les mêmes bornes d'incidence et d'assiette : il protège la vrille entretenue contre une régression sans prétendre qu'elle est réaliste.

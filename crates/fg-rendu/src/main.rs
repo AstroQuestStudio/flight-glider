@@ -105,6 +105,8 @@ pub struct Stick {
     pub flap: f64,
     pub gear_up: f64,
     pub dump: f64,
+    /// Réduction des gaz du remorqueur quand le joueur le pilote (0 = pleine puissance, comme l'IA, 1 = ralenti).
+    pub tug_throttle_cut: f64,
 }
 
 /// Pilote automatique d'inclinaison (captures et banc) : commande de roulis qui tient l'inclinaison visée (rad).
@@ -604,6 +606,8 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>, arg
     let c = if args.tug_pilot && clock.cur.tow.is_some() {
         let mut ai = fg_sim::tow::autopilot(&clock.cur);
         ai.tug_turn = stick.roll;
+        ai.tug_throttle = 1.0 - stick.tug_throttle_cut;
+        ai.tug_pitch = stick.pitch;
         ai.release = ai.release.max(stick.release);
         ai
     } else {

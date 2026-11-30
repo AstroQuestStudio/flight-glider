@@ -303,11 +303,21 @@ pub fn input(
     if keys.just_pressed(KeyCode::KeyI) {
         stick.ignition = 1.0 - stick.ignition;
     }
-    if keys.pressed(KeyCode::KeyU) {
-        stick.throttle = (stick.throttle + 0.5 * dt).min(1.0);
-    }
-    if keys.pressed(KeyCode::KeyJ) {
-        stick.throttle = (stick.throttle - 0.5 * dt).max(0.0);
+    // Si c'est le joueur qui pilote le remorqueur, U et J règlent les gaz du remorqueur (et non ceux du moto-planeur).
+    if args.tug_pilot {
+        if keys.pressed(KeyCode::KeyU) {
+            stick.tug_throttle_cut = (stick.tug_throttle_cut - 0.5 * dt).max(0.0);
+        }
+        if keys.pressed(KeyCode::KeyJ) {
+            stick.tug_throttle_cut = (stick.tug_throttle_cut + 0.5 * dt).min(1.0);
+        }
+    } else {
+        if keys.pressed(KeyCode::KeyU) {
+            stick.throttle = (stick.throttle + 0.5 * dt).min(1.0);
+        }
+        if keys.pressed(KeyCode::KeyJ) {
+            stick.throttle = (stick.throttle - 0.5 * dt).max(0.0);
+        }
     }
 
     // Volets : F vers l'atterrissage, G vers la vitesse (crans de 0,5) ; T rentre ou sort le train ; Y ouvre ou ferme

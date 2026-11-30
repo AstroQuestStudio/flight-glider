@@ -60,7 +60,7 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [ ] (IA) **À adopter à la sortie de la 0.21 plutôt que porter** : #25978 (instanciation GPU `GpuBatchedMesh3d` : arbres et bâtiments), #26175 (matériau OpenPBR : verre, composite, vernis), #26208 (tables d'atmosphère du cycle jour-nuit).
 - [ ] (IA) **DLSS** : derrière une fonction Cargo `dlss` (kit NVIDIA, carte RTX, Vulkan) ; jamais essayé sur l'Iris Xe ; à compiler avec `force_disable_dlss` pour vérifier au moins la compilation.
 - [ ] (IA) **Règle** : chaque lot est mesuré avant/après (`--bench --profil`, machine reposée : lire la fréquence CPU) sur les deux types de machine, et fusionné seulement s'il est meilleur ; relire la liste des PR ouvertes **à chaque nouvelle version de Bevy** (0.21, 0.22…).
-- [ ] (IA) **Aussi à faire dans nos modules** (pas des PR) : menu principal et réglages graphiques soignés, anticrénelage (SMAA/TAA) et netteté, suivi de tête (OpenTrack/TrackIR), sortie de données vers des instruments physiques, vues multi-projecteurs configurables, vue cockpit (tête réglable, corps du pilote, fil de laine, verrière rayée), vue « décor seul », touche O (ascendances, fait).
+- [ ] (IA) **Aussi à faire dans nos modules** (pas des PR) : menu principal et réglages graphiques (fait : `menu.rs`, README), anticrénelage (SMAA/TAA) et netteté, suivi de tête (OpenTrack/TrackIR), sortie de données vers des instruments physiques, vues multi-projecteurs configurables, vue cockpit (tête réglable, corps du pilote, fil de laine, verrière rayée), vue « décor seul », touche O (ascendances, fait).
 
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.

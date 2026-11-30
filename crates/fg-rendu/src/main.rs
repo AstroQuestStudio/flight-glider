@@ -17,6 +17,7 @@ mod gfx;
 mod ground_detail;
 mod hud;
 mod lan_play;
+mod menu;
 mod models;
 mod ortho;
 mod power_view;
@@ -374,6 +375,11 @@ fn parse_args() -> Args {
 }
 
 fn main() {
+    // Sans argument (ou avec `--menu`) : menu principal ; il relance ce programme avec les options choisies.
+    if menu::wanted() {
+        menu::run();
+        return;
+    }
     let args = parse_args();
     // Le corps rigide 6 ddl est le modèle par défaut ; `--ancien` rend le point-masse provisoire.
     let mut sc = if args.legacy {

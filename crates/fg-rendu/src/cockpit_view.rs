@@ -266,6 +266,37 @@ pub fn link_parts(new: Query<(Entity, &Name, &Transform), Added<Name>>, mut part
     }
 }
 
+/// Verre de la verrière : l'export glTF utilise la transmission (`KHR_materials_transmission`), qui rend ici un verre opaque et
+/// noir. On la remplace, une fois le cockpit chargé, par une transparence simple (alpha 0,14) qui garde les micro-rayures
+/// (textures de normale et de rugosité) et la teinte. Seul le verre a une transmission : c'est ce qui l'identifie.
+pub fn fix_glass(
+    parts: Res<Parts>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut done: Local<bool>,
+) {
+    if *done || !parts.0.contains_key("canopy_glass") {
+        return;
+    }
+    let ids: Vec<_> = materials.ids().collect();
+    let mut fixed = 0;
+    for id in ids {
+        if let Some(mut m) = materials.get_mut(id)
+            && m.specular_transmission > 0.0
+        {
+            m.specular_transmission = 0.0;
+            m.diffuse_transmission = 0.0;
+            m.alpha_mode = AlphaMode::Blend;
+            let c = m.base_color.to_srgba();
+            m.base_color = Color::srgba(c.red, c.green, c.blue, 0.14);
+            fixed += 1;
+        }
+    }
+    if fixed > 0 {
+        *done = true;
+        eprintln!("cockpit : verre de verrière en transparence simple ({fixed} matériau)");
+    }
+}
+
 /// Anime le manche, le palonnier et les leviers d'après les commandes appliquées, et le fil de laine d'après le dérapage.
 pub fn animate(
     clock: Res<Clock>,
@@ -330,6 +361,37 @@ pub fn animate(
         t.translation = *rest + Vec3::new(0.0, 0.0, 0.06 * c.release as f32);
     }
 
+    // Aiguilles des instruments (échelles de `tools/blender/README.md`, NON VÉRIFIÉES, d'un planeur générique) : chaque
+    // aiguille tourne autour de son axe local +Z (normale du cadran vers le pilote) ; sens horaire vu du pilote = angle négatif.
+    let needle =
+        |name: &str, deg: f32, transforms: &mut Query<&mut Transform, Without<WoolSegment>>| {
+            if let Some((e, rest, _)) = parts.0.get(name)
+                && let Ok(mut t) = transforms.get_mut(*e)
+            {
+                t.rotation = *rest * Quat::from_rotation_z(-deg.to_radians());
+            }
+        };
+    needle(
+        "needle_asi",
+        needle_asi_deg((s.airspeed * 3.6) as f32),
+        &mut transforms,
+    );
+    needle(
+        "needle_vario",
+        needle_vario_deg(s.te_vario as f32),
+        &mut transforms,
+    );
+    let alt = s.pos.z as f32;
+    needle("needle_alt_long", alt * 0.36, &mut transforms);
+    needle("needle_alt_short", alt * 0.036, &mut transforms);
+    // Compas : la rose tourne de +cap (cap boussole, 0 = nord, sens horaire) ; le cap du cœur est 0 = est, sens trigonométrique.
+    let cap = (90.0 - s.heading.to_degrees()).rem_euclid(360.0) as f32;
+    if let Some((e, rest, _)) = parts.0.get("needle_compass")
+        && let Ok(mut t) = transforms.get_mut(*e)
+    {
+        t.rotation = *rest * Quat::from_rotation_z(cap.to_radians());
+    }
+
     // Fil de laine : il s'aligne sur l'écoulement relatif. Le dérapage β (vitesse latérale sur vitesse avant, repère
     // corps) le dévie vers le côté d'où vient l'air, avec un retard de 0,25 s et un battement qui croît avec l'incidence.
     let v_body = s.quat.conjugate() * s.vel;
@@ -366,6 +428,16 @@ pub fn animate(
     }
 }
 
+/// Angle (degrés, sens horaire depuis le repos) de l'aiguille du badin : 0 à 300 km/h sur 330°.
+pub fn needle_asi_deg(kmh: f32) -> f32 {
+    1.1 * kmh.clamp(0.0, 300.0)
+}
+
+/// Angle de l'aiguille du variomètre : −5 à +5 m/s sur 270°, repos en butée basse (−5 m/s).
+pub fn needle_vario_deg(ms: f32) -> f32 {
+    27.0 * (ms.clamp(-5.0, 5.0) + 5.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -380,6 +452,22 @@ mod tests {
         assert_eq!(r.0.y, -HEAD_LIMIT.y);
         assert_eq!(r.0.z, 0.0);
         assert_eq!(Head::from_text(""), Head(Vec3::ZERO));
+    }
+
+    #[test]
+    fn les_echelles_des_aiguilles_suivent_le_tableau_du_cockpit() {
+        // Badin : 0 → 0°, 100 km/h → 110°, 190 → 209°, 280 → 308°, 300 → 330° ; borné.
+        assert_eq!(needle_asi_deg(0.0), 0.0);
+        assert!((needle_asi_deg(100.0) - 110.0).abs() < 1e-3);
+        assert!((needle_asi_deg(190.0) - 209.0).abs() < 1e-3);
+        assert!((needle_asi_deg(300.0) - 330.0).abs() < 1e-3);
+        assert_eq!(needle_asi_deg(999.0), 330.0);
+        assert_eq!(needle_asi_deg(-5.0), 0.0);
+        // Variomètre : −5 → 0°, 0 → 135°, +2,5 → 202,5°, +5 → 270° ; borné.
+        assert_eq!(needle_vario_deg(-5.0), 0.0);
+        assert!((needle_vario_deg(0.0) - 135.0).abs() < 1e-3);
+        assert!((needle_vario_deg(2.5) - 202.5).abs() < 1e-3);
+        assert_eq!(needle_vario_deg(50.0), 270.0);
     }
 
     #[test]

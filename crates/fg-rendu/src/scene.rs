@@ -23,9 +23,17 @@ const HAZE: Color = Color::srgb(0.66, 0.78, 0.92);
 #[derive(Component)]
 pub struct GliderRoot;
 
-/// Caméra du rétroviseur du remorqueur : incrustation à droite de l'écran, active seulement en vue « remorqueur ».
+/// Caméra du rétroviseur du remorqueur : elle rend vers une image, affichée en interface avec une inversion
+/// gauche-droite (un vrai miroir), active seulement en vue « remorqueur ».
 #[derive(Component)]
 pub struct MirrorCamera;
+
+/// Cadre d'interface qui montre l'image du rétroviseur.
+#[derive(Component)]
+pub struct MirrorUi;
+
+/// Définition de l'image du rétroviseur (largeur, hauteur) : rapport 2,4 comme le cadre affiché.
+const MIRROR_SIZE: (u32, u32) = (720, 300);
 
 #[derive(Component)]
 pub struct MainCamera;
@@ -69,6 +77,7 @@ pub fn setup(
     ts: Res<TerrainSeed>,
     args: Res<Args>,
     mut mode: ResMut<CamMode>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     // Terrain : un matériau unique, couleurs par sommet.
     // Variantes d'essai pour l'audit GPU (FG_SOL=unlit | cull) ; sans variable : réglage normal.
@@ -136,16 +145,41 @@ pub fn setup(
             .insert(bevy::core_pipeline::prepass::DepthPrepass);
     }
 
-    // Rétroviseur du remorqueur : même réglages que la caméra principale, mais rendu dans une petite fenêtre par-dessus
-    // (`order` 1) et éteint hors vue « remorqueur » (il ne coûte rien alors). Vue arrière directe, SANS inversion
-    // gauche-droite : ce n'est pas encore un vrai miroir.
+    // Rétroviseur du remorqueur : rendu vers une image (avant la caméra principale, `order` -1), éteint hors vue
+    // « remorqueur » (il ne coûte rien alors). L'image est affichée en interface avec `flip_x` : vrai miroir.
+    let mirror_image = images.add(Image::new_target_texture(
+        MIRROR_SIZE.0,
+        MIRROR_SIZE.1,
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        None,
+    ));
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            right: Val::Percent(2.0),
+            top: Val::Percent(24.0),
+            width: Val::Percent(30.0),
+            height: Val::Percent(22.0),
+            border: UiRect::all(Val::Px(3.0)),
+            ..default()
+        },
+        BorderColor::all(Color::srgb(0.05, 0.05, 0.05)),
+        ImageNode {
+            image: mirror_image.clone(),
+            flip_x: true,
+            ..default()
+        },
+        Visibility::Hidden,
+        MirrorUi,
+    ));
     commands.spawn((
         Camera3d::default(),
         Camera {
-            order: 1,
+            order: -1,
             is_active: false,
             ..default()
         },
+        bevy::camera::RenderTarget::from(mirror_image),
         Projection::Perspective(PerspectiveProjection {
             // Champ serré : le planeur est à 60-70 m, il doit se lire dans une petite fenêtre.
             fov: 14f32.to_radians(),
@@ -519,30 +553,25 @@ pub fn update_mirror(
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
     mode: Res<CamMode>,
-    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     mut q: Query<(&mut Camera, &mut Transform), With<MirrorCamera>>,
+    mut ui: Query<&mut Visibility, With<MirrorUi>>,
 ) {
     let _prof = crate::prof::scope("scene::update_mirror");
     let Ok((mut cam, mut t)) = q.single_mut() else {
         return;
     };
-    let (Some(tow), CamMode::Tug) = (clock.cur.tow, *mode) else {
-        cam.is_active = false;
+    let on = matches!((clock.cur.tow, *mode), (Some(_), CamMode::Tug));
+    cam.is_active = on;
+    for mut v in &mut ui {
+        *v = if on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+    let (Some(tow), true) = (clock.cur.tow, on) else {
         return;
     };
-    let Ok(win) = windows.single() else { return };
-    let (w, h) = (win.physical_width(), win.physical_height());
-    let (mw, mh) = ((w as f32 * 0.30) as u32, (h as f32 * 0.22) as u32);
-    if mw < 16 || mh < 16 {
-        cam.is_active = false;
-        return;
-    }
-    cam.viewport = Some(bevy::camera::Viewport {
-        physical_position: UVec2::new(w - mw - (w as f32 * 0.02) as u32, (h as f32 * 0.24) as u32),
-        physical_size: UVec2::new(mw, mh),
-        ..default()
-    });
-    cam.is_active = true;
     let p = to_render(tow.tug_pos, origin.0);
     let r = quat_to_render(tow.tug_quat);
     let eye = p + r * Vec3::new(0.0, 1.2, 0.6);

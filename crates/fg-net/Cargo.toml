@@ -1,0 +1,13 @@
+[package]
+name = "fg-net"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Couche réseau LAN (ADR 0006) : `std` seulement, ni Bevy ni cœur de simulation.
+[dependencies]
+
+[dev-dependencies]
+# Uniquement pour vérifier que la cadence du pas (240 Hz) copiée ici reste celle du cœur.
+fg-base.workspace = true

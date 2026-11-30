@@ -1,0 +1,15 @@
+# Suivi de tête (OpenTrack, « UDP over network »). Copier en config/suivi-tete.txt puis lancer : fg-rendu --suivi-tete [port]
+# Dans OpenTrack : sortie « UDP over network », adresse 127.0.0.1, port 4242.
+# Pavé numérique 5 : recentre la tête (et le décalage manuel).
+port=4242
+# Un signe par axe (1 ou -1) : à inverser si la tête virtuelle va du mauvais côté (sens NON VÉRIFIÉS avec un vrai capteur).
+signe-x=1
+signe-y=1
+signe-z=1
+signe-lacet=1
+signe-tangage=1
+signe-roulis=1
+# Amplification des angles (2 = tourner la tête de 45° regarde à 90° : pratique avec un seul écran).
+gain-angles=1.0
+# Constante de temps du lissage en secondes (0 = aucun).
+lissage=0.05

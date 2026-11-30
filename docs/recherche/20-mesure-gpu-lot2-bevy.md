@@ -1,0 +1,41 @@
+# 20. Où part le temps d'une image ? (30/11/2026, avant de toucher à Bevy)
+
+**But** : décider si le lot 2 des PR Bevy (cache des groupes de liaison GPU, #26418 + #26095, coût **CPU** de rendu) vaut une recompilation d'une heure. Règle du dépôt : on ne porte une PR que si la mesure dit qu'elle aide.
+
+**Conditions** : portable i7-1165G7 + Iris Xe, 720p, `fg-rendu --lyon --remorque --cap 0 --bench 25 --profil`, scène complète. **Horloge CPU relevée à 1201 MHz sur 2803 MHz** : la machine est bridée, tous les chiffres sont **relatifs** (voir `docs/recherche/` sur la dérive de la machine) ; les mesures propres sur machine reposée donnaient 211 i/s à 720p.
+
+## Mesure 1 : répartition CPU / GPU (`--profil`)
+
+| Poste | ms par image |
+|---|---|
+| image totale (142 i/s, p99 9,0 ms) | 7,05 |
+| **encodage CPU de toutes les passes de rendu** (Bevy) | **≈ 0,25** (passe principale 0,142 ; SMAA 0,042 ; clustering 0,029) |
+| tâches de fond du terrain (autres fils) | 8,8 (s'additionnent entre fils, hors chemin critique) |
+| logique de jeu (nuages, bâtiments, simulation, HUD…) | ≈ 0,5 |
+| **GPU : passe principale opaque** | **2,9** |
+| GPU : SMAA | 0,57 |
+| GPU : allocation d'uniformes / dépaquetage / clustering | 0,29 / 0,16 / 0,14 |
+
+**Conclusion 1** : le CPU de rendu pèse 0,25 ms sur 7 ms. **Les PR de cache de groupes de liaison (lot 2) ne peuvent pas gagner plus de ~0,2 ms ici** : **non justifiées**, on ne les porte pas. L'image est limitée par le **GPU** (≈ 4,2 ms de passes) sur cette carte graphique intégrée.
+
+## Mesure 2 : coût GPU par fonction (essais A/B, sans anticrénelage, 15 s chacun)
+
+| Cas | i/s | GPU, passe principale (ms) | morceaux de terrain |
+|---|---|---|---|
+| base | 187 | 3,67 | 228 |
+| sans bâtiments | 161 | 3,14 | 228 |
+| sans arbres | 182 | 3,75 | 228 |
+| sans détail fin (`--sans-micro`) | 189 | 2,35 | 171 |
+| sans ombres cuites | 149 | 3,80 | 228 |
+
+**Lecture prudente (bruit élevé, une seule série)** : les arbres et les ombres cuites ne coûtent rien de mesurable au GPU ; les bâtiments ≈ 0,5 ms ; le **détail fin du sol avec ses textures de 2048 px ≈ 1,3 ms** (le nombre de morceaux change aussi : 171 contre 228, la couche de photos à 0,5 m n'est pas chargée de la même façon). Les cases « i/s » ne suivent pas les ms de GPU parce que la machine bridée varie d'une série à l'autre.
+
+**Trois mesures supplémentaires écartées** (`--sans-detail`, `--prepass`, base refaite) : elles sont tombées à **60 i/s pile**, signe d'un changement d'état de la machine ou de la synchronisation verticale en cours de série ; inutilisables, à refaire sur machine reposée.
+
+## Décisions
+
+1. **Lot 2 (CPU de rendu) : abandonné** pour la 0.20.1. À revoir si une machine à processeur faible devient la cible.
+2. **La cible réelle d'optimisation est le GPU** : texture du sol (2048 px par morceau près de la piste : bande passante mémoire de l'Iris Xe), nombre de morceaux, coût du shader de détail. Pistes mesurables : texture de détail à 1024 px au-delà de 150 m, mipmap plus agressif, passe de profondeur pour le terrain, rendu à résolution dynamique (#24280 + #25226, lot 5).
+3. Refaire la série A/B **sur machine reposée** (horloge CPU lue, aucun autre programme) avant de modifier quoi que ce soit.
+
+**Non vérifié** : le détail par fonction ci-dessus (une seule série bruitée) ; l'effet réel d'une texture de détail plus petite ; le comportement sur une carte dédiée.

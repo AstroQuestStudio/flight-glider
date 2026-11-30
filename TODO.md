@@ -83,6 +83,13 @@ Cible : à gauche des boutons animés, à droite des scènes cinématiques, « J
 
 - [x] (IA) LOD des bâtiments : **non justifié par la mesure** (supprimer tous les bâtiments ne gagne que ≈ 3 %, `docs/recherche/20-…`) ; à revoir si le volume de bâti augmente ou sur GPU faible.
 
+## 5 quater. ZONES DE FRANCE ET QUALITÉ MASSIVE (voulu par Mathis le 01/12 : « un simu digne de la meilleure qualité »)
+Après téléchargement du jeu, le client choisit : **cuire** (télécharger et préparer en local) n'importe quelle zone de France à un niveau de qualité, ou **streamer** (plusieurs niveaux de qualité aussi). Des textures boostent la qualité.
+- [ ] (IA) **Bâtiments 3D de qualité majeure avec LOD** (priorité, les maisons actuelles sont jugées laides) : paliers de détail (proche : encadrements, porte, cheminée, débord de toit, lucarnes, balcons, tuiles texturées ; moyen : forme actuelle ; loin : volumes simples) avec fondu et hystérésis ; mesurer le coût avant et après. Mon constat « LOD non justifié » (`docs/recherche/20-…`) ne vaut que pour le bâti simple actuel.
+- [ ] (IA) **Gestionnaire de zones** : catalogue des zones et des paliers (relief, photos, BD TOPO, LiDAR HD), cuisson locale, streaming avec cache disque ; ADR à écrire avant le code.
+- [ ] (IA) **Paliers de qualité du sol** : photos plus fines, packs de textures PBR par type de sol (voir `flight-glider-qualite-decisions`).
+- [ ] (IA) Outil de capture : option de délai (`--capture-delai`) pour photographier les nuages, qui apparaissent en fondu après quelques dizaines de secondes.
+
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
 

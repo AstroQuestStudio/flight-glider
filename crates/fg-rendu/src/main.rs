@@ -28,6 +28,7 @@ mod prof;
 mod scene;
 mod sky;
 mod terrain;
+mod tow_feel;
 mod tow_view;
 mod trees_view;
 mod vario_audio;
@@ -852,6 +853,7 @@ fn main() {
         .insert_resource(cockpit_view::Head::load())
         .insert_resource(look_start)
         .init_resource::<head_track::HeadTrack>()
+        .init_resource::<tow_feel::TowFeel>()
         .init_resource::<cockpit_view::Parts>()
         .insert_resource(gfx::GfxAuto(gfx_auto))
         .insert_resource(atmo_view::AtmoOverlay { on: show_thermals })
@@ -895,7 +897,7 @@ fn main() {
                 lan_play::client_frame,
                 (recenter_origin, ground_detail::update_origin).chain(),
                 scene::update_glider,
-                scene::update_camera,
+                (scene::update_camera, tow_feel::apply).chain(),
                 scene::update_mirror,
                 (sky::update_sun, sky::update).chain(),
                 tow_view::update,

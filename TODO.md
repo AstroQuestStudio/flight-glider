@@ -75,6 +75,8 @@ Cible : à gauche des boutons animés, à droite des scènes cinématiques, « J
 
 - [x] (IA) Toits à deux pans pour les maisons rectangulaires (fait : `extrude_roofed_at`, hypothèse de forme NON VÉRIFIÉE) ; **reste** : toits en croupe / en L, lucarnes, textures de façade, forme réelle si une source la donne.
 
+- [x] (IA) Tension du câble ressentie (fait : `tow_feel.rs`, vibration + sursauts de la caméra, amplitudes NON VÉRIFIÉES) ; **bloqué par des données** : remorqueur 6 ddl avec volets (polaires et coefficients sourcés par type de remorqueur) ; **reste** : son du câble, retour d'effort sur le manche.
+
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
 

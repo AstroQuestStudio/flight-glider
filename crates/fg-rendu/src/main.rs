@@ -14,6 +14,7 @@ mod cloud_vol;
 mod cockpit_view;
 mod crew_view;
 mod data_out;
+mod eau_view;
 mod gfx;
 mod ground_detail;
 mod head_track;
@@ -166,6 +167,9 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--sans-eau` : pas de surfaces d'eau ; `--rayon-eau m` : rayon d'affichage.
+    pub no_water: bool,
+    pub water_radius: Option<f64>,
     /// `--sans-hud` : texte du HUD masqué dès le départ (captures de scènes cinématiques).
     pub no_hud: bool,
     /// `--toits-plats` : pas de toits en pente (toits plats partout).
@@ -262,6 +266,8 @@ fn parse_args() -> Args {
         vario: None,
         tug_pilot: false,
         no_trees: false,
+        no_water: false,
+        water_radius: None,
         no_hud: false,
         flat_roofs: false,
         no_facades: false,
@@ -307,6 +313,8 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--sans-eau" => a.no_water = true,
+            "--rayon-eau" => a.water_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-hud" => a.no_hud = true,
             "--toits-plats" => a.flat_roofs = true,
             "--sans-facades" => a.no_facades = true,
@@ -646,6 +654,37 @@ fn main() {
                 }
             }
         });
+    // Eau (plans d'eau et cours d'eau de la BD TOPO) : avec `--lyon`, si `data/eau` ou `data/cours_eau` sont là.
+    let water = args
+        .lyon
+        .as_ref()
+        .filter(|_| !args.no_water)
+        .and_then(|dir| {
+            let base = std::path::Path::new(dir);
+            let ponds = fg_sim::fg_zone::vegetation::load_water(&base.with_file_name("eau"))
+                .map(|(w, i)| {
+                    eprintln!("eau : {} plans d'eau — source : IGN, BD TOPO", i.items);
+                    w
+                })
+                .unwrap_or_default();
+            let rivers =
+                fg_sim::fg_zone::vegetation::load_rivers(&base.with_file_name("cours_eau"))
+                    .map(|(r, i)| {
+                        eprintln!(
+                            "eau : {} tronçons de cours d'eau — source : IGN, BD TOPO",
+                            i.items
+                        );
+                        r
+                    })
+                    .unwrap_or_default();
+            (!ponds.is_empty() || !rivers.is_empty()).then(|| {
+                eau_view::WaterData::new(
+                    ponds,
+                    rivers,
+                    args.water_radius.unwrap_or(eau_view::DEFAULT_RADIUS),
+                )
+            })
+        });
     let ortho = args.lyon.as_ref().and_then(|dir| {
         let dir = std::path::Path::new(dir).with_file_name("ortho");
         match ortho::Ortho::load(&dir) {
@@ -863,6 +902,9 @@ fn main() {
         .insert_resource(atmo_view::AtmoOverlay { on: show_thermals })
         .insert_resource(sun)
         .insert_resource(TrainingEvents(training_events))
+        .insert_resource(water.unwrap_or_else(|| {
+            eau_view::WaterData::new(Vec::new(), Vec::new(), eau_view::DEFAULT_RADIUS)
+        }))
         .insert_resource(
             trees.unwrap_or_else(|| {
                 trees_view::TreesData::new(Vec::new(), trees_view::DEFAULT_RADIUS)
@@ -884,6 +926,7 @@ fn main() {
                 vario_audio::setup,
                 bati_view::setup,
                 trees_view::setup,
+                eau_view::setup,
                 crew_view::setup,
             ),
         )
@@ -916,8 +959,7 @@ fn main() {
                     gfx::taa_reset_on_recenter,
                 )
                     .chain(),
-                bati_view::update,
-                trees_view::update,
+                (bati_view::update, trees_view::update, eau_view::update).chain(),
                 (
                     crew_view::update,
                     atmo_view::toggle,

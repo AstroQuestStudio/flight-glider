@@ -79,6 +79,8 @@ Cible : à gauche des boutons animés, à droite des scènes cinématiques, « J
 
 - [x] (IA) Nuages volumétriques : coût mesuré en alternance ≈ −10 % d'images/s (166 contre 185 i/s), plus de « +40 % » (`docs/recherche/20-…`) ; **reste** : définition plus fine, jugement visuel des artefacts de régénération.
 
+- [x] (IA) Eau en surface (fait : `eau.rs` + `eau_view.rs`, `--sans-eau`, `--rayon-eau`, coût nul mesuré) ; **reste** : îles (trous), reflet du ciel (carte d'environnement), vagues, berges, courants.
+
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
 

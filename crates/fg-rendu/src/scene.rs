@@ -23,6 +23,10 @@ const HAZE: Color = Color::srgb(0.66, 0.78, 0.92);
 #[derive(Component)]
 pub struct GliderRoot;
 
+/// Caméra du rétroviseur du remorqueur : incrustation à droite de l'écran, active seulement en vue « remorqueur ».
+#[derive(Component)]
+pub struct MirrorCamera;
+
 #[derive(Component)]
 pub struct MainCamera;
 
@@ -120,6 +124,8 @@ pub fn setup(
             },
             Transform::default(),
             MainCamera,
+            // Le HUD reste sur la caméra principale (et non sur le rétroviseur, d'ordre supérieur).
+            IsDefaultUiCamera,
         ))
         .id();
     // Passe de profondeur préalable (option `--prepass`) : chaque pixel n'est coloré qu'une fois, mais elle retraite tous
@@ -129,6 +135,34 @@ pub fn setup(
             .entity(camera)
             .insert(bevy::core_pipeline::prepass::DepthPrepass);
     }
+
+    // Rétroviseur du remorqueur : même réglages que la caméra principale, mais rendu dans une petite fenêtre par-dessus
+    // (`order` 1) et éteint hors vue « remorqueur » (il ne coûte rien alors). Vue arrière directe, SANS inversion
+    // gauche-droite : ce n'est pas encore un vrai miroir.
+    commands.spawn((
+        Camera3d::default(),
+        Camera {
+            order: 1,
+            is_active: false,
+            ..default()
+        },
+        Projection::Perspective(PerspectiveProjection {
+            // Champ serré : le planeur est à 60-70 m, il doit se lire dans une petite fenêtre.
+            fov: 14f32.to_radians(),
+            near: 0.4,
+            far: 420_000.0,
+            ..default()
+        }),
+        Msaa::Off,
+        Exposure { ev100: 11.0 },
+        DistanceFog {
+            color: HAZE,
+            falloff: FogFalloff::from_visibility_squared(70_000.0),
+            ..default()
+        },
+        Transform::default(),
+        MirrorCamera,
+    ));
 
     spawn_glider(&mut commands, &mut meshes, &mut materials);
 
@@ -439,8 +473,9 @@ pub fn update_camera(
             Some(tow) => {
                 let p = to_render(tow.tug_pos, origin.0);
                 let r = quat_to_render(tow.tug_quat);
-                // Oeil du pilote (légèrement au-dessus du centre) ; on regarde le planeur dans le rétroviseur.
-                (p + r * Vec3::new(0.0, 0.8, 0.6), target + Vec3::Y * 0.5)
+                // Oeil du pilote (légèrement au-dessus du centre) : on regarde devant, le planeur se voit dans le rétroviseur.
+                let eye = p + r * Vec3::new(0.0, 0.8, 0.6);
+                (eye, eye + r * Vec3::NEG_Z * 200.0)
             }
             None => (
                 target + behind * 26.0 + Vec3::Y * 7.0,
@@ -476,6 +511,43 @@ pub fn update_camera(
     } else {
         cam_sim.pos = pose.pos;
     }
+}
+
+/// Rétroviseur du remorqueur : allumé en vue « remorqueur » seulement, petite fenêtre à droite, sous le texte du HUD, qui
+/// regarde vers l'arrière, vers le planeur au bout du câble.
+pub fn update_mirror(
+    clock: Res<Clock>,
+    origin: Res<RenderOrigin>,
+    mode: Res<CamMode>,
+    windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut q: Query<(&mut Camera, &mut Transform), With<MirrorCamera>>,
+) {
+    let _prof = crate::prof::scope("scene::update_mirror");
+    let Ok((mut cam, mut t)) = q.single_mut() else {
+        return;
+    };
+    let (Some(tow), CamMode::Tug) = (clock.cur.tow, *mode) else {
+        cam.is_active = false;
+        return;
+    };
+    let Ok(win) = windows.single() else { return };
+    let (w, h) = (win.physical_width(), win.physical_height());
+    let (mw, mh) = ((w as f32 * 0.30) as u32, (h as f32 * 0.22) as u32);
+    if mw < 16 || mh < 16 {
+        cam.is_active = false;
+        return;
+    }
+    cam.viewport = Some(bevy::camera::Viewport {
+        physical_position: UVec2::new(w - mw - (w as f32 * 0.02) as u32, (h as f32 * 0.24) as u32),
+        physical_size: UVec2::new(mw, mh),
+        ..default()
+    });
+    cam.is_active = true;
+    let p = to_render(tow.tug_pos, origin.0);
+    let r = quat_to_render(tow.tug_quat);
+    let eye = p + r * Vec3::new(0.0, 1.2, 0.6);
+    let glider = to_render(clock.cur.pos, origin.0);
+    *t = Transform::from_translation(eye).looking_at(glider + Vec3::Y * 0.5, Vec3::Y);
 }
 
 /// Mode capture : attend que le terrain soit construit, enregistre une image, quitte.

@@ -59,7 +59,11 @@ Le relief vient du **RGE ALTI® de l'IGN** (Licence Ouverte, mention « Source :
 ![Envol au-dessus de Corbas, cap nord](docs/images/20-corbas-envol-cap-nord.jpg)
 
 ### Piloter le remorqueur (formation du pilote remorqueur : premier pas)
-`--remorqueur-pilote` met le joueur **aux commandes du remorqueur** : `A`/`D` pour virer (jusqu'à 0,15 rad/s, environ 24° d'inclinaison), `W`/`S` pour le tangage (piqué/cabré), `U`/`J` pour les gaz du remorqueur, `L` pour larguer, vue depuis le remorqueur tournée vers le planeur. Le planeur est conduit par l'IA de test, qui suit le cap et l'inclinaison du remorqueur. Test : un virage de 72° à droite, planeur suivi au bout du câble (distance max 66 m pour 60 m de câble, tension max 2,06 kN, faible maillon intact). **Limites** : le remorqueur reste **cinématique** (pas de 6 ddl, vitesse et montée imposées par son modèle de performance), pas de volets, pas de cockpit ni de rétroviseur modélisés, l'IA du planeur ne fait ni erreurs ni oscillations de débutant, pas d'équipage au sol ; plan complet dans [`docs/PLAN-ULTIME.md`](docs/PLAN-ULTIME.md) §7.2.
+`--remorqueur-pilote` met le joueur **aux commandes du remorqueur** : `A`/`D` pour virer (jusqu'à 0,15 rad/s, environ 24° d'inclinaison), `W`/`S` pour le tangage (piqué/cabré), `U`/`J` pour les gaz du remorqueur, `L` pour larguer. **Vue depuis le poste du pilote, regard vers l'avant, avec un rétroviseur en incrustation qui montre le planeur au bout du câble** (vue arrière directe, **sans inversion gauche-droite** : ce n'est pas encore un vrai miroir ; le maillage du remorqueur est masqué dans sa propre vue, faute de cockpit modélisé).
+
+![Vue du pilote du remorqueur avec rétroviseur sur le planeur](docs/images/26-retroviseur-remorqueur.jpg)
+
+ Le planeur est conduit par l'IA de test, qui suit le cap et l'inclinaison du remorqueur. Test : un virage de 72° à droite, planeur suivi au bout du câble (distance max 66 m pour 60 m de câble, tension max 2,06 kN, faible maillon intact). **Limites** : le remorqueur reste **cinématique** (pas de 6 ddl, vitesse et montée imposées par son modèle de performance), pas de volets, pas de cockpit modélisé, l'IA du planeur ne fait ni erreurs ni oscillations de débutant, pas d'équipage au sol ; plan complet dans [`docs/PLAN-ULTIME.md`](docs/PLAN-ULTIME.md) §7.2.
 
 ![Vue depuis le poste du remorqueur : le planeur à IA derrière, au-dessus de Corbas](docs/images/23-pilote-du-remorqueur.jpg)
 

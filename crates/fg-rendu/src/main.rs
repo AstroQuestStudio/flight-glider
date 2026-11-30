@@ -552,6 +552,7 @@ fn main() {
                 recenter_origin,
                 scene::update_glider,
                 scene::update_camera,
+                scene::update_mirror,
                 sky::update,
                 tow_view::update,
                 power_view::update,

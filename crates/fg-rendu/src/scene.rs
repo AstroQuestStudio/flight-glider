@@ -511,6 +511,7 @@ pub fn update_camera(
     terrain: Option<Res<Terrain>>,
     mut cam_sim: ResMut<CameraSim>,
     head: Res<crate::cockpit_view::Head>,
+    look: Res<crate::cockpit_view::HeadLook>,
     mut yaw: Local<Option<f64>>,
     mut q: Query<&mut Transform, With<MainCamera>>,
 ) {
@@ -552,7 +553,7 @@ pub fn update_camera(
         CamMode::Cockpit | CamMode::Wool | CamMode::Scenery => {
             // Point d'œil du pilote (réglable : pavé numérique), regard vers l'avant du planeur.
             let eye = target + rot * head.eye();
-            (eye, eye + rot * Vec3::NEG_Z * 10.0)
+            (eye, eye + rot * (look.rotation() * Vec3::NEG_Z) * 10.0)
         }
     };
     // En cockpit l'horizon penche avec le planeur ; ailleurs la caméra reste à plat.

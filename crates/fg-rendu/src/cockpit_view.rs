@@ -77,6 +77,27 @@ impl Head {
     }
 }
 
+/// Direction du regard par rapport à l'avant du planeur (degrés) : lacet (positif vers la droite) et tangage (positif vers le
+/// haut). Clic droit maintenu + souris pour regarder autour, clic du milieu pour revenir devant ; `--regard lacet tangage`
+/// fixe la valeur de départ. Le futur suivi de tête (OpenTrack, TrackIR) écrira ici.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Default)]
+pub struct HeadLook {
+    pub yaw_deg: f32,
+    pub pitch_deg: f32,
+}
+
+impl HeadLook {
+    /// Rotation du regard dans le repère du planeur (le regard de repos est vers −Z).
+    pub fn rotation(self) -> Quat {
+        Quat::from_euler(
+            EulerRot::YXZ,
+            -self.yaw_deg.to_radians(),
+            self.pitch_deg.to_radians(),
+            0.0,
+        )
+    }
+}
+
 /// Maillages extérieurs du planeur qui cacheraient le cockpit (fuselage, verrière extérieure) : masqués en vue cockpit.
 #[derive(Component)]
 pub struct ExteriorBody;
@@ -213,6 +234,25 @@ pub fn update_visibility(
         } else {
             Visibility::Inherited
         };
+    }
+}
+
+/// Regard à la souris : clic droit maintenu, le mouvement tourne la tête (0,12° par pixel) ; clic du milieu : regarder devant.
+pub fn look_mouse(
+    buttons: Res<ButtonInput<MouseButton>>,
+    motion: Res<bevy::input::mouse::AccumulatedMouseMotion>,
+    mode: Res<CamMode>,
+    mut look: ResMut<HeadLook>,
+) {
+    if !matches!(*mode, CamMode::Cockpit | CamMode::Wool | CamMode::Scenery) {
+        return;
+    }
+    if buttons.just_pressed(MouseButton::Middle) {
+        *look = HeadLook::default();
+    }
+    if buttons.pressed(MouseButton::Right) {
+        look.yaw_deg = (look.yaw_deg + 0.12 * motion.delta.x).clamp(-170.0, 170.0);
+        look.pitch_deg = (look.pitch_deg - 0.12 * motion.delta.y).clamp(-89.0, 89.0);
     }
 }
 
@@ -468,6 +508,27 @@ mod tests {
         assert!((needle_vario_deg(0.0) - 135.0).abs() < 1e-3);
         assert!((needle_vario_deg(2.5) - 202.5).abs() < 1e-3);
         assert_eq!(needle_vario_deg(50.0), 270.0);
+    }
+
+    #[test]
+    fn le_regard_par_defaut_est_vers_l_avant_et_tourne_du_bon_cote() {
+        let avant = HeadLook::default().rotation() * Vec3::NEG_Z;
+        assert!((avant - Vec3::NEG_Z).length() < 1e-5);
+        // 90° à droite : le regard va vers +X ; 90° vers le haut : vers +Y.
+        let droite = HeadLook {
+            yaw_deg: 90.0,
+            pitch_deg: 0.0,
+        }
+        .rotation()
+            * Vec3::NEG_Z;
+        assert!((droite - Vec3::X).length() < 1e-4, "{droite:?}");
+        let haut = HeadLook {
+            yaw_deg: 0.0,
+            pitch_deg: 90.0,
+        }
+        .rotation()
+            * Vec3::NEG_Z;
+        assert!((haut - Vec3::Y).length() < 1e-4, "{haut:?}");
     }
 
     #[test]

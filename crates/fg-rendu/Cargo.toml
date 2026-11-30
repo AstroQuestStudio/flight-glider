@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 fg-sim.workspace = true
 fg-net.workspace = true
+fg-es.workspace = true
 fg-lan.workspace = true
 bevy.workspace = true
 fg-avionique.workspace = true

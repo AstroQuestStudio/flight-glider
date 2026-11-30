@@ -28,6 +28,7 @@ fg-vol = { path = "crates/fg-vol" }
 fg-sim = { path = "crates/fg-sim" }
 fg-avionique = { path = "crates/fg-avionique" }
 fg-net = { path = "crates/fg-net" }
+fg-es = { path = "crates/fg-es" }
 fg-lan = { path = "crates/fg-lan" }
 
 # Bevy épinglé (ADR 0002). Seul fg-rendu en dépend.

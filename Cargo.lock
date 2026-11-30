@@ -2688,6 +2688,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "fg-avionique",
+ "fg-es",
  "fg-lan",
  "fg-net",
  "fg-sim",

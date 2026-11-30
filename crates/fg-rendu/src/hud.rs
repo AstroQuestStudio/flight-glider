@@ -44,7 +44,7 @@ pub fn setup(mut commands: Commands) {
     commands.spawn((
         Text::new(
             "A/D : inclinaison   W/S : piquer/cabrer   Q/E : palonnier   Espace : aerofreins\n\
-             C : camera   P : pause   +/- : vitesse du temps   R : recommencer   H : masquer",
+             C : camera   P : pause   +/- : vitesse du temps   R : recommencer   H : masquer   O : ascendances   F5/F6/F7 : qualite/anticrenelage/nettete",
         ),
         TextFont {
             font_size: FontSize::Px(15.0),

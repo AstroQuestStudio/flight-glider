@@ -79,32 +79,42 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let w_bare = (1.0 - w_green) * (1.0 - w_grey);
         let w_dark = 1.0 - smoothstep(0.015, 0.06, lum);
 
+        // Seules les classes présentes sont calculées (les classes de sol sont groupées dans l'espace : les branches
+        // restent cohérentes d'un pixel à l'autre, et le coût tombe à celui d'une ou deux classes au lieu de quatre).
+        var m = 0.0;
+
         // Herbe et cultures : brins fins, ondulations, et sillons orientés par parcelle de 80 m.
-        let blades = fbm(p, 6.0, 3, fw);
-        let swell = fbm(p, 0.35, 2, fw);
-        let cell = floor(p / 80.0);
-        let ang = hash12(cell) * 3.14159;
-        let dir = vec2<f32>(cos(ang), sin(ang));
-        let rows_on = step(0.45, hash12(cell + vec2<f32>(17.0, 3.0)));
-        let rows_w = clamp(1.0 - fw * 2.5, 0.0, 1.0);
-        let rows = sin(dot(p, dir) * 8.37758) * rows_on * rows_w;
-        let m_green = 0.20 * blades + 0.14 * swell + 0.07 * rows;
+        if w_green > 0.01 {
+            let blades = fbm(p, 6.0, 3, fw);
+            let swell = fbm(p, 0.35, 2, fw);
+            let cell = floor(p / 80.0);
+            let ang = hash12(cell) * 3.14159;
+            let dir = vec2<f32>(cos(ang), sin(ang));
+            let rows_on = step(0.45, hash12(cell + vec2<f32>(17.0, 3.0)));
+            let rows_w = clamp(1.0 - fw * 2.5, 0.0, 1.0);
+            let rows = sin(dot(p, dir) * 8.37758) * rows_on * rows_w;
+            m += w_green * (0.20 * blades + 0.14 * swell + 0.07 * rows);
+        }
 
         // Sol nu et chaumes : mottes et grains.
-        let clods = fbm(p, 2.2, 3, fw);
-        let grain = (hash12(floor(p * 28.0)) - 0.5) * clamp(1.0 - fw * 9.0, 0.0, 1.0);
-        let m_bare = 0.22 * clods + 0.16 * grain;
+        if w_bare > 0.01 {
+            let clods = fbm(p, 2.2, 3, fw);
+            let grain = (hash12(floor(p * 28.0)) - 0.5) * clamp(1.0 - fw * 9.0, 0.0, 1.0);
+            m += w_bare * (0.22 * clods + 0.16 * grain);
+        }
 
         // Bitume, béton, toits : gravillons et taches.
-        let gravel = (hash12(floor(p * 45.0)) - 0.5) * clamp(1.0 - fw * 14.0, 0.0, 1.0);
-        let stains = fbm(p, 0.7, 2, fw);
-        let m_grey = 0.20 * gravel + 0.10 * stains;
+        if w_grey > 0.01 {
+            let gravel = (hash12(floor(p * 45.0)) - 0.5) * clamp(1.0 - fw * 14.0, 0.0, 1.0);
+            let stains = fbm(p, 0.7, 2, fw);
+            m += w_grey * (0.20 * gravel + 0.10 * stains);
+        }
 
         // Sous-bois et eau sombre : peu de relief, grandes taches.
-        let m_dark = 0.10 * fbm(p, 1.1, 2, fw);
-
-        let m = w_green * m_green + w_bare * m_bare + w_grey * m_grey;
-        let m_all = mix(m, m_dark, w_dark);
+        var m_all = m;
+        if w_dark > 0.01 {
+            m_all = mix(m, 0.10 * fbm(p, 1.1, 2, fw), w_dark);
+        }
         rgb = rgb * (1.0 + detail.tune.x * fade * m_all);
     }
 

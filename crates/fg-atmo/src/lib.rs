@@ -91,6 +91,22 @@ pub struct Thermal {
     pub envelope: f64,
 }
 
+/// Un thermique vu pour l'affichage (touche « O » du client) : où il est, quelle montée il donne, quelle taille il a.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ThermalView {
+    /// Identité stable (la même que celle du nuage qui le surmonte).
+    pub id: u64,
+    pub x: f64,
+    pub y: f64,
+    /// Montée au centre à la hauteur où le profil est maximal (m/s), enveloppe de vie comprise.
+    pub core_w: f64,
+    /// Rayon du noyau à mi-couche (m).
+    pub radius_mid: f64,
+    /// Sommet de la couche convective (m au-dessus du sol) et base du nuage (m au-dessus du sol), s'il y en a un.
+    pub top_agl: f64,
+    pub cloud_base_agl: Option<f64>,
+}
+
 /// Un cumulus au-dessus d'un thermique mûr.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cloud {
@@ -277,6 +293,30 @@ impl Atmosphere {
         out
     }
 
+    /// Thermiques actifs dans un rectangle, pour l'affichage. La montée au centre est celle du modèle (`thermal_w`) : cœur
+    /// gaussien moins anneau de compensation (coefficient 0,75 au centre), profil d'Allen maximal à `s ≈ 0,4`.
+    pub fn thermal_views_in(&self, rect: (f64, f64, f64, f64), t: f64) -> Vec<ThermalView> {
+        let c = &self.cond;
+        let cloud = (c.zi > c.lcl).then_some(c.lcl);
+        let mut out = Vec::new();
+        self.for_each_thermal(rect, t, |th| {
+            if th.x < rect.0 || th.x > rect.2 || th.y < rect.1 || th.y > rect.3 {
+                return;
+            }
+            let prof = allen_profile(0.4);
+            out.push(ThermalView {
+                id: th.id,
+                x: th.x,
+                y: th.y,
+                core_w: th.strength * 1.3 * th.envelope * prof * 0.75,
+                radius_mid: allen_radius(0.5, c.zi),
+                top_agl: c.zi,
+                cloud_base_agl: cloud,
+            });
+        });
+        out
+    }
+
     fn thermal_w(&self, x: f64, y: f64, agl: f64, t: f64) -> f64 {
         let c = &self.cond;
         if c.wstar <= 0.0 || c.trigger <= 0.0 || agl <= 0.0 || agl >= 1.1 * c.zi {
@@ -304,6 +344,34 @@ impl Atmosphere {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn thermals_in_donne_des_ascendances_dans_le_rectangle() {
+        let a = Atmosphere::new(7, Conditions::belle_journee());
+        let rect = (-8_000.0, -8_000.0, 8_000.0, 8_000.0);
+        let v = a.thermal_views_in(rect, 3.0 * 3600.0);
+        assert!(!v.is_empty(), "une belle journée a des thermiques");
+        for th in &v {
+            assert!(th.x >= rect.0 && th.x <= rect.2 && th.y >= rect.1 && th.y <= rect.3);
+            assert!(th.core_w >= 0.0 && th.core_w < 12.0, "{}", th.core_w);
+            assert!(th.radius_mid >= 10.0 && th.top_agl > 0.0);
+        }
+        // Identités uniques et résultat identique d'un appel à l'autre.
+        let mut ids: Vec<u64> = v.iter().map(|t| t.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), v.len());
+        assert_eq!(v, a.thermal_views_in(rect, 3.0 * 3600.0));
+        // Air calme : aucun thermique.
+        let calme = Atmosphere::new(
+            7,
+            Conditions {
+                wstar: 0.0,
+                ..Conditions::belle_journee()
+            },
+        );
+        assert!(calme.thermal_views_in(rect, 3.0 * 3600.0).is_empty());
+    }
+
     use super::*;
 
     struct Plat;

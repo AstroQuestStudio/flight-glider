@@ -48,6 +48,20 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [ ] (M) Choisir sur Fab ce qui sert ; l'IA liste les licences ; pas d'achat avant contrôle de la mention « UE-Only »
 - [ ] (IA) Images (textures, identité visuelle, interface, ambiances) via le pipeline d'images ; jamais cockpit ni planeurs
 
+## 5 bis. MOTEUR BEVY : ajouter un MAXIMUM d'améliorations (voulu par Mathis, ne jamais oublier)
+*Décision de Mathis (30/11/2026) : Bevy est une base qu'on **adapte et améliore** pour notre usage ; on ne se limite pas aux frontières du moteur. Aujourd'hui **aucune ligne de Bevy n'est modifiée** : tout est dans nos modules par-dessus la 0.20.1 (dernière version publiée). Le tri des 659 PR ouvertes est dans `docs/recherche/19-bevy-prs.md` (+ rapports 19-bevy-prs-1 à 4).*
+
+- [ ] (IA) **Créer `vendor/bevy`** : copie locale de Bevy 0.20.1 épinglée (`[patch.crates-io]`), avec une branche de correctifs portés ; une recompilation (≈ 1 h) par lot, donc on regroupe.
+- [ ] (IA) **Lot 1, petits correctifs sûrs** : #26588 (fuite GPU par image), #19064 (panique de matériaux en `PostUpdate`), #22568 (MSAA supportés par la carte), #24427 (anticrénelage spéculaire : verrière, composite), #24954 (décalcomanies sur pentes raides), #16789 (far culling en perspective).
+- [ ] (IA) **Lot 2, coût CPU de rendu** : #26418 + #26095 (cache des groupes de liaison GPU : notre plancher de ~1,5 ms à 720p) ; #25874 (propagation des transformations), #19063 ou #19096 (colonnes ECS) si la mesure le justifie.
+- [ ] (IA) **Lot 3, ombres dynamiques du profil « ultra »** : #11647 (regroupement des ombres), #10188 (biais par plan récepteur), #22316 partie 1 (exclusion de passes), #22272 PCSS (vérifier la licence du code tiers).
+- [ ] (IA) **Lot 4, mémoire et streaming** : #26030 (attributs quantifiés, mémoire de sommets ÷ 2,4), #22557 (priorités de transfert GPU, streaming sans à-coups).
+- [ ] (IA) **Lot 5, plusieurs projecteurs et suréchantillonnage** : #21448 (`SubCameraView`, vues hors axe : vérifier d'abord ce que la 0.20.1 fait déjà), #24280 + #25226 (texture principale configurable : suréchantillonnage et résolution dynamique), #26239 (occlusion GPU avec résolution dynamique).
+- [ ] (IA) **À adopter à la sortie de la 0.21 plutôt que porter** : #25978 (instanciation GPU `GpuBatchedMesh3d` : arbres et bâtiments), #26175 (matériau OpenPBR : verre, composite, vernis), #26208 (tables d'atmosphère du cycle jour-nuit).
+- [ ] (IA) **DLSS** : derrière une fonction Cargo `dlss` (kit NVIDIA, carte RTX, Vulkan) ; jamais essayé sur l'Iris Xe ; à compiler avec `force_disable_dlss` pour vérifier au moins la compilation.
+- [ ] (IA) **Règle** : chaque lot est mesuré avant/après (`--bench --profil`, machine reposée : lire la fréquence CPU) sur les deux types de machine, et fusionné seulement s'il est meilleur ; relire la liste des PR ouvertes **à chaque nouvelle version de Bevy** (0.21, 0.22…).
+- [ ] (IA) **Aussi à faire dans nos modules** (pas des PR) : menu principal et réglages graphiques soignés, anticrénelage (SMAA/TAA) et netteté, suivi de tête (OpenTrack/TrackIR), sortie de données vers des instruments physiques, vues multi-projecteurs configurables, vue cockpit (tête réglable, corps du pilote, fil de laine, verrière rayée), vue « décor seul », touche O (ascendances, fait).
+
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
 

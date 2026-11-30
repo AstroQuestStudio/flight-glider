@@ -18,6 +18,7 @@ mod ground_detail;
 mod hud;
 mod lan_play;
 mod menu;
+mod menu_map;
 mod models;
 mod ortho;
 mod power_view;
@@ -161,6 +162,8 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--sans-hud` : texte du HUD masqué dès le départ (captures de scènes cinématiques).
+    pub no_hud: bool,
     /// `--regard <lacet> <tangage>` : regard de départ en vue cockpit (degrés ; clic droit + souris pour bouger).
     pub look: Option<(f32, f32)>,
     /// `--vues [fichier]` : plusieurs vues (vidéoprojecteurs), par défaut `config/vues.txt`.
@@ -241,6 +244,7 @@ fn parse_args() -> Args {
         vario: None,
         tug_pilot: false,
         no_trees: false,
+        no_hud: false,
         look: None,
         views: None,
         show_thermals: false,
@@ -277,6 +281,7 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--sans-hud" => a.no_hud = true,
             "--regard" => {
                 let y = it.next().and_then(|v| v.parse().ok());
                 let p = it.next().and_then(|v| v.parse().ok());
@@ -627,6 +632,7 @@ fn main() {
     let res = args.res;
 
     let profile = args.profile;
+    let hud_visible = !args.no_hud;
     let look_start = args
         .look
         .map_or_else(cockpit_view::HeadLook::default, |(y, p)| {
@@ -753,7 +759,7 @@ fn main() {
         .add_plugins(cloud_vol::plugin)
         .add_plugins(ground_detail::plugin)
         .init_resource::<Stick>()
-        .init_resource::<hud::HudState>()
+        .insert_resource(hud::HudState::new(hud_visible))
         .init_resource::<scene::CamMode>()
         .insert_resource(
             bati.unwrap_or_else(|| bati_view::BatiData::new(Vec::new(), bati_view::DEFAULT_RADIUS)),

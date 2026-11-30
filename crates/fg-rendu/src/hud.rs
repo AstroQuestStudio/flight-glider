@@ -11,6 +11,15 @@ pub struct HudState {
     fps: f64,
 }
 
+impl HudState {
+    pub fn new(visible: bool) -> Self {
+        Self {
+            visible,
+            ..Self::default()
+        }
+    }
+}
+
 impl Default for HudState {
     fn default() -> Self {
         Self {
@@ -62,7 +71,7 @@ pub fn setup(mut commands: Commands) {
 }
 
 /// La police du HUD n'a pas les lettres accentuées : on les remplace par leur lettre de base.
-fn ascii(s: &str) -> String {
+pub(crate) fn ascii(s: &str) -> String {
     s.replace('°', " deg")
         .chars()
         .map(|c| match c {

@@ -24,6 +24,10 @@ const POOL: usize = 256;
 const PUFFS: usize = 7;
 /// Distance (m) au-delà de laquelle on n'affiche plus de nuage.
 const CLOUD_RANGE: f64 = 22_000.0;
+/// Hystérésis : un nuage déjà affiché n'est retiré qu'au-delà de `CLOUD_RANGE × CLOUD_KEEP`.
+const CLOUD_KEEP: f64 = 1.12;
+/// Durée (s) d'apparition et de disparition d'un nuage (fondu d'échelle).
+const FADE_S: f32 = 2.5;
 
 /// Direction du soleil (vers le soleil), la même que celle de la lumière directionnelle de la scène.
 pub fn sun_direction() -> Vec3 {
@@ -40,6 +44,12 @@ pub struct CloudSlot;
 #[derive(Resource, Default)]
 pub struct CloudPool {
     map: HashMap<u64, usize>,
+    /// Nuages disparus qui s'effacent encore (même emplacement, même forme) : s'ils reviennent, ils reprennent leur place
+    /// au lieu d'être recréés (c'est ce qui donnait l'impression de nuages qui se régénèrent pour rien).
+    ghosts: HashMap<u64, usize>,
+    /// Par emplacement : opacité de fondu (0 à 1) et échelle de base du nuage.
+    fade: Vec<f32>,
+    base: Vec<Vec3>,
     free: Vec<usize>,
     slots: Vec<Entity>,
 }
@@ -196,6 +206,9 @@ pub fn setup(
     }
     commands.insert_resource(CloudPool {
         map: HashMap::new(),
+        ghosts: HashMap::new(),
+        fade: vec![0.0; POOL],
+        base: vec![Vec3::ONE; POOL],
         free: (0..POOL).rev().collect(),
         slots,
     });
@@ -230,26 +243,26 @@ pub fn update(
         return;
     }
     // Nuages autour du planeur, d'après l'état réel de l'air.
+    let dt = time.delta_secs().min(0.1);
     let g = clock.cur.pos;
-    let rect = (
-        g.x - CLOUD_RANGE,
-        g.y - CLOUD_RANGE,
-        g.x + CLOUD_RANGE,
-        g.y + CLOUD_RANGE,
-    );
+    let keep = CLOUD_RANGE * CLOUD_KEEP;
+    let rect = (g.x - keep, g.y - keep, g.x + keep, g.y + keep);
+    let dist = |c: &fg_sim::fg_atmo::Cloud| ((c.x - g.x).powi(2) + (c.y - g.y).powi(2)).sqrt();
     let mut clouds = clock.sim.atmo.cumulus_in(rect, clock.sim.time());
-    clouds.retain(|c| ((c.x - g.x).powi(2) + (c.y - g.y).powi(2)).sqrt() < CLOUD_RANGE);
-    // S'il y en a plus que d'emplacements, on garde les plus proches.
-    if clouds.len() > POOL {
-        clouds.sort_by(|a, b| {
-            let da = (a.x - g.x).powi(2) + (a.y - g.y).powi(2);
-            let db = (b.x - g.x).powi(2) + (b.y - g.y).powi(2);
-            da.total_cmp(&db)
-        });
-        clouds.truncate(POOL);
-    }
+    // Hystérésis : un nuage déjà connu reste jusqu'à `keep`, un nouveau n'entre qu'en deçà de `CLOUD_RANGE`.
+    clouds.retain(|c| {
+        let d = dist(c);
+        if pool.map.contains_key(&c.id) || pool.ghosts.contains_key(&c.id) {
+            d < keep
+        } else {
+            d < CLOUD_RANGE
+        }
+    });
+    // Les plus proches d'abord : quand le parc est plein, ce sont les nouveaux lointains qui attendent, jamais un nuage
+    // déjà affiché qui est évincé.
+    clouds.sort_by(|a, b| dist(a).total_cmp(&dist(b)));
 
-    // Libère les emplacements dont le nuage a disparu.
+    // Les nuages disparus ne sont pas retirés d'un coup : ils s'effacent sur place.
     let present: std::collections::HashSet<u64> = clouds.iter().map(|c| c.id).collect();
     let gone: Vec<u64> = pool
         .map
@@ -259,22 +272,26 @@ pub fn update(
         .collect();
     for id in gone {
         if let Some(slot) = pool.map.remove(&id) {
-            pool.free.push(slot);
-            if let Ok((_, mut v)) = slots.get_mut(pool.slots[slot]) {
-                *v = Visibility::Hidden;
-            }
+            pool.ghosts.insert(id, slot);
         }
     }
 
+    // Lissage de l'échelle (smoothstep) ; en dessous de 1 % on masque le nuage (pas d'échelle nulle dans le moteur).
+    let shown = |f: f32| f * f * (3.0 - 2.0 * f);
     for c in &clouds {
-        let slot = match pool.map.get(&c.id) {
-            Some(&s) => s,
-            None => {
-                let Some(s) = pool.free.pop() else { continue };
-                pool.map.insert(c.id, s);
-                s
-            }
+        let slot = if let Some(&s) = pool.map.get(&c.id) {
+            s
+        } else if let Some(s) = pool.ghosts.remove(&c.id) {
+            pool.map.insert(c.id, s);
+            s
+        } else if let Some(s) = pool.free.pop() {
+            pool.map.insert(c.id, s);
+            pool.fade[s] = 0.0;
+            s
+        } else {
+            continue;
         };
+        pool.fade[slot] = (pool.fade[slot] + dt / FADE_S).min(1.0);
         let Ok((mut t, mut v)) = slots.get_mut(pool.slots[slot]) else {
             continue;
         };
@@ -288,8 +305,32 @@ pub fn update(
         );
         // Nuage plus large que le thermique : le chou-fleur déborde de la colonne d'air qui le nourrit.
         let radius = (c.radius * 1.6).max(60.0) as f32;
-        t.scale = Vec3::new(radius, (c.thickness.max(60.0)) as f32, radius);
-        *v = Visibility::Visible;
+        let full = Vec3::new(radius, (c.thickness.max(60.0)) as f32, radius);
+        pool.base[slot] = full;
+        let k = shown(pool.fade[slot]);
+        t.scale = full * k.max(0.01);
+        *v = if k < 0.01 {
+            Visibility::Hidden
+        } else {
+            Visibility::Visible
+        };
+    }
+
+    // Fantômes : même forme, même place, échelle qui décroît ; l'emplacement est libéré une fois effacé.
+    let ids: Vec<(u64, usize)> = pool.ghosts.iter().map(|(&i, &s)| (i, s)).collect();
+    for (id, slot) in ids {
+        pool.fade[slot] = (pool.fade[slot] - dt / FADE_S).max(0.0);
+        let k = shown(pool.fade[slot]);
+        if let Ok((mut t, mut v)) = slots.get_mut(pool.slots[slot]) {
+            t.scale = pool.base[slot] * k.max(0.01);
+            if k < 0.01 {
+                *v = Visibility::Hidden;
+            }
+        }
+        if pool.fade[slot] <= 0.0 {
+            pool.ghosts.remove(&id);
+            pool.free.push(slot);
+        }
     }
 }
 

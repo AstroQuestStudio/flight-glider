@@ -37,6 +37,12 @@ Au bord du carré de détail (à 2,7 km de la piste), la netteté décroît en d
 
 ![Bord de la couche de détail avec fondu](docs/images/32-bord-detail-fondu.jpg)
 
+### Soleil mobile
+Le soleil suit sa **position réelle** à Lyon (mois et heure UTC de la partie, `--mois`, `--heure`) et **avance avec le temps de simulation** : lumière, halo du ciel et nuages volumétriques le suivent en continu, plus chauds et plus faibles quand il est bas. Ce qui est cuit dans le sol (éclairage des sommets) est **recuit petit à petit en tâche de fond**, les morceaux les plus proches d'abord, par pas de 2° (environ toutes les 8 minutes), sans geler l'image ni lancer plus de 2 recuissons à la fois. Pas de nuit pour l'instant (soleil à 4° au minimum). Formules à basse précision (de l'ordre du degré), **NON VÉRIFIÉES** contre un almanach ; les photos aériennes ont leurs propres ombres, prises à une heure inconnue.
+
+![Soleil du matin (7 h UTC)](docs/images/33-soleil-7h.jpg)
+![Soleil du soir (17 h UTC)](docs/images/34-soleil-17h.jpg)
+
 ### Forêts en 3D
 Dans un rayon de 1,2 km, des **arbres déterministes** (feuillus en icosaèdre aplati, conifères en cône) sont éparpillés dans les zones de végétation de la BD TOPO de l'IGN ; au-delà, la forêt reste visible sur la photo aérienne. Formes et hauteurs sont des **valeurs d'essai, NON VÉRIFIÉES** ; les haies, vignes et vergers ne reçoivent pas d'arbres.
 

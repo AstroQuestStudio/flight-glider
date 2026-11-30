@@ -29,10 +29,76 @@ const CLOUD_KEEP: f64 = 1.12;
 /// Durée (s) d'apparition et de disparition d'un nuage (fondu d'échelle).
 const FADE_S: f32 = 2.5;
 
-/// Direction du soleil (vers le soleil), la même que celle de la lumière directionnelle de la scène.
+/// Direction du soleil par défaut (vers le soleil), repère de rendu : valeur de repli et des tests. En vol, le soleil vient de
+/// [`SunState`].
 pub fn sun_direction() -> Vec3 {
     Vec3::new(-0.35, 0.75, 0.55).normalize()
 }
+
+/// Latitude et longitude de l'origine locale (aérodrome de Lyon-Corbas).
+const ORIGIN_LAT_DEG: f64 = 45.6542;
+const ORIGIN_LON_DEG: f64 = 4.9136;
+/// Hauteur minimale du soleil retenue (degrés) : pas de nuit pour l'instant, le soleil reste au moins à cette hauteur.
+const MIN_SUN_ELEVATION_DEG: f64 = 4.0;
+/// Pas de quantification (degrés) de la position du soleil pour les cuissons (ciel, ombres et éclairage du sol) : un
+/// changement de pas fait recuire petit à petit, en tâche de fond, ce qui dépend du soleil.
+const SUN_BUCKET_DEG: f64 = 2.0;
+
+/// Le soleil du jour : position réelle d'après le mois et l'heure UTC (`--mois`, `--heure`), qui avance avec le temps de
+/// simulation. `bucket` ne change que tous les [`SUN_BUCKET_DEG`] degrés : c'est lui qui déclenche les recuissons.
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct SunState {
+    /// Direction vers le soleil, repère de rendu (x est, y haut, z sud), continue.
+    pub dir: Vec3,
+    pub bucket: i32,
+    pub elevation_deg: f32,
+}
+
+impl Default for SunState {
+    fn default() -> Self {
+        let dir = sun_direction();
+        Self {
+            dir,
+            bucket: 0,
+            elevation_deg: dir.y.asin().to_degrees(),
+        }
+    }
+}
+
+impl SunState {
+    /// Soleil à Lyon, le mois `month` (1 à 12, jour du milieu du mois), à l'heure UTC `utc_hours`.
+    pub fn at(month: u32, utc_hours: f64) -> Self {
+        use fg_sim::fg_atmo::sun::{
+            SolarPosition, mid_month_day_of_year, solar_position, sun_direction_enu,
+        };
+        let p = solar_position(
+            ORIGIN_LAT_DEG,
+            ORIGIN_LON_DEG,
+            mid_month_day_of_year(month),
+            utc_hours,
+        );
+        let p = SolarPosition {
+            elevation_deg: p.elevation_deg.max(MIN_SUN_ELEVATION_DEG),
+            azimuth_deg: p.azimuth_deg,
+        };
+        let [e, n, u] = sun_direction_enu(p);
+        Self {
+            // Local (x est, y nord, z haut) vers rendu (x, z, −y).
+            dir: Vec3::new(e as f32, u as f32, -n as f32).normalize(),
+            bucket: (p.azimuth_deg / SUN_BUCKET_DEG).round() as i32 * 1000
+                + (p.elevation_deg / SUN_BUCKET_DEG).round() as i32,
+            elevation_deg: p.elevation_deg as f32,
+        }
+    }
+}
+
+/// Lumière directionnelle du soleil (pour mettre à jour sa direction, son intensité et sa couleur).
+#[derive(Component)]
+pub struct SunLight;
+
+/// Maillage du dôme du ciel, refait quand le soleil a assez bougé (le halo est cuit dans les couleurs de sommet).
+#[derive(Resource)]
+pub struct DomeMesh(pub Handle<Mesh>);
 
 #[derive(Component)]
 pub struct SkyDome;
@@ -69,7 +135,7 @@ fn srgb_to_linear(c: [f32; 3]) -> [f32; 4] {
 }
 
 /// Couleur du ciel dans la direction `d` (vecteur unitaire de rendu, y vers le haut), en sRGB.
-fn sky_color(d: Vec3) -> [f32; 3] {
+fn sky_color(d: Vec3, sun: Vec3) -> [f32; 3] {
     let horizon = [0.70, 0.80, 0.92]; // = brouillard de la scène
     let mid = [0.38, 0.60, 0.90];
     let zenith = [0.15, 0.34, 0.76];
@@ -80,7 +146,7 @@ fn sky_color(d: Vec3) -> [f32; 3] {
         ((e - 0.2) / 0.8).max(0.0).sqrt(),
     );
     // Halo du soleil : blanc chaud, étroit près du disque, large autour.
-    let cos = d.dot(sun_direction()).clamp(-1.0, 1.0);
+    let cos = d.dot(sun).clamp(-1.0, 1.0);
     let glow = (-(1.0 - cos) * 60.0).exp() * 0.55 + (-(1.0 - cos) * 6.0).exp() * 0.12;
     let sun = [1.0, 0.96, 0.85];
     let c = lerp3(base, sun, glow.min(0.95));
@@ -88,7 +154,7 @@ fn sky_color(d: Vec3) -> [f32; 3] {
     if d.y < 0.0 { horizon } else { c }
 }
 
-fn build_dome() -> Mesh {
+fn build_dome(sun: Vec3) -> Mesh {
     let (rings, segs) = (40usize, 72usize);
     let mut pos = Vec::new();
     let mut nrm = Vec::new();
@@ -103,7 +169,7 @@ fn build_dome() -> Mesh {
             let d = Vec3::new(lat.cos() * lon.cos(), lat.sin(), lat.cos() * lon.sin());
             pos.push((d * DOME_RADIUS).to_array());
             nrm.push((-d).to_array());
-            col.push(srgb_to_linear(sky_color(d)));
+            col.push(srgb_to_linear(sky_color(d, sun)));
         }
     }
     let mut idx = Vec::new();
@@ -134,6 +200,7 @@ pub fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut vol_materials: ResMut<Assets<crate::cloud_vol::CloudMaterial>>,
     args: Res<crate::Args>,
+    sun: Res<SunState>,
 ) {
     // Dôme : sans éclairage, sans brouillard, visible des deux côtés.
     let dome_mat = materials.add(StandardMaterial {
@@ -144,8 +211,10 @@ pub fn setup(
         double_sided: true,
         ..default()
     });
+    let dome = meshes.add(build_dome(sun.dir));
+    commands.insert_resource(DomeMesh(dome.clone()));
     commands.spawn((
-        Mesh3d(meshes.add(build_dome())),
+        Mesh3d(dome),
         MeshMaterial3d(dome_mat),
         Transform::default(),
         SkyDome,
@@ -163,7 +232,7 @@ pub fn setup(
     });
     let vol = args.vol_clouds.then(|| {
         let h = vol_materials.add(crate::cloud_vol::CloudMaterial {
-            sun: sun_direction().extend(0.0),
+            sun: sun.dir.extend(0.0),
             // 12 pas, extinction 9, brume à 70 km (comme le brouillard de la scène).
             tune: Vec4::new(12.0, 9.0, 70_000.0, 0.0),
         });
@@ -212,6 +281,42 @@ pub fn setup(
         free: (0..POOL).rev().collect(),
         slots,
     });
+}
+
+/// Fait avancer le soleil avec le temps de simulation : lumière, halo du ciel (dôme refait par pas de 2°), nuages
+/// volumétriques. La quantification `bucket` sert aux recuissons du sol (voir `terrain.rs`).
+pub fn update_sun(
+    clock: Res<Clock>,
+    args: Res<crate::Args>,
+    mut state: ResMut<SunState>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    dome: Res<DomeMesh>,
+    mut light: Query<(&mut Transform, &mut DirectionalLight), With<SunLight>>,
+    vol: Option<Res<VolClouds>>,
+    mut vol_materials: ResMut<Assets<crate::cloud_vol::CloudMaterial>>,
+) {
+    let _prof = crate::prof::scope("sky::update_sun");
+    let new = SunState::at(args.month.unwrap_or(7), clock.cur.time / 3600.0);
+    if new.bucket != state.bucket
+        && let Some(mut m) = meshes.get_mut(&dome.0)
+    {
+        *m = build_dome(new.dir);
+    }
+    *state = new;
+    // Éclairage : plus faible et plus chaud quand le soleil est bas.
+    let sin_el = new.elevation_deg.to_radians().sin();
+    let k = (sin_el / 55f32.to_radians().sin()).clamp(0.3, 1.1);
+    let warm = ((25.0 - new.elevation_deg) / 25.0).clamp(0.0, 1.0);
+    for (mut t, mut l) in &mut light {
+        *t = Transform::default().looking_to(-new.dir, Vec3::Y);
+        l.illuminance = bevy::light::light_consts::lux::AMBIENT_DAYLIGHT * 1.2 * k;
+        l.color = Color::srgb(1.0, 0.96 - 0.16 * warm, 0.88 - 0.28 * warm);
+    }
+    if let Some(v) = vol
+        && let Some(mut m) = vol_materials.get_mut(&v.0)
+    {
+        m.sun = new.dir.extend(m.sun.w);
+    }
 }
 
 pub fn update(
@@ -340,17 +445,17 @@ mod tests {
 
     #[test]
     fn l_horizon_a_la_couleur_de_la_brume() {
-        let h = sky_color(Vec3::new(1.0, 0.0, 0.0));
+        let h = sky_color(Vec3::new(1.0, 0.0, 0.0), sun_direction());
         // Brouillard de la scène : (0.66, 0.78, 0.92) ; l'horizon est un peu plus clair mais de même teinte.
         assert!(
             (h[2] - 0.92).abs() < 0.05 && (h[1] - 0.80).abs() < 0.05,
             "{h:?}"
         );
         // Le zénith est plus sombre et plus bleu que l'horizon.
-        let z = sky_color(Vec3::Y);
+        let z = sky_color(Vec3::Y, sun_direction());
         assert!(z[0] < h[0] - 0.4 && z[2] < h[2], "{z:?}");
         // Sous l'horizon : même teinte que l'horizon.
-        let sous = sky_color(Vec3::new(0.0, -1.0, 0.0));
+        let sous = sky_color(Vec3::new(0.0, -1.0, 0.0), sun_direction());
         assert!(
             (0..3).all(|i| (sous[i] - h[i]).abs() < 1e-3),
             "{sous:?} contre {h:?}"
@@ -360,13 +465,13 @@ mod tests {
     #[test]
     fn le_soleil_eclaircit_le_ciel_autour_de_lui() {
         let s = sun_direction();
-        let loin = sky_color(Vec3::new(-s.x, s.y, -s.z).normalize());
-        assert!(sky_color(s)[0] > loin[0] + 0.2);
+        let loin = sky_color(Vec3::new(-s.x, s.y, -s.z).normalize(), s);
+        assert!(sky_color(s, s)[0] > loin[0] + 0.2);
     }
 
     #[test]
     fn le_dome_est_un_maillage_valide() {
-        let m = build_dome();
+        let m = build_dome(sun_direction());
         let n = m.count_vertices();
         let Some(Indices::U32(idx)) = m.indices() else {
             panic!("indices u32 attendus")

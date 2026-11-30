@@ -110,6 +110,7 @@ pub fn setup(
             ..default()
         },
         Transform::from_xyz(-0.35, 0.75, 0.55).looking_at(Vec3::ZERO, Vec3::Y),
+        crate::sky::SunLight,
     ));
 
     let camera = commands
@@ -630,7 +631,9 @@ pub fn capture(
                     .observe(save_to_disk(path.clone()));
                 *state = 1;
                 *frames = 0;
-            } else if *frames > 3_000 {
+            } else if time.elapsed_secs_f64() > 120.0 {
+                // Limite en temps réel (120 s) et non en images : sur une machine lente ou bridée, des milliers d'images
+                // passent sans que les textures de 2048 px soient prêtes.
                 eprintln!(
                     "capture : terrain jamais prêt ({} en attente)",
                     terrain.pending()

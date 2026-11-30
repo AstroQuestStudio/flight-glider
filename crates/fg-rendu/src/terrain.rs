@@ -232,6 +232,7 @@ pub fn build_chunk(
     key: ChunkKey,
     seed: u64,
     ortho: Option<&Ortho>,
+    sun: [f32; 3],
 ) -> ChunkMesh {
     let _prof = crate::prof::scope("terrain::build_chunk (tâches de fond)");
     // Finesse du maillage selon le niveau : les morceaux lointains couvrent peu de pixels par maille, inutile de les
@@ -278,7 +279,6 @@ pub fn build_chunk(
     });
     let mut uvs: Vec<[f32; 2]> = Vec::new();
 
-    let sun = crate::sky::sun_direction().to_array();
     let nv = (gn + 1) * (gn + 1);
     let mut positions = Vec::with_capacity(nv + 4 * (gn + 1));
     let mut normals = Vec::with_capacity(nv + 4 * (gn + 1));
@@ -404,9 +404,16 @@ fn to_mesh(c: &mut ChunkMesh) -> Mesh {
 }
 
 enum Chunk {
-    Building(Task<ChunkMesh>),
-    Ready(Entity),
+    /// En construction pour la position du soleil `bucket`.
+    Building(Task<ChunkMesh>, i32),
+    /// Prêt, cuit pour le soleil `bucket`.
+    Ready(Entity, i32),
+    /// Prêt mais en cours de recuisson pour un nouveau soleil : l'ancien maillage reste affiché jusqu'à la fin.
+    Rebaking(Entity, i32, Task<ChunkMesh>),
 }
+
+/// Recuissons simultanées au plus (le soleil bouge lentement : on recuit petit à petit, les plus proches d'abord).
+const MAX_REBAKE: usize = 2;
 
 #[derive(Resource)]
 pub struct Terrain {
@@ -438,7 +445,15 @@ impl Terrain {
     pub fn pending(&self) -> usize {
         self.chunks
             .values()
-            .filter(|c| matches!(c, Chunk::Building(_)))
+            .filter(|c| matches!(c, Chunk::Building(..)))
+            .count()
+    }
+
+    /// Morceaux en cours de recuisson pour un nouveau soleil.
+    pub fn rebaking(&self) -> usize {
+        self.chunks
+            .values()
+            .filter(|c| matches!(c, Chunk::Rebaking(..)))
             .count()
     }
 
@@ -458,6 +473,7 @@ pub fn stream_terrain(
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     cam: Res<crate::CameraSim>,
+    sun: Res<crate::sky::SunState>,
 ) {
     let _prof = crate::prof::scope("terrain::stream_terrain");
     let agl = (cam.pos.z - terrain.ground.height(cam.pos.x, cam.pos.y)).max(0.0);
@@ -482,72 +498,56 @@ pub fn stream_terrain(
             break;
         }
         let (ground, seed, ortho) = (terrain.ground.clone(), terrain.seed, terrain.ortho.clone());
-        let task =
-            pool.spawn(async move { build_chunk(ground.as_ref(), key, seed, ortho.as_deref()) });
-        terrain.chunks.insert(key, Chunk::Building(task));
+        let sun_dir = sun.dir.to_array();
+        let task = pool.spawn(async move {
+            build_chunk(ground.as_ref(), key, seed, ortho.as_deref(), sun_dir)
+        });
+        terrain
+            .chunks
+            .insert(key, Chunk::Building(task, sun.bucket));
     }
 
-    // 2. Intégrer les maillages terminés.
+    // 2. Intégrer les maillages terminés (nouveaux morceaux et recuissons).
     let material = terrain.material.clone();
     let keys: Vec<ChunkKey> = terrain.chunks.keys().copied().collect();
     for key in keys {
-        let Some(Chunk::Building(task)) = terrain.chunks.get_mut(&key) else {
-            continue;
-        };
-        if let Some(mut mesh) = check_ready(task) {
-            // Texturé : un matériau par morceau, copie du matériau du sol avec la photo en couleur de base.
-            let chunk_material = match mesh.texture.take() {
-                Some((side, data, bc1)) => {
-                    let size = Extent3d {
-                        width: side as u32,
-                        height: side as u32,
-                        depth_or_array_layers: 1,
-                    };
-                    let mut image = if bc1 {
-                        // Texture compressée : on part de l'image par défaut et on remplace format, taille et données.
-                        let mut im = Image::default();
-                        im.texture_descriptor.size = size;
-                        im.texture_descriptor.format = TextureFormat::Bc1RgbaUnormSrgb;
-                        im.asset_usage = RenderAssetUsages::RENDER_WORLD;
-                        im
-                    } else {
-                        let first = side * side * 4;
-                        Image::new(
-                            size,
-                            TextureDimension::D2,
-                            data[..first].to_vec(),
-                            TextureFormat::Rgba8UnormSrgb,
-                            RenderAssetUsages::RENDER_WORLD,
-                        )
-                    };
-                    // Chaîne de mipmaps complète fournie par le CPU, filtrage trilinéaire et anisotrope (rasant).
-                    image.texture_descriptor.mip_level_count = mip_levels(side);
-                    image.data = Some(data);
-                    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-                        anisotropy_clamp: 8,
-                        ..ImageSamplerDescriptor::linear()
-                    });
-                    let mut m = materials.get(&material).cloned().unwrap_or_default();
-                    m.base_color = Color::WHITE;
-                    m.base_color_texture = Some(images.add(image));
-                    materials.add(m)
+        match terrain.chunks.get_mut(&key) {
+            Some(Chunk::Building(task, bucket)) => {
+                let bucket = *bucket;
+                if let Some(mut mesh) = check_ready(task) {
+                    let chunk_material =
+                        make_material(&mut mesh, &mut images, &mut materials, &material);
+                    let e = commands
+                        .spawn((
+                            Mesh3d(meshes.add(to_mesh(&mut mesh))),
+                            MeshMaterial3d(chunk_material),
+                            Transform::default(),
+                            ChunkTag(key),
+                        ))
+                        .id();
+                    terrain.chunks.insert(key, Chunk::Ready(e, bucket));
                 }
-                None => material.clone(),
-            };
-            let e = commands
-                .spawn((
-                    Mesh3d(meshes.add(to_mesh(&mut mesh))),
-                    MeshMaterial3d(chunk_material),
-                    Transform::default(),
-                    ChunkTag(key),
-                ))
-                .id();
-            terrain.chunks.insert(key, Chunk::Ready(e));
+            }
+            Some(Chunk::Rebaking(e, bucket, task)) => {
+                let (e, bucket) = (*e, *bucket);
+                if let Some(mut mesh) = check_ready(task) {
+                    let chunk_material =
+                        make_material(&mut mesh, &mut images, &mut materials, &material);
+                    // Même entité, nouveau maillage et nouvelle texture : l'ancien est libéré avec ses poignées.
+                    commands.entity(e).insert((
+                        Mesh3d(meshes.add(to_mesh(&mut mesh))),
+                        MeshMaterial3d(chunk_material),
+                    ));
+                    terrain.chunks.insert(key, Chunk::Ready(e, bucket));
+                }
+            }
+            _ => {}
         }
     }
 
     // 3. Retirer un morceau devenu inutile seulement quand tout ce qui le remplace est prêt.
     let desired_set: std::collections::HashSet<ChunkKey> = desired.iter().copied().collect();
+    let is_ready = |c: Option<&Chunk>| matches!(c, Some(Chunk::Ready(..) | Chunk::Rebaking(..)));
     let mut to_remove = Vec::new();
     for (key, chunk) in &terrain.chunks {
         if desired_set.contains(key) {
@@ -555,12 +555,12 @@ pub fn stream_terrain(
         }
         match chunk {
             // Une construction qui ne sert plus est abandonnée.
-            Chunk::Building(_) => to_remove.push(*key),
-            Chunk::Ready(_) => {
+            Chunk::Building(..) => to_remove.push(*key),
+            Chunk::Ready(..) | Chunk::Rebaking(..) => {
                 let covered = desired
                     .iter()
                     .filter(|d| d.overlaps(key))
-                    .all(|d| matches!(terrain.chunks.get(d), Some(Chunk::Ready(_))));
+                    .all(|d| is_ready(terrain.chunks.get(d)));
                 if covered {
                     to_remove.push(*key);
                 }
@@ -568,9 +568,88 @@ pub fn stream_terrain(
         }
     }
     for key in to_remove {
-        if let Some(Chunk::Ready(e)) = terrain.chunks.remove(&key) {
+        if let Some(Chunk::Ready(e, _) | Chunk::Rebaking(e, _, _)) = terrain.chunks.remove(&key) {
             commands.entity(e).despawn();
         }
+    }
+
+    // 4. Recuire, petit à petit et en tâche de fond, les morceaux cuits pour un autre soleil (les plus proches d'abord) :
+    // le soleil bouge lentement, ni gel de l'image ni rafale de tâches.
+    let free = MAX_REBAKE.saturating_sub(terrain.rebaking());
+    if free > 0 {
+        let mut stale: Vec<(ChunkKey, f64)> = terrain
+            .chunks
+            .iter()
+            .filter_map(|(k, c)| match c {
+                Chunk::Ready(_, b) if *b != sun.bucket => {
+                    Some((*k, distance(k, (cam.pos.x, cam.pos.y), agl)))
+                }
+                _ => None,
+            })
+            .collect();
+        stale.sort_by(|a, b| a.1.total_cmp(&b.1));
+        for (key, _) in stale.into_iter().take(free) {
+            let Some(Chunk::Ready(e, _)) = terrain.chunks.remove(&key) else {
+                continue;
+            };
+            let (ground, seed, ortho) =
+                (terrain.ground.clone(), terrain.seed, terrain.ortho.clone());
+            let sun_dir = sun.dir.to_array();
+            let task = pool.spawn(async move {
+                build_chunk(ground.as_ref(), key, seed, ortho.as_deref(), sun_dir)
+            });
+            terrain
+                .chunks
+                .insert(key, Chunk::Rebaking(e, sun.bucket, task));
+        }
+    }
+}
+
+/// Matériau d'un morceau : texturé (copie du matériau du sol avec la photo en couleur de base) s'il a une texture, sinon
+/// le matériau commun.
+fn make_material(
+    mesh: &mut ChunkMesh,
+    images: &mut Assets<Image>,
+    materials: &mut Assets<StandardMaterial>,
+    material: &Handle<StandardMaterial>,
+) -> Handle<StandardMaterial> {
+    match mesh.texture.take() {
+        Some((side, data, bc1)) => {
+            let size = Extent3d {
+                width: side as u32,
+                height: side as u32,
+                depth_or_array_layers: 1,
+            };
+            let mut image = if bc1 {
+                // Texture compressée : on part de l'image par défaut et on remplace format, taille et données.
+                let mut im = Image::default();
+                im.texture_descriptor.size = size;
+                im.texture_descriptor.format = TextureFormat::Bc1RgbaUnormSrgb;
+                im.asset_usage = RenderAssetUsages::RENDER_WORLD;
+                im
+            } else {
+                let first = side * side * 4;
+                Image::new(
+                    size,
+                    TextureDimension::D2,
+                    data[..first].to_vec(),
+                    TextureFormat::Rgba8UnormSrgb,
+                    RenderAssetUsages::RENDER_WORLD,
+                )
+            };
+            // Chaîne de mipmaps complète fournie par le CPU, filtrage trilinéaire et anisotrope (rasant).
+            image.texture_descriptor.mip_level_count = mip_levels(side);
+            image.data = Some(data);
+            image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                anisotropy_clamp: 8,
+                ..ImageSamplerDescriptor::linear()
+            });
+            let mut m = materials.get(material).cloned().unwrap_or_default();
+            m.base_color = Color::WHITE;
+            m.base_color_texture = Some(images.add(image));
+            materials.add(m)
+        }
+        None => material.clone(),
     }
 }
 
@@ -638,6 +717,7 @@ mod tests {
             },
             1,
             None,
+            crate::sky::sun_direction().to_array(),
         );
         assert_eq!(m.positions.len(), m.normals.len());
         assert_eq!(m.positions.len(), m.colors.len());

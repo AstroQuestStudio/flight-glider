@@ -29,6 +29,10 @@ pub const FLOOR_HEIGHT: f64 = 3.0;
 /// Hauteur par défaut (m) d'un bâtiment sans `hauteur` ni `nombre_d_etages`.
 /// NON VÉRIFIÉ : valeur de repli choisie à l'estime (maison de plain-pied avec toit).
 pub const DEFAULT_HEIGHT: f64 = 6.0;
+/// Largeur d'une travée de façade (m) : une fenêtre par travée. NON VÉRIFIÉ : ordre de grandeur courant.
+pub const BAY_WIDTH: f64 = 3.5;
+/// Point de la texture de façade sans fenêtre : les toits et les pignons y sont plaqués (couleur unie).
+pub const PLAIN_UV: [f32; 2] = [0.04, 0.04];
 /// Surface minimale (m²) d'une emprise gardée : en dessous, la géométrie est jugée dégénérée. Tolérance numérique,
 /// pas une grandeur physique.
 const MIN_AREA: f64 = 0.01;
@@ -73,6 +77,9 @@ pub struct BuildingMesh {
     pub positions: Vec<[f32; 3]>,
     /// Normale plate par face (une par sommet : les sommets ne sont pas partagés entre faces).
     pub normals: Vec<[f32; 3]>,
+    /// Coordonnées de texture : murs en mètres de façade (une travée en largeur = 1 en `u`, un étage en hauteur = 1 en `v`,
+    /// pour une texture de façade qui se répète) ; toits et pignons au point fixe [`PLAIN_UV`] (mur sans fenêtre).
+    pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
 }
 
@@ -269,6 +276,7 @@ fn extrude_core(b: &Building, ground_h: f64, center: [f64; 2], flat_roof: bool) 
     let mut mesh = BuildingMesh {
         positions: Vec::with_capacity(5 * n),
         normals: Vec::with_capacity(5 * n),
+        uvs: Vec::with_capacity(5 * n),
         indices: Vec::with_capacity(6 * n + 3 * (n - 2)),
     };
     for i in 0..n {
@@ -289,6 +297,11 @@ fn extrude_core(b: &Building, ground_h: f64, center: [f64; 2], flat_roof: bool) 
             to_render(p, top),
         ]);
         mesh.normals.extend([normal; 4]);
+        // Nombre entier de travées par mur (au moins une) : les fenêtres ne sont jamais coupées dans les angles.
+        let bays = (len / BAY_WIDTH).round().max(1.0) as f32;
+        let storeys = ((top - bottom) / FLOOR_HEIGHT).max(0.0) as f32;
+        mesh.uvs
+            .extend([[0.0, 0.0], [bays, 0.0], [bays, storeys], [0.0, storeys]]);
         mesh.indices
             .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
     }
@@ -299,6 +312,7 @@ fn extrude_core(b: &Building, ground_h: f64, center: [f64; 2], flat_roof: bool) 
     for p in &ring {
         mesh.positions.push(to_render(*p, top));
         mesh.normals.push([0.0, 1.0, 0.0]);
+        mesh.uvs.push(PLAIN_UV);
     }
     for t in triangulate(&ring) {
         mesh.indices.extend([roof + t[0], roof + t[1], roof + t[2]]);
@@ -424,6 +438,7 @@ fn push_face(mesh: &mut BuildingMesh, pts: &[[f32; 3]], outward: [f32; 3]) {
     for p in pts {
         mesh.positions.push(*p);
         mesh.normals.push(n);
+        mesh.uvs.push(PLAIN_UV);
     }
     for k in 1..(pts.len() as u32 - 1) {
         if flip {
@@ -491,12 +506,14 @@ pub fn merge(meshes: &[BuildingMesh]) -> BuildingMesh {
     let mut out = BuildingMesh {
         positions: Vec::with_capacity(vertices),
         normals: Vec::with_capacity(vertices),
+        uvs: Vec::with_capacity(vertices),
         indices: Vec::with_capacity(indices),
     };
     for m in meshes {
         let base = out.positions.len() as u32;
         out.positions.extend_from_slice(&m.positions);
         out.normals.extend_from_slice(&m.normals);
+        out.uvs.extend_from_slice(&m.uvs);
         out.indices.extend(m.indices.iter().map(|i| base + i));
     }
     out
@@ -1320,5 +1337,36 @@ mod tests {
         // Une maison basse : le faîtage ne dépasse pas la moitié de la hauteur.
         let low = rect(12.0, 8.0, 0.0, 3.0);
         assert!((gable_rise(&low).unwrap() - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn les_murs_ont_des_uv_de_facade_et_les_toits_un_point_uni() {
+        // Maison 12 × 8 m, 6 m de haut, toit plat : 4 murs puis le toit.
+        let b = rect(12.0, 8.0, 0.0, 6.0);
+        let m = extrude_at(&b, 0.0, centroid(&b.footprint));
+        assert_eq!(m.uvs.len(), m.positions.len());
+        // Murs : 12 m = 3,43 travées → 3 ; 8 m = 2,29 → 2 ; hauteur 6 m = 2 étages.
+        let walls = &m.uvs[..16];
+        let wide = walls.iter().map(|u| u[0]).fold(0.0f32, f32::max);
+        assert_eq!(wide, 3.0);
+        assert!(
+            walls.iter().all(|u| u[0] == u[0].round()),
+            "travées entières"
+        );
+        assert_eq!(walls.iter().map(|u| u[1]).fold(0.0f32, f32::max), 2.0);
+        // Toit : toujours le point sans fenêtre.
+        assert!(m.uvs[16..].iter().all(|u| *u == PLAIN_UV));
+        // Toit à deux pans : pans et pignons au point uni, murs inchangés.
+        let g = extrude_roofed_at(&b, 0.0, centroid(&b.footprint));
+        assert_eq!(g.uvs.len(), g.positions.len());
+        assert!(g.uvs.iter().filter(|u| **u == PLAIN_UV).count() >= 14);
+        // Fusion : les UV suivent les sommets.
+        let all = merge(&[m.clone(), g.clone()]);
+        assert_eq!(all.uvs.len(), all.positions.len());
+        assert_eq!(&all.uvs[..m.uvs.len()], &m.uvs[..]);
+        // Mur très court : au moins une travée.
+        let tiny = rect(2.0, 1.0, 0.0, 3.0);
+        let t = extrude_at(&tiny, 0.0, centroid(&tiny.footprint));
+        assert!(t.uvs[..16].iter().all(|u| u[0] <= 1.0));
     }
 }

@@ -9,7 +9,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy::{
-    asset::RenderAssetUsages, mesh::Indices, prelude::*, render::render_resource::PrimitiveTopology,
+    asset::RenderAssetUsages,
+    image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
+    mesh::Indices,
+    prelude::*,
+    render::render_resource::{Extent3d, PrimitiveTopology, TextureDimension, TextureFormat},
 };
 use fg_sim::fg_base::{DVec3, Ground};
 use fg_sim::fg_zone::bati::{
@@ -58,9 +62,101 @@ pub struct BatiView {
 #[derive(Component)]
 pub struct BatiCell(pub (i64, i64));
 
-pub fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
+/// Côté (px) de la texture de façade : une travée en largeur, un étage en hauteur.
+const FACADE_SIDE: usize = 64;
+
+/// Couleur d'un texel de la tuile de façade (sRGB 0..255) : mur blanc (la couleur du bâtiment vient des sommets), une
+/// fenêtre de verre bleuté avec un reflet de ciel en haut, un cadre clair et une ligne d'ombre sous l'appui. `x` et `y`
+/// en fractions de la tuile (`y` vers le bas). Le point [`fg_sim::fg_zone::bati::PLAIN_UV`] tombe sur du mur blanc.
+fn facade_texel(x: f32, y: f32) -> [u8; 3] {
+    let inside = |x0: f32, x1: f32, y0: f32, y1: f32| x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    if inside(0.30, 0.70, 0.32, 0.76) {
+        // Verre : plus clair en haut (reflet du ciel), plus sombre en bas (intérieur).
+        let k = (y - 0.32) / 0.44;
+        let c = |top: f32, bottom: f32| (top + (bottom - top) * k) as u8;
+        [c(112.0, 52.0), c(138.0, 64.0), c(168.0, 82.0)]
+    } else if inside(0.26, 0.74, 0.28, 0.80) {
+        // Cadre.
+        [236, 234, 228]
+    } else if inside(0.24, 0.76, 0.80, 0.86) {
+        // Ombre portée sous l'appui de fenêtre.
+        [196, 192, 184]
+    } else {
+        [255, 255, 255]
+    }
+}
+
+/// Texture de façade avec chaîne de mipmaps complète (filtrage dans l'espace linéaire : à distance, les fenêtres se
+/// fondent en un gris moyen au lieu de scintiller).
+fn facade_image() -> Image {
+    let side = FACADE_SIDE;
+    let levels = side.ilog2() as usize + 1;
+    let to_lin = |v: u8| (f32::from(v) / 255.0).powf(2.2);
+    let to_srgb = |v: f32| (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
+    // Niveau 0 : échantillonnage au centre du texel.
+    let mut cur: Vec<[u8; 3]> = (0..side * side)
+        .map(|i| {
+            facade_texel(
+                ((i % side) as f32 + 0.5) / side as f32,
+                ((i / side) as f32 + 0.5) / side as f32,
+            )
+        })
+        .collect();
+    let mut data: Vec<u8> = Vec::new();
+    let mut s = side;
+    for level in 0..levels {
+        data.extend(cur.iter().flat_map(|c| [c[0], c[1], c[2], 255]));
+        if level + 1 == levels {
+            break;
+        }
+        let n = s / 2;
+        cur = (0..n * n)
+            .map(|i| {
+                let (x, y) = ((i % n) * 2, (i / n) * 2);
+                let mut out = [0u8; 3];
+                for (ch, o) in out.iter_mut().enumerate() {
+                    let sum: f32 = [(0, 0), (1, 0), (0, 1), (1, 1)]
+                        .iter()
+                        .map(|(dx, dy)| to_lin(cur[(y + dy) * s + x + dx][ch]))
+                        .sum();
+                    *o = to_srgb(sum / 4.0);
+                }
+                out
+            })
+            .collect();
+        s = n;
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width: side as u32,
+            height: side as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data[..side * side * 4].to_vec(),
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.texture_descriptor.mip_level_count = levels as u32;
+    image.data = Some(data);
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        anisotropy_clamp: 8,
+        ..ImageSamplerDescriptor::linear()
+    });
+    image
+}
+
+pub fn setup(
+    mut commands: Commands,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    args: Res<crate::Args>,
+) {
     let material = materials.add(StandardMaterial {
         base_color: Color::WHITE,
+        base_color_texture: (!args.no_facades).then(|| images.add(facade_image())),
         perceptual_roughness: 0.9,
         reflectance: 0.1,
         ..default()
@@ -160,6 +256,7 @@ fn to_bevy(m: BuildingMesh, colors: Vec<[f32; 4]>) -> Mesh {
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.uvs)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     .with_inserted_indices(Indices::U32(m.indices))
 }
@@ -236,5 +333,38 @@ pub fn update(
     for (tag, mut t) in &mut q {
         let [mx, my] = cell_center(tag.0);
         t.translation = to_render(DVec3::new(mx, my, 0.0), origin.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_texture_de_facade_a_ses_mipmaps_une_fenetre_et_un_point_uni() {
+        let im = facade_image();
+        let side = FACADE_SIDE;
+        let levels = side.ilog2() as usize + 1;
+        assert_eq!(im.texture_descriptor.mip_level_count as usize, levels);
+        // Toutes les mipmaps : 64² + 32² + ... + 1.
+        let want: usize = (0..levels).map(|k| (side >> k) * (side >> k) * 4).sum();
+        assert_eq!(im.data.as_ref().unwrap().len(), want);
+        let px = |x: usize, y: usize| {
+            let d = im.data.as_ref().unwrap();
+            let i = (y * side + x) * 4;
+            [d[i], d[i + 1], d[i + 2]]
+        };
+        // Le point sans fenêtre est du mur blanc ; le centre de la fenêtre est du verre sombre et bleuté.
+        let [u, v] = fg_sim::fg_zone::bati::PLAIN_UV;
+        assert_eq!(
+            px((u * side as f32) as usize, (v * side as f32) as usize),
+            [255, 255, 255]
+        );
+        let glass = px(side / 2, (0.55 * side as f32) as usize);
+        assert!(glass[2] > glass[0] && glass[0] < 140, "{glass:?}");
+        // Dernier niveau (1 texel) : gris moyen, plus sombre que le mur mais pas noir.
+        let d = im.data.as_ref().unwrap();
+        let last = &d[d.len() - 4..d.len() - 1];
+        assert!(last.iter().all(|c| (200..255).contains(c)), "{last:?}");
     }
 }

@@ -454,6 +454,46 @@ fn push_face(mesh: &mut BuildingMesh, pts: &[[f32; 3]], outward: [f32; 3]) {
 /// point haut). Les autres bâtiments gardent le toit plat. La forme du toit est une hypothèse de modélisation, **pas une
 /// donnée** (voir [`GABLE_RISE_RATIO`]).
 pub fn extrude_roofed_at(b: &Building, ground_h: f64, center: [f64; 2]) -> BuildingMesh {
+    extrude_with_roof(b, ground_h, center, roof_kind(b))
+}
+
+/// Forme du toit en pente.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoofKind {
+    /// Deux pans et deux pignons verticaux.
+    Gable,
+    /// Quatre pans de même pente (toit en croupe) ; pyramide si l'emprise est presque carrée.
+    Hip,
+}
+
+/// Part (en %) des petits bâtiments rectangulaires qui reçoivent un toit en croupe plutôt qu'à deux pans.
+/// NON VÉRIFIÉ : choix à l'estime, la BD TOPO ne donne pas la forme des toits.
+pub const HIP_SHARE_PERCENT: u64 = 35;
+
+/// Forme du toit d'un bâtiment : tirée de façon **déterministe** de la position de son centroïde (mêmes bâtiments, mêmes toits à
+/// chaque lancement). Une hypothèse de modélisation, pas une donnée.
+pub fn roof_kind(b: &Building) -> RoofKind {
+    let [cx, cy] = centroid(&b.footprint);
+    // Mélange de bits (type splitmix64) des coordonnées arrondies au demi-mètre.
+    let mut h = ((cx * 2.0).floor() as i64 as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ ((cy * 2.0).floor() as i64 as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 30;
+    h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^= h >> 31;
+    if h % 100 < HIP_SHARE_PERCENT {
+        RoofKind::Hip
+    } else {
+        RoofKind::Gable
+    }
+}
+
+/// Comme [`extrude_roofed_at`] avec une forme de toit imposée (si le bâtiment est éligible au toit en pente, sinon toit plat).
+pub fn extrude_with_roof(
+    b: &Building,
+    ground_h: f64,
+    center: [f64; 2],
+    kind: RoofKind,
+) -> BuildingMesh {
     let Some(rise) = gable_rise(b) else {
         return extrude_at(b, ground_h, center);
     };
@@ -489,12 +529,33 @@ pub fn extrude_roofed_at(b: &Building, ground_h: f64, center: [f64; 2]) -> Build
         pt(hl, hs, eave_alt),
         pt(-hl, hs, eave_alt),
     );
-    let (r1, r2) = (pt(-hl, 0.0, top_alt), pt(hl, 0.0, top_alt));
-    // Deux pans (normale vers le haut, du côté de leur égout) et deux pignons (normale le long de l'axe long).
-    push_face(&mut mesh, &[a, b2, r2, r1], [-vr[0], 1.0, -vr[2]]);
-    push_face(&mut mesh, &[c, d, r1, r2], [vr[0], 1.0, vr[2]]);
-    push_face(&mut mesh, &[d, a, r1], [-ur[0], 0.0, -ur[2]]);
-    push_face(&mut mesh, &[b2, c, r2], [ur[0], 0.0, ur[2]]);
+    match kind {
+        RoofKind::Gable => {
+            let (r1, r2) = (pt(-hl, 0.0, top_alt), pt(hl, 0.0, top_alt));
+            // Deux pans (normale vers le haut, du côté de leur égout) et deux pignons (normale le long de l'axe long).
+            push_face(&mut mesh, &[a, b2, r2, r1], [-vr[0], 1.0, -vr[2]]);
+            push_face(&mut mesh, &[c, d, r1, r2], [vr[0], 1.0, vr[2]]);
+            push_face(&mut mesh, &[d, a, r1], [-ur[0], 0.0, -ur[2]]);
+            push_face(&mut mesh, &[b2, c, r2], [ur[0], 0.0, ur[2]]);
+        }
+        RoofKind::Hip => {
+            // Faîtage raccourci de la demi-largeur à chaque bout : les quatre pans ont la même pente. Presque carré : pyramide.
+            let inset = hl - hs;
+            if inset < 0.1 {
+                let apex = pt(0.0, 0.0, top_alt);
+                push_face(&mut mesh, &[a, b2, apex], [-vr[0], 1.0, -vr[2]]);
+                push_face(&mut mesh, &[c, d, apex], [vr[0], 1.0, vr[2]]);
+                push_face(&mut mesh, &[d, a, apex], [-ur[0], 1.0, -ur[2]]);
+                push_face(&mut mesh, &[b2, c, apex], [ur[0], 1.0, ur[2]]);
+            } else {
+                let (r1, r2) = (pt(-inset, 0.0, top_alt), pt(inset, 0.0, top_alt));
+                push_face(&mut mesh, &[a, b2, r2, r1], [-vr[0], 1.0, -vr[2]]);
+                push_face(&mut mesh, &[c, d, r1, r2], [vr[0], 1.0, vr[2]]);
+                push_face(&mut mesh, &[d, a, r1], [-ur[0], 1.0, -ur[2]]);
+                push_face(&mut mesh, &[b2, c, r2], [ur[0], 1.0, ur[2]]);
+            }
+        }
+    }
     mesh
 }
 
@@ -1267,7 +1328,7 @@ mod tests {
             let rise = gable_rise(&b).expect("maison à toit en pente");
             // Largeur 8 m : faîtage 0,35 × 8 = 2,8 m.
             assert!((rise - 2.8).abs() < 1e-9, "{rise}");
-            let m = extrude_roofed_at(&b, 0.0, centroid(&b.footprint));
+            let m = extrude_with_roof(&b, 0.0, centroid(&b.footprint), RoofKind::Gable);
             // Le point le plus haut est le faîtage (hauteur totale), les murs montent à l'égout.
             let max_y = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
             let min_y = m.positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
@@ -1368,5 +1429,82 @@ mod tests {
         let tiny = rect(2.0, 1.0, 0.0, 3.0);
         let t = extrude_at(&tiny, 0.0, centroid(&tiny.footprint));
         assert!(t.uvs[..16].iter().all(|u| u[0] <= 1.0));
+    }
+
+    #[test]
+    fn le_toit_en_croupe_a_quatre_pans_de_meme_pente_et_l_aire_attendue() {
+        for rot in [0.0, 0.7, 2.0] {
+            let b = rect(12.0, 8.0, rot, 7.0);
+            let m = extrude_with_roof(&b, 0.0, centroid(&b.footprint), RoofKind::Hip);
+            let max_y = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+            assert!((max_y - 7.0).abs() < 1e-4, "{max_y}");
+            // Quatre pans inclinés (4 + 4 + 3 + 3 sommets), tous à ≈ 35° : normale verticale entre 0,78 et 0,86.
+            let slopes: Vec<&[f32; 3]> = m.normals.iter().filter(|n| n[1] > 0.3).collect();
+            assert_eq!(slopes.len(), 14, "{slopes:?}");
+            assert!(
+                slopes.iter().all(|n| (0.78..0.86).contains(&n[1])),
+                "{slopes:?}"
+            );
+            // Aire des pans = aire du rectangle / cos(pente), comme pour le toit à deux pans (même pente partout).
+            let area: f64 = m
+                .indices
+                .chunks(3)
+                .filter(|t| m.normals[t[0] as usize][1] > 0.3)
+                .map(|t| tri_normal_and_area(&m, t).1)
+                .sum();
+            let want = 96.0 / (4.0f64 / (4.0f64.powi(2) + 2.8f64.powi(2)).sqrt());
+            assert!((area - want).abs() < 0.05, "{area} contre {want}");
+            // Triangles à l'endroit.
+            for t in m.indices.chunks(3) {
+                let (cr, _) = tri_normal_and_area(&m, t);
+                let n = m.normals[t[0] as usize];
+                assert!(
+                    cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] > 0.0,
+                    "triangle à l'envers"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn un_batiment_presque_carre_a_un_toit_en_pyramide() {
+        let b = rect(8.0, 8.0, 0.3, 6.0);
+        let m = extrude_with_roof(&b, 0.0, centroid(&b.footprint), RoofKind::Hip);
+        // Un seul sommet à la hauteur totale (le sommet de la pyramide, répété par face : 4 faces de 3 sommets).
+        let tops = m
+            .positions
+            .iter()
+            .filter(|p| (p[1] - 6.0).abs() < 1e-4)
+            .count();
+        assert_eq!(tops, 4);
+        let slopes = m.normals.iter().filter(|n| n[1] > 0.3).count();
+        assert_eq!(slopes, 12);
+    }
+
+    #[test]
+    fn la_forme_du_toit_est_deterministe_et_la_part_de_croupes_est_celle_prevue() {
+        let b = rect(12.0, 8.0, 0.0, 7.0);
+        assert_eq!(roof_kind(&b), roof_kind(&b.clone()));
+        assert_eq!(
+            extrude_roofed_at(&b, 0.0, centroid(&b.footprint)),
+            extrude_roofed_at(&b, 0.0, centroid(&b.footprint))
+        );
+        // Sur 4 000 bâtiments répartis, la part de croupes est celle fixée (35 %, à ± 3 points).
+        let hips = (0..4_000)
+            .filter(|i| {
+                let mut h = rect(12.0, 8.0, 0.0, 7.0);
+                for p in &mut h.footprint {
+                    p[0] += f64::from(i % 80) * 17.3;
+                    p[1] += f64::from(i / 80) * 13.1;
+                }
+                roof_kind(&h) == RoofKind::Hip
+            })
+            .count();
+        let share = hips as f64 / 4_000.0;
+        assert!((share - 0.35).abs() < 0.03, "{share}");
+        // `extrude_roofed_at` choisit bien l'une des deux formes (jamais autre chose).
+        let m = extrude_roofed_at(&b, 0.0, centroid(&b.footprint));
+        let expect = extrude_with_roof(&b, 0.0, centroid(&b.footprint), roof_kind(&b));
+        assert_eq!(m, expect);
     }
 }

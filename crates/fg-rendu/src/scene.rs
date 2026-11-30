@@ -78,6 +78,8 @@ pub fn setup(
     args: Res<Args>,
     mut mode: ResMut<CamMode>,
     mut images: ResMut<Assets<Image>>,
+    mut ground_materials: ResMut<Assets<crate::ground_detail::GroundMaterial>>,
+    origin: Res<RenderOrigin>,
 ) {
     // Terrain : un matériau unique, couleurs par sommet.
     // Variantes d'essai pour l'audit GPU (FG_SOL=unlit | cull) ; sans variable : réglage normal.
@@ -86,18 +88,26 @@ pub fn setup(
     } else {
         "unlit".to_string()
     };
-    let ground_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 1.0,
-        reflectance: 0.04,
-        double_sided: variant != "cull",
-        cull_mode: if variant == "cull" {
-            Some(bevy::render::render_resource::Face::Back)
-        } else {
-            None
+    let strength = if args.no_micro {
+        0.0
+    } else {
+        args.micro.unwrap_or(crate::ground_detail::DEFAULT_STRENGTH)
+    };
+    let ground_mat = ground_materials.add(crate::ground_detail::GroundMaterial {
+        base: StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 1.0,
+            reflectance: 0.04,
+            double_sided: variant != "cull",
+            cull_mode: if variant == "cull" {
+                Some(bevy::render::render_resource::Face::Back)
+            } else {
+                None
+            },
+            unlit: variant == "unlit",
+            ..default()
         },
-        unlit: variant == "unlit",
-        ..default()
+        extension: crate::ground_detail::GroundDetail::new(strength, origin.0),
     });
     commands.insert_resource(make_terrain(&ts, ground_mat));
 

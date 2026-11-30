@@ -43,6 +43,11 @@ Le soleil suit sa **position réelle** à Lyon (mois et heure UTC de la partie, 
 ![Soleil du matin (7 h UTC)](docs/images/33-soleil-7h.jpg)
 ![Soleil du soir (17 h UTC)](docs/images/34-soleil-17h.jpg)
 
+### Détail fin du sol par shader
+Un matériau étendu (`ground_detail.wesl`) ajoute au sol, **sans aucune texture en plus**, des détails plus fins que la photo : brins d'herbe et ondulations, **sillons de cultures orientés par parcelle**, mottes et grains sur sol nu, gravillons et taches sur bitume et toits. La photo reste la source de couleur ; le shader classe le sol d'après la couleur (verdeur, saturation, luminance), module la photo par multiplication, s'efface entre 120 et 600 m et éteint chaque octave quand elle deviendrait plus fine qu'un pixel (pas de scintillement). Le bruit est calculé en repère local : il ne saute pas quand le rendu est recentré. Options : `--sans-micro`, `--micro <force>` (2 par défaut ; 6 pour l'exagérer). **Coût** : 2 à 4 % sur machine bridée à 1,2 GHz, **dans le bruit de mesure** (à refaire machine reposée). Ce n'est pas encore le sol « niveau Unreal » : pas de normales ni de rugosité (ce sera le système de packs PBR).
+
+![Détail fin du sol (herbe, sillons, mottes) près de la piste](docs/images/35-detail-sol-shader.jpg)
+
 ### Forêts en 3D
 Dans un rayon de 1,2 km, des **arbres déterministes** (feuillus en icosaèdre aplati, conifères en cône) sont éparpillés dans les zones de végétation de la BD TOPO de l'IGN ; au-delà, la forêt reste visible sur la photo aérienne. Formes et hauteurs sont des **valeurs d'essai, NON VÉRIFIÉES** ; les haies, vignes et vergers ne reçoivent pas d'arbres.
 

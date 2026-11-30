@@ -11,6 +11,7 @@ mod bati_view;
 mod casters;
 mod cloud_vol;
 mod crew_view;
+mod ground_detail;
 mod hud;
 mod lan_play;
 mod models;
@@ -155,6 +156,10 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--sans-micro` : pas de détail fin du sol par shader.
+    pub no_micro: bool,
+    /// `--micro <force>` : force du détail fin du sol (1 par défaut ; plus pour l'exagérer et le voir).
+    pub micro: Option<f32>,
     /// `--sans-ombres` : pas d'ombres cuites dans la texture du sol.
     pub no_shadows: bool,
     /// `--heberger [port]` : héberge une partie LAN (l'hôte pilote le planeur) ; `--rejoindre ip:port` : rejoint une
@@ -221,6 +226,8 @@ fn parse_args() -> Args {
         vario: None,
         tug_pilot: false,
         no_trees: false,
+        no_micro: false,
+        micro: None,
         no_shadows: false,
         lan_host: None,
         lan_join: None,
@@ -250,6 +257,8 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--sans-micro" => a.no_micro = true,
+            "--micro" => a.micro = it.next().and_then(|v| v.parse().ok()),
             "--sans-ombres" => a.no_shadows = true,
             "--heberger" => {
                 a.lan_host = Some(
@@ -648,6 +657,7 @@ fn main() {
         .init_resource::<CameraSim>()
         .add_plugins(vario_audio::plugin)
         .add_plugins(cloud_vol::plugin)
+        .add_plugins(ground_detail::plugin)
         .init_resource::<Stick>()
         .init_resource::<hud::HudState>()
         .init_resource::<scene::CamMode>()
@@ -691,7 +701,7 @@ fn main() {
                 lan_play::host_poll,
                 advance_sim,
                 lan_play::client_frame,
-                recenter_origin,
+                (recenter_origin, ground_detail::update_origin).chain(),
                 scene::update_glider,
                 scene::update_camera,
                 scene::update_mirror,
@@ -846,7 +856,7 @@ fn recenter_origin(clock: Res<Clock>, mut origin: ResMut<RenderOrigin>) {
     }
 }
 
-pub fn make_terrain(ts: &TerrainSeed, material: Handle<StandardMaterial>) -> Terrain {
+pub fn make_terrain(ts: &TerrainSeed, material: Handle<ground_detail::GroundMaterial>) -> Terrain {
     Terrain::new(ts.ground.clone(), ts.seed, material)
         .with_ortho(ts.ortho.clone())
         .with_casters(ts.casters.clone())

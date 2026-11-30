@@ -8,6 +8,7 @@
 //! - `<ix>_<iy>.bil` : tuile (ix, iy), de `cellules + 1` nœuds de côté, f32 petit-boutiste, première ligne au nord.
 //!   Le nœud (i, j) de la tuile est à `(ix × étendue + i × maille, iy × étendue + j × maille)` dans le repère local.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -90,52 +91,118 @@ pub fn decode_bil(bytes: &[u8], n: usize) -> Result<Vec<f64>, String> {
     Ok(h)
 }
 
-/// Charge toutes les tuiles du dossier. Hors couverture, le sol est plat à l'altitude de repli `fallback_h`.
-pub fn load_mosaic(dir: &Path, fallback_h: f64) -> Result<(Mosaic, RealInfo), String> {
-    let meta = std::fs::read_to_string(dir.join("origine.txt"))
-        .map_err(|e| format!("{} : {e}", dir.join("origine.txt").display()))?;
+/// Contenu de `origine.txt`.
+struct Meta {
+    origin_l93: (f64, f64),
+    cell: f64,
+    tile_cells: usize,
+}
+
+fn read_meta(dir: &Path) -> Result<Meta, String> {
+    let path = dir.join("origine.txt");
+    let meta = std::fs::read_to_string(&path).map_err(|e| format!("{} : {e}", path.display()))?;
     let origin_l93 = (parse_kv(&meta, "origine_x")?, parse_kv(&meta, "origine_y")?);
     let cell = parse_kv(&meta, "maille")?;
-    let tile_cells = parse_kv(&meta, "cellules")? as usize;
-    if cell <= 0.0 || tile_cells == 0 {
+    let cells = parse_kv(&meta, "cellules")?;
+    if !(cell.is_finite() && cell > 0.0 && (1.0..=1.0e6).contains(&cells)) {
         return Err("origine.txt : maille ou nombre de cellules invalide".into());
     }
+    Ok(Meta {
+        origin_l93,
+        cell,
+        tile_cells: cells as usize,
+    })
+}
+
+/// Indices (ix, iy) d'un fichier `<ix>_<iy>.<ext>`, ou `None` si le nom ou l'extension ne conviennent pas.
+fn tile_index(path: &Path, ext: &str) -> Option<(i64, i64)> {
+    if path.extension().and_then(|e| e.to_str()) != Some(ext) {
+        return None;
+    }
+    let (sx, sy) = path.file_stem()?.to_str()?.split_once('_')?;
+    Some((sx.parse().ok()?, sy.parse().ok()?))
+}
+
+/// Décode une tuile `.fgt` (FGT1) et vérifie qu'elle correspond à la grille de `origine.txt` : mêmes dimensions,
+/// même maille, même origine que la tuile BIL (ix, iy) correspondante. Ne panique jamais sur un fichier abîmé.
+fn decode_fgt(bytes: &[u8], n: usize, cell: f64, origin: (f64, f64)) -> Result<HeightTile, String> {
+    let t = HeightTile::from_bytes(bytes).map_err(|e| e.to_string())?;
+    if t.nx != n || t.ny != n {
+        return Err(format!(
+            "tuile de {}×{} nœuds au lieu de {n}×{n}",
+            t.nx, t.ny
+        ));
+    }
+    let tol = 1e-6 * cell.max(1.0);
+    let same_grid = (t.cell - cell).abs() <= tol
+        && (t.origin.0 - origin.0).abs() <= tol
+        && (t.origin.1 - origin.1).abs() <= tol;
+    if !same_grid {
+        return Err(format!(
+            "grille incohérente avec origine.txt (maille {}, origine {:?} au lieu de {cell}, {origin:?})",
+            t.cell, t.origin
+        ));
+    }
+    if !(t.offset.is_finite() && t.scale.is_finite() && t.scale > 0.0) {
+        return Err("quantification invalide".into());
+    }
+    Ok(t)
+}
+
+/// Charge toutes les tuiles du dossier, au format BIL (`<ix>_<iy>.bil`) ou FGT1 (`<ix>_<iy>.fgt`, produit par
+/// `fgpack`). Si une tuile existe dans les deux formats, le BIL est préféré. Hors couverture, le sol est plat à
+/// l'altitude de repli `fallback_h`.
+pub fn load_mosaic(dir: &Path, fallback_h: f64) -> Result<(Mosaic, RealInfo), String> {
+    let Meta {
+        origin_l93,
+        cell,
+        tile_cells,
+    } = read_meta(dir)?;
     let n = tile_cells + 1;
     let span = tile_cells as f64 * cell;
     let mut mosaic = Mosaic::new(tile_cells, cell, Arc::new(FlatGround(fallback_h)));
     let (mut count, mut min_h, mut max_h) = (0usize, f64::MAX, f64::MIN);
     let (mut lo, mut hi) = ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN));
+    // (chemin, est un BIL) par tuile ; trié, donc chargement déterministe ; le BIL l'emporte sur le FGT1.
+    let mut files: BTreeMap<(i64, i64), (std::path::PathBuf, bool)> = BTreeMap::new();
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{} : {e}", dir.display()))?;
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) != Some("bil") {
-            continue;
+        if let Some(k) = tile_index(&path, "bil") {
+            files.insert(k, (path, true));
+        } else if let Some(k) = tile_index(&path, "fgt") {
+            files.entry(k).or_insert((path, false));
         }
-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-        let Some((sx, sy)) = stem.split_once('_') else {
-            continue;
-        };
-        let (Ok(ix), Ok(iy)) = (sx.parse::<i64>(), sy.parse::<i64>()) else {
-            continue;
-        };
+    }
+    for ((ix, iy), (path, is_bil)) in files {
         let bytes = std::fs::read(&path).map_err(|e| format!("{} : {e}", path.display()))?;
-        let h = decode_bil(&bytes, n).map_err(|e| format!("{} : {e}", path.display()))?;
-        for v in &h {
-            min_h = min_h.min(*v);
-            max_h = max_h.max(*v);
-        }
         let origin = (ix as f64 * span, iy as f64 * span);
-        mosaic.insert(
-            ix,
-            iy,
-            HeightTile::from_heights(&h, origin, cell, n, n, 0.1),
-        );
+        let tile = if is_bil {
+            let h = decode_bil(&bytes, n).map_err(|e| format!("{} : {e}", path.display()))?;
+            for v in &h {
+                min_h = min_h.min(*v);
+                max_h = max_h.max(*v);
+            }
+            HeightTile::from_heights(&h, origin, cell, n, n, 0.1)
+        } else {
+            let t = decode_fgt(&bytes, n, cell, origin)
+                .map_err(|e| format!("{} : {e}", path.display()))?;
+            for j in 0..n {
+                for i in 0..n {
+                    let v = t.node(i, j);
+                    min_h = min_h.min(v);
+                    max_h = max_h.max(v);
+                }
+            }
+            t
+        };
+        mosaic.insert(ix, iy, tile);
         lo = (lo.0.min(ix), lo.1.min(iy));
         hi = (hi.0.max(ix), hi.1.max(iy));
         count += 1;
     }
     if count == 0 {
-        return Err(format!("aucune tuile .bil dans {}", dir.display()));
+        return Err(format!("aucune tuile .bil ou .fgt dans {}", dir.display()));
     }
     let info = RealInfo {
         tiles: count,
@@ -152,6 +219,80 @@ pub fn load_mosaic(dir: &Path, fallback_h: f64) -> Result<(Mosaic, RealInfo), St
         max_h,
     };
     Ok((mosaic, info))
+}
+
+/// Mode de compression de [`pack_dir`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PackMode {
+    /// Codec 3 (perte bornée) : erreur maximale demandée (m) contre les hauteurs du BIL.
+    Lossy(f64),
+    /// Codec 2 : sans perte sur les hauteurs quantifiées au pas de 0,1 m (erreur au plus 0,05 m).
+    Lossless,
+}
+
+/// Résultat de la conversion d'une tuile.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PackedTile {
+    pub name: String,
+    pub bil_bytes: usize,
+    pub fgt_bytes: usize,
+    /// Plus grand écart **mesuré** (m) entre les nœuds du `.fgt` relu et les hauteurs du BIL.
+    pub max_err: f64,
+}
+
+/// Convertit toutes les tuiles BIL de `src` en `.fgt` dans `dst` (créé au besoin) et y copie `origine.txt`, de sorte
+/// que `dst` est lisible par [`load_mosaic`]. Chaque `.fgt` est relu et comparé au BIL pour mesurer l'erreur réelle.
+pub fn pack_dir(src: &Path, dst: &Path, mode: PackMode) -> Result<Vec<PackedTile>, String> {
+    if let PackMode::Lossy(eps) = mode
+        && !(eps.is_finite() && eps > 0.0)
+    {
+        return Err(format!("erreur maximale invalide : {eps}"));
+    }
+    let Meta {
+        cell, tile_cells, ..
+    } = read_meta(src)?;
+    let n = tile_cells + 1;
+    let span = tile_cells as f64 * cell;
+    let mut files: BTreeMap<(i64, i64), std::path::PathBuf> = BTreeMap::new();
+    let entries = std::fs::read_dir(src).map_err(|e| format!("{} : {e}", src.display()))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Some(k) = tile_index(&path, "bil") {
+            files.insert(k, path);
+        }
+    }
+    if files.is_empty() {
+        return Err(format!("aucune tuile .bil dans {}", src.display()));
+    }
+    std::fs::create_dir_all(dst).map_err(|e| format!("{} : {e}", dst.display()))?;
+    std::fs::copy(src.join("origine.txt"), dst.join("origine.txt"))
+        .map_err(|e| format!("origine.txt : {e}"))?;
+    let mut out = Vec::with_capacity(files.len());
+    for ((ix, iy), path) in files {
+        let bytes = std::fs::read(&path).map_err(|e| format!("{} : {e}", path.display()))?;
+        let h = decode_bil(&bytes, n).map_err(|e| format!("{} : {e}", path.display()))?;
+        let origin = (ix as f64 * span, iy as f64 * span);
+        let tile = HeightTile::from_heights(&h, origin, cell, n, n, 0.1);
+        let fgt = match mode {
+            PackMode::Lossy(eps) => tile.to_bytes_lossy_from(&h, eps),
+            PackMode::Lossless => tile.to_bytes_packed(),
+        };
+        let back = HeightTile::from_bytes(&fgt)
+            .map_err(|e| format!("{} : relecture du .fgt : {e}", path.display()))?;
+        let max_err = (0..n * n)
+            .map(|k| (back.node(k % n, k / n) - h[k]).abs())
+            .fold(0.0, f64::max);
+        let name = format!("{ix}_{iy}");
+        let target = dst.join(format!("{name}.fgt"));
+        std::fs::write(&target, &fgt).map_err(|e| format!("{} : {e}", target.display()))?;
+        out.push(PackedTile {
+            name,
+            bil_bytes: bytes.len(),
+            fgt_bytes: fgt.len(),
+            max_err,
+        });
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -217,6 +358,251 @@ mod tests {
         v[0..4].copy_from_slice(&(-99_999.0f32).to_le_bytes());
         let h = decode_bil(&v, 5).unwrap();
         assert!(h.iter().all(|x| (*x - 200.0).abs() < 1e-9));
+    }
+
+    const CELLS: usize = 32;
+    const MAILLE: f64 = 25.0;
+
+    /// Relief synthétique continu en coordonnées globales de nœud (donc cohérent sur les bords partagés).
+    fn relief(gi: i64, gj: i64, decalage: f32) -> f32 {
+        let (x, y) = (gi as f64, gj as f64);
+        (300.0 + 40.0 * (0.3 * x).sin() + 30.0 * (0.21 * y).cos() + 5.0 * (0.9 * (x + y)).sin())
+            as f32
+            + decalage
+    }
+
+    /// Dossier BIL de 4 tuiles (2 × 2) de 33 × 33 nœuds, maille de 25 m.
+    fn write_bil_dir(dir: &Path, decalage: f32) {
+        std::fs::write(
+            dir.join("origine.txt"),
+            format!("origine_x=849015\norigine_y=6507878\nmaille={MAILLE}\ncellules={CELLS}\n"),
+        )
+        .unwrap();
+        let n = CELLS + 1;
+        for (ix, iy) in [(0i64, 0i64), (1, 0), (0, -1), (1, -1)] {
+            let mut b = Vec::with_capacity(n * n * 4);
+            for row in 0..n {
+                let j = (n - 1 - row) as i64;
+                for i in 0..n as i64 {
+                    let v = relief(ix * CELLS as i64 + i, iy * CELLS as i64 + j, decalage);
+                    b.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+            std::fs::write(dir.join(format!("{ix}_{iy}.bil")), b).unwrap();
+        }
+    }
+
+    /// Plus grand écart entre la mosaïque et le relief synthétique, aux nœuds de toutes les tuiles (hors bord est et nord,
+    /// qui appartient à la tuile voisine, absente ici).
+    fn ecart_max(m: &Mosaic, decalage: f32) -> f64 {
+        let mut pire = 0.0f64;
+        for (ix, iy) in [(0i64, 0i64), (1, 0), (0, -1), (1, -1)] {
+            for j in 0..CELLS as i64 {
+                for i in 0..CELLS as i64 {
+                    let (gi, gj) = (ix * CELLS as i64 + i, iy * CELLS as i64 + j);
+                    let vrai = f64::from(relief(gi, gj, decalage));
+                    pire =
+                        pire.max((m.height(gi as f64 * MAILLE, gj as f64 * MAILLE) - vrai).abs());
+                }
+            }
+        }
+        pire
+    }
+
+    #[test]
+    fn aller_retour_bil_fgt_load_mosaic_avec_perte_bornee() {
+        let (src, dst) = (temp_dir("pack-src"), temp_dir("pack-dst"));
+        write_bil_dir(&src, 0.0);
+        let (m_bil, info_bil) = load_mosaic(&src, 0.0).unwrap();
+        for eps in [0.5, 1.0, 2.0] {
+            let rapport = pack_dir(&src, &dst, PackMode::Lossy(eps)).unwrap();
+            assert_eq!(rapport.len(), 4);
+            for t in &rapport {
+                assert!(
+                    t.max_err <= eps + 1e-9,
+                    "{} : {} > {eps}",
+                    t.name,
+                    t.max_err
+                );
+                assert!(t.fgt_bytes < t.bil_bytes, "{} ne compresse pas", t.name);
+            }
+            // Dossier ne contenant que des .fgt (+ origine.txt copié).
+            assert!(dst.join("0_0.fgt").exists() && !dst.join("0_0.bil").exists());
+            let (m_fgt, info_fgt) = load_mosaic(&dst, 0.0).unwrap();
+            assert_eq!(info_fgt.tiles, info_bil.tiles);
+            assert_eq!(info_fgt.cell, info_bil.cell);
+            assert_eq!(info_fgt.tile_cells, info_bil.tile_cells);
+            assert_eq!(info_fgt.origin_l93, info_bil.origin_l93);
+            assert_eq!(info_fgt.bounds, info_bil.bounds);
+            assert!((info_fgt.min_h - info_bil.min_h).abs() <= eps + 1e-9);
+            assert!((info_fgt.max_h - info_bil.max_h).abs() <= eps + 1e-9);
+            // Hauteurs rechargées à au plus eps de celles du BIL d'origine (f32).
+            let e = ecart_max(&m_fgt, 0.0);
+            assert!(e <= eps + 1e-6, "écart {e} > {eps}");
+            // Même couverture et même repli hors zone que via le BIL.
+            assert_eq!(m_fgt.len(), m_bil.len());
+            assert_eq!(m_fgt.height(50_000.0, 50_000.0), 0.0);
+        }
+        let _ = std::fs::remove_dir_all(&src);
+        let _ = std::fs::remove_dir_all(&dst);
+    }
+
+    #[test]
+    fn aller_retour_sans_perte_a_la_quantification_pres() {
+        let (src, dst) = (temp_dir("lossless-src"), temp_dir("lossless-dst"));
+        write_bil_dir(&src, 0.0);
+        let rapport = pack_dir(&src, &dst, PackMode::Lossless).unwrap();
+        assert!(rapport.iter().all(|t| t.max_err <= 0.05 + 1e-6));
+        let (m, _) = load_mosaic(&dst, 0.0).unwrap();
+        assert!(ecart_max(&m, 0.0) <= 0.05 + 1e-6);
+        let _ = std::fs::remove_dir_all(&src);
+        let _ = std::fs::remove_dir_all(&dst);
+    }
+
+    #[test]
+    fn le_bil_est_prefere_au_fgt_pour_une_meme_tuile() {
+        let (src, dst) = (temp_dir("pref-src"), temp_dir("pref-dst"));
+        // Les .fgt décrivent un relief décalé de +500 m ; le BIL d'une seule tuile (0, 0) est à l'altitude d'origine.
+        write_bil_dir(&src, 500.0);
+        pack_dir(&src, &dst, PackMode::Lossy(1.0)).unwrap();
+        let autre = temp_dir("pref-bil");
+        write_bil_dir(&autre, 0.0);
+        std::fs::copy(autre.join("0_0.bil"), dst.join("0_0.bil")).unwrap();
+        let (m, info) = load_mosaic(&dst, 0.0).unwrap();
+        assert_eq!(info.tiles, 4);
+        let (x, y) = (5.0 * MAILLE, 7.0 * MAILLE);
+        let attendu = f64::from(relief(5, 7, 0.0));
+        assert!(
+            (m.height(x, y) - attendu).abs() < 0.06,
+            "tuile (0,0) : BIL attendu"
+        );
+        // Les trois autres tuiles viennent du .fgt (+500 m).
+        let (x, y) = ((CELLS as f64 + 5.0) * MAILLE, 7.0 * MAILLE);
+        let attendu = f64::from(relief(CELLS as i64 + 5, 7, 500.0));
+        assert!(
+            (m.height(x, y) - attendu).abs() <= 1.0 + 1e-6,
+            "tuile (1,0) : FGT1 attendu"
+        );
+        for d in [&src, &dst, &autre] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn des_fgt_tronques_ou_corrompus_sont_refuses_sans_panique() {
+        let (src, dst) = (temp_dir("abime-src"), temp_dir("abime-dst"));
+        write_bil_dir(&src, 0.0);
+        pack_dir(&src, &dst, PackMode::Lossy(1.0)).unwrap();
+        let cible = dst.join("1_0.fgt");
+        let sain = std::fs::read(&cible).unwrap();
+        assert!(load_mosaic(&dst, 0.0).is_ok());
+        let essaie = |octets: &[u8]| {
+            std::fs::write(&cible, octets).unwrap();
+            load_mosaic(&dst, 0.0)
+        };
+        // Toute troncature, du fichier vide à un octet manquant, est refusée avec le nom du fichier.
+        let mut coupes: Vec<usize> = (0..=80).collect();
+        coupes.extend([sain.len() / 2, sain.len() - 1]);
+        for k in coupes {
+            let e = essaie(&sain[..k])
+                .err()
+                .unwrap_or_else(|| panic!("coupe à {k} octets acceptée"));
+            assert!(e.contains("1_0.fgt"), "{e}");
+        }
+        // Un seul bit inversé dans la charge : somme de contrôle fausse.
+        for pos in [72, 100, sain.len() / 2, sain.len() - 1] {
+            let mut b = sain.clone();
+            b[pos] ^= 0x10;
+            assert!(essaie(&b).is_err(), "bit inversé à {pos} accepté");
+        }
+        // Mauvais magic, schéma, codec : refusés.
+        for (pos, val) in [(0usize, b'X'), (4, 9), (6, 7), (7, 42)] {
+            let mut b = sain.clone();
+            b[pos] = val;
+            assert!(essaie(&b).is_err(), "en-tête abîmé à {pos} accepté");
+        }
+        // Inversion de chaque octet de l'en-tête, puis du début de la charge : jamais de panique (le résultat importe peu).
+        for pos in 0..96 {
+            let mut b = sain.clone();
+            b[pos] ^= 0xFF;
+            let _ = essaie(&b);
+        }
+        // Un .fgt d'une autre grille (mauvaise taille) est refusé.
+        let autre = temp_dir("abime-autre");
+        std::fs::write(
+            autre.join("origine.txt"),
+            "origine_x=0\norigine_y=0\nmaille=25\ncellules=8\n",
+        )
+        .unwrap();
+        write_tile(&autre, 0, 0, 9);
+        let petit_dst = temp_dir("abime-petit");
+        pack_dir(&autre, &petit_dst, PackMode::Lossy(1.0)).unwrap();
+        std::fs::copy(petit_dst.join("0_0.fgt"), &cible).unwrap();
+        let e = load_mosaic(&dst, 0.0).err().unwrap();
+        assert!(e.contains("1_0.fgt") && e.contains("nœuds"), "{e}");
+        for d in [&src, &dst, &autre, &petit_dst] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn pack_dir_refuse_les_arguments_invalides() {
+        let (src, dst) = (temp_dir("args-src"), temp_dir("args-dst"));
+        write_bil_dir(&src, 0.0);
+        for eps in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(pack_dir(&src, &dst, PackMode::Lossy(eps)).is_err());
+        }
+        let vide = temp_dir("args-vide");
+        assert!(pack_dir(&vide, &dst, PackMode::Lossless).is_err());
+        std::fs::write(
+            vide.join("origine.txt"),
+            "origine_x=0\norigine_y=0\nmaille=25\ncellules=8\n",
+        )
+        .unwrap();
+        let e = pack_dir(&vide, &dst, PackMode::Lossless).err().unwrap();
+        assert!(e.contains("aucune tuile"), "{e}");
+        for d in [&src, &dst, &vide] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// Chaîne complète sur le vrai relief (ignorée si `data/mnt` est absent) : `pack_dir` puis `load_mosaic`.
+    /// `cargo test -p fg-zone -- --ignored chaine_reelle` (variable `FG_MNT` pour un autre dossier).
+    #[test]
+    #[ignore = "demande data/mnt"]
+    fn chaine_reelle_bil_fgt_load_mosaic() {
+        // `FG_MNT` désigne un autre dossier (par exemple dans un worktree, où `data/` est absent).
+        let src = std::env::var_os("FG_MNT").map_or_else(
+            || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/mnt"),
+            std::path::PathBuf::from,
+        );
+        if !src.join("origine.txt").exists() {
+            eprintln!("relief absent : test ignoré");
+            return;
+        }
+        let (m_bil, info_bil) = load_mosaic(&src, 0.0).unwrap();
+        for eps in [1.0, 2.0] {
+            let dst = temp_dir("reel");
+            let rapport = pack_dir(&src, &dst, PackMode::Lossy(eps)).unwrap();
+            assert!(rapport.iter().all(|t| t.max_err <= eps + 1e-9));
+            let (m_fgt, info_fgt) = load_mosaic(&dst, 0.0).unwrap();
+            assert_eq!(info_fgt.tiles, info_bil.tiles);
+            assert_eq!(info_fgt.bounds, info_bil.bounds);
+            let (x0, y0, x1, y1) = info_bil.bounds;
+            let mut pire = 0.0f64;
+            let mut y = y0;
+            while y < y1 {
+                let mut x = x0;
+                while x < x1 {
+                    pire = pire.max((m_fgt.height(x, y) - m_bil.height(x, y)).abs());
+                    x += 25.0;
+                }
+                y += 25.0;
+            }
+            println!("eps {eps} m : écart maximal mosaïque FGT1 contre BIL aux nœuds {pire:.4} m");
+            assert!(pire <= eps + 0.06, "écart {pire} > {eps}");
+            let _ = std::fs::remove_dir_all(&dst);
+        }
     }
 
     #[test]

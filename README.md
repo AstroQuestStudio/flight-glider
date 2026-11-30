@@ -51,6 +51,8 @@ Le regard est libre : **clic droit + souris** pour regarder autour (clic du mili
 
 ![Remorquage en plein écran 1920×1200](docs/images/50-plein-ecran-remorquage.jpg)
 
+**Tension du câble ressentie** : pendant le remorquage, câble tendu, la caméra du pilote (cockpit, décor, poursuite) vibre avec la tension (jusqu'à 4 mm au faible maillon) et sursaute aux à-coups (jusqu'à 12 mm, retombe en 0,25 s) ; effet **visuel seulement**, il n'agit pas sur le vol. **Vérifié** par 4 tests (rien sans câble, vibration croissante et bornée, sursaut qui retombe, valeurs folles) et par un banc de 20 s en remorquage cockpit (145 i/s, aucun incident) ; **l'effet lui-même n'est pas visible sur une image fixe et n'a pas été jugé par un pilote**. Amplitudes **NON VÉRIFIÉES** (choisies pour être lisibles, pas mesurées). **Pas fait** : remorqueur à 6 degrés de liberté avec volets (aucune donnée aérodynamique sourcée par type de remorqueur : le modèle reste énergétique).
+
 **Fusion des bords pour projecteurs qui se recouvrent** : `fondu=0.1` (ou `fondu_g`, `fondu_d`) dans `config/vues.txt` assombrit la bande de bord de chaque vue ; les champs voisins doivent se recouvrir (modèle : `config/vues.exemple.txt`, champ 56° au lieu de 50° et bandes de 10 %). Le mélange de l'interface se fait en lumière linéaire, donc l'opacité vaut `1 − u` (lumière `u`) : la somme de deux projecteurs voisins est uniforme (testé). **Mesuré** : la luminosité tombe de 0,99 à 0,09 sur la bande, 0,70 à mi-bande (= u^0,45 en signal, comme prévu).
 
 ![Trois vues avec fusion des bords : fondu noir aux jointures](docs/images/49-fusion-des-bords.jpg)

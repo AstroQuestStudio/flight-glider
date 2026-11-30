@@ -74,7 +74,7 @@ Le relief vient du **RGE ALTI® de l'IGN** (Licence Ouverte, mention « Source :
 ![Envol au-dessus de Corbas, cap nord](docs/images/20-corbas-envol-cap-nord.jpg)
 
 ### Piloter le remorqueur (formation du pilote remorqueur : premier pas)
-`--remorqueur-pilote` met le joueur **aux commandes du remorqueur** : `A`/`D` pour virer (jusqu'à 0,15 rad/s, environ 24° d'inclinaison), `W`/`S` pour le tangage (piqué/cabré), `U`/`J` pour les gaz du remorqueur, `L` pour larguer. **Vue depuis le poste du pilote, regard vers l'avant, avec un rétroviseur en incrustation qui montre le planeur au bout du câble** (vue arrière directe, **sans inversion gauche-droite** : ce n'est pas encore un vrai miroir ; le maillage du remorqueur est masqué dans sa propre vue, faute de cockpit modélisé).
+`--remorqueur-pilote` met le joueur **aux commandes du remorqueur** : `A`/`D` pour virer (jusqu'à 0,15 rad/s, environ 24° d'inclinaison), `W`/`S` pour le tangage (piqué/cabré), `U`/`J` pour les gaz du remorqueur, `L` pour larguer. **Vue depuis le poste du pilote, regard vers l'avant, avec un rétroviseur en incrustation qui montre le planeur au bout du câble** (**vrai miroir** : la caméra arrière rend vers une texture de 720 × 300, affichée en interface avec l'inversion gauche-droite, éteinte hors de cette vue ; le maillage du remorqueur est masqué dans sa propre vue, faute de cockpit modélisé).
 
 ![Vue du pilote du remorqueur avec rétroviseur sur le planeur](docs/images/26-retroviseur-remorqueur.jpg)
 

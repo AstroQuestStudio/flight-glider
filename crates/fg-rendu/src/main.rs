@@ -403,6 +403,11 @@ fn main() {
         },
         None => Sim::new(sc),
     };
+    let trainer = if args.tug_pilot {
+        sc.tow.as_ref().map(fg_sim::training::TowTrainer::pour)
+    } else {
+        None
+    };
     let mut clock = Clock::from_sim(sc, sim);
     if args.tug_pilot {
         // Le cœur reçoit les commandes du joueur pour le remorqueur ; en attendant, vue depuis le remorqueur.
@@ -574,6 +579,7 @@ fn main() {
         .insert_resource(
             bati.unwrap_or_else(|| bati_view::BatiData::new(Vec::new(), bati_view::DEFAULT_RADIUS)),
         )
+        .insert_resource(TowTraining(trainer))
         .insert_resource(
             trees.unwrap_or_else(|| {
                 trees_view::TreesData::new(Vec::new(), trees_view::DEFAULT_RADIUS)
@@ -626,6 +632,10 @@ fn main() {
         .run();
 }
 
+/// Notation de la séance quand le joueur pilote le remorqueur (`--remorqueur-pilote`) : outil d'entraînement, seuils NON VÉRIFIÉS.
+#[derive(Resource)]
+pub struct TowTraining(pub Option<fg_sim::training::TowTrainer>);
+
 #[derive(Resource)]
 pub struct TerrainSeed {
     pub ground: Arc<dyn fg_sim::fg_base::Ground>,
@@ -635,7 +645,13 @@ pub struct TerrainSeed {
 }
 
 /// Avance le cœur à pas fixe. Au plus `MAX_STEPS` pas par image : en cas de surcharge on ralentit, on ne rattrape jamais.
-fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>, args: Res<Args>) {
+fn advance_sim(
+    mut clock: ResMut<Clock>,
+    time: Res<Time>,
+    stick: Res<Stick>,
+    args: Res<Args>,
+    mut training: ResMut<TowTraining>,
+) {
     let _prof = crate::prof::scope("main::advance_sim");
     const MAX_STEPS: u32 = 256;
     if clock.paused {
@@ -676,6 +692,9 @@ fn advance_sim(mut clock: ResMut<Clock>, time: Res<Time>, stick: Res<Stick>, arg
         clock.sim.step();
         clock.prev = clock.cur;
         clock.cur = clock.sim.snapshot();
+        if let Some(t) = training.0.as_mut() {
+            t.observe(&clock.cur, DT);
+        }
         clock.acc -= DT;
         n += 1;
     }

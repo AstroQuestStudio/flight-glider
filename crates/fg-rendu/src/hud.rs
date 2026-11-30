@@ -61,12 +61,33 @@ pub fn setup(mut commands: Commands) {
     ));
 }
 
+/// La police du HUD n'a pas les lettres accentuées : on les remplace par leur lettre de base.
+fn ascii(s: &str) -> String {
+    s.replace('°', " deg")
+        .chars()
+        .map(|c| match c {
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'à' | 'â' | 'ä' => 'a',
+            'î' | 'ï' => 'i',
+            'ô' | 'ö' => 'o',
+            'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'É' | 'È' | 'Ê' => 'E',
+            'À' => 'A',
+            '’' | '«' | '»' => '\'',
+            '–' | '—' => '-',
+            c => c,
+        })
+        .collect()
+}
+
 pub fn update(
     clock: Res<Clock>,
     time: Res<Time>,
     mode: Res<CamMode>,
     args: Res<crate::Args>,
     audio: Res<crate::vario_audio::VarioAudio>,
+    training: Res<crate::TowTraining>,
     mut hud: ResMut<HudState>,
     mut main: Query<(&mut Text, &mut Visibility), (With<HudMain>, Without<HudHelp>)>,
     mut help: Query<&mut Visibility, (With<HudHelp>, Without<HudMain>)>,
@@ -200,6 +221,24 @@ pub fn update(
             text.0.push_str(
                 "\nVOUS PILOTEZ LE REMORQUEUR : A/D virage, W/S tangage, U/J gaz, L largage ; le planeur (IA) vous suit",
             );
+        }
+        if let Some(tr) = &training.0 {
+            let r = tr.rapport();
+            text.0.push_str(&format!(
+                "
+FORMATION : note {:.0}/100",
+                r.note
+            ));
+            // Séance terminée (largage, rupture) : les trois remarques les plus graves, sans accents (police du HUD).
+            if tr.metriques().largage != fg_sim::training::Largage::EnCours {
+                for x in r.remarques.iter().take(3) {
+                    text.0.push_str(&format!(
+                        "
+  - {}",
+                        ascii(&x.texte)
+                    ));
+                }
+            }
         }
         text.0.push_str(&remorque);
         text.0.push_str(&moteur);

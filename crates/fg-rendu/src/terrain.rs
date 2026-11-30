@@ -150,6 +150,16 @@ fn texture_side(level: u8) -> usize {
     }
 }
 
+/// Côté de la texture d'un morceau qui touche la couche de photos détaillées (0,5 m par pixel) : 2048 pixels pour les
+/// 2 km du niveau 0 (1 m par texel au lieu de 4 m), 512 au niveau 1. Les autres niveaux gardent `texture_side`.
+fn texture_side_detail(level: u8) -> usize {
+    match level {
+        0 => 2048,
+        1 => 512,
+        _ => texture_side(level),
+    }
+}
+
 /// Données brutes d'un maillage, calculées hors du fil de rendu.
 pub struct ChunkMesh {
     positions: Vec<[f32; 3]>,
@@ -246,7 +256,11 @@ pub fn build_chunk(
     // (la couleur vient de la texture) et portent des coordonnées de texture.
     // Résolution selon le niveau : 512 px pour 2 km (4 m par pixel), puis 256 et 128 (les morceaux lointains sont
     // vus de loin : plus de pixels seraient perdus).
-    let side = texture_side(key.level);
+    let side = if ortho.is_some_and(|o| o.detail_covers(x0, y0, s)) {
+        texture_side_detail(key.level)
+    } else {
+        texture_side(key.level)
+    };
     let texture = ortho.filter(|o| o.covers(x0, y0, s)).map(|o| {
         let data = o.chunk_texture(x0, y0, s, side, &|x, y| {
             let h = ground.height(x, y);

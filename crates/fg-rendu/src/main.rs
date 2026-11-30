@@ -153,6 +153,8 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--sans-detail` : ignore la couche de photos détaillées (`data/ortho-detail`).
+    pub no_detail: bool,
     pub tree_radius: Option<f64>,
     /// `--sans-bati` : ne charge pas les bâtiments 3D.
     pub no_buildings: bool,
@@ -208,6 +210,7 @@ fn parse_args() -> Args {
         vario: None,
         tug_pilot: false,
         no_trees: false,
+        no_detail: false,
         tree_radius: None,
     };
     let mut it = std::env::args().skip(1).peekable();
@@ -231,6 +234,7 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--sans-detail" => a.no_detail = true,
             "--rayon-arbres" => a.tree_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-bc" => a.no_bc = true,
             "--nuages-vol" => a.vol_clouds = true,
@@ -487,6 +491,19 @@ fn main() {
                     "photos aériennes : {} tuiles indexées, décodées à la demande (cache de 160 Mo au plus) — source : IGN, BD ORTHO",
                     o.len()
                 );
+                // Couche de détail (0,5 m par pixel autour de la piste) : facultative, `--sans-detail` la coupe.
+                if !args.no_detail
+                    && let Ok(mut d) = ortho::Ortho::load(
+                        &dir.with_file_name("ortho-detail"),
+                    )
+                {
+                    d.compress = !args.no_bc;
+                    eprintln!(
+                        "photos de détail : {} tuiles (0,5 m par pixel) — source : IGN, BD ORTHO",
+                        d.len()
+                    );
+                    o = o.with_detail(d);
+                }
                 Some(Arc::new(o))
             }
             Err(e) => {

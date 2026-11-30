@@ -6,8 +6,9 @@
   Produit dans data\ortho-detail\ des tuiles <ix>_<iy>.jpg de 1600 m de cote (par defaut 3200 x 3200 pixels = 0,5 m par
   pixel), alignees sur l'origine locale (l'aerodrome) comme les tuiles de relief, et un origine.txt dont `cellules` x
   `maille` vaut 1600 m. fg-rendu lit cette couche en priorite quand elle existe ; la couche large (data\ortho) sert hors de
-  sa couverture. Par defaut les 4 tuiles autour de l'origine (ix, iy dans {-1, 0}) : un carre de 3,2 km. Pour etendre :
-    powershell -ExecutionPolicy Bypass -File tools\telecharger-ortho-detail.ps1 -IxMin -2 -IxMax 1 -IyMin -2 -IyMax 1
+  sa couverture. Par defaut les 16 tuiles autour de l'origine (ix, iy dans {-2..1}) : un carre de 6,4 km, environ 24 Mo.
+  Pour reduire a 3,2 km (4 tuiles, 6 Mo) :
+    powershell -ExecutionPolicy Bypass -File tools	elecharger-ortho-detail.ps1 -IxMin -1 -IxMax 0 -IyMin -1 -IyMax 0
   Un fichier deja present et assez lourd est conserve : relancer le script reprend ou il s'est arrete.
   Donnees : IGN, BD ORTHO, Licence Ouverte Etalab 2.0 (mention a conserver : "Source : IGN").
 
@@ -18,10 +19,10 @@ param(
     [string]$DossierMnt = "data\mnt",
     [string]$Dossier = "data\ortho-detail",
     [int]$Pixels = 3200,
-    [int]$IxMin = -1,
-    [int]$IxMax = 0,
-    [int]$IyMin = -1,
-    [int]$IyMax = 0
+    [int]$IxMin = -2,
+    [int]$IxMax = 1,
+    [int]$IyMin = -2,
+    [int]$IyMax = 1
 )
 
 $ErrorActionPreference = "Stop"

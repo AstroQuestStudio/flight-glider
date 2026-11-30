@@ -47,6 +47,10 @@ Le regard est libre : **clic droit + souris** pour regarder autour (clic du mili
 
 **Ce qui n'est pas fait** : pas de vidéo mp4 (Bevy ne la lit pas ; les scènes sont des images en travelling), pas de manette, pas de choix du planeur (un seul modèle provisoire), pas de résolution ni de plein écran, liste des sites choisie par l'équipe **NON VÉRIFIÉE** par la FFVP, libellés sans accents (police de l'interface).
 
+**Suivi de tête (OpenTrack)** : `--suivi-tete [port]` écoute un paquet UDP « UDP over network » d'OpenTrack (6 nombres : X, Y, Z en cm, lacet, tangage, roulis en degrés ; port 4242 par défaut) et applique la tête au regard et à la position de l'œil en vue cockpit, en plus de la souris (clic droit) et du pavé numérique ; le pavé 5 recentre ; signe de chaque axe, gain des angles et lissage dans `config/suivi-tete.txt` (exemple : `config/suivi-tete.exemple.txt`) ; sans paquet pendant 1 s, la tête revient au centre. **Vérifié avec un émetteur UDP simulé** (capture ci-dessous : tête tournée de 60° à droite et décalée de 10 cm), **pas avec un vrai capteur** : les sens des axes d'OpenTrack ne sont **pas vérifiés** (d'où les signes réglables).
+
+![Suivi de tête : la vue cockpit tourne de 60° vers l'aile droite](docs/images/48-suivi-de-tete.jpg)
+
 Aussi : **anticrénelage** (SMAA, FXAA, MSAA, TAA, netteté CAS) et préréglages de qualité (`F5`, `F6`, `F7`), **jeu en réseau local** (un joueur remorqueur, un joueur planeur), **scénarios de formation** notés, sons de variomètre LXNAV et Borgelt, relevé compressé à ×29,7. Chaque ligne est détaillée plus bas, **avec ce qui n'est pas fait** (DLSS non compilé, aucun son écouté par un pilote, LAN jamais essayé sur deux machines, cockpit modélisé encore provisoire). Le plan d'amélioration du moteur Bevy lui-même est dans [`TODO.md`](TODO.md) §5 bis.
 
 ## En un coup d'œil

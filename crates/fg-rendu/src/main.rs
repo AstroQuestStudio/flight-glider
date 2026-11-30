@@ -15,6 +15,7 @@ mod cockpit_view;
 mod crew_view;
 mod gfx;
 mod ground_detail;
+mod head_track;
 mod hud;
 mod lan_play;
 mod menu;
@@ -164,6 +165,8 @@ pub struct Args {
     pub no_trees: bool,
     /// `--sans-hud` : texte du HUD masqué dès le départ (captures de scènes cinématiques).
     pub no_hud: bool,
+    /// `--suivi-tete [port]` : écoute d'un suivi de tête OpenTrack (UDP, 4242 par défaut) ; `Some(None)` = port par défaut.
+    pub head_track: Option<Option<u16>>,
     /// `--regard <lacet> <tangage>` : regard de départ en vue cockpit (degrés ; clic droit + souris pour bouger).
     pub look: Option<(f32, f32)>,
     /// `--vues [fichier]` : plusieurs vues (vidéoprojecteurs), par défaut `config/vues.txt`.
@@ -245,6 +248,7 @@ fn parse_args() -> Args {
         tug_pilot: false,
         no_trees: false,
         no_hud: false,
+        head_track: None,
         look: None,
         views: None,
         show_thermals: false,
@@ -282,6 +286,12 @@ fn parse_args() -> Args {
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
             "--sans-hud" => a.no_hud = true,
+            "--suivi-tete" => {
+                a.head_track = Some(
+                    it.next_if(|v| v.parse::<u16>().is_ok())
+                        .and_then(|v| v.parse().ok()),
+                );
+            }
             "--regard" => {
                 let y = it.next().and_then(|v| v.parse().ok());
                 let p = it.next().and_then(|v| v.parse().ok());
@@ -633,6 +643,7 @@ fn main() {
 
     let profile = args.profile;
     let hud_visible = !args.no_hud;
+    let track_input = args.head_track.and_then(head_track::TrackInput::open);
     let look_start = args
         .look
         .map_or_else(cockpit_view::HeadLook::default, |(y, p)| {
@@ -699,6 +710,9 @@ fn main() {
     // Soleil initial : mois et heure de la partie (heure de départ du scénario).
     let sun = sky::SunState::at(args.month.unwrap_or(7), clock.cur.time / 3600.0);
     let mut app = App::new();
+    if let Some(t) = track_input {
+        app.insert_resource(t);
+    }
     app.add_plugins({
         // Dossier des assets (modèles du cockpit et du pilote) : `assets/` du dossier de lancement, pas celui de l'exécutable.
         let assets_dir = std::env::current_dir()
@@ -770,6 +784,7 @@ fn main() {
         .insert_resource(views::Views(views))
         .insert_resource(cockpit_view::Head::load())
         .insert_resource(look_start)
+        .init_resource::<head_track::HeadTrack>()
         .init_resource::<cockpit_view::Parts>()
         .insert_resource(gfx::GfxAuto(gfx_auto))
         .insert_resource(atmo_view::AtmoOverlay { on: show_thermals })
@@ -836,6 +851,7 @@ fn main() {
                     atmo_view::draw,
                     cockpit_view::head_keys,
                     cockpit_view::look_mouse,
+                    head_track::poll,
                     cockpit_view::update_visibility,
                     cockpit_view::link_parts,
                     cockpit_view::fix_glass,

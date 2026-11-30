@@ -48,3 +48,24 @@ Essais sans gain : filtres adaptatifs (NLMS), mélanges de prédicteurs (MED, mo
 ### Codec 3 (perte bornée)
 
 Prédiction plane en boucle fermée sur les valeurs reconstruites, résidu quantifié par un pas entier `q` (jusqu'à `2 ε` quand on part des hauteurs sources f64 avec `to_bytes_lossy_from`), même codeur à contextes que le codec 2, décodage entier. L'écart maximal **mesuré** (le codeur rejoue le décodage) est écrit dans l'en-tête (`max_err`). Mesuré sur 40 tuiles réelles de 257 × 257 contre le BIL f32 : **×16,4** (ε = 0,25 m), **×21,8** (ε = 0,5 m), **×29,9** (ε = 1,0 m), écart maximal mesuré égal à ε ; décodage 4 à 6 ms. Essais sans gain face au plan : prédicteurs lissés, LMS, interpolation hiérarchique (les ondelettes CDF 5/3 n'ont donc pas été retenues). `from_bytes` lit les codecs 0 à 3 et refuse pas nul, prédicteur inconnu, erreur absurde, charge tronquée ou corrompue.
+
+## Utilisation à l'exécution
+
+Le codec n'était lu par personne : `load_mosaic` ne connaissait que le BIL. Il est maintenant branché sur la chaîne réelle (30/11/2026).
+
+**Convertir.** `fgpack <dossier_bil> <dossier_sortie> [--eps 1.0] [--sans-perte]` (binaire de `fg-zone`, sans dépendance de plus) lit chaque `<ix>_<iy>.bil`, écrit `<ix>_<iy>.fgt` et copie `origine.txt` dans le dossier de sortie. Par défaut : codec 3 avec une erreur maximale de `--eps` mètres (1,0 par défaut) ; `--sans-perte` : codec 2 (erreur au plus 0,05 m, la quantification de 0,1 m). Chaque `.fgt` est **relu et comparé au BIL** avant d'être compté : l'erreur affichée est mesurée, pas déduite. Le même code est exposé en bibliothèque (`fg_zone::real::pack_dir`).
+
+**Charger.** `load_mosaic(dossier, repli)` accepte des `.bil`, des `.fgt`, ou un mélange, détectés par extension. Si une tuile existe dans les deux formats, **le BIL l'emporte**. Un `.fgt` est vérifié contre `origine.txt` (même nombre de nœuds, même maille, même origine que la tuile BIL du même nom) ; un fichier tronqué, corrompu (CRC), d'un autre format ou d'une autre grille est refusé avec le nom du fichier, sans panique. La structure `Mosaic` et le `RealInfo` obtenus sont les mêmes que via le BIL (mêmes tuiles, mêmes bornes, même repli plat) ; seules les hauteurs diffèrent, d'au plus `eps`. Pour s'en servir : `fgpack data/mnt data/mnt-fgt --eps 1.0`, puis pointer le client sur `data/mnt-fgt` (le dossier de sortie est autonome).
+
+**Mesuré** sur les 132 tuiles réelles de `data/mnt` (257 × 257 nœuds, maille de 25 m, BIL f32 : 264 196 octets par tuile, 34 873 872 octets en tout), erreur maximale mesurée sur les 132 tuiles contre les hauteurs du BIL :
+
+| Mode | FGT1 (total) | Facteur | Erreur max mesurée | Facteur par tuile (min – max) |
+|---|---|---|---|---|
+| `--sans-perte` (codec 2) | 3 593 788 o | ×9,7 | 0,05 m | non relevé |
+| `--eps 0.5` | 1 600 212 o | ×21,8 | 0,50 m | non relevé |
+| `--eps 1.0` | 1 172 618 o | ×29,7 | 1,00 m | ×19,8 – ×108,9 |
+| `--eps 2.0` | 849 497 o | ×41,1 | 2,00 m | ×25,8 – ×169,8 |
+
+Soit 34,9 Mo de BIL ramenés à 1,2 Mo (ε = 1 m) ou 0,85 Mo (ε = 2 m). Les tuiles les plus légères montent à ×109 (ε = 1 m), la plus lourde reste à ×19,8. Contrôle de bout en bout (test `#[ignore] chaine_reelle_bil_fgt_load_mosaic`, `FG_MNT=<dossier>` pour pointer un autre dossier que `data/mnt`) : les hauteurs de la mosaïque rechargée depuis les `.fgt` diffèrent de celles de la mosaïque BIL de 1,00 m (ε = 1) et 2,00 m (ε = 2) au maximum, aux nœuds. Décodage : 4 à 6 ms par tuile (mesure du codec, plus haut), donc de l'ordre de la demi-seconde pour les 132 tuiles ; non remesuré sur `load_mosaic` complet.
+
+**Ce que ça ne fait pas.** Le client (`fg-rendu`, `fg-sim`) n'a pas été modifié : il appelle toujours `load_mosaic` sur le dossier qu'on lui donne, donc rien ne change tant qu'on ne lui donne pas un dossier de `.fgt`. Le script `tools/telecharger-ortho.ps1` liste encore les tuiles par `*.bil` (il lui faut le dossier BIL). L'erreur ε est mesurée aux nœuds ; entre deux nœuds, l'interpolation bilinéaire (combinaison convexe des quatre nœuds) ne dépasse pas ε non plus par rapport à la même interpolation sur le BIL. En revanche, 1 à 2 m d'erreur sur des pentes de planeur (portance de pente, thermiques déclenchés par le relief) n'a pas été évalué en vol ; Mathis juge « reconnaissable » l'erreur de 2 à 3 m, à confirmer à l'œil sur le rendu.

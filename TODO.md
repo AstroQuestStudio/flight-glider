@@ -62,6 +62,17 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [ ] (IA) **Règle** : chaque lot est mesuré avant/après (`--bench --profil`, machine reposée : lire la fréquence CPU) sur les deux types de machine, et fusionné seulement s'il est meilleur ; relire la liste des PR ouvertes **à chaque nouvelle version de Bevy** (0.21, 0.22…).
 - [ ] (IA) **Aussi à faire dans nos modules** (pas des PR) : menu principal et réglages graphiques (fait : `menu.rs`, README), anticrénelage (SMAA/TAA) et netteté, suivi de tête (OpenTrack/TrackIR), sortie de données vers des instruments physiques, vues multi-projecteurs configurables, vue cockpit (tête réglable, corps du pilote, fil de laine, verrière rayée), vue « décor seul », touche O (ascendances, fait).
 
+## 5 ter. MENU PRO (voulu par Mathis le 30/11 : « digne d'une simulation pro à 5 M€, concurrent de Flight Simulator 24 »)
+Cible : à gauche des boutons animés, à droite des scènes cinématiques, « Jouer » ouvre une carte de France cliquable avec les aérodromes.
+- [x] (IA) Menu v2 (fait, PR menu pro) : colonne de boutons à gauche (entrée en cascade, survol animé, barre d'accent), logo, version, touches affichées.
+- [x] (IA) Scènes cinématiques (fait : 5 captures réelles, fondu et travelling) à droite : captures réelles du simulateur (Lyon, remorquage, cockpit, thermique) en fondu enchaîné avec lent travelling (Ken Burns), légende de chaque scène. Vidéo mp4 : Bevy ne la lit pas en natif ; piste = séquence d'images ou décodeur externe, à étudier après la v2.
+- [x] (IA) Carte de France (fait : contour Etalab, 20 sites, seul Corbas jouable) : contour (source libre, simplifié), aérodromes de vol à voile cliquables, fiche du site (nom, altitude, piste, vols possibles) ; seul Corbas est jouable tant que les données manquent (les autres : grisés, honnêtement « données absentes »).
+- [x] (IA) Après « Jouer » (fait sauf le choix du planeur : un seul modèle provisoire) : choix du planeur, du remorqueur, de la météo (mois, heure, type de journée), difficulté, puis « Décoller ».
+- [ ] (IA) Réglages : résolution, plein écran, sons, commandes ; vérifier à la manette. **Reste à faire.**
+- [ ] (IA) Choix du planeur dans la préparation du vol (dépend de plusieurs planeurs jouables) ; fiche de site avec altitude et piste (données à sourcer : BD TOPO / SIA).
+- [ ] (IA) Vidéo mp4 réelle dans le menu : décodeur externe à étudier ; en attendant, images en travelling.
+- [ ] (IA) Honnêteté : les aérodromes autres que Corbas ne sont pas simulés ; écrire « données absentes » dans l'interface, pas « bientôt ».
+
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
 

@@ -36,11 +36,16 @@ Le regard est libre : **clic droit + souris** pour regarder autour (clic du mili
 | ![Arbres 3D, photos à 0,5 m et nuages blancs](docs/images/31-nuages-blancs-arbres-detail.jpg) | ![Rétroviseur du remorqueur en vrai miroir](docs/images/26-retroviseur-remorqueur.jpg) |
 | **Arbres 3D** (BD TOPO) et **photos à 0,5 m** sur 6,4 km autour de la piste | **Rétroviseur** du remorqueur en vrai miroir, note de formation dans le HUD |
 
-**Menu principal et réglages graphiques** : lancé **sans argument** (ou `--menu`), le simulateur ouvre d'abord un menu (souris, ou flèches + Entrée + Échap) qui démarre le vol choisi avec les bonnes options ; l'écran de réglages (`--reglages` pour y aller directement) change la qualité, l'anticrénelage, la netteté, le détail fin du sol et la distance des arbres, et les enregistre dans `config/graphismes.txt`. Toutes les options en ligne de commande existantes marchent comme avant (`--sans-menu` force le simulateur seul).
+![Le menu : les scènes du simulateur s'enchaînent derrière les boutons](docs/images/gif-menu-scenes.gif)
+
+**Nouveau menu principal** : lancé **sans argument** (ou `--menu`), des **scènes réelles du simulateur** (remorquage à Corbas, cockpit, survol de Lyon-Est…) s'enchaînent en fondu avec un lent travelling, une colonne de **boutons animés** (entrée en cascade, survol) à gauche. **« JOUER »** ouvre la **carte de France** : on clique un aérodrome, on prépare le vol (remorqueur, mois, heure, journée, aide) puis **« DÉCOLLER »** lance le simulateur avec les bonnes options. Souris, ou flèches + Entrée + Échap (gauche/droite : aérodrome suivant). `--reglages` ouvre directement les réglages graphiques (qualité, anticrénelage, netteté, détail du sol, distance des arbres, enregistrés dans `config/graphismes.txt`), `--carte` la carte, `--sans-menu` force le simulateur seul ; toutes les options en ligne de commande existantes marchent comme avant.
 
 | | |
 |---|---|
-| ![Menu principal](docs/images/45-menu-principal.jpg) | ![Réglages graphiques](docs/images/46-menu-reglages.jpg) |
+| ![Carte de France des aérodromes](docs/images/47-menu-carte-france.jpg) | ![Réglages graphiques](docs/images/46-menu-reglages.jpg) |
+| **Carte de France** (contour IGN simplifié, aérodromes OurAirports) : seul **Lyon-Corbas** a ses données, les autres sites sont affichés mais **non simulés** (le menu le dit : « DONNÉES ABSENTES ») | **Réglages graphiques** : un clic fait défiler les valeurs |
+
+**Ce qui n'est pas fait** : pas de vidéo mp4 (Bevy ne la lit pas ; les scènes sont des images en travelling), pas de manette, pas de choix du planeur (un seul modèle provisoire), pas de résolution ni de plein écran, liste des sites choisie par l'équipe **NON VÉRIFIÉE** par la FFVP, libellés sans accents (police de l'interface).
 
 Aussi : **anticrénelage** (SMAA, FXAA, MSAA, TAA, netteté CAS) et préréglages de qualité (`F5`, `F6`, `F7`), **jeu en réseau local** (un joueur remorqueur, un joueur planeur), **scénarios de formation** notés, sons de variomètre LXNAV et Borgelt, relevé compressé à ×29,7. Chaque ligne est détaillée plus bas, **avec ce qui n'est pas fait** (DLSS non compilé, aucun son écouté par un pilote, LAN jamais essayé sur deux machines, cockpit modélisé encore provisoire). Le plan d'amélioration du moteur Bevy lui-même est dans [`TODO.md`](TODO.md) §5 bis.
 

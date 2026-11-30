@@ -12,6 +12,7 @@ use std::time::Duration;
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable};
 use bevy::prelude::*;
 use fg_avionique::audio::{StfStyle, StfVoice, VarioProfile, VarioSpec, VarioVoice, WindVoice};
+use fg_avionique::cable::CableVoice;
 use fg_sim::Status;
 
 use crate::{Args, Clock};
@@ -163,6 +164,56 @@ impl Decodable for WindTone {
     }
 }
 
+/// Source audio infinie : le câble de remorquage (tension et niveau d'à-coup partagés avec le fil audio).
+#[derive(Asset, TypePath, Clone)]
+pub struct CableTone {
+    tension: Arc<AtomicU64>,
+    jerk: Arc<AtomicU64>,
+}
+
+pub struct CableDecoder {
+    tension: Arc<AtomicU64>,
+    jerk: Arc<AtomicU64>,
+    voice: CableVoice,
+}
+
+impl Iterator for CableDecoder {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        let t = f64::from_bits(self.tension.load(Ordering::Relaxed));
+        let j = f64::from_bits(self.jerk.load(Ordering::Relaxed));
+        Some(self.voice.sample(t, j, SAMPLE_RATE as f64))
+    }
+}
+
+impl rodio::Source for CableDecoder {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> rodio::ChannelCount {
+        NonZero::new(1).expect("un canal")
+    }
+    fn sample_rate(&self) -> rodio::SampleRate {
+        NonZero::new(SAMPLE_RATE).expect("fréquence non nulle")
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+impl Decodable for CableTone {
+    type Decoder = CableDecoder;
+
+    fn decoder(&self) -> CableDecoder {
+        CableDecoder {
+            tension: self.tension.clone(),
+            jerk: self.jerk.clone(),
+            voice: CableVoice::new(),
+        }
+    }
+}
+
 /// Vitesse verticale et vitesse air envoyées au fil audio, et interrupteur du son.
 #[derive(Resource)]
 pub struct VarioAudio {
@@ -170,6 +221,9 @@ pub struct VarioAudio {
     airspeed: Arc<AtomicU64>,
     target: Arc<AtomicU64>,
     mode: Arc<AtomicU64>,
+    /// Tension du câble (N) et niveau d'à-coup (0 à 1) pour le son du câble.
+    tension: Arc<AtomicU64>,
+    jerk: Arc<AtomicU64>,
     pub on: bool,
 }
 
@@ -189,19 +243,23 @@ impl VarioAudio {
 
 pub fn plugin(app: &mut App) {
     app.add_audio_source::<VarioTone>()
-        .add_audio_source::<WindTone>();
+        .add_audio_source::<WindTone>()
+        .add_audio_source::<CableTone>();
 }
 
 pub fn setup(
     mut commands: Commands,
     mut tones: ResMut<Assets<VarioTone>>,
     mut winds: ResMut<Assets<WindTone>>,
+    mut cables: ResMut<Assets<CableTone>>,
     args: Res<Args>,
 ) {
     let vz = Arc::new(AtomicU64::new(0f64.to_bits()));
     let airspeed = Arc::new(AtomicU64::new(0f64.to_bits()));
     let target = Arc::new(AtomicU64::new(0f64.to_bits()));
     let mode = Arc::new(AtomicU64::new(0));
+    let tension = Arc::new(AtomicU64::new(0f64.to_bits()));
+    let jerk = Arc::new(AtomicU64::new(0f64.to_bits()));
     // Pas de son pendant les captures et le banc.
     if args.capture.is_none() && args.bench.is_none() {
         // Priorité : `--vario` ; sinon le fichier du club (`config/vario-par-planeur.txt`) pour ce planeur ; sinon le
@@ -224,17 +282,29 @@ pub fn setup(
             airspeed: airspeed.clone(),
         });
         commands.spawn(AudioPlayer::<WindTone>(wind));
+        let cable = cables.add(CableTone {
+            tension: tension.clone(),
+            jerk: jerk.clone(),
+        });
+        commands.spawn(AudioPlayer::<CableTone>(cable));
     }
     commands.insert_resource(VarioAudio {
         vz,
         airspeed,
         target,
         mode,
+        tension,
+        jerk,
         on: true,
     });
 }
 
-pub fn update(mut audio: ResMut<VarioAudio>, clock: Res<Clock>, keys: Res<ButtonInput<KeyCode>>) {
+pub fn update(
+    mut audio: ResMut<VarioAudio>,
+    clock: Res<Clock>,
+    keys: Res<ButtonInput<KeyCode>>,
+    feel: Res<crate::tow_feel::TowFeel>,
+) {
     let _prof = crate::prof::scope("vario_audio::update");
     if keys.just_pressed(KeyCode::KeyV) {
         audio.on = !audio.on;
@@ -257,6 +327,15 @@ pub fn update(mut audio: ResMut<VarioAudio>, clock: Res<Clock>, keys: Res<Button
         0.0
     };
     audio.airspeed.store(air.to_bits(), Ordering::Relaxed);
+    // Son du câble : tension câble tendu seulement, silence sinon (largué, rompu, mou, son coupé par V).
+    let (tension, jerk) = match s.tow {
+        Some(t) if audio.on && !clock.paused && matches!(t.status, fg_sim::TowStatus::Attached) => {
+            (t.tension, f64::from(feel.jerk_level()))
+        }
+        _ => (0.0, 0.0),
+    };
+    audio.tension.store(tension.to_bits(), Ordering::Relaxed);
+    audio.jerk.store(jerk.to_bits(), Ordering::Relaxed);
     // Vitesse à voler de MacCready (polaire générique de `fg-avionique`, pas celle du planeur : NON VÉRIFIÉ), air
     // montant ou descendant pris sur place, sans vent de face.
     let target = fg_avionique::speed_to_fly(MACCREADY, s.air_w, 0.0);

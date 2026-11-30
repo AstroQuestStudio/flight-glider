@@ -50,6 +50,11 @@ impl TowFeel {
         (hum, self.jerk * JERK_MAX)
     }
 
+    /// Niveau de sursaut lissé (0 à 1), partagé avec le son du câble.
+    pub fn jerk_level(&self) -> f32 {
+        self.jerk
+    }
+
     /// Décalage de la caméra (m) dans ses axes (droite, haut, avant) : somme de sinusoïdes incommensurables, donc sans
     /// rythme répétitif visible.
     pub fn offset(&self, hum: f32, jerk: f32, t: f32) -> Vec3 {

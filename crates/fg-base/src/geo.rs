@@ -100,14 +100,22 @@ macro_rules! meters {
         pub struct $name(pub f64);
     };
 }
-meters!(/// Hauteur au-dessus de l'ellipsoïde (celle que donne un GNSS).
-    HeightEllipsoidal);
-meters!(/// Altitude orthométrique IGN69 (celle des cartes et des MNT IGN).
-    AltitudeIgn69);
-meters!(/// Altitude pression, calée sur 1013,25 hPa.
-    AltitudePressure);
-meters!(/// Hauteur au-dessus du sol local.
-    HeightAgl);
+meters!(
+    /// Hauteur au-dessus de l'ellipsoïde (celle que donne un GNSS).
+    HeightEllipsoidal
+);
+meters!(
+    /// Altitude orthométrique IGN69 (celle des cartes et des MNT IGN).
+    AltitudeIgn69
+);
+meters!(
+    /// Altitude pression, calée sur 1013,25 hPa.
+    AltitudePressure
+);
+meters!(
+    /// Hauteur au-dessus du sol local.
+    HeightAgl
+);
 
 /// Atmosphère standard internationale (OACI), troposphère seulement (jusqu'à 11 000 m).
 pub mod isa {

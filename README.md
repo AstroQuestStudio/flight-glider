@@ -5,11 +5,28 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 > **Honnêteté d'abord.** Tout ce qui est chiffré ici est **mesuré ou sourcé**. Ce qui est provisoire est dit « provisoire », ce qui n'est pas vérifié est dit « NON VÉRIFIÉ ». Aucune comparaison avec Condor n'a encore été mesurée : on ne prétend donc pas faire mieux, on le **démontrera**.
 
-![Remorquage au-dessus de Lyon-Sud : photos aériennes et bâti 3D de l'IGN, relief réel, câble coloré par sa tension](docs/images/00-accueil-remorquage-lyon-sud.jpg)
+![Remorquage au-dessus de Lyon-Sud, 01/12/2026 : cumulus à bourgeons, bâti 3D texturé, plans d'eau, relief et photos de l'IGN](docs/images/81-accueil-01-12.jpg)
 
-*Capture du simulateur : décollage dans l'axe nord de Corbas, remorquage, vue au-dessus de Lyon-Sud. Relief, photos et bâtiments : IGN (RGE ALTI, BD ORTHO, BD TOPO, Licence Ouverte). Planeur et remorqueur : maillages procéduraux provisoires.*
+*Capture du simulateur du 01/12/2026 (`--nuages-vol --rayon-detail-bati 900`, remorquage à 170 m au-dessus de Lyon-Sud). Relief, photos et bâtiments : IGN (RGE ALTI, BD ORTHO, BD TOPO, Licence Ouverte) ; textures d'enduit et d'ardoise : ambientCG (CC0). Planeur et remorqueur : maillages procéduraux provisoires. Les nuages volumétriques sont une option, pas le défaut.*
 
-## Nouveautés du 30/11/2026 (tout est dans `main`)
+*L'ancienne image d'accueil (30/11) reste dans [`docs/images/00-accueil-remorquage-lyon-sud.jpg`](docs/images/00-accueil-remorquage-lyon-sud.jpg).*
+
+## Dernières captures (01/12/2026)
+
+*Prises par le simulateur lui-même, la caméra fixe (`--cam-fixe`) permettant enfin des vues rapprochées. Chaque image est détaillée, avec ses limites, plus bas.*
+
+| | |
+|---|---|
+| ![Maison à 18 m : sans textures (gauche), avec enduit et ardoise CC0 : couleur, normale, rugosité (droite)](docs/images/80-textures-libres-normales.jpg) | ![Cumulus : éclairage d'avant, éclairage corrigé, diffusion multiple (même nuage)](docs/images/77-cumulus-diffusion-multiple.jpg) |
+| **Textures libres** (ambientCG, CC0) : relief éclairé des tuiles et crépi du mur, luminosité préservée. Taille réelle des répétitions : hypothèse. | **Cumulus** : défaut d'éclairage corrigé, diffusion multiple approchée (luminosité 180 → 190 → 202). Pas de vraie diffusion multiple. |
+| ![Immeuble réel à 25 m : palier simple (haut), balcons (bas)](docs/images/67-immeuble-balcons-capture.jpg) | ![Ciel de cumulus à bourgeons vu du sol](docs/images/72-ciel-cumulus-bourgeons.jpg) |
+| **Balcons** sur un immeuble réel (deux étages) ; la capture a révélé un étage enterré, corrigé. Façade « sud » du modèle = côté −v, pas le sud réel. | **Cumulus à bourgeons** : union de six boules, −18 % d'images. Option `--nuages-vol`. |
+| ![Plan d'eau réel à 3 m : ancien aspect (haut), eau animée (bas)](docs/images/68-etang-eau-animee.jpg) | ![Rivière réelle à 3 m : sans berges (haut), avec berges (bas)](docs/images/69-riviere-berges-capture.jpg) |
+| **Eau** : ciel réfléchi et ondulations. Mouvement et reflet du soleil non constatés (images fixes). | **Berges de rivière** : bandes brunes plates. Celles des étangs sont désactivées (elles recouvraient la rive de la photo). |
+| ![Même maison : sans tuiles (gauche), avec tuiles (droite)](docs/images/66-tuiles-toit-avec-sans.jpg) | ![À 1 450 m : gros cumulus à bourgeons et base plate](docs/images/75-cumulus-a-la-base.jpg) |
+| **Tuiles procédurales** : rangées, joints décalés, variation de ton ; fondu avec la distance. | **Cumulus à la base de la couche** : lobés, base plate. Couche non traversée. |
+
+## Nouveautés des 30/11 et 01/12/2026 (tout est dans `main`)
 
 ![Le soleil réel de Lyon se déplace : 7 h, 11 h, 17 h UTC](docs/images/gif-soleil-mobile.gif)
 
@@ -171,7 +188,7 @@ Aussi : **anticrénelage** (SMAA, FXAA, MSAA, TAA, netteté CAS) et préréglage
 
 | | |
 |---|---|
-| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. **465 tests automatiques verts** (16 autres, des diagnostics, sont ignorés). |
+| **Statut** | Le simulateur **vole** : modèle de vol à 6 degrés de liberté, ciel et cumulus, turbulence, remorquage complet, moto-planeur. **575 tests automatiques verts** (25 autres, des diagnostics, sont ignorés ; compte du 01/12/2026). |
 | **Machine de test** | Un **portable** Intel i7-1165G7 avec carte graphique **intégrée** (Iris Xe), 16 Go de RAM. |
 | **Fluidité mesurée** | **126 à 211 images/s en 720p** et **84 à 169 en 1080p** selon la qualité choisie et l'état de la machine (le portable se bride après de longues compilations : mesures dispersées, voir `docs/PLAN-ULTIME.md` §8). Scène complète : relief réel, photos à 0,5 m, bâtiments et arbres 3D. |
 | **Provisoire** | Les planeur et remorqueur affichés sont des **maillages procéduraux** (profils d'ailes, fuselages effilés, winglets), plus crédibles que des boîtes mais **inventés** : Mathis les remplacera d'après des plans et photos réels, le ciel et les couleurs du sol sont **procéduraux** (pas encore d'imagerie) ; le **relief** de Lyon–Pilat est celui de l'IGN, à télécharger (voir plus bas). |
@@ -377,8 +394,9 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Remorquage au sol (décollage)** | ✅ roulage des deux appareils, décollage du remorqueur puis du planeur, câble tendu dès l'arrêt | roulage ≈ 350 m, décollage du planeur à ≈ 95 km/h en 24 s (Commodore 180) ; poussée statique et géométrie du train **estimées** |
 | **Climat sur 30 ans (ERA5)** | 🟡 table mois × classe de journée × heure tirée de 10 776 jours ; **w\* estimé** (flux de chaleur non fourni) | juillet : 76 % de journées bonnes ou excellentes, janvier : 5 % ; **non calé** sur des vols réels |
 | **Bâti 3D (BD TOPO)** | ✅ 56 897 bâtiments extrudés (toits à deux pans pour les maisons, toits plats sinon) dans un rayon de 4,5 km autour de la caméra (réglable : `--rayon-bati`), créés à la volée | chargement 584 ms, 1,2 million de triangles au total, 0 toit à l'aire fausse ; **hauteurs par défaut (6 m) et par étage (3 m) NON VÉRIFIÉES**, forme des toits supposée, pas de façades texturées |
-| **Forêts, eau (BD TOPO), maille fine autour des aérodromes** | ⏳ à faire | — |
-| **Nuages volumétriques** | 🟡 essai `--nuages-vol` (lancer de rayons) : fonctionne, **moins défini que les sphères** : hors défaut, à raffiner | **machine libre, 30/11/2026** : 211 i/s (sphères) contre 191 i/s (volumétrique), soit +0,5 ms (+11 %) ; l'ancien +40 % venait de mesures avec Roblox en parallèle |
+| **Forêts, herbe, eau (BD TOPO), maille de terrain** | 🟡 arbres 3D à deux paliers de détail, herbe 3D proche avec vent, eau animée (ciel réfléchi, ondulations) et berges de rivière, maille du terrain réglable (`--maille`) ; **maille fine seulement aux abords des pistes : non fait** (le réglage vaut pour tout le niveau 0), pas de forêt dense en 3D à longue distance | captures et tests de chaque section du 01/12 ; coûts mesurés séparément |
+| **Textures libres, caméra fixe** | 🟡 enduit et ardoise CC0 d'ambientCG (couleur, normale, rugosité) sur les murs et les toits, tuiles procédurales, balcons ; `--cam-fixe` pour les vues rapprochées | captures réelles avec et sans ; 575 tests ; tailles réelles des répétitions NON VÉRIFIÉES |
+| **Nuages volumétriques** | 🟡 `--nuages-vol` (lancer de rayons) : **cumulus à bourgeons, diffusion multiple approchée et phase vers l'avant** (sections du 01/12), nettement plus définis qu'avant mais **toujours optionnels** (−18 % d'images) ; volutes et vraie diffusion multiple non faites | **machine libre, 30/11/2026** : 211 i/s (sphères) contre 191 i/s (volumétrique), soit +0,5 ms (+11 %) ; l'ancien +40 % venait de mesures avec Roblox en parallèle |
 | **Apprentissage du remorquage côté remorqueur, équipage au sol, jeu en réseau (LAN)** | 🟡 `--remorqueur-pilote` (virage, largage, planeur à IA) et équipage au sol (coureur d'aile, signaleur) : **premiers jets** ; réseau : [ADR 0006](docs/decisions/0006-reseau-lan.md) **proposé** ; la couche réseau seule existe (ligne suivante) | test de virage de 72° ; voir [`docs/PLAN-ULTIME.md`](docs/PLAN-ULTIME.md) §7 |
 | **Couche réseau LAN (`fg-net`)** | 🟡 **couche réseau seule, non branchée** : protocole UDP binaire versionné avec CRC-32 (`Hello`/`Welcome`, `Input` redondant ×4, `State`, ping/pong), hôte et client sans fil d'exécution, rôles Remorqueur / Planeur / Observateur avec refus propre, détection de coupure, RTT, interpolation à 100 ms et extrapolation bornée, simulateur de réseau dégradé ; **ni `Sim` à plusieurs aéronefs, ni `fg-rendu`, ni découverte des parties** | 57 tests (moins de 1 s) : 600 États reçus dans l'ordre ; avec 18 % de perte et 50 ms de gigue **simulées**, saut maximal 0,54 m par image (mouvement normal 0,51 m) contre 3 m sans tampon ; coupure détectée à 2,001 s ; 599 commandes sur 600 reçues avec 25 % de perte ; décodage de 10 000 paquets aléatoires et de toutes les mutations d'un bit sans panique ; **jamais essayée sur deux machines** (voir l'[ADR 0006 §6](docs/decisions/0006-reseau-lan.md)) |
 | **Lien réseau ↔ cœur (`fg-lan`)** | 🟡 **hôte et client hors fenêtre, non branchés sur `fg-rendu`** : `LanHost` (`Sim` + `Host` : fusion des commandes par rôle, pas de 1/240 s d'après l'horloge, `State` à la cadence configurée, commandes fusionnées enregistrées pour le rejeu exact) et `LanViewer` (interpolation, aucune simulation locale) ; **un planeur + un remorqueur** (l'IA tient le rôle sans joueur), ni biplace ni plusieurs aéronefs, ni client Bevy `--heberger`/`--rejoindre` | 20 tests : remorqueur client en virage à fond 20 s (cap −172°, câble tenu), pose du client à moins de 3 mm de l'hôte au même pas, retard d'image 102 ms ; un client remorqueur ne peut ni larguer ni piloter le planeur (état final identique bit à bit à une partie sans client) ; déconnexion → l'IA reprend, sans NaN ; avec 20 % de perte et 50 ms de gigue **simulées**, câble tenu, 3,0 m d'écart avec le vol sans réseau après 30 s ; rejeu exact (empreinte identique) ; **jamais essayé sur deux machines** (voir l'[ADR 0006](docs/decisions/0006-reseau-lan.md), « Lien avec le cœur ») |
@@ -393,6 +411,8 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 | **Jeu en réseau local (LAN) : un joueur remorqueur, un joueur planeur** | 🟡 `--heberger [port]` (l'hôte pilote le planeur, simulation autoritaire) et `--rejoindre ip:port [--role remorqueur|planeur|observateur]` (le client envoie les commandes de son rôle, reçoit l'état, l'interpole avec 100 ms de retard) ; un client ne peut piloter que son rôle, si le joueur part l'IA du remorqueur reprend ; la connexion attend que la fenêtre soit stable et se rétablit seule | **essai réel sur la même machine** (hôte et client en banc, 45 s) : 60 états/s reçus, **RTT ≈ 8,5 ms**, aucune coupure ; 77 tests (`fg-net` 57, `fg-lan` 20, dont 20 % de perte + 50 ms de gigue simulés : 3 m d'écart, rejeu exact) ; **jamais essayé sur deux machines ni sur un vrai réseau** ; le client n'a ni vitesse air ni nœuds du câble (protocole v1) et ses nuages sont figés ; un seul planeur, pas de biplace |
 
 ## Ce que le simulateur ne sait pas encore faire (à lire)
+- **Restes qui dépendent de quelqu'un ou d'une donnée** (état du 01/12/2026) : (1) la **vérification en vol au clavier** du virage du remorqueur n'a pas pu être faite (l'écran de la machine était verrouillé) ; (2) le **LAN** n'a jamais été essayé sur **deux machines** (découverte des parties essayée sur la carte réseau de cette machine) ; (3) les **sons de variomètre** n'ont **jamais été écoutés** par un humain (fichiers à écouter : `cargo run -p fg-avionique --example exporter_vario`) ; (4) la **vrille** perd encore **122 m par tour** contre 46 à 79 m dans les manuels de l'ASK 21 et du Blanik (référence de planeurs plus légers : échelle supposée) ; (5) **textures virtuelles**, **remorqueur à 6 degrés de liberté avec volets** et **retour d'effort** : pas commencés, faute d'écart mesuré, de polaires sourcées ou de matériel.
+- **Nuages** : un seul lobe de phase, diffusion multiple à trois octaves, pas de volutes ; naissance et mort des cumulus **prouvées par test**, pas filmées ; couche jamais traversée.
 - La **vrille** est **approchée**. Depuis le 22/11/2026, le décrochage est **différentiel par demi-ailes** (5 bandes par demi-aile, vitesse locale exacte) sur une courbe de portance **en plateau** après le décrochage (chute de 15 % jusqu'à ≈ 30°) : manche arrière et palonnier à fond depuis un décrochage à 1 g, le planeur entre en **vrille entretenue** (même sens pendant 15 s, rotation 1,36 rad/s autour de la verticale, soit un tour en 4,6 s, incidence 37°, assiette −47°) et **en sort par la manœuvre standard** (rotation arrêtée 2 s après le palonnier opposé, 4,2 g et 171 km/h au plus pendant la ressource). Mais elle reste **plus lente et plus rapide en chute** que les seuils fixés : |r| 0,92 rad/s pour ≥ 1,0, chute 28,8 m/s pour ≤ 28 (test `vrille_a` laissé ignoré, seuils non relâchés). L'ASH 31 Mi est interdit de vrille volontaire : aucune donnée réelle ne permet de caler ces valeurs. Tous les coefficients ajoutés sont **NON VÉRIFIÉS**, et la vrille dépend surtout de deux dérivées du vol normal elles aussi non vérifiées (efficacité de la direction, effet de dièdre). Détails, séries temporelles et essais : [`docs/recherche/14-vrille.md`](docs/recherche/14-vrille.md).
 - Les **valeurs du modèle de vol** (inerties, dérivées de stabilité…) sont des **estimations d'avant-projet**, marquées *NON VÉRIFIÉ*. Seules deux sont calées sur des chiffres publiés : la **finesse 56** et la **chute minimale 0,47 m/s** de l'ASH 31 Mi 21 m. Aucun pilote d'ASH 31 n'a encore jugé le comportement : le planeur est dit **« approché »**.
 - La **montée en remorquage** (4 à 5 m/s) est **probablement surestimée**, voir [`docs/recherche/11`](docs/recherche/11-remorqueurs-et-cable.md) §5. Ne pas la présenter comme une performance du Commodore.
@@ -417,7 +437,7 @@ Ordinateur portable, carte graphique intégrée, **sans** synchronisation vertic
 | Idem 720p avec **nuages volumétriques** (`--nuages-vol`) | **191 i/s** (5,24 ms, p99 7,28 ms) : **+0,5 ms (+11 %)**, et non +40 % (ce chiffre venait des mesures avec Roblox) | — | — |
 
 Un pas de simulation (1/240 s) coûte **de 2,8 à 21 µs** selon le modèle, pour une cible de moins de 200 µs : la physique ne pèse pas sur la fluidité.
-**À retenir** : la scène est encore *simple* (pas d'ombres, pas de textures, pas de végétation). Ces chiffres seront refaits à chaque ajout visuel.
+**À retenir** : ces chiffres datent des 22 au 30/11 (scène plus simple). Depuis, la scène a reçu des ombres cuites, de l'herbe 3D, des arbres détaillés, des maisons à deux paliers, une eau animée, des tuiles et des textures libres, dont **le coût a été mesuré à chaque fois, séparément**, et jugé non mesurable ou de quelques pour cent (voir chaque section) ; la machine est de plus **bridée** (horloge du processeur à 1 201 MHz sur 2 803 MHz) : les images par seconde varient de ±40 % d'une série à l'autre, et seules les séries alternées en médiane sont fiables. Ce tableau n'a pas été refait en entier : à refaire sur une machine non bridée.
 
 ## Essayer le simulateur
 
@@ -521,6 +541,13 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #5 | Turbulence de von Kármán avec gradients sur les ailes et la queue |
 | #6 | Remorquage complet : remorqueur, câble, rupture, largage |
 | #7 | Moto-planeur : mât à vérin, moteur, pannes |
+| … | PR #8 à #102 : voir `gh pr list --state merged` (menu pro, cockpit, soleil mobile, ombres cuites, LAN, codec 3, nuages, eau, bâti à deux paliers, etc.) |
+| #103 à #107 | Herbe 3D proche, vent dans l'herbe, arbres à deux paliers, palier décidé sur la distance au bord, ombrage de relief du sol |
+| #108 à #113 | Taux de virage du remorqueur (0,21 rad/s), vrille : données publiées, mesure de performance, nuages mesurés, export WAV des variomètres, découverte des parties LAN |
+| #114 à #120 | Balcons, vérification clavier (blocage documenté), eau animée, maille réglable, vrille calée sur les manuels (traînée de plaque, échelle) |
+| #121 à #126 | Berges de rivière, tuiles des toits, caméra fixe, balcons corrigés (étage enterré), eau et berges constatées, premiers cumulus observés |
+| #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
+| #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 
 ## Par où commencer
 

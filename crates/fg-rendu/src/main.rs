@@ -14,6 +14,7 @@ mod cloud_vol;
 mod cockpit_view;
 mod crew_view;
 mod data_out;
+mod eau_surface;
 mod eau_view;
 mod gfx;
 mod ground_detail;
@@ -175,6 +176,11 @@ pub struct Args {
     pub tree_detail_radius: Option<f64>,
     /// `--sans-eau` : pas de surfaces d'eau ; `--rayon-eau m` : rayon d'affichage.
     pub no_water: bool,
+    /// `--eau-simple` : ancien aspect de l'eau (éclairage standard, sans vagues ni reflet du ciel).
+    pub water_simple: bool,
+    /// `--reflet-eau x` (force du ciel réfléchi) et `--vagues-eau x` (pente des vagues) ; 0 pour les couper.
+    pub water_reflection: Option<f32>,
+    pub water_waves: Option<f32>,
     /// `--relief x` : force de l'ombrage de relief du sol (0 = coupé).
     pub relief: Option<f32>,
     /// `--herbe m` : rayon de l'herbe proche (0 la coupe) ; `--densite-herbe n` : brins par m².
@@ -289,6 +295,9 @@ fn parse_args() -> Args {
         no_trees: false,
         tree_detail_radius: None,
         no_water: false,
+        water_simple: false,
+        water_reflection: None,
+        water_waves: None,
         relief: None,
         grass_radius: None,
         grass_density: None,
@@ -352,6 +361,9 @@ fn parse_args() -> Args {
                 a.tree_detail_radius = it.next().and_then(|v| v.parse().ok())
             }
             "--sans-eau" => a.no_water = true,
+            "--eau-simple" => a.water_simple = true,
+            "--reflet-eau" => a.water_reflection = it.next().and_then(|v| v.parse().ok()),
+            "--vagues-eau" => a.water_waves = it.next().and_then(|v| v.parse().ok()),
             "--relief" => a.relief = it.next().and_then(|v| v.parse().ok()),
             "--herbe" => a.grass_radius = it.next().and_then(|v| v.parse().ok()),
             "--densite-herbe" => a.grass_density = it.next().and_then(|v| v.parse().ok()),
@@ -955,6 +967,7 @@ fn main() {
         .add_plugins(vario_audio::plugin)
         .add_plugins(cloud_vol::plugin)
         .add_plugins(ground_detail::plugin)
+        .add_plugins(eau_surface::plugin)
         .add_plugins(herbe_view::plugin)
         .init_resource::<Stick>()
         .insert_resource(hud::HudState::new(hud_visible))
@@ -1025,6 +1038,7 @@ fn main() {
                     recenter_origin,
                     ground_detail::update_origin,
                     ground_detail::update_sun,
+                    eau_surface::update,
                 )
                     .chain(),
                 scene::update_glider,

@@ -79,7 +79,7 @@ Cible : à gauche des boutons animés, à droite des scènes cinématiques, « J
 
 - [x] (IA) Nuages volumétriques : coût mesuré en alternance ≈ −10 % d'images/s (166 contre 185 i/s), plus de « +40 % » (`docs/recherche/20-…`) ; **reste** : définition plus fine, jugement visuel des artefacts de régénération.
 
-- [x] (IA) Eau en surface (fait : `eau.rs` + `eau_view.rs`, `--sans-eau`, `--rayon-eau`, coût nul mesuré) ; Îles (fait : ponts, 370 plans d'eau mesurés dont 13 avec îles, tous construits) ; **reste** : reflet du ciel (carte d'environnement), vagues, berges, courants.
+- [x] (IA) Eau en surface (fait : `eau.rs` + `eau_view.rs`, `--sans-eau`, `--rayon-eau`, coût nul mesuré) ; Îles (fait : ponts, 370 plans d'eau mesurés dont 13 avec îles, tous construits) ; **reste** : reflet du ciel et vagues (**faits** par shader, `eau_surface.rs`, valeurs NON VÉRIFIÉES, mouvement non constaté), berges, courants.
 
 - [x] (IA) LOD des bâtiments : **non justifié par la mesure** (supprimer tous les bâtiments ne gagne que ≈ 3 %, `docs/recherche/20-…`) ; à revoir si le volume de bâti augmente ou sur GPU faible.
 

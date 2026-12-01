@@ -12,6 +12,8 @@ use crate::vegetation::{River, WaterBody};
 /// Largeur minimale et maximale (m) d'un ruban de rivière : une donnée folle ne doit pas donner un fil ou un lac.
 pub const MIN_RIVER_WIDTH: f64 = 1.0;
 pub const MAX_RIVER_WIDTH: f64 = 250.0;
+/// Largeur (m) de la bande de berge (sol humide) posée de chaque côté d'un ruban de rivière. **Supposée**, pas une donnée.
+pub const BANK_WIDTH: f64 = 2.0;
 
 /// Maillage d'une surface d'eau (repère de rendu, relatif à un centre).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -160,10 +162,16 @@ pub fn pond_mesh(w: &WaterBody, level: f64, center: [f64; 2]) -> Option<WaterMes
     Some(m)
 }
 
-/// Ruban de rivière : `levels[i]` est l'altitude (m) du nœud `i` de la polyligne. `None` si moins de 2 nœuds distincts ou si
-/// `levels` n'a pas la bonne longueur. Aux angles, le décalage latéral est moyenné (onglet limité à 2 fois la demi-largeur).
-pub fn river_mesh(r: &River, levels: &[f64], center: [f64; 2]) -> Option<WaterMesh> {
-    // Points distincts consécutifs, avec leur altitude.
+/// Demi-largeur (m) d'un ruban de rivière, bornée.
+fn river_half_width(r: &River) -> f64 {
+    r.width_m.clamp(MIN_RIVER_WIDTH, MAX_RIVER_WIDTH) * 0.5
+}
+
+/// Nœud d'une rivière : (point, altitude, décalage latéral moyenné aux angles).
+type RiverNode = ([f64; 2], f64, [f64; 2]);
+
+/// Nœuds d'une rivière avec leur décalage latéral.
+fn river_nodes(r: &River, levels: &[f64]) -> Option<Vec<RiverNode>> {
     let mut pts: Vec<([f64; 2], f64)> = Vec::with_capacity(r.line.len());
     for (p, &h) in r.line.iter().zip(levels) {
         if levels.len() == r.line.len()
@@ -178,8 +186,6 @@ pub fn river_mesh(r: &River, levels: &[f64], center: [f64; 2]) -> Option<WaterMe
     if pts.len() < 2 {
         return None;
     }
-    let half = r.width_m.clamp(MIN_RIVER_WIDTH, MAX_RIVER_WIDTH) * 0.5;
-    // Normale gauche unitaire de chaque segment.
     let seg_n: Vec<[f64; 2]> = pts
         .windows(2)
         .map(|w| {
@@ -188,32 +194,90 @@ pub fn river_mesh(r: &River, levels: &[f64], center: [f64; 2]) -> Option<WaterMe
             [-dy / l, dx / l]
         })
         .collect();
+    Some(
+        pts.iter()
+            .enumerate()
+            .map(|(i, (p, h))| {
+                let n = match (i.checked_sub(1).map(|k| seg_n[k]), seg_n.get(i)) {
+                    (Some(a), Some(b)) => {
+                        let s = [a[0] + b[0], a[1] + b[1]];
+                        let l = s[0].hypot(s[1]);
+                        if l < 1e-9 {
+                            a
+                        } else {
+                            let u = [s[0] / l, s[1] / l];
+                            let cos = (u[0] * a[0] + u[1] * a[1]).max(0.5);
+                            [u[0] / cos, u[1] / cos]
+                        }
+                    }
+                    (Some(a), None) => a,
+                    (None, Some(b)) => *b,
+                    (None, None) => unreachable!("au moins deux nœuds"),
+                };
+                (*p, *h, n)
+            })
+            .collect(),
+    )
+}
+
+/// Bandes de **berge** de part et d'autre du ruban de rivière : de la demi-largeur à la demi-largeur plus `bank_w`, à la même
+/// altitude que le ruban (elles se raccordent à lui sans recouvrement ni trou). `None` dans les mêmes cas que
+/// [`river_mesh`] ou si `bank_w` n'est pas un nombre strictement positif.
+pub fn river_bank_mesh(
+    r: &River,
+    levels: &[f64],
+    center: [f64; 2],
+    bank_w: f64,
+) -> Option<WaterMesh> {
+    if !(bank_w.is_finite() && bank_w > 0.0) {
+        return None;
+    }
+    let nodes = river_nodes(r, levels)?;
+    let half = river_half_width(r);
     let mut m = WaterMesh::default();
-    for (i, (p, h)) in pts.iter().enumerate() {
-        // Décalage latéral du nœud : moyenne des normales des deux segments voisins, rallongée pour garder la largeur.
-        let n = match (i.checked_sub(1).map(|k| seg_n[k]), seg_n.get(i)) {
-            (Some(a), Some(b)) => {
-                let s = [a[0] + b[0], a[1] + b[1]];
-                let l = s[0].hypot(s[1]);
-                if l < 1e-9 {
-                    a
-                } else {
-                    let u = [s[0] / l, s[1] / l];
-                    let cos = (u[0] * a[0] + u[1] * a[1]).max(0.5);
-                    [u[0] / cos, u[1] / cos]
-                }
-            }
-            (Some(a), None) => a,
-            (None, Some(b)) => *b,
-            (None, None) => unreachable!("au moins deux nœuds"),
-        };
+    for (p, h, n) in &nodes {
+        // Quatre sommets par nœud : berge gauche extérieure et intérieure, berge droite intérieure et extérieure.
+        for d in [half + bank_w, half, -half, -(half + bank_w)] {
+            m.positions
+                .push(to_render([p[0] + n[0] * d, p[1] + n[1] * d], *h, center));
+            m.normals.push([0.0, 1.0, 0.0]);
+        }
+    }
+    for i in 0..nodes.len() as u32 - 1 {
+        let (a, b) = (4 * i, 4 * i + 4);
+        // Gauche : (extérieur, intérieur) ; droite : (intérieur, extérieur), même sens que le ruban (l, r).
+        m.indices.extend([
+            a,
+            a + 1,
+            b + 1,
+            a,
+            b + 1,
+            b,
+            a + 2,
+            a + 3,
+            b + 3,
+            a + 2,
+            b + 3,
+            b + 2,
+        ]);
+    }
+    Some(m)
+}
+
+/// Ruban de rivière : `levels[i]` est l'altitude (m) du nœud `i` de la polyligne. `None` si moins de 2 nœuds distincts ou si
+/// `levels` n'a pas la bonne longueur. Aux angles, le décalage latéral est moyenné (onglet limité à 2 fois la demi-largeur).
+pub fn river_mesh(r: &River, levels: &[f64], center: [f64; 2]) -> Option<WaterMesh> {
+    let nodes = river_nodes(r, levels)?;
+    let half = river_half_width(r);
+    let mut m = WaterMesh::default();
+    for (p, h, n) in &nodes {
         let left = [p[0] + n[0] * half, p[1] + n[1] * half];
         let right = [p[0] - n[0] * half, p[1] - n[1] * half];
         m.positions.push(to_render(left, *h, center));
         m.positions.push(to_render(right, *h, center));
         m.normals.extend([[0.0, 1.0, 0.0]; 2]);
     }
-    for i in 0..pts.len() as u32 - 1 {
+    for i in 0..nodes.len() as u32 - 1 {
         let (l0, r0, l1, r1) = (2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3);
         m.indices.extend([l0, r0, r1, l0, r1, l1]);
     }
@@ -477,5 +541,125 @@ mod tests {
             bad_area * 20 <= built.max(1),
             "plus de 5 % d'aires fausses : {bad_area}"
         );
+    }
+
+    #[test]
+    fn les_berges_bordent_le_ruban_sans_recouvrement_ni_trou() {
+        // Rivière droite de 100 m vers l'est, large de 10 m (demi-largeur 5), berges de 2 m, altitude 7.
+        let r = river(vec![[0.0, 0.0], [50.0, 0.0], [100.0, 0.0]], 10.0);
+        let levels = [7.0; 3];
+        let ribbon = river_mesh(&r, &levels, [0.0, 0.0]).unwrap();
+        let banks = river_bank_mesh(&r, &levels, [0.0, 0.0], 2.0).unwrap();
+        // Aires : ruban 100 × 10, deux berges 100 × 2.
+        let area = |m: &WaterMesh| -> f64 {
+            m.indices
+                .chunks(3)
+                .map(|t| {
+                    let p = |i: u32| m.positions[i as usize];
+                    let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
+                    let (u, v) = ([b[0] - a[0], b[2] - a[2]], [c[0] - a[0], c[2] - a[2]]);
+                    0.5 * (u[0] * v[1] - u[1] * v[0]).abs() as f64
+                })
+                .sum()
+        };
+        assert!((area(&ribbon) - 1000.0).abs() < 1e-3, "{}", area(&ribbon));
+        assert!((area(&banks) - 400.0).abs() < 1e-3, "{}", area(&banks));
+        // Chaque triangle de berge regarde vers le haut (y > 0) et toutes les altitudes valent 7.
+        for t in banks.indices.chunks(3) {
+            let p = |i: u32| banks.positions[i as usize];
+            let (a, b, c) = (p(t[0]), p(t[1]), p(t[2]));
+            let n = [
+                (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]),
+                (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]),
+                (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]),
+            ];
+            assert!(n[1] > 0.0, "normale {n:?}");
+        }
+        assert!(banks.positions.iter().all(|p| (p[1] - 7.0).abs() < 1e-5));
+        // Dans le repère de rendu (z = −nord), les berges occupent |z| de 5 à 7 de chaque côté : rien dans le ruban.
+        assert!(
+            banks
+                .positions
+                .iter()
+                .all(|p| (5.0 - 1e-4..=7.0 + 1e-4).contains(&p[2].abs()))
+        );
+        assert_eq!(banks.normals.len(), banks.positions.len());
+        assert!(
+            banks
+                .indices
+                .iter()
+                .all(|&i| (i as usize) < banks.positions.len())
+        );
+    }
+
+    #[test]
+    fn les_berges_refusent_les_cas_invalides() {
+        let r = river(vec![[0.0, 0.0], [10.0, 0.0]], 4.0);
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(
+                river_bank_mesh(&r, &[1.0, 1.0], [0.0, 0.0], bad).is_none(),
+                "{bad}"
+            );
+        }
+        // Un seul nœud distinct, ou niveaux de mauvaise longueur : comme le ruban.
+        let un = river(vec![[0.0, 0.0], [0.0, 0.0]], 4.0);
+        assert!(river_bank_mesh(&un, &[1.0, 1.0], [0.0, 0.0], 2.0).is_none());
+        assert!(river_bank_mesh(&r, &[1.0], [0.0, 0.0], 2.0).is_none());
+    }
+
+    #[test]
+    fn les_berges_suivent_un_coude_sans_valeur_non_finie() {
+        let r = river(
+            vec![[0.0, 0.0], [30.0, 0.0], [30.0, 30.0], [0.0, 30.0]],
+            6.0,
+        );
+        let m = river_bank_mesh(&r, &[1.0, 2.0, 3.0, 4.0], [15.0, 15.0], BANK_WIDTH).unwrap();
+        assert!(m.positions.iter().all(|p| p.iter().all(|v| v.is_finite())));
+        assert_eq!(m.indices.len(), 3 * 4 * 3);
+    }
+
+    /// Écrit une rivière sinueuse avec ses berges en OBJ (deux objets : `ruban`, `berges`) pour la regarder hors du moteur :
+    /// `cargo test -p fg-zone exporter_riviere_berges -- --ignored`.
+    #[test]
+    #[ignore = "export manuel vers _agents/riviere.obj"]
+    fn exporter_riviere_berges_en_obj() {
+        let line: Vec<[f64; 2]> = (0..=40)
+            .map(|i| {
+                let x = f64::from(i) * 5.0;
+                [x, 18.0 * (x / 32.0).sin() + 6.0 * (x / 11.0).sin()]
+            })
+            .collect();
+        let r = river(line.clone(), 10.0);
+        let levels = vec![5.0; line.len()];
+        let ribbon = river_mesh(&r, &levels, [100.0, 0.0]).unwrap();
+        let banks = river_bank_mesh(&r, &levels, [100.0, 0.0], BANK_WIDTH).unwrap();
+        let mut out = String::new();
+        let mut base = 1;
+        for (name, m) in [("ruban", &ribbon), ("berges", &banks)] {
+            out += &format!(
+                "o {name}
+"
+            );
+            for p in &m.positions {
+                out += &format!(
+                    "v {} {} {}
+",
+                    p[0], p[1], p[2]
+                );
+            }
+            for t in m.indices.chunks(3) {
+                out += &format!(
+                    "f {} {} {}
+",
+                    t[0] + base,
+                    t[1] + base,
+                    t[2] + base
+                );
+            }
+            base += m.positions.len() as u32;
+        }
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../_agents");
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(format!("{dir}/riviere.obj"), out).unwrap();
     }
 }

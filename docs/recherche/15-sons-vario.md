@@ -97,6 +97,9 @@ Fichiers audio du dépôt (`Data/sound/`) : `beep_bweep.wav`, `beep_clear.wav`, 
 - Borgelt B50 (manuel) : http://www.borgeltinstruments.com/B50man.pdf (lien depuis https://www.borgeltinstruments.com/?page_id=182)
 - Borgelt B40 (fiche) : https://www.borgeltinstruments.com/?page_id=180
 
+## Écoute : export WAV et analyse (01/12)
+`cargo run -p fg-avionique --example exporter_vario` écrit un WAV par profil et par style de son de vitesse (`fg_avionique::wav::wav_bytes`, testé). Analyse spectrale des fichiers (voir README, image 62) : les fréquences et cadences sont celles de la spécification. Ce que cela **ne** prouve **pas** : l'agrément, la fidélité aux vrais instruments, l'équilibre des niveaux ; ces points demandent une **écoute humaine** des fichiers générés (une minute par fichier) et, pour la fidélité, des enregistrements d'appareils réels.
+
 ## Reste à faire
 
 1. Cambridge 302/302A/302-DVA : accès à trouver (autre domaine, ou manuel PDF hébergé ailleurs).

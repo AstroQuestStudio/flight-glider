@@ -153,6 +153,14 @@ fn decode_fgt(bytes: &[u8], n: usize, cell: f64, origin: (f64, f64)) -> Result<H
 /// `fgpack`). Si une tuile existe dans les deux formats, le BIL est préféré. Hors couverture, le sol est plat à
 /// l'altitude de repli `fallback_h`.
 pub fn load_mosaic(dir: &Path, fallback_h: f64) -> Result<(Mosaic, RealInfo), String> {
+    load_mosaic_over(dir, Arc::new(FlatGround(fallback_h)))
+}
+
+/// Comme [`load_mosaic`], mais hors couverture c'est `fallback` qui répond (par exemple une mosaïque plus grossière).
+pub fn load_mosaic_over(
+    dir: &Path,
+    fallback: Arc<dyn Ground>,
+) -> Result<(Mosaic, RealInfo), String> {
     let Meta {
         origin_l93,
         cell,
@@ -160,7 +168,7 @@ pub fn load_mosaic(dir: &Path, fallback_h: f64) -> Result<(Mosaic, RealInfo), St
     } = read_meta(dir)?;
     let n = tile_cells + 1;
     let span = tile_cells as f64 * cell;
-    let mut mosaic = Mosaic::new(tile_cells, cell, Arc::new(FlatGround(fallback_h)));
+    let mut mosaic = Mosaic::new(tile_cells, cell, fallback);
     let (mut count, mut min_h, mut max_h) = (0usize, f64::MAX, f64::MIN);
     let (mut lo, mut hi) = ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN));
     // (chemin, est un BIL) par tuile ; trié, donc chargement déterministe ; le BIL l'emporte sur le FGT1.
@@ -407,6 +415,22 @@ mod tests {
             }
         }
         pire
+    }
+
+    #[test]
+    fn load_mosaic_over_repond_avec_le_repli_hors_couverture() {
+        let src = temp_dir("over-src");
+        write_bil_dir(&src, 0.0);
+        let (m, info) = load_mosaic_over(&src, Arc::new(FlatGround(777.0))).unwrap();
+        // Dans une tuile : le relief ; loin au-delà de la couverture : le repli, pas le plat par défaut.
+        let (x, y) = (3.0 * MAILLE, 2.0 * MAILLE);
+        // (les hauteurs des tuiles sont quantifiées au pas de 0,1 m)
+        assert!((m.height(x, y) - f64::from(relief(3, 2, 0.0))).abs() < 0.1);
+        assert_eq!(m.height(1.0e6, 1.0e6), 777.0);
+        assert_eq!(info.tiles, 4);
+        // `load_mosaic` garde son comportement : repli plat à l'altitude donnée.
+        let (m2, _) = load_mosaic(&src, 5.0).unwrap();
+        assert_eq!(m2.height(1.0e6, 1.0e6), 5.0);
     }
 
     #[test]

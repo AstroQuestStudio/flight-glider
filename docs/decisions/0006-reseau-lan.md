@@ -85,7 +85,7 @@ Ajouté le 30/11/2026 pour brancher `fg-net` sur `fg_sim::Sim` **sans toucher au
 
 **Ce qui reste**
 1. Le **client Bevy** (`fg-rendu`) : options `--heberger` / `--rejoindre`, choix du rôle, appel de `LanHost::step_frame` et `LanViewer::frame` dans la boucle de Bevy, affichage de la `Pose` (planeur, remorqueur, fil du câble), HUD à partir de `BodyPose`. Non compilé ni essayé avec Bevy.
-2. Découverte des parties (diffusion UDP), pare-feu Windows, essai à deux machines, réglage du tampon de rendu mesuré sur un vrai réseau.
+2. ~~Découverte des parties (diffusion UDP)~~ **faite le 01/12** (`fg-net::discovery`, `--parties`, `--rejoindre auto`, essai réel sur la carte réseau de cette machine) ; reste : pare-feu Windows d'une seconde machine, essai à deux machines, réglage du tampon de rendu mesuré sur un vrai réseau.
 3. Plusieurs planeurs et biplace (§4, étapes 1 et 6), événements fiables (largage, rupture), vitesse air et nœuds du câble dans le protocole (version 2).
 
 ## 8. Branchement dans le client (`--heberger`, `--rejoindre`)

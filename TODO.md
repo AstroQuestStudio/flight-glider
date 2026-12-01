@@ -94,6 +94,8 @@ Après téléchargement du jeu, le client choisit : **cuire** (télécharger et 
 
 **Perf, mesure du 01/12** : CPU de rendu 0,16 ms par image (instancing/clipmaps non justifiés) ; bâtiments ≈ 1,3 ms GPU sur 4,9 (rayon = réglage de palier de qualité, ADR 0007) ; reste de la passe (≈ 3,4 ms : terrain, ciel) à décomposer sur une machine non bridée ; textures virtuelles et fondu entre paliers sans écart mesuré à combler.
 
+- [x] (IA) Découverte des parties LAN (`--parties`, `--rejoindre auto`, port 4778) : faite, essayée sur la carte réseau de cette machine ; **reste, dépend d'un second PC** : essai à deux machines, pare-feu, réglage du tampon de 100 ms.
+
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
 

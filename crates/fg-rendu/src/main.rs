@@ -221,6 +221,8 @@ pub struct Args {
     /// partie (rôle de `--role remorqueur|planeur|observateur`, remorqueur par défaut).
     pub lan_host: Option<u16>,
     pub lan_join: Option<String>,
+    /// `--parties` : liste les parties LAN trouvées (1,5 s) puis quitte ; `--rejoindre auto` rejoint la première.
+    pub list_games: bool,
     pub lan_role: Option<String>,
     /// `--formation <nom>` : scénario de formation au remorquage (implique `--remorqueur-pilote`).
     pub training: Option<String>,
@@ -312,6 +314,7 @@ fn parse_args() -> Args {
         no_shadows: false,
         lan_host: None,
         lan_join: None,
+        list_games: false,
         lan_role: None,
         training: None,
         no_detail: false,
@@ -403,6 +406,7 @@ fn parse_args() -> Args {
                 )
             }
             "--rejoindre" => a.lan_join = it.next(),
+            "--parties" => a.list_games = true,
             "--role" => a.lan_role = it.next(),
             "--formation" => {
                 a.training = it.next();
@@ -481,6 +485,16 @@ fn main() {
         return;
     }
     let args = parse_args();
+    if args.list_games {
+        let games = lan_play::scan_games();
+        if games.is_empty() {
+            println!("aucune partie trouvée sur le réseau local");
+        }
+        for (addr, a) in &games {
+            println!("{addr}  « {} »  {} joueur(s)", a.name, a.players);
+        }
+        return;
+    }
     // Le corps rigide 6 ddl est le modèle par défaut ; `--ancien` rend le point-masse provisoire.
     let mut sc = if args.legacy {
         Scenario::demo()

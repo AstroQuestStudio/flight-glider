@@ -184,6 +184,8 @@ pub struct Args {
     pub fixed_cam: Option<[f64; 5]>,
     /// `--sans-tuiles` : toits en pente sans motif de tuiles.
     pub no_tiles: bool,
+    /// `--sans-textures-libres` : pas de détail d'enduit sur les murs ni d'ardoise sur les toits (textures CC0 d'ambientCG).
+    pub no_free_textures: bool,
     /// `--sans-berges` : pas de bandes de berge le long des rivières.
     pub no_banks: bool,
     /// `--berges-etangs` : ajoute une berge brune autour des plans d'eau (désactivée par défaut : la photo montre déjà leur rive).
@@ -319,6 +321,7 @@ fn parse_args() -> Args {
         water_simple: false,
         fixed_cam: None,
         no_tiles: false,
+        no_free_textures: false,
         no_banks: false,
         pond_banks: false,
         grid: None,
@@ -401,6 +404,7 @@ fn parse_args() -> Args {
                 }
             }
             "--sans-tuiles" => a.no_tiles = true,
+            "--sans-textures-libres" => a.no_free_textures = true,
             "--sans-berges" => a.no_banks = true,
             "--berges-etangs" => a.pond_banks = true,
             "--maille" => a.grid = it.next().and_then(|v| v.parse().ok()),

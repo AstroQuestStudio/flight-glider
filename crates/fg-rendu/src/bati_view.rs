@@ -195,13 +195,24 @@ pub fn setup(
         reflectance: 0.1,
         ..default()
     };
+    // Textures libres (CC0, ambientCG) de mur et de toit : absentes ou `--sans-textures-libres`, le détail est simplement omis.
+    let load = |path: &str, images: &mut Assets<Image>| {
+        if args.no_free_textures {
+            None
+        } else {
+            crate::toits_tuiles::load_tiling_image(path).map(|i| images.add(i))
+        }
+    };
+    let wall = load("assets/textures/facades/enduit_color.jpg", &mut images);
+    let roof = load("assets/textures/facades/tuiles_color.jpg", &mut images);
     let material = materials.add(BuildingMaterial {
         base,
         extension: RoofTiles::new(if args.no_tiles {
             0.0
         } else {
             DEFAULT_TILE_STRENGTH
-        }),
+        })
+        .with_textures(wall, roof, 1.0),
     });
     commands.insert_resource(BatiView {
         material,

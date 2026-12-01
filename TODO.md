@@ -104,7 +104,7 @@ Après téléchargement du jeu, le client choisit : **cuire** (télécharger et 
 
 - [x] (IA) **Tuiles des toits** : fait et constaté sur capture rapprochée (`toits_tuiles.rs`, `--sans-tuiles`, `--cam-fixe`) ; **reste** : faîtières et rives, textures PBR réelles, valeurs mesurées.
 
-- [ ] (IA) **Nuages** : cumulus observés et sans saut visible sur 12–90 s (`--cam-fixe 0 0 5 45 28 --nuages-vol`, heure par défaut) ; **reste** : filmer une naissance/mort (fondu de 2,5 s) et un vol à travers le champ, affiner la définition (gros nuages = ellipsoïdes lisses).
+- [ ] (IA) **Nuages** : cumulus observés et sans saut visible sur 12–90 s (`--cam-fixe 0 0 5 45 28 --nuages-vol`, heure par défaut) ; **reste** : filmer une naissance/mort (fondu de 2,5 s) et un vol à travers le champ, affiner la définition (**bourgeons faits** : six boules, −18 % d'images ; reste bourgeons secondaires, volutes, diffusion multiple, filmer leur naissance).
 
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.

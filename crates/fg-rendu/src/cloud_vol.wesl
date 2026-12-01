@@ -11,10 +11,18 @@ struct Params {
     // 1 = cumulus : sommet bombé et bords érodés, dessous plus sombre, ombres plus marquées ; 2 = cumulus à bourgeons :
     // union lissée de six boules de graine stable, le chou-fleur au lieu d'un ellipsoïde).
     tune: vec4<f32>,
-    // x : force de la diffusion multiple (0 = diffusion simple d'avant), yzw : réservés.
+    // x : force de la diffusion multiple (0 = diffusion simple d'avant), y : force de la phase vers l'avant (liseré argenté,
+    // 0 = éclairage isotrope d'avant), zw : réservés.
     extra: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: Params;
+
+// Lobe vers l'avant de Henyey-Greenstein (g = 0,5) ramené à 1 pour une diffusion latérale (cos = 0) : la lumière du soleil
+// qui traverse le nuage vers l'observateur est renforcée quand on regarde près du soleil (liseré argenté des bords), et
+// légèrement affaiblie à contre-jour (cos < 0). Vaut 1 de côté, 11,2 face au soleil, 0,41 dos au soleil.
+fn forward_lobe(cos_t: f32) -> f32 {
+    return (0.75 / pow(1.25 - cos_t, 1.5)) / 0.5367;
+}
 
 fn hash13(p: vec3<f32>) -> f32 {
     var q = fract(p * 0.1031);
@@ -117,6 +125,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // ferait « se régénérer » en permanence.
     let theta = atan2(-m[0].z, m[0].x);
     let seed = vec3(theta * 7.3 + 3.0, theta * 3.1 + 17.0, theta * 5.7 + 31.0);
+    let cos_sun = dot(rd, normalize(params.sun.xyz));
     let buds = make_buds(seed);
     let steps = i32(params.tune.x);
     let dt = (t1 - t0) / f32(steps);
@@ -152,7 +161,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             // Éclairage : soleil direct + ciel (le dessous reste clair) ; sommets plus éclatants.
             let up = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
             let amb = mix(mix(vec3(0.50, 0.58, 0.74), vec3(0.40, 0.47, 0.62), lit_style), vec3(0.78, 0.84, 0.95), up);
-            let lit = amb * 0.50 + vec3(1.0, 0.96, 0.88) * sun_light * 1.25;
+            // Phase : on ne renforce que le quart du lobe (le soleil direct n'est pas qu'une diffusion vers l'avant) et on borne
+            // le gain pour éviter les points saturés face au soleil.
+            let phase = 1.0 + params.extra.y * 0.25 * (forward_lobe(cos_sun) - 1.0);
+            let lit = amb * 0.50 + vec3(1.0, 0.96, 0.88) * sun_light * 1.25 * min(phase, 3.0);
             let step_ext = dens * sigma * dt;
             let a_step = 1.0 - exp(-step_ext);
             col += trans * a_step * lit;

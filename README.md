@@ -73,6 +73,8 @@ Le regard est libre : **clic droit + souris** pour regarder autour (clic du mili
 
 ![Survol : vue de poursuite à 6, 30 et 60 s, cumulus au-dessus de Lyon-Sud](docs/images/74-survol-cumulus.jpg)
 
+**Essai écarté : bourgeons secondaires (01/12)** : j'ai déformé la distance de chacune des six boules par un bruit basse fréquence (`0,16 × (noise3(6p + graine) − 0,5)`, un seul échantillon partagé) pour bosseler leur contour. **Coût** : dans le bruit (4 tours, médiane ≈ 119 i/s contre 133 sans, valeurs qui se recouvrent). **Effet visuel non démontré** : la capture obtenue ne montrait pas de gros nuage comparable à celle d'avant (cadrage différent, nuages à des distances différentes) ; je n'ai donc **pas retenu** l'essai et le shader est inchangé. À refaire avec `--cam-fixe` pour comparer avec et sans sur le **même** nuage.
+
 **Au niveau de la base (01/12)** : même scénario à **1 450 m** au-dessus du sol (`--agl 1450`), captures à 8, 25 et 45 s, image ci-dessous. Les **gros cumulus proches** (haut des images 2 et 3) sont nettement meilleurs que les ellipsoïdes d'avant : **plusieurs masses lobées, base plate, sommet bombé**, ombre propre ; ils se lisent comme de vrais cumulus. Toujours **aucun saut** d'une prise à l'autre. **Limite** : le planeur est encore **au-dessous** de la base (les nuages proches restent au-dessus de l'horizon) : je n'ai **pas traversé** un nuage ni vu l'intérieur d'une masse volumétrique depuis dedans.
 
 ![À 1 450 m : gros cumulus à bourgeons et base plate, planeur sous la couche](docs/images/75-cumulus-a-la-base.jpg)

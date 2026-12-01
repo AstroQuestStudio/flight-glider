@@ -34,6 +34,13 @@ pub struct RoofTiles {
     /// l'est (une texture absente est remplacée par du blanc par Bevy : le shader doit l'ignorer).
     #[uniform(100)]
     pub origin: Vec4,
+    /// Moyennes mesurées au chargement : x luminosité linéaire de la couleur du mur, y du toit, z rugosité moyenne du mur,
+    /// w du toit. Elles normalisent le détail (le shader ne code plus de constante par texture).
+    #[uniform(100)]
+    pub means: Vec4,
+    /// x gain du détail de luminosité du mur, y du toit, zw réservés (voir [`detail_gain`]).
+    #[uniform(100)]
+    pub gains: Vec4,
     /// Enduit (CC0, ambientCG « Painted Plaster 017 ») projeté sur les murs ; `None` : pas de détail de mur. Couleur (sRGB),
     /// puis normale et rugosité (linéaires) : ces trois textures partagent le sampler de la couleur.
     #[texture(101)]
@@ -59,6 +66,20 @@ pub struct TextureSet {
     pub color: Handle<Image>,
     pub normal: Handle<Image>,
     pub rough: Handle<Image>,
+    /// Luminosité linéaire moyenne de la couleur et écart-type relatif (mesurés au chargement), rugosité moyenne.
+    pub color_mean: f32,
+    pub color_rel_std: f32,
+    pub rough_mean: f32,
+}
+
+/// Gain du détail de luminosité qui ramène l'écart-type relatif effectif à `target` (borné de 0,5 à 3) : une texture très
+/// contrastée n'a pas besoin de gain, une texture presque unie (enduit : 4 %) en demande beaucoup.
+pub fn detail_gain(rel_std: f32, target: f32) -> f32 {
+    if rel_std.is_finite() && rel_std > 1e-4 {
+        (target / rel_std).clamp(0.5, 3.0)
+    } else {
+        1.0
+    }
 }
 
 impl RoofTiles {
@@ -66,6 +87,8 @@ impl RoofTiles {
         Self {
             tune: Vec4::new(strength.clamp(0.0, 2.0), FADE_START_M, FADE_END_M, 0.0),
             origin: Vec4::ZERO,
+            means: Vec4::new(0.525, 0.0269, 0.515, 0.5),
+            gains: Vec4::new(3.0, 1.0, 0.0, 0.0),
             wall: None,
             wall_normal: None,
             wall_rough: None,
@@ -85,10 +108,18 @@ impl RoofTiles {
         self.origin.z = f32::from(u8::from(wall.is_some()));
         self.origin.w = f32::from(u8::from(roof.is_some()));
         if let Some(w) = wall {
+            self.means.x = w.color_mean;
+            self.means.z = w.rough_mean;
+            // Cible : 12 % de variation de luminosité sur les murs.
+            self.gains.x = detail_gain(w.color_rel_std, 0.12);
             (self.wall, self.wall_normal, self.wall_rough) =
                 (Some(w.color), Some(w.normal), Some(w.rough));
         }
         if let Some(r) = roof {
+            self.means.y = r.color_mean;
+            self.means.w = r.rough_mean;
+            // Cible : 20 % sur les toits.
+            self.gains.y = detail_gain(r.color_rel_std, 0.20);
             (self.roof, self.roof_normal, self.roof_rough) =
                 (Some(r.color), Some(r.normal), Some(r.rough));
         }
@@ -138,7 +169,14 @@ pub fn mip_chain(width: usize, height: usize, rgba: &[u8], srgb: bool) -> (Vec<u
 /// Charge une image JPG ou PNG de `path` (relatif au dossier de travail) comme texture répétée avec mipmaps et anisotropie ;
 /// `None` si le fichier est absent ou illisible (le détail correspondant est alors simplement omis).
 pub fn load_tiling_image(path: &str, srgb: bool) -> Option<Image> {
+    load_tiling_image_stats(path, srgb).map(|(i, _, _)| i)
+}
+
+/// Comme [`load_tiling_image`], et renvoie la **moyenne** et l'**écart-type relatif** de la luminosité linéaire (couleurs, `srgb`)
+/// ou du canal rouge (cartes linéaires : rugosité), mesurés sur l'image décodée.
+pub fn load_tiling_image_stats(path: &str, srgb: bool) -> Option<(Image, f32, f32)> {
     let rgba = image::open(path).ok()?.to_rgba8();
+    let (mean, rel_std) = luminance_stats(rgba.as_raw(), srgb);
     let (w, h) = (rgba.width() as usize, rgba.height() as usize);
     let (data, levels) = mip_chain(w, h, rgba.as_raw(), srgb);
     let mut image = Image::new(
@@ -164,7 +202,38 @@ pub fn load_tiling_image(path: &str, srgb: bool) -> Option<Image> {
         anisotropy_clamp: 8,
         ..ImageSamplerDescriptor::linear()
     });
-    Some(image)
+    Some((image, mean, rel_std))
+}
+
+/// Moyenne et écart-type relatif de la luminosité linéaire d'une image RGBA 8 bits sRGB (`srgb`), ou du canal rouge tel quel
+/// pour une carte linéaire. Image vide : (0, 0).
+pub fn luminance_stats(rgba: &[u8], srgb: bool) -> (f32, f32) {
+    let g = if srgb { 2.2 } else { 1.0 };
+    let (mut sum, mut sum2, mut n) = (0.0f64, 0.0f64, 0u64);
+    for px in rgba.as_chunks::<4>().0 {
+        let v = if srgb {
+            let lin = |c: u8| (f64::from(c) / 255.0).powf(g);
+            0.2126 * lin(px[0]) + 0.7152 * lin(px[1]) + 0.0722 * lin(px[2])
+        } else {
+            f64::from(px[0]) / 255.0
+        };
+        sum += v;
+        sum2 += v * v;
+        n += 1;
+    }
+    if n == 0 {
+        return (0.0, 0.0);
+    }
+    let mean = sum / n as f64;
+    let var = (sum2 / n as f64 - mean * mean).max(0.0);
+    (
+        mean as f32,
+        if mean > 1e-9 {
+            (var.sqrt() / mean) as f32
+        } else {
+            0.0
+        },
+    )
 }
 
 impl MaterialExtension for RoofTiles {
@@ -303,6 +372,9 @@ mod tests {
             color: Handle::default(),
             normal: Handle::default(),
             rough: Handle::default(),
+            color_mean: 0.3,
+            color_rel_std: 0.1,
+            rough_mean: 0.6,
         };
         let only_wall = RoofTiles::new(1.0).with_textures(Some(set()), None, 1.0);
         assert_eq!((only_wall.origin.z, only_wall.origin.w), (1.0, 0.0));
@@ -313,6 +385,33 @@ mod tests {
                 && only_wall.roof_normal.is_none()
         );
         assert_eq!((both.origin.z, both.origin.w), (1.0, 1.0));
+    }
+
+    #[test]
+    fn les_statistiques_de_luminosite_et_le_gain_sont_corrects() {
+        // Image unie : écart nul ; moyenne linéaire d'un gris sRGB 128 = (128/255)^2,2 ≈ 0,2195.
+        let unie: Vec<u8> = (0..64).flat_map(|_| [128u8, 128, 128, 255]).collect();
+        let (m, s) = luminance_stats(&unie, true);
+        assert!((m - 0.2195).abs() < 2e-3 && s < 1e-4, "{m} {s}");
+        // Noir et blanc en alternance (linéaire) : moyenne 0,5, écart-type relatif 1.
+        let nb: Vec<u8> = (0..64)
+            .flat_map(|i| {
+                if i % 2 == 0 {
+                    [0u8, 0, 0, 255]
+                } else {
+                    [255, 255, 255, 255]
+                }
+            })
+            .collect();
+        let (m, s) = luminance_stats(&nb, false);
+        assert!((m - 0.5).abs() < 1e-3 && (s - 1.0).abs() < 1e-2, "{m} {s}");
+        assert_eq!(luminance_stats(&[], true), (0.0, 0.0));
+        // Gain : texture presque unie → gain fort mais borné à 3 ; très contrastée → gain borné à 0,5 ; valeurs folles → 1.
+        assert_eq!(detail_gain(0.038, 0.12), 3.0);
+        assert!((detail_gain(0.138, 0.20) - 1.449).abs() < 1e-2);
+        assert_eq!(detail_gain(0.9, 0.12), 0.5);
+        assert_eq!(detail_gain(f32::NAN, 0.12), 1.0);
+        assert_eq!(detail_gain(0.0, 0.12), 1.0);
     }
 
     #[test]

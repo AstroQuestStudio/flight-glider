@@ -197,25 +197,33 @@ pub fn setup(
     };
     // Textures libres (CC0, ambientCG) de mur et de toit : absentes ou `--sans-textures-libres`, le détail est simplement omis.
     // Un jeu est complet (couleur, normale, rugosité) ou absent : un jeu incomplet est ignoré.
-    let load_set = |name: &str, images: &mut Assets<Image>| {
-        if args.no_free_textures {
-            return None;
-        }
-        let dir = "assets/textures/facades";
-        let color =
-            crate::toits_tuiles::load_tiling_image(&format!("{dir}/{name}_color.jpg"), true)?;
-        let normal =
-            crate::toits_tuiles::load_tiling_image(&format!("{dir}/{name}_normal.jpg"), false)?;
-        let rough =
-            crate::toits_tuiles::load_tiling_image(&format!("{dir}/{name}_rugosite.jpg"), false)?;
-        Some(crate::toits_tuiles::TextureSet {
+    // Le catalogue 2K (`tools/telecharger-textures.ps1`, hors git) est préféré quand il est présent ; sinon les fichiers 1K versionnés.
+    let load_set = |dir: &str, name: &str, images: &mut Assets<Image>| {
+        use crate::toits_tuiles::{TextureSet, load_tiling_image_stats};
+        let (color, color_mean, color_rel_std) =
+            load_tiling_image_stats(&format!("{dir}/{name}_color.jpg"), true)?;
+        let (normal, _, _) = load_tiling_image_stats(&format!("{dir}/{name}_normal.jpg"), false)?;
+        let (rough, rough_mean, _) =
+            load_tiling_image_stats(&format!("{dir}/{name}_rugosite.jpg"), false)?;
+        Some(TextureSet {
             color: images.add(color),
             normal: images.add(normal),
             rough: images.add(rough),
+            color_mean,
+            color_rel_std,
+            rough_mean,
         })
     };
-    let wall = load_set("enduit", &mut images);
-    let roof = load_set("tuiles", &mut images);
+    let pick = |catalogue_id: &str, small: &str, images: &mut Assets<Image>| {
+        if args.no_free_textures {
+            return None;
+        }
+        let cat = format!("assets/textures/catalogue/{catalogue_id}");
+        load_set(&cat, catalogue_id, images)
+            .or_else(|| load_set("assets/textures/facades", small, images))
+    };
+    let wall = pick("PaintedPlaster017", "enduit", &mut images);
+    let roof = pick("RoofingTiles014A", "tuiles", &mut images);
     let material = materials.add(BuildingMaterial {
         base,
         extension: RoofTiles::new(if args.no_tiles {

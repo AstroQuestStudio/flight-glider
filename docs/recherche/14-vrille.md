@@ -194,6 +194,28 @@ Le Grob G103 (un tour en 3 s, ≈ 80 m par tour) n'est connu que par un message 
 
 **Pour fermer l'écart** : modifier la physique de la vrille (la perte par tour dépend de la traînée post-décrochage et de la portance de l'aile intérieure, voir § 6 et 7 : les essais de réglage échangent rotation contre chute) ; il faudrait des polaires post-décrochage d'un profil d'ASH 31 ou d'un planeur comparable, que je n'ai pas. Le rapport USAF TPS sur le DG-1000S (DTIC ADA626043, illisible automatiquement) donnerait une troisième référence mesurée.
 
+## 8 quater. Calage de la traînée de plaque des demi-ailes décrochées (01/12/2026)
+
+**Paramètre** : `Airframe::plate_cd90`, traînée de la plaque plane à 90° d'incidence **des demi-ailes décrochées en vrille**. Le modèle utilisait 2,0 (plaque d'allongement infini) ; l'ASH 31 a un allongement de 33, donc une valeur plus basse est plausible. Il n'agit **que** au-delà de l'incidence de décrochage (x ≥ 1, fondu jusqu'à 1,3) **et** en rotation établie (|r| de 0,6 à 1,0 rad/s, fondu), pondéré par le poids du décrochage : le vol normal et les remorquages par défaut restent **identiques au bit près** (les tests d'empreinte de `fg-sim` le vérifient). **Deux gardes ont été nécessaires** : une version globale changeait le vol normal (3 tests d'empreinte rouges) ; une version limitée à l'incidence seule changeait encore une empreinte de remorquage, car ce vol atteint un décrochage de demi-aile (x = 1,17) avec |r| ≈ 0,3 rad/s ; le seuil de rotation a donc été relevé à 0,6–1,0.
+
+**Balayage** (`diag_cd90_vrille`, protocole du test (a), 10 à 20 s) :
+
+| CD90 | Ω | chute | perte par tour | assiette |
+|---|---|---|---|---|
+| 1,4 | 1,91 rad/s (109 °/s) | 34,6 m/s | 114 m | −49,9° |
+| 1,7 | 1,58 rad/s (90 °/s) | 31,4 m/s | 125 m | −49,6° |
+| **2,0 (avant)** | 1,36 rad/s (78 °/s) | 28,8 m/s | 133 m | −47,4° |
+| 2,3 | 1,26 rad/s (72 °/s) | 27,3 m/s | 136 m | −45,6° |
+| 2,6 | 1,18 rad/s (68 °/s) | 26,3 m/s | 140 m | −43,9° |
+
+**Valeur retenue : 1,6** (Ω = 1,67 rad/s = 96 °/s, chute 32,5 m/s, ≈ 122 m par tour, |r| = 1,09 rad/s, assiette −49,9°, n max 1,89). **Elle est choisie parce qu'elle place la rotation dans la plage des manuels (90 à 140 °/s) avec 6 % de marge** (1,7 la mettait pile sur la borne, à 0,6 %) **et reste dans une plage physiquement plausible pour un grand allongement (1,4 à 2,0)** ; **aucune source n'a été trouvée pour le CD90 d'un profil d'ASH 31 : NON VÉRIFIÉE**. C'est un **calage d'un paramètre incertain contre une référence publiée**, pas une mesure de la valeur réelle.
+
+**Ce que ça règle et ne règle pas**
+- Rotation : de 78 à 96 °/s, **dans la plage de l'ASK 21** (90 à 140) et proche du Blanik (103) ; test (a''') **actif**.
+- Assiette : −49,9° (ASK 21 : 40 à 50° en moyenne), conforme ; test (a'') actif.
+- |r| ≥ 1,0 (seuil d'origine sans source) : **enfin atteint** (1,09 contre 0,92).
+- **Perte par tour : 122 m contre 46 à 79 m dans les manuels, encore 1,5 fois le maximum** (133 m avant) ; le taux de chute **monte** (32,5 contre 28,8 m/s, le seuil d'origine ≤ 28 s'éloigne). Baisser le CD90 accélère la rotation mais aussi la chute : le gain sur la perte par tour est faible (−8 %). Il faudrait une autre cause à l'écart (portance de l'aile intérieure, traînée du fuselage, inerties), non investiguée ; test (a'''') **ignoré**.
+
 ## 8 bis. Ce qu'il reste à faire
 - **Données** : aucune vrille d'ASH 31 n'existe (interdite). Il faudrait des vrilles mesurées (trace IGC à 1 Hz ou
   mieux, rotation et taux de chute) d'un planeur de classe comparable autorisé à vriller, ou l'avis d'un pilote

@@ -31,6 +31,7 @@ mod prof;
 mod scene;
 mod sky;
 mod terrain;
+mod toits_tuiles;
 mod tow_feel;
 mod tow_view;
 mod trees_view;
@@ -178,6 +179,8 @@ pub struct Args {
     pub no_water: bool,
     /// `--eau-simple` : ancien aspect de l'eau (éclairage standard, sans vagues ni reflet du ciel).
     pub water_simple: bool,
+    /// `--sans-tuiles` : toits en pente sans motif de tuiles.
+    pub no_tiles: bool,
     /// `--sans-berges` : pas de bandes de berge le long des rivières.
     pub no_banks: bool,
     /// `--maille n` : mailles par côté des morceaux de terrain de 2 km au plus près (64 par défaut, 16 à 256).
@@ -300,6 +303,7 @@ fn parse_args() -> Args {
         tree_detail_radius: None,
         no_water: false,
         water_simple: false,
+        no_tiles: false,
         no_banks: false,
         grid: None,
         water_reflection: None,
@@ -368,6 +372,7 @@ fn parse_args() -> Args {
             }
             "--sans-eau" => a.no_water = true,
             "--eau-simple" => a.water_simple = true,
+            "--sans-tuiles" => a.no_tiles = true,
             "--sans-berges" => a.no_banks = true,
             "--maille" => a.grid = it.next().and_then(|v| v.parse().ok()),
             "--reflet-eau" => a.water_reflection = it.next().and_then(|v| v.parse().ok()),
@@ -979,6 +984,7 @@ fn main() {
         .add_plugins(cloud_vol::plugin)
         .add_plugins(ground_detail::plugin)
         .add_plugins(eau_surface::plugin)
+        .add_plugins(toits_tuiles::plugin)
         .add_plugins(herbe_view::plugin)
         .init_resource::<Stick>()
         .insert_resource(hud::HudState::new(hud_visible))
@@ -1050,6 +1056,7 @@ fn main() {
                     ground_detail::update_origin,
                     ground_detail::update_sun,
                     eau_surface::update,
+                    toits_tuiles::update_origin,
                 )
                     .chain(),
                 scene::update_glider,

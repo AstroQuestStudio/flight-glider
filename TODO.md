@@ -102,6 +102,8 @@ Après téléchargement du jeu, le client choisit : **cuire** (télécharger et 
 
 - [ ] (IA) **Vrille : ramener la perte par tour (122 m après calage du CD90 à 1,6, 133 m avant) à ≤ 79 m** (la rotation, 96 °/s, est maintenant dans la plage des manuels) (références publiées dans `docs/recherche/14-vrille.md` § 8 ter) ; demande de la physique post-décrochage (polaires), pas un réglage.
 
+- [ ] (IA) **Tuiles des toits** : shader fait (`toits_tuiles.rs`, `--sans-tuiles`, tests de la géométrie du motif) ; **reste** : le constater sur une capture rapprochée (maison à toit en pente, `lister_maisons_proches`), faîtières et rives, textures PBR réelles.
+
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
 

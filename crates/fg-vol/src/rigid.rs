@@ -2767,6 +2767,69 @@ mod tests {
         );
     }
 
+    /// Valeurs **publiées** de vrilles de planeurs (01/12/2026), à ne pas confondre avec les seuils d'origine de (a), posés
+    /// sans source. ASK 21 (Alexander Schleicher, manuel de vol, annexe 2 de TN 4b « Spin-Parameters ») : assiette moyenne
+    /// 40 à 50° cabré vers le bas (phase raide jusqu'à 70°, phase plate jusqu'à l'horizon), rotation de 90 °/s (un tour en
+    /// 4,5 s, phase plate) à 140 °/s (un tour en 2,5 s, phase raide), perte de hauteur ≈ 60 m par tour (46 à 79 m). Blanik
+    /// L-23 (manuel de vol, § 4.4.6) : assiette 60 à 70° vers le bas, 260 ft (79 m) par tour en solo, un tour en 3,5 s.
+    /// Ce sont des biplaces d'école de 16 à 17 m d'envergure, **pas** l'ASH 31 Mi (21 m, 35 à 53 kg/m²) : la comparaison
+    /// donne un ordre de grandeur, pas une cible exacte.
+    const REF_ASK21_ASSIETTE_MOY_DEG: (f64, f64) = (-55.0, -35.0);
+    const REF_ASK21_ROTATION_MIN_RAD_S: f64 = 90.0 * std::f64::consts::PI / 180.0;
+    const REF_PERTE_PAR_TOUR_MAX_M: f64 = 79.0;
+
+    /// (a'') Assiette moyenne conforme aux manuels : entre −55° et −35° (ASK 21 : 40 à 50° piqué en moyenne, marge de 5°
+    /// de chaque côté) et jamais plus raide que −75° (Blanik : 60 à 70°, ASK 21 : au plus 70°). Mesuré le 22/11 : −47,4°
+    /// de moyenne, de −51,4° à −40,7°. **Actif** : première borne de la vrille qui repose sur une source publiée.
+    #[test]
+    fn vrille_a_seconde_assiette_conforme_aux_manuels() {
+        let (m, _) = mesure_vrille(Airframe::ash31_21m_estimate(), 1.0, 1.0, 0.0, 10.0, 20.0);
+        println!("(a'') {m:?}");
+        assert!(!m.nan);
+        assert!(
+            (REF_ASK21_ASSIETTE_MOY_DEG.0..=REF_ASK21_ASSIETTE_MOY_DEG.1).contains(&m.assiette),
+            "assiette moyenne {:.1}°",
+            m.assiette
+        );
+        assert!(
+            m.assiette_min >= -75.0,
+            "assiette mini {:.1}°",
+            m.assiette_min
+        );
+    }
+
+    /// (a''') Rotation et perte de hauteur par tour d'après les manuels : rotation autour de la verticale ≥ 90 °/s
+    /// (1,57 rad/s, la phase plate la plus lente de l'ASK 21) et perte par tour (taux de chute × période) ≤ 79 m (le
+    /// maximum de l'ASK 21 et la valeur du Blanik en solo).
+    ///
+    /// NON ATTEINT (01/12/2026) : mesuré Ω = 1,36 rad/s (78 °/s, 13 % sous la borne) et ≈ 133 m par tour (28,8 m/s × 4,6 s,
+    /// soit 1,7 fois le maximum du manuel, 2,2 fois la valeur moyenne de 60 m) : la vrille du modèle est trop lente et
+    /// **perd trop de hauteur par tour**. Cause non établie (l'ASH 31 Mi est plus chargé et plus grand que ces biplaces :
+    /// NON VÉRIFIÉ que cela explique l'écart). Voir `docs/recherche/14-vrille.md` § 8.
+    #[test]
+    #[ignore = "écart connu aux manuels : Ω 1,36 rad/s (< 1,57) et ≈ 133 m par tour (> 79 m), voir docs/recherche/14-vrille.md § 8"]
+    fn vrille_a_troisieme_rotation_et_perte_par_tour_des_manuels() {
+        let (m, _) = mesure_vrille(Airframe::ash31_21m_estimate(), 1.0, 1.0, 0.0, 10.0, 20.0);
+        let perte_par_tour = m.chute * std::f64::consts::TAU / m.omega.max(1e-9);
+        println!(
+            "(a''') Ω {:.2} rad/s ({:.0} °/s), chute {:.1} m/s, perte par tour {:.0} m",
+            m.omega,
+            m.omega.to_degrees(),
+            m.chute,
+            perte_par_tour
+        );
+        assert!(!m.nan);
+        assert!(
+            m.omega >= REF_ASK21_ROTATION_MIN_RAD_S,
+            "rotation {:.2} rad/s",
+            m.omega
+        );
+        assert!(
+            perte_par_tour <= REF_PERTE_PAR_TOUR_MAX_M,
+            "perte par tour {perte_par_tour:.0} m"
+        );
+    }
+
     /// (b) La vrille est entretenue : de 10 à 25 s, r garde à chaque pas le sens du palonnier (à droite puis, en
     /// miroir, à gauche), et la rotation autour de la verticale ne s'éteint pas (moyenne de 20 à 25 s ≥ 80 % de celle
     /// de 10 à 15 s).

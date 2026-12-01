@@ -168,6 +168,32 @@ Deux recherches web (planeur, taux de rotation et vitesse de chute en vrille) on
 
 **Conclusion** : les seuils |r| ≥ 1,0 rad/s et chute ≤ 28 m/s restent des ordres de grandeur **sans source** ; les « atteindre » en retouchant le modèle serait un ajustement sur une cible fictive, ce que je refuse. Le test (a') actif protège les valeurs mesurées du modèle. **Déblocage précis (dépend d'une personne)** : télécharger à la main le rapport DTIC ADA626043 (navigateur) et en donner les tableaux de vrille développée (taux de rotation, vitesse verticale, assiette, incidence, tours de sortie), ou fournir une trace IGC/avis de pilote d'essai ; on remplacera alors les seuils de (a) par ces valeurs et on l'activera.
 
+## 8 ter. Références publiées trouvées (01/12/2026, après le § 8)
+
+La recherche du § 8 concluait à l'absence de source chiffrée ; **c'était incomplet** : les manuels de vol de planeurs d'école en donnent. Téléchargés et lus (PDF), valeurs recopiées telles qu'écrites :
+
+| Planeur | Source | Assiette | Rotation | Perte de hauteur par tour |
+|---|---|---|---|---|
+| ASK 21 (biplace, ≈ 17 m) | manuel de vol Alexander Schleicher, annexe 2 de TN 4b « Spin-Parameters » (<https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf>) | moyenne 40 à 50° vers le bas ; phase raide jusqu'à 70°, phase plate jusqu'à l'horizon ; fortes inerties : −40° ± 30° ; faibles : −50° ± 15° | jusqu'à **140 °/s** (un tour en 2,5 s, phase raide), jusqu'à **90 °/s** (un tour en 4,5 s, phase plate) | **≈ 60 m (200 ft)** ; 45 à 80 m (150 à 250 ft) selon la page |
+| Blanik L-23 (biplace, 16,2 m) | manuel de vol, § 4.4.6 (<http://www.franconiasoaring.org/pdf-files/Flight_Manual_Blanik_L23.pdf>) | 60 à 70° vers le bas | un tour en **3,5 s** (≈ 103 °/s) | **260 ft (79 m)** en solo, 390 ft en double |
+
+Le Grob G103 (un tour en 3 s, ≈ 80 m par tour) n'est connu que par un message de forum citant un manuel : **source secondaire, non retenue**.
+
+**Comparaison avec le modèle** (test `vrille_a_*`, ASH 31 Mi 21 m estimé, protocole de 10 à 20 s) :
+
+| Grandeur | Modèle | Références | Écart |
+|---|---|---|---|
+| Assiette moyenne | −47,4° (de −51,4° à −40,7°) | 40 à 50° (ASK 21), 60 à 70° (Blanik) | **conforme** (ASK 21) |
+| Rotation autour de la verticale Ω | 1,36 rad/s (78 °/s) | 90 à 140 °/s (ASK 21), ≈ 103 °/s (Blanik) | 13 % sous la borne basse de l'ASK 21 |
+| Taux de chute | 28,8 m/s | non donné (≈ 13 à 24 m/s déduits de 60 m par tour à 2,5–4,5 s : **calcul à moi**) | élevé |
+| Perte par tour (chute × 2π/Ω) | **≈ 133 m** | 46 à 79 m (ASK 21), 79 m (Blanik solo) | **1,7 fois le maximum**, 2,2 fois la moyenne de l'ASK 21 |
+
+**Lecture honnête.** L'attitude de la vrille est bonne ; la rotation est un peu lente ; surtout la vrille du modèle **perd trop de hauteur par tour**. Les références sont des **biplaces d'école de 16 à 17 m**, l'ASH 31 Mi est un monoplace de 21 m plus chargé (35 à 53 kg/m² selon la masse) : une chute plus rapide et une rotation plus lente sont qualitativement plausibles, mais **je n'ai pas lu les charges alaires de l'ASK 21 ni du Blanik** et ne peux pas dire que cela explique 2,2 fois. Cause de l'écart : **non établie**.
+
+**Ce qui change dans les tests** : (a'') `vrille_a_seconde_assiette_conforme_aux_manuels` est **actif** (assiette moyenne entre −55° et −35°, jamais plus raide que −75° : première borne de la vrille appuyée sur une source publiée) ; (a''') `vrille_a_troisieme_rotation_et_perte_par_tour_des_manuels` est **ignoré** avec les valeurs des manuels (Ω ≥ 1,57 rad/s, perte par tour ≤ 79 m) et affiche l'écart mesuré. Les seuils d'origine de (a) (|r| ≥ 1,0, chute ≤ 28) restent des ordres de grandeur sans source, dont la grandeur |r| (lacet du corps) n'est de toute façon pas celle des manuels.
+
+**Pour fermer l'écart** : modifier la physique de la vrille (la perte par tour dépend de la traînée post-décrochage et de la portance de l'aile intérieure, voir § 6 et 7 : les essais de réglage échangent rotation contre chute) ; il faudrait des polaires post-décrochage d'un profil d'ASH 31 ou d'un planeur comparable, que je n'ai pas. Le rapport USAF TPS sur le DG-1000S (DTIC ADA626043, illisible automatiquement) donnerait une troisième référence mesurée.
+
 ## 8 bis. Ce qu'il reste à faire
 - **Données** : aucune vrille d'ASH 31 n'existe (interdite). Il faudrait des vrilles mesurées (trace IGC à 1 Hz ou
   mieux, rotation et taux de chute) d'un planeur de classe comparable autorisé à vriller, ou l'avis d'un pilote

@@ -17,7 +17,8 @@ use bevy::{
 };
 use fg_sim::fg_base::{DVec3, Ground};
 use fg_sim::fg_zone::bati::{
-    Building, BuildingMesh, centroid, extrude_at, extrude_roofed_at, grid, merge,
+    Building, BuildingMesh, ROLE_BRICK, ROLE_DOOR, centroid, extrude_at, extrude_detailed_at,
+    extrude_roofed_at, grid, merge,
 };
 
 use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
@@ -25,6 +26,22 @@ use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
 /// Côté d'une cellule (m) et rayon d'affichage autour de la caméra (m).
 const CELL: f64 = 400.0;
 pub const DEFAULT_RADIUS: f64 = 4_500.0;
+/// Rayon (m) du palier de détail proche, mesuré au centre de la cellule, et marge d'hystérésis (m) contre les bascules répétées.
+pub const DETAIL_RADIUS: f64 = 600.0;
+const DETAIL_HYSTERESIS: f64 = 120.0;
+
+/// Palier de détail d'une cellule à la distance `d` : 0 proche (détaillé), 1 loin. Une cellule déjà détaillée le reste jusqu'à
+/// `rayon + hystérésis`, une cellule simple ne passe en détail qu'en dessous de `rayon − hystérésis`.
+fn pick_lod(d: f64, current: Option<u8>, detail_radius: f64) -> u8 {
+    if detail_radius <= 0.0 {
+        return 1;
+    }
+    let limit = match current {
+        Some(0) => detail_radius + DETAIL_HYSTERESIS,
+        _ => detail_radius - DETAIL_HYSTERESIS,
+    };
+    u8::from(d >= limit)
+}
 /// Nombre maximal de cellules fabriquées par image (le reste attend l'image suivante).
 const BUILD_PER_FRAME: usize = 1;
 /// Enfoncement dans le sol (m) : le relief de 25 m et le maillage du terrain ne coïncident pas exactement.
@@ -39,6 +56,8 @@ pub struct BatiData {
     pub radius: f64,
     /// `--toits-plats` : tous les toits plats (comparaison de coût, ou goût).
     pub flat_roofs: bool,
+    /// Rayon (m) du palier de détail proche (maisons détaillées) : `--rayon-detail-bati`, 0 pour le couper.
+    pub detail_radius: f64,
 }
 
 impl BatiData {
@@ -49,6 +68,7 @@ impl BatiData {
             cells,
             radius,
             flat_roofs: false,
+            detail_radius: DETAIL_RADIUS,
         }
     }
 }
@@ -56,7 +76,8 @@ impl BatiData {
 #[derive(Resource, Default)]
 pub struct BatiView {
     material: Handle<StandardMaterial>,
-    live: HashMap<(i64, i64), Entity>,
+    /// Cellules créées : entité et palier de détail (0 = proche détaillé, 1 = simple).
+    live: HashMap<(i64, i64), (Entity, u8)>,
 }
 
 #[derive(Component)]
@@ -219,6 +240,7 @@ fn build_cell(
     data: &BatiData,
     ground: &dyn Ground,
     c: (i64, i64),
+    lod: u8,
 ) -> Option<(BuildingMesh, Vec<[f32; 4]>)> {
     let ids = data.cells.get(&c)?;
     let center = cell_center(c);
@@ -237,11 +259,20 @@ fn build_cell(
             };
             let m = if data.flat_roofs {
                 extrude_at(&taller, gh, center)
+            } else if lod == 0 {
+                // Proche : débord de toit, cheminée, porte (le sol visible est à `gh + EMBED`).
+                extrude_detailed_at(&taller, gh, center, gh + EMBED)
             } else {
                 extrude_roofed_at(&taller, gh, center)
             };
             let base = building_color(cx, cy);
-            colors.extend(m.normals.iter().map(|n| face_color(base, n[1], cx, cy)));
+            colors.extend(m.normals.iter().enumerate().map(|(k, n)| {
+                match m.roles.get(k).copied().unwrap_or(0) {
+                    ROLE_BRICK => [0.55, 0.26, 0.19, 1.0],
+                    ROLE_DOOR => [0.28, 0.19, 0.12, 1.0],
+                    _ => face_color(base, n[1], cx, cy),
+                }
+            }));
             m
         })
         .collect();
@@ -301,23 +332,29 @@ pub fn update(
         .copied()
         .collect();
     for k in far {
-        if let Some(e) = view.live.remove(&k) {
+        if let Some((e, _)) = view.live.remove(&k) {
             commands.entity(e).despawn();
         }
     }
     // Fabriquer les plus proches d'abord.
     let mut built = 0;
-    for (c, _) in &wanted {
+    for (c, d) in &wanted {
         if built >= BUILD_PER_FRAME {
             break;
         }
-        if view.live.contains_key(c) {
+        let current = view.live.get(c).map(|x| x.1);
+        let lod = pick_lod(*d, current, data.detail_radius);
+        if current == Some(lod) {
             continue;
         }
         built += 1;
-        let Some((m, colors)) = build_cell(&data, ts.ground.as_ref(), *c) else {
+        // Changement de palier : l'ancien maillage disparaît quand le nouveau est prêt (jamais de trou).
+        let Some((m, colors)) = build_cell(&data, ts.ground.as_ref(), *c, lod) else {
             continue;
         };
+        if let Some((old, _)) = view.live.remove(c) {
+            commands.entity(old).despawn();
+        }
         let [mx, my] = cell_center(*c);
         let e = commands
             .spawn((
@@ -327,7 +364,7 @@ pub fn update(
                 BatiCell(*c),
             ))
             .id();
-        view.live.insert(*c, e);
+        view.live.insert(*c, (e, lod));
     }
     // Replacer (l'origine de rendu bouge quand le planeur s'éloigne de 6 km).
     for (tag, mut t) in &mut q {
@@ -366,5 +403,22 @@ mod tests {
         let d = im.data.as_ref().unwrap();
         let last = &d[d.len() - 4..d.len() - 1];
         assert!(last.iter().all(|c| (200..255).contains(c)), "{last:?}");
+    }
+
+    #[test]
+    fn le_palier_de_detail_a_une_hysteresis_et_se_coupe() {
+        let r = 600.0;
+        // Cellule neuve : détaillée sous 480 m, simple au-delà.
+        assert_eq!(pick_lod(300.0, None, r), 0);
+        assert_eq!(pick_lod(500.0, None, r), 1);
+        // Cellule détaillée : le reste jusqu'à 720 m.
+        assert_eq!(pick_lod(700.0, Some(0), r), 0);
+        assert_eq!(pick_lod(730.0, Some(0), r), 1);
+        // Cellule simple : ne revient en détail qu'en dessous de 480 m (pas de bascule entre 480 et 720).
+        assert_eq!(pick_lod(600.0, Some(1), r), 1);
+        assert_eq!(pick_lod(470.0, Some(1), r), 0);
+        // Rayon nul : jamais de détail.
+        assert_eq!(pick_lod(0.0, None, 0.0), 1);
+        assert_eq!(pick_lod(0.0, Some(0), -5.0), 1);
     }
 }

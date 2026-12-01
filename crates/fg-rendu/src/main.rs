@@ -186,6 +186,8 @@ pub struct Args {
     pub no_tiles: bool,
     /// `--sans-textures-libres` : pas de détail d'enduit sur les murs ni d'ardoise sur les toits (textures CC0 d'ambientCG).
     pub no_free_textures: bool,
+    /// `--sans-relief-fin` : ne pas poser le relief RGE ALTI à 5 m (`data/mnt-5m`) sur la BD ALTI à 25 m.
+    pub no_fine_relief: bool,
     /// `--sans-berges` : pas de bandes de berge le long des rivières.
     pub no_banks: bool,
     /// `--berges-etangs` : ajoute une berge brune autour des plans d'eau (désactivée par défaut : la photo montre déjà leur rive).
@@ -322,6 +324,7 @@ fn parse_args() -> Args {
         fixed_cam: None,
         no_tiles: false,
         no_free_textures: false,
+        no_fine_relief: false,
         no_banks: false,
         pond_banks: false,
         grid: None,
@@ -405,6 +408,7 @@ fn parse_args() -> Args {
             }
             "--sans-tuiles" => a.no_tiles = true,
             "--sans-textures-libres" => a.no_free_textures = true,
+            "--sans-relief-fin" => a.no_fine_relief = true,
             "--sans-berges" => a.no_banks = true,
             "--berges-etangs" => a.pond_banks = true,
             "--maille" => a.grid = it.next().and_then(|v| v.parse().ok()),
@@ -539,6 +543,45 @@ fn parse_args() -> Args {
     a
 }
 
+/// Pose le relief RGE ALTI à 5 m (`data/mnt-5m`, `tools/telecharger-mnt.ps1 -Couche …HIGHRES -Maille 5`) sur le relief de base,
+/// avec un fondu de 600 m au bord de l'emprise. Sans le dossier, avec `--sans-relief-fin` ou si l'origine diffère : base seule.
+fn fine_relief_over(
+    args: &Args,
+    coarse: Arc<dyn fg_sim::fg_base::Ground>,
+    origin: (f64, f64),
+) -> Arc<dyn fg_sim::fg_base::Ground> {
+    const DIR: &str = "data/mnt-5m";
+    const FADE_M: f64 = 600.0;
+    if args.no_fine_relief || !std::path::Path::new(DIR).is_dir() {
+        return coarse;
+    }
+    match fg_sim::fg_zone::real::load_mosaic_over(std::path::Path::new(DIR), coarse.clone()) {
+        Ok((fine, info)) if info.origin_l93 == origin => {
+            eprintln!(
+                "relief fin : {} tuiles de {} m (RGE ALTI), emprise {:.0} à {:.0} / {:.0} à {:.0} m, fondu de {FADE_M} m — source : IGN",
+                info.tiles, info.cell, info.bounds.0, info.bounds.2, info.bounds.1, info.bounds.3
+            );
+            Arc::new(fg_sim::fg_zone::tile::Blend::new(
+                Arc::new(fine),
+                coarse,
+                info.bounds,
+                FADE_M,
+            ))
+        }
+        Ok((_, info)) => {
+            eprintln!(
+                "relief fin ignoré : origine Lambert-93 {:?} différente de {origin:?}",
+                info.origin_l93
+            );
+            coarse
+        }
+        Err(e) => {
+            eprintln!("relief fin indisponible ({e}) : relief de base seul.");
+            coarse
+        }
+    }
+}
+
 fn main() {
     // Sans argument (ou avec `--menu`) : menu principal ; il relance ce programme avec les options choisies.
     if menu::wanted() {
@@ -666,7 +709,7 @@ fn main() {
         Some(dir) => match fg_sim::fg_zone::real::load_mosaic(std::path::Path::new(dir), 200.0) {
             Ok((mosaic, info)) => {
                 eprintln!(
-                    "relief réel : {} tuiles de {} m, altitudes {:.0} à {:.0} m, origine Lambert-93 ({:.0}, {:.0}) — source : IGN, RGE ALTI",
+                    "relief réel : {} tuiles de {} m, altitudes {:.0} à {:.0} m, origine Lambert-93 ({:.0}, {:.0}) — source : IGN, BD ALTI",
                     info.tiles,
                     info.cell,
                     info.min_h,
@@ -675,7 +718,8 @@ fn main() {
                     info.origin_l93.1
                 );
                 origin_l93 = Some(info.origin_l93);
-                Sim::with_ground(sc, Arc::new(mosaic))
+                let coarse: Arc<dyn fg_sim::fg_base::Ground> = Arc::new(mosaic);
+                Sim::with_ground(sc, fine_relief_over(&args, coarse, info.origin_l93))
             }
             Err(e) => {
                 eprintln!(

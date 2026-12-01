@@ -578,6 +578,55 @@ impl HeightTile {
     }
 }
 
+/// Fondu entre un terrain fin (relief de 5 m, par exemple) et un terrain de base (25 m) : dans le rectangle `rect`
+/// `(x0, y0, x1, y1)` le terrain fin l'emporte, et son poids tombe de 1 à 0 (lissé, pente nulle aux deux bouts) sur
+/// `margin` mètres en approchant du bord. Hors du rectangle, c'est le terrain de base seul : pas de marche à la couture, même
+/// quand les deux sources diffèrent de plusieurs mètres.
+pub struct Blend {
+    fine: Arc<dyn Ground>,
+    base: Arc<dyn Ground>,
+    rect: (f64, f64, f64, f64),
+    margin: f64,
+}
+
+impl Blend {
+    pub fn new(
+        fine: Arc<dyn Ground>,
+        base: Arc<dyn Ground>,
+        rect: (f64, f64, f64, f64),
+        margin: f64,
+    ) -> Self {
+        Self {
+            fine,
+            base,
+            rect,
+            margin: margin.max(1e-6),
+        }
+    }
+
+    /// Poids du terrain fin en (x, y), de 0 à 1.
+    pub fn weight(&self, x: f64, y: f64) -> f64 {
+        let (x0, y0, x1, y1) = self.rect;
+        let d = (x - x0).min(x1 - x).min(y - y0).min(y1 - y);
+        let t = (d / self.margin).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+}
+
+impl Ground for Blend {
+    fn height(&self, x: f64, y: f64) -> f64 {
+        let w = self.weight(x, y);
+        if w <= 0.0 {
+            self.base.height(x, y)
+        } else if w >= 1.0 {
+            self.fine.height(x, y)
+        } else {
+            let b = self.base.height(x, y);
+            b + w * (self.fine.height(x, y) - b)
+        }
+    }
+}
+
 /// Mosaïque de tuiles carrées de même taille, avec un terrain de repli pour les tuiles absentes.
 /// Les tuiles voisines partagent leurs nœuds de bord : pas de couture visible ni de saut de collision.
 pub struct Mosaic {
@@ -636,6 +685,43 @@ impl Ground for Mosaic {
 mod tests {
     use super::*;
     use crate::ProcTerrain;
+
+    /// Terrain plat à altitude constante, pour les tests.
+    struct Plat(f64);
+    impl Ground for Plat {
+        fn height(&self, _x: f64, _y: f64) -> f64 {
+            self.0
+        }
+    }
+
+    #[test]
+    fn le_fondu_est_nul_dehors_plein_dedans_monotone_et_sans_marche() {
+        let b = Blend::new(
+            Arc::new(Plat(110.0)),
+            Arc::new(Plat(100.0)),
+            (0.0, 0.0, 1000.0, 1000.0),
+            200.0,
+        );
+        assert_eq!(b.weight(-1.0, 500.0), 0.0);
+        assert_eq!(b.weight(500.0, 500.0), 1.0);
+        assert_eq!(b.weight(200.0, 500.0), 1.0);
+        assert_eq!(b.height(-50.0, 500.0), 100.0);
+        assert_eq!(b.height(500.0, 500.0), 110.0);
+        // Milieu de la marge : poids lissé 0,5, donc 105 m.
+        assert!((b.height(100.0, 500.0) - 105.0).abs() < 1e-9);
+        // Monotone et continu : de x = 0 à 200, jamais de saut de plus de 0,2 m par mètre (pente max du lissé = 1,5 / marge).
+        let mut prec = b.height(0.0, 500.0);
+        for k in 1..=200 {
+            let h = b.height(f64::from(k), 500.0);
+            assert!(
+                h >= prec - 1e-12 && h - prec < 10.0 * 1.5 / 200.0 + 1e-9,
+                "{k}: {prec} -> {h}"
+            );
+            prec = h;
+        }
+        // Les coins sont gouvernés par le bord le plus proche.
+        assert_eq!(b.weight(0.0, 0.0), 0.0);
+    }
 
     #[test]
     fn crc32_valeur_de_reference() {

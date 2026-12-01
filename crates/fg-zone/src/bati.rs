@@ -90,6 +90,7 @@ pub struct BuildingMesh {
 pub const ROLE_WALL: u8 = 0;
 pub const ROLE_BRICK: u8 = 2;
 pub const ROLE_DOOR: u8 = 3;
+pub const ROLE_GLASS: u8 = 4;
 /// Débord de toit (m) des maisons détaillées.
 pub const DETAIL_OVERHANG: f64 = 0.4;
 
@@ -594,6 +595,9 @@ fn house_hash(b: &Building) -> u64 {
     h ^ (h >> 29)
 }
 
+/// Part (en %) des maisons détaillées assez grandes qui ont une lucarne sur le pan sud. NON VÉRIFIÉ : choix à l'estime.
+pub const DORMER_SHARE_PERCENT: u64 = 40;
+
 /// Part (en %) des maisons détaillées qui ont une cheminée. NON VÉRIFIÉ : choix à l'estime.
 pub const CHIMNEY_SHARE_PERCENT: u64 = 70;
 
@@ -607,7 +611,7 @@ pub fn extrude_detailed_at(
     center: [f64; 2],
     floor_alt: f64,
 ) -> BuildingMesh {
-    let (Some(_), Some(r)) = (gable_rise(b), oriented_rect(&b.footprint)) else {
+    let (Some(rise), Some(r)) = (gable_rise(b), oriented_rect(&b.footprint)) else {
         return extrude_at(b, ground_h, center);
     };
     let kind = roof_kind(b);
@@ -674,6 +678,92 @@ pub fn extrude_detailed_at(
         );
         mesh.roles.resize(start, ROLE_WALL);
         mesh.roles.resize(mesh.positions.len(), ROLE_BRICK);
+    }
+
+    // Lucarne sur le pan sud (b < 0) : mur de façade avec fenêtre, deux joues, petit toit à deux pans qui rejoint le grand
+    // pan. Hauteurs déduites de la pente du pan (`rise / demi-largeur`) pour que la lucarne repose bien sur lui.
+    let ridge_half = match kind {
+        RoofKind::Gable => r.half_long,
+        RoofKind::Hip => (r.half_long - r.half_short).max(0.0),
+    };
+    if (h >> 12) % 100 < DORMER_SHARE_PERCENT && r.half_long * 2.0 >= 8.0 && ridge_half >= 2.0 {
+        let k = rise / r.half_short; // pente du pan (m d'altitude par m de distance au faîtage)
+        let slope_alt = |bb: f64| top_alt - bb.abs() * k;
+        let a0 = ridge_half * 0.4 * if (h >> 20) & 1 == 0 { 1.0 } else { -1.0 };
+        let hw = 0.55; // demi-largeur
+        let b_f = -0.8 * r.half_short; // pied de la façade, vers l'égout
+        let alt_f = slope_alt(b_f);
+        let wall_top = alt_f + 1.0;
+        let ridge_alt = wall_top + 0.4;
+        // Où l'égout (wall_top) et le faîtage de la lucarne (ridge_alt) rejoignent le grand pan.
+        let b_e = -((top_alt - wall_top) / k);
+        let b_b = -((top_alt - ridge_alt) / k);
+        if b_b.abs() >= 0.6 && b_e.abs() > b_b.abs() && b_f.abs() > b_e.abs() {
+            let start = mesh.positions.len();
+            // Façade (pentagone : rectangle et pignon), vers le sud.
+            push_face(
+                &mut mesh,
+                &[
+                    pt(a0 - hw, b_f, alt_f),
+                    pt(a0 + hw, b_f, alt_f),
+                    pt(a0 + hw, b_f, wall_top),
+                    pt(a0, b_f, ridge_alt),
+                    pt(a0 - hw, b_f, wall_top),
+                ],
+                [-vr[0], 0.0, -vr[2]],
+            );
+            // Joues (triangles verticaux entre le pied de la façade, l'égout et le grand pan).
+            for (side, sg) in [(a0 - hw, -1.0f32), (a0 + hw, 1.0)] {
+                push_face(
+                    &mut mesh,
+                    &[
+                        pt(side, b_f, alt_f),
+                        pt(side, b_f, wall_top),
+                        pt(side, b_e, wall_top),
+                    ],
+                    [ur[0] * sg, 0.0, ur[2] * sg],
+                );
+            }
+            // Toit de la lucarne : deux pans, chacun en deux triangles (le quadrilatère gauche n'est pas plan).
+            for sg in [-1.0, 1.0] {
+                let side = a0 + sg * hw;
+                let up = [(sg as f32) * ur[0] * 0.0, 1.0, (sg as f32) * ur[2] * 0.0];
+                push_face(
+                    &mut mesh,
+                    &[
+                        pt(side, b_f, wall_top),
+                        pt(a0, b_f, ridge_alt),
+                        pt(a0, b_b, ridge_alt),
+                    ],
+                    up,
+                );
+                push_face(
+                    &mut mesh,
+                    &[
+                        pt(side, b_f, wall_top),
+                        pt(a0, b_b, ridge_alt),
+                        pt(side, b_e, wall_top),
+                    ],
+                    up,
+                );
+            }
+            mesh.roles.resize(start, ROLE_WALL);
+            mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
+            // Fenêtre de la lucarne : verre posé juste devant la façade.
+            let gstart = mesh.positions.len();
+            push_face(
+                &mut mesh,
+                &[
+                    pt(a0 - 0.32, b_f - 0.03, alt_f + 0.22),
+                    pt(a0 + 0.32, b_f - 0.03, alt_f + 0.22),
+                    pt(a0 + 0.32, b_f - 0.03, alt_f + 0.85),
+                    pt(a0 - 0.32, b_f - 0.03, alt_f + 0.85),
+                ],
+                [-vr[0], 0.0, -vr[2]],
+            );
+            mesh.roles.resize(gstart, ROLE_WALL);
+            mesh.roles.resize(mesh.positions.len(), ROLE_GLASS);
+        }
     }
 
     // Porte sur la face sud locale (b = −demi-largeur), un peu décalée du milieu ; 1 m × 2,1 m, posée sur le sol visible.
@@ -1743,5 +1833,51 @@ mod tests {
         let small = rect(5.5, 5.0, 0.0, 5.0);
         let sm = extrude_detailed_at(&small, 0.0, centroid(&small.footprint), 3.0);
         assert!(sm.roles.iter().all(|r| *r != ROLE_DOOR));
+    }
+
+    #[test]
+    fn les_lucarnes_reposent_sur_le_pan_et_gardent_les_roles_alignes() {
+        let (mut with_dormer, mut eligible) = (0, 0);
+        for i in 0..400 {
+            let mut b = rect(14.0, 8.0, 0.35, 7.0);
+            for p in &mut b.footprint {
+                p[0] += f64::from(i % 20) * 21.1;
+                p[1] += f64::from(i / 20) * 17.9;
+            }
+            let c = centroid(&b.footprint);
+            let m = extrude_detailed_at(&b, 0.0, c, 3.0);
+            eligible += 1;
+            assert_eq!(m.roles.len(), m.positions.len());
+            assert_eq!(m.uvs.len(), m.positions.len());
+            let glass = m.roles.iter().filter(|r| **r == ROLE_GLASS).count();
+            let max_y = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+            if glass > 0 {
+                with_dormer += 1;
+                assert_eq!(glass, 4, "une fenêtre de lucarne");
+                // La lucarne ne dépasse jamais le faîtage (la cheminée seule peut le faire : 8 m au plus).
+                assert!(max_y <= 8.0 + 1e-4, "{max_y}");
+            }
+            // Tous les triangles non dégénérés sont à l'endroit, les normales unitaires.
+            for t in m.indices.chunks(3) {
+                let (cr, area) = tri_normal_and_area(&m, t);
+                if area > 1e-9 {
+                    let n = m.normals[t[0] as usize];
+                    assert!(
+                        cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] > 0.0,
+                        "triangle à l'envers"
+                    );
+                }
+            }
+            for n in &m.normals {
+                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                assert!((l - 1.0).abs() < 1e-4);
+            }
+        }
+        let share = f64::from(with_dormer) / f64::from(eligible);
+        assert!((share - 0.40).abs() < 0.08, "{share}");
+        // Une petite maison (moins de 8 m) n'a jamais de lucarne.
+        let small = rect(7.0, 6.0, 0.0, 6.0);
+        let sm = extrude_detailed_at(&small, 0.0, centroid(&small.footprint), 3.0);
+        assert!(sm.roles.iter().all(|r| *r != ROLE_GLASS));
     }
 }

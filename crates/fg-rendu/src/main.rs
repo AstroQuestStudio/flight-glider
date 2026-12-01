@@ -555,10 +555,11 @@ fn fine_relief_over(
     if args.no_fine_relief || !std::path::Path::new(DIR).is_dir() {
         return coarse;
     }
-    match fg_sim::fg_zone::real::load_mosaic_over(std::path::Path::new(DIR), coarse.clone()) {
+    // À la demande : seules les tuiles survolées sont lues (132 Ko chacune), le cache en garde 512 au plus (≈ 68 Mo).
+    match fg_sim::fg_zone::real::load_mosaic_lazy(std::path::Path::new(DIR), coarse.clone(), 512) {
         Ok((fine, info)) if info.origin_l93 == origin => {
             eprintln!(
-                "relief fin : {} tuiles de {} m (RGE ALTI), emprise {:.0} à {:.0} / {:.0} à {:.0} m, fondu de {FADE_M} m — source : IGN",
+                "relief fin à la demande : {} tuiles de {} m (RGE ALTI), emprise {:.0} à {:.0} / {:.0} à {:.0} m, fondu de {FADE_M} m — source : IGN",
                 info.tiles, info.cell, info.bounds.0, info.bounds.2, info.bounds.1, info.bounds.3
             );
             Arc::new(fg_sim::fg_zone::tile::Blend::new(

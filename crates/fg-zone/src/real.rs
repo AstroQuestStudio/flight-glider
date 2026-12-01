@@ -8,9 +8,10 @@
 //! - `<ix>_<iy>.bil` : tuile (ix, iy), de `cellules + 1` nœuds de côté, f32 petit-boutiste, première ligne au nord.
 //!   Le nœud (i, j) de la tuile est à `(ix × étendue + i × maille, iy × étendue + j × maille)` dans le repère local.
 
-use std::collections::BTreeMap;
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, RwLock};
 
 use fg_base::Ground;
 
@@ -229,6 +230,187 @@ pub fn load_mosaic_over(
     Ok((mosaic, info))
 }
 
+/// Entrée du cache de [`LazyMosaic`] : la tuile (ou `None` si le fichier est illisible, pour ne pas le relire sans fin) et
+/// l'époque du dernier accès, qui sert à évincer les plus anciennes.
+struct CacheEntry {
+    tile: Option<Arc<HeightTile>>,
+    last: AtomicU64,
+}
+
+/// Mosaïque **à la demande** : l'index des fichiers est lu au démarrage, mais chaque tuile n'est lue et décodée qu'au premier
+/// accès, puis gardée dans un cache borné (les plus anciennes sont évincées). Mêmes valeurs que [`Mosaic`] pour une même tuile ;
+/// hors des fichiers présents, c'est `fallback` qui répond. Permet un relief fin sur une grande zone sans tout charger : une
+/// tuile de 257 × 257 nœuds pèse 132 Ko en mémoire, quelle que soit la taille du dossier.
+pub struct LazyMosaic {
+    tile_cells: usize,
+    cell: f64,
+    files: HashMap<(i64, i64), (PathBuf, bool)>,
+    fallback: Arc<dyn Ground>,
+    cache: RwLock<HashMap<(i64, i64), CacheEntry>>,
+    /// Compte les lectures de fichier (donc les échecs de cache) ; sert d'horloge pour l'éviction.
+    epoch: AtomicU64,
+    capacity: usize,
+}
+
+impl LazyMosaic {
+    /// Tuiles actuellement en mémoire.
+    pub fn cached_tiles(&self) -> usize {
+        self.cache.read().map_or(0, |c| c.len())
+    }
+
+    /// Nombre de lectures de fichier faites depuis la création.
+    pub fn loads(&self) -> u64 {
+        self.epoch.load(Ordering::Relaxed)
+    }
+
+    fn span(&self) -> f64 {
+        self.tile_cells as f64 * self.cell
+    }
+
+    fn read_tile(&self, key: (i64, i64)) -> Option<Arc<HeightTile>> {
+        let (path, is_bil) = self.files.get(&key)?;
+        let n = self.tile_cells + 1;
+        let origin = (key.0 as f64 * self.span(), key.1 as f64 * self.span());
+        let result = std::fs::read(path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| {
+                if *is_bil {
+                    decode_bil(&bytes, n)
+                        .map(|h| HeightTile::from_heights(&h, origin, self.cell, n, n, 0.1))
+                } else {
+                    decode_fgt(&bytes, n, self.cell, origin)
+                }
+            });
+        match result {
+            Ok(t) => Some(Arc::new(t)),
+            Err(e) => {
+                eprintln!(
+                    "tuile de relief illisible, repli : {} : {e}",
+                    path.display()
+                );
+                None
+            }
+        }
+    }
+
+    /// Insère la tuile lue ; si le cache dépasse sa capacité, évince les plus anciennes jusqu'aux trois quarts.
+    fn insert(&self, key: (i64, i64), tile: Option<Arc<HeightTile>>) {
+        let Ok(mut cache) = self.cache.write() else {
+            return;
+        };
+        let now = self.epoch.load(Ordering::Relaxed);
+        cache.insert(
+            key,
+            CacheEntry {
+                tile,
+                last: AtomicU64::new(now),
+            },
+        );
+        if cache.len() > self.capacity {
+            let keep = (self.capacity * 3 / 4).max(1);
+            let mut ages: Vec<(u64, (i64, i64))> = cache
+                .iter()
+                .map(|(k, e)| (e.last.load(Ordering::Relaxed), *k))
+                .collect();
+            ages.sort_unstable();
+            for (_, k) in ages.into_iter().take(cache.len() - keep) {
+                cache.remove(&k);
+            }
+        }
+    }
+}
+
+impl Ground for LazyMosaic {
+    fn height(&self, x: f64, y: f64) -> f64 {
+        let key = (
+            (x / self.span()).floor() as i64,
+            (y / self.span()).floor() as i64,
+        );
+        if !self.files.contains_key(&key) {
+            return self.fallback.height(x, y);
+        }
+        // Chemin chaud : lecture sous verrou partagé, échantillonnage dans le verrou (court, sans allocation).
+        if let Ok(cache) = self.cache.read()
+            && let Some(e) = cache.get(&key)
+        {
+            e.last
+                .store(self.epoch.load(Ordering::Relaxed), Ordering::Relaxed);
+            return match &e.tile {
+                Some(t) => t.sample(x, y),
+                None => self.fallback.height(x, y),
+            };
+        }
+        // Échec de cache : lecture hors de tout verrou (deux fils peuvent lire la même tuile, sans conséquence).
+        let tile = self.read_tile(key);
+        self.epoch.fetch_add(1, Ordering::Relaxed);
+        let h = match &tile {
+            Some(t) => t.sample(x, y),
+            None => self.fallback.height(x, y),
+        };
+        self.insert(key, tile);
+        h
+    }
+}
+
+/// Comme [`load_mosaic_over`], mais **à la demande** : seul l'index des fichiers est lu ici, les tuiles le sont au premier accès
+/// (cache de `capacity` tuiles au plus). `min_h` et `max_h` de [`RealInfo`] valent NaN (non calculés).
+pub fn load_mosaic_lazy(
+    dir: &Path,
+    fallback: Arc<dyn Ground>,
+    capacity: usize,
+) -> Result<(LazyMosaic, RealInfo), String> {
+    let Meta {
+        origin_l93,
+        cell,
+        tile_cells,
+    } = read_meta(dir)?;
+    let span = tile_cells as f64 * cell;
+    let mut files: HashMap<(i64, i64), (PathBuf, bool)> = HashMap::new();
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("{} : {e}", dir.display()))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if let Some(k) = tile_index(&path, "bil") {
+            files.insert(k, (path, true));
+        } else if let Some(k) = tile_index(&path, "fgt") {
+            files.entry(k).or_insert((path, false));
+        }
+    }
+    if files.is_empty() {
+        return Err(format!("aucune tuile .bil ou .fgt dans {}", dir.display()));
+    }
+    let (mut lo, mut hi) = ((i64::MAX, i64::MAX), (i64::MIN, i64::MIN));
+    for &(ix, iy) in files.keys() {
+        lo = (lo.0.min(ix), lo.1.min(iy));
+        hi = (hi.0.max(ix), hi.1.max(iy));
+    }
+    let info = RealInfo {
+        tiles: files.len(),
+        cell,
+        tile_cells,
+        origin_l93,
+        bounds: (
+            lo.0 as f64 * span,
+            lo.1 as f64 * span,
+            (hi.0 + 1) as f64 * span,
+            (hi.1 + 1) as f64 * span,
+        ),
+        min_h: f64::NAN,
+        max_h: f64::NAN,
+    };
+    Ok((
+        LazyMosaic {
+            tile_cells,
+            cell,
+            files,
+            fallback,
+            cache: RwLock::new(HashMap::new()),
+            epoch: AtomicU64::new(0),
+            capacity: capacity.max(1),
+        },
+        info,
+    ))
+}
+
 /// Mode de compression de [`pack_dir`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PackMode {
@@ -415,6 +597,98 @@ mod tests {
             }
         }
         pire
+    }
+
+    #[test]
+    fn la_mosaique_a_la_demande_donne_les_memes_hauteurs_et_borne_son_cache() {
+        let src = temp_dir("lazy-src");
+        write_bil_dir(&src, 0.0);
+        let (eager, _) = load_mosaic_over(&src, Arc::new(FlatGround(777.0))).unwrap();
+        let (lazy, info) = load_mosaic_lazy(&src, Arc::new(FlatGround(777.0)), 2).unwrap();
+        assert_eq!(info.tiles, 4);
+        assert!(info.min_h.is_nan());
+        assert_eq!(
+            lazy.cached_tiles(),
+            0,
+            "rien n'est lu avant le premier accès"
+        );
+        // Les quatre tuiles, dans un ordre qui oblige à évincer (capacité 2) ; mêmes valeurs que la version complète.
+        let span = CELLS as f64 * MAILLE;
+        for round in 0..3 {
+            for (ix, iy) in [(0i64, 0i64), (1, 0), (0, -1), (1, -1)] {
+                let (x, y) = ((ix as f64 + 0.37) * span, (iy as f64 + 0.61) * span);
+                assert_eq!(
+                    lazy.height(x, y),
+                    eager.height(x, y),
+                    "tour {round} tuile {ix},{iy}"
+                );
+                assert!(
+                    lazy.cached_tiles() <= 2,
+                    "cache non borné : {}",
+                    lazy.cached_tiles()
+                );
+            }
+        }
+        // Un accès répété à la même tuile ne relit pas le fichier.
+        let l0 = lazy.loads();
+        for _ in 0..50 {
+            lazy.height(0.4 * span, -0.4 * span);
+        }
+        assert!(
+            lazy.loads() <= l0 + 1,
+            "{} lectures pour 50 accès",
+            lazy.loads() - l0
+        );
+        // Hors des fichiers : le repli.
+        assert_eq!(lazy.height(1.0e6, 1.0e6), 777.0);
+    }
+
+    #[test]
+    fn la_mosaique_a_la_demande_tient_sous_plusieurs_fils_sans_blocage_ni_valeur_fausse() {
+        let src = temp_dir("lazy-fils");
+        write_bil_dir(&src, 0.0);
+        let (eager, _) = load_mosaic_over(&src, Arc::new(FlatGround(0.0))).unwrap();
+        let (lazy, _) = load_mosaic_lazy(&src, Arc::new(FlatGround(0.0)), 2).unwrap();
+        let (lazy, eager) = (Arc::new(lazy), Arc::new(eager));
+        let span = CELLS as f64 * MAILLE;
+        let fils: Vec<_> = (0..8)
+            .map(|t| {
+                let (lazy, eager) = (lazy.clone(), eager.clone());
+                std::thread::spawn(move || {
+                    for k in 0..400 {
+                        let (ix, iy) = [(0i64, 0i64), (1, 0), (0, -1), (1, -1)][(k + t) % 4];
+                        let (x, y) = ((ix as f64 + 0.21) * span, (iy as f64 + 0.73) * span);
+                        assert_eq!(lazy.height(x, y), eager.height(x, y));
+                    }
+                })
+            })
+            .collect();
+        for f in fils {
+            f.join().expect("un fil a échoué");
+        }
+        assert!(lazy.cached_tiles() <= 2);
+    }
+
+    #[test]
+    fn une_tuile_illisible_donne_le_repli_sans_panique_et_sans_relecture() {
+        let src = temp_dir("lazy-corrompu");
+        write_bil_dir(&src, 0.0);
+        std::fs::write(src.join("0_0.bil"), b"trop court").unwrap();
+        let (lazy, _) = load_mosaic_lazy(&src, Arc::new(FlatGround(555.0)), 8).unwrap();
+        let span = CELLS as f64 * MAILLE;
+        let (x, y) = (0.5 * span, 0.5 * span);
+        assert_eq!(lazy.height(x, y), 555.0);
+        let l = lazy.loads();
+        for _ in 0..20 {
+            assert_eq!(lazy.height(x, y), 555.0);
+        }
+        assert_eq!(
+            lazy.loads(),
+            l,
+            "la tuile illisible est relue à chaque accès"
+        );
+        // Les autres tuiles restent lisibles.
+        assert!((lazy.height(1.5 * span, 0.5 * span) - 555.0).abs() > 1.0);
     }
 
     #[test]

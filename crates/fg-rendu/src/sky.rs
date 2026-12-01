@@ -233,8 +233,13 @@ pub fn setup(
     let vol = args.vol_clouds.then(|| {
         let h = vol_materials.add(crate::cloud_vol::CloudMaterial {
             sun: sun.dir.extend(0.0),
-            // 12 pas, extinction 9, brume à 70 km (comme le brouillard de la scène).
-            tune: Vec4::new(12.0, 9.0, 70_000.0, 0.0),
+            // 12 pas, extinction 9, brume à 70 km (comme le brouillard de la scène), style cumulus sauf `--nuages-simple`.
+            tune: Vec4::new(
+                12.0,
+                9.0,
+                70_000.0,
+                if args.vol_clouds_plain { 0.0 } else { 1.0 },
+            ),
         });
         commands.insert_resource(VolClouds(h.clone()));
         h

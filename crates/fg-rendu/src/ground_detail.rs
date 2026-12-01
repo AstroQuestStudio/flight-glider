@@ -65,6 +65,20 @@ pub struct GroundDetail {
     /// Asphalte (CC0, ambientCG « Asphalt 031 »), pour les routes et surfaces grises.
     #[texture(104)]
     pub paved: Option<Handle<Image>>,
+    /// Normales (OpenGL, linéaires) des trois matières, pour l'ombrage de relief ; elles partagent le sampler de l'herbe.
+    #[texture(105)]
+    pub grass_normal: Option<Handle<Image>>,
+    #[texture(106)]
+    pub soil_normal: Option<Handle<Image>>,
+    #[texture(107)]
+    pub paved_normal: Option<Handle<Image>>,
+}
+
+/// Couleur (sRGB) et normale (linéaire) d'une matière de sol.
+#[derive(Clone, Debug)]
+pub struct GroundTexture {
+    pub color: Handle<Image>,
+    pub normal: Handle<Image>,
 }
 
 impl Default for GroundDetail {
@@ -83,15 +97,18 @@ impl GroundDetail {
             grass: None,
             soil: None,
             paved: None,
+            grass_normal: None,
+            soil_normal: None,
+            paved_normal: None,
         }
     }
 
     /// Ajoute les textures libres de sol avec la force `strength` (0 à 2) ; une texture absente est ignorée par le shader.
     pub fn with_textures(
         mut self,
-        grass: Option<Handle<Image>>,
-        soil: Option<Handle<Image>>,
-        paved: Option<Handle<Image>>,
+        grass: Option<GroundTexture>,
+        soil: Option<GroundTexture>,
+        paved: Option<GroundTexture>,
         strength: f32,
     ) -> Self {
         self.extra = Vec4::new(
@@ -100,7 +117,13 @@ impl GroundDetail {
             f32::from(u8::from(soil.is_some())),
             f32::from(u8::from(paved.is_some())),
         );
-        (self.grass, self.soil, self.paved) = (grass, soil, paved);
+        let split = |t: Option<GroundTexture>| match t {
+            Some(t) => (Some(t.color), Some(t.normal)),
+            None => (None, None),
+        };
+        (self.grass, self.grass_normal) = split(grass);
+        (self.soil, self.soil_normal) = split(soil);
+        (self.paved, self.paved_normal) = split(paved);
         self
     }
 
@@ -200,17 +223,17 @@ mod tests {
         let nue = GroundDetail::new(1.0, DVec3::ZERO);
         assert_eq!(nue.extra, Vec4::ZERO);
         assert!(nue.grass.is_none() && nue.soil.is_none() && nue.paved.is_none());
-        let seule = GroundDetail::new(1.0, DVec3::ZERO).with_textures(
-            Some(Handle::default()),
-            None,
-            None,
-            1.0,
-        );
+        let jeu = || GroundTexture {
+            color: Handle::default(),
+            normal: Handle::default(),
+        };
+        let seule = GroundDetail::new(1.0, DVec3::ZERO).with_textures(Some(jeu()), None, None, 1.0);
+        assert!(seule.grass_normal.is_some() && seule.soil_normal.is_none());
         assert_eq!(seule.extra, Vec4::new(1.0, 1.0, 0.0, 0.0));
         let toutes = GroundDetail::new(1.0, DVec3::ZERO).with_textures(
-            Some(Handle::default()),
-            Some(Handle::default()),
-            Some(Handle::default()),
+            Some(jeu()),
+            Some(jeu()),
+            Some(jeu()),
             9.0,
         );
         assert_eq!(toutes.extra, Vec4::new(2.0, 1.0, 1.0, 1.0)); // force bornée à 2

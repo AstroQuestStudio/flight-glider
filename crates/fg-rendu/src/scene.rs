@@ -103,16 +103,23 @@ pub fn setup(
         args.micro.unwrap_or(crate::ground_detail::DEFAULT_STRENGTH)
     };
     // Textures libres du sol (CC0, ambientCG) : absentes ou `--sans-textures-libres`, le détail correspondant est omis.
+    // Un jeu est complet (couleur et normale) ou absent.
     let mut ground_tex = |name: &str| {
         if args.no_free_textures {
-            None
-        } else {
-            crate::toits_tuiles::load_tiling_image(
-                &format!("assets/textures/sol/{name}_color.jpg"),
-                true,
-            )
-            .map(|i| images.add(i))
+            return None;
         }
+        let color = crate::toits_tuiles::load_tiling_image(
+            &format!("assets/textures/sol/{name}_color.jpg"),
+            true,
+        )?;
+        let normal = crate::toits_tuiles::load_tiling_image(
+            &format!("assets/textures/sol/{name}_normal.jpg"),
+            false,
+        )?;
+        Some(crate::ground_detail::GroundTexture {
+            color: images.add(color),
+            normal: images.add(normal),
+        })
     };
     let (grass, soil, paved) = (
         ground_tex("herbe"),

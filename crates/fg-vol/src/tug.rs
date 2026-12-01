@@ -1395,8 +1395,8 @@ mod tests {
     }
 
     /// Seuils écrits avant la mesure, remorqueur seul (câble tendu, régime dynamique) : après 10 s de virage, la montée
-    /// baisse d'au moins 0,3 m/s à 0,18 rad/s (≈ 30° d'inclinaison à 29 m/s) ; à 0,10 rad/s (le maximum de `tug_turn = 1`
-    /// dans `fg-sim`, ≈ 16°) elle baisse de 0,05 à 0,3 m/s (n = 1,04 : la traînée induite ne croît que de 8 %) ; et
+    /// baisse d'au moins 0,3 m/s à 0,18 rad/s (≈ 30° d'inclinaison à 29 m/s) ; à 0,10 rad/s (un demi-braquage dans `fg-sim`,
+    /// dont le plein braquage est 0,21 rad/s, ≈ 16° ici) elle baisse de 0,05 à 0,3 m/s (n = 1,04 : la traînée induite ne croît que de 8 %) ; et
     /// l'inclinaison est celle du virage coordonné, `−atan(v·ω/g)`.
     #[test]
     fn en_virage_la_montee_diminue_avec_l_inclinaison() {

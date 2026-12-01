@@ -21,7 +21,7 @@ Pour chaque durée ou compteur : « signalé » au-dessus de la première valeur
 | (b) Montée | écart-type de la vitesse verticale du remorqueur | 0,6 m/s | 1,2 m/s | 8 | NON VÉRIFIÉ |
 | (c) Vitesse | écart quadratique moyen à 110 km/h (vitesse sol du remorqueur) | 3 m/s | 6 m/s | 8 | NON VÉRIFIÉ ; voir limites |
 | (d) Inclinaison | inclinaison maximale du remorqueur | 20° | 30° | 10 | NON VÉRIFIÉ |
-| (d) Taux de virage | taux maximal | 6 °/s | 8 °/s | 10 | le plein braquage du jeu fait 8,6 °/s (0,15 rad/s) |
+| (d) Taux de virage | taux maximal | 6 °/s | 8 °/s | 10 | le plein braquage du jeu fait 12 °/s (0,21 rad/s, ≈ 31°), donc au-delà du seuil « trop serré » ; mesuré : −0,08 m/s de montée à 0,15 rad/s, −0,18 à 0,18, −0,29 à 0,20, −0,43 à 0,22 (vol complet) |
 | (d) Brutalité | variation maximale du taux de virage sur 0,5 s | 3,5 °/s² | 9 °/s² | 12 | une rampe de 4 s vers 60 % du taux maximal donne ≈ 1,3 °/s² (calcul) ; l'inversion à fond toutes les secondes donne ≈ 35 °/s² (mesuré) |
 | (e) Position haute | temps à plus de +5° au-dessus de la trajectoire du remorqueur | 3 s | 8 s | 10 | NON VÉRIFIÉ |
 | (e) Position basse | temps à moins de −3° | 1 s | 4 s | 12 | NON VÉRIFIÉ ; la position basse relève la queue du remorqueur (à confirmer) |

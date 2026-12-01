@@ -274,8 +274,8 @@ fn le_client_remorqueur_vire_et_voit_la_meme_chose_que_l_hote() {
         "le remorqueur vire à droite (cap qui diminue) : {dcap} rad"
     );
     assert!(
-        dcap > -3.5,
-        "à 0,15 rad/s au plus, 20 s font moins de 3 rad : {dcap}"
+        dcap > -4.3,
+        "à 0,21 rad/s au plus, 20 s font moins de 4,2 rad : {dcap}"
     );
     assert_eq!(tw.status, TowStatus::Attached, "le câble tient");
     assert_eq!(s.status, Status::Flying);

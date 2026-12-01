@@ -207,8 +207,10 @@ impl Scenario {
     }
 }
 
-/// Taux de virage maximal du remorqueur piloté par le joueur (rad/s).
-const TUG_MAX_TURN_RATE: f64 = 0.15;
+/// Taux de virage maximal du remorqueur piloté par le joueur (rad/s) : 0,21 rad/s ≈ 12 °/s, ≈ 31° d'inclinaison à 29 m/s.
+/// Réglé pour que le plein braquage soit **trop serré** (barème de `docs/recherche/17` : 30° et 8 °/s) et fasse perdre au
+/// moins 0,3 m/s de montée (mesuré en vol complet, voir `un_virage_serre_fait_perdre_de_la_montee_sans_casser_le_cable`).
+const TUG_MAX_TURN_RATE: f64 = 0.21;
 
 /// Vitesse de départ en vol d'équilibre (m/s), proche de la finesse maximale.
 const START_SPEED: f64 = 29.0;
@@ -371,8 +373,8 @@ impl Sim {
         }
         // Remorquage : le câble tire sur le crochet du planeur (force posée avant le pas) et ralentit le remorqueur.
         if let Some(tow) = self.tow.as_mut() {
-            // Remorqueur piloté par le joueur : son virage (rad/s). 0,15 rad/s ≈ 24° d'inclinaison à 30 m/s, un virage
-            // de remorquage courant (réglage : à confirmer avec les procédures du club).
+            // Remorqueur piloté par le joueur : son virage (rad/s). Plein braquage = `TUG_MAX_TURN_RATE`, ≈ 31° d'inclinaison
+            // à 29 m/s : au-delà du virage de remorquage courant (NON VÉRIFIÉ : à confirmer avec les procédures du club).
             // Droite (+1) comme la manche : le cap du cœur augmente vers la gauche, d'où le signe moins.
             // Une commande non finie retombe sur le défaut (pas de NaN dans l'état intégré).
             let finie = |v: f64, defaut: f64| if v.is_finite() { v } else { defaut };
@@ -1850,14 +1852,12 @@ mod tests {
         );
     }
 
-    /// Virage serré (`tug_turn = 1`, soit 0,15 rad/s et ≈ 24° d'inclinaison) de 15 s à 25 s, modèle dynamique forcé dans
-    /// les deux vols comparés.
+    /// Virage serré (`tug_turn = 1`, soit `TUG_MAX_TURN_RATE` = 0,21 rad/s et ≈ 31° d'inclinaison) de 15 s à 25 s, modèle
+    /// dynamique forcé dans les deux vols comparés.
     ///
-    /// Seuil visé au départ : la montée baisse d'au moins 0,3 m/s pendant le virage. **Non atteint** : à 0,15 rad/s
-    /// (≈ 24°, facteur de charge 1,09) la perte mesurée dans le vol complet est de 0,08 m/s (0,03 m/s à 0,10 rad/s) ; elle
-    /// vaut 0,42 m/s pour le remorqueur seul à 0,18 rad/s (test de `fg-vol`). Ce test garde donc ce que le modèle tient :
-    /// la montée du virage est inférieure à celle d'avant et perd en moyenne au moins 0,05 m/s sur celle du vol droit ;
-    /// le câble tient et le planeur vole.
+    /// Seuil écrit avant la mesure : la montée baisse d'au moins 0,3 m/s pendant le virage. Mesuré en vol complet (câble
+    /// tendu, planeur au bout) : 0,08 m/s à 0,15 rad/s, 0,18 à 0,18, 0,29 à 0,20, 0,43 à 0,22 ; la constante a donc été
+    /// portée de 0,15 à 0,21 rad/s. Le câble tient et le planeur vole.
     #[test]
     fn un_virage_serre_fait_perdre_de_la_montee_sans_casser_le_cable() {
         let virage = |t: f64, _: &Snapshot, c: &mut Controls| {
@@ -1874,7 +1874,7 @@ mod tests {
             "montée avant le virage {avant:.2} m/s ; pendant (16–25 s) {m_vire:.2} m/s contre {m_droit:.2} m/s sans virage (perte {:.2} m/s)",
             m_droit - m_vire
         );
-        assert!(m_droit - m_vire >= 0.05, "{m_vire} contre {m_droit}");
+        assert!(m_droit - m_vire >= 0.3, "{m_vire} contre {m_droit}");
         assert!(m_vire < avant, "{m_vire} contre {avant}");
     }
 

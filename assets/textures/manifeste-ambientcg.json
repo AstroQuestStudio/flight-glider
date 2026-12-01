@@ -1,0 +1,511 @@
+[
+  {
+    "id": "PaintedPlaster017",
+    "nom": "Enduit clair fin",
+    "categorie": "mur",
+    "url": "https://ambientcg.com/get?file=PaintedPlaster017_2K-JPG.zip",
+    "taille_zip_octets": 14871615,
+    "sha256_zip": "a61330b10b1aa58410f8b60632f667e7a6d84d521bbd85cec4c4de7136d282d2",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness"
+    ],
+    "luminosite_lineaire_moyenne": 0.52542,
+    "ecart_relatif": 0.0564
+  },
+  {
+    "id": "Plaster003",
+    "nom": "Enduit crème lissé",
+    "categorie": "mur",
+    "url": "https://ambientcg.com/get?file=Plaster003_2K-JPG.zip",
+    "taille_zip_octets": 28188021,
+    "sha256_zip": "7088106ca868dab12f702c1bac8dc012f445f572a3e02d5377b42ed497be1fd8",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness"
+    ],
+    "luminosite_lineaire_moyenne": 0.67613,
+    "ecart_relatif": 0.21917
+  },
+  {
+    "id": "Plaster007",
+    "nom": "Enduit clair sali",
+    "categorie": "mur",
+    "url": "https://ambientcg.com/get?file=Plaster007_2K-JPG.zip",
+    "taille_zip_octets": 27851755,
+    "sha256_zip": "3dab115cfc492ca0ca0e2ec989a9dd1ccb3681b76c3eb3d0ac069192998a231c",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.52405,
+    "ecart_relatif": 0.14126
+  },
+  {
+    "id": "Concrete044D",
+    "nom": "Béton gris brut",
+    "categorie": "mur",
+    "url": "https://ambientcg.com/get?file=Concrete044D_2K-JPG.zip",
+    "taille_zip_octets": 27098933,
+    "sha256_zip": "1cca909b833c5d91ce7bb446296756141d130c08059e896d4c439a35c25c9c6d",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.12111,
+    "ecart_relatif": 0.24832
+  },
+  {
+    "id": "Bricks070",
+    "nom": "Brique rouge régulière",
+    "categorie": "mur",
+    "url": "https://ambientcg.com/get?file=Bricks070_2K-JPG.zip",
+    "taille_zip_octets": 24164976,
+    "sha256_zip": "5d451c2bbb0358af35efc00778c80c13deba6957081c5665b8f5dd079300bb46",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.24934,
+    "ecart_relatif": 0.30265
+  },
+  {
+    "id": "Bricks072",
+    "nom": "Brique claire ocre",
+    "categorie": "mur",
+    "url": "https://ambientcg.com/get?file=Bricks072_2K-JPG.zip",
+    "taille_zip_octets": 12475387,
+    "sha256_zip": "d0ec4764579abb7a0784f494eb14bb4599766f42a849e8405e5558e6195e02f7",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.34801,
+    "ecart_relatif": 0.11489
+  },
+  {
+    "id": "Bricks089",
+    "nom": "Mur de pierres jaunâtres",
+    "categorie": "mur",
+    "url": "https://ambientcg.com/get?file=Bricks089_2K-JPG.zip",
+    "taille_zip_octets": 16445459,
+    "sha256_zip": "acc430a760c4dbc678a269f3de7656d20017ab2f426160bb4ebfcaf568bc4536",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.20752,
+    "ecart_relatif": 0.6167
+  },
+  {
+    "id": "RoofingTiles013A",
+    "nom": "Tuiles rouges (grand module)",
+    "categorie": "toit",
+    "url": "https://ambientcg.com/get?file=RoofingTiles013A_2K-JPG.zip",
+    "taille_zip_octets": 11892832,
+    "sha256_zip": "ca9e1f1d6075549728f68a57b64521482d6f1081968be1fa28dc095a46941d2d",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.0269,
+    "ecart_relatif": 0.19936
+  },
+  {
+    "id": "RoofingTiles012A",
+    "nom": "Tuiles rouge orangé",
+    "categorie": "toit",
+    "url": "https://ambientcg.com/get?file=RoofingTiles012A_2K-JPG.zip",
+    "taille_zip_octets": 13552792,
+    "sha256_zip": "71cf14afa940d20ea88cdc254072fe7c33152a6f2902fd16ff93117a6a1ca66e",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.17105,
+    "ecart_relatif": 0.07243
+  },
+  {
+    "id": "RoofingTiles014A",
+    "nom": "Tuiles rouges à recouvrement",
+    "categorie": "toit",
+    "url": "https://ambientcg.com/get?file=RoofingTiles014A_2K-JPG.zip",
+    "taille_zip_octets": 14443586,
+    "sha256_zip": "419fff88a1080a952a9a5c104f2bdc21cf90b9efb51cd8c33f7e216bd2c437dd",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.13893,
+    "ecart_relatif": 0.13798
+  },
+  {
+    "id": "RoofingTiles006",
+    "nom": "Tuiles brun rouille",
+    "categorie": "toit",
+    "url": "https://ambientcg.com/get?file=RoofingTiles006_2K-JPG.zip",
+    "taille_zip_octets": 24318595,
+    "sha256_zip": "ecc121155df01e1cb25f3218f99d5fc3b379dd1a205325f46eba24542d361464",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.08275,
+    "ecart_relatif": 0.2571
+  },
+  {
+    "id": "RoofingTiles013B",
+    "nom": "Ardoises sombres carrées",
+    "categorie": "toit",
+    "url": "https://ambientcg.com/get?file=RoofingTiles013B_2K-JPG.zip",
+    "taille_zip_octets": 19168084,
+    "sha256_zip": "8a12f3c9667461e1de0c2238c8b77b871f69bb21bf90d1b2b7f6fc4b13a96cbe",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.03344,
+    "ecart_relatif": 0.40496
+  },
+  {
+    "id": "RoofingTiles003",
+    "nom": "Ardoises grises en écailles",
+    "categorie": "toit",
+    "url": "https://ambientcg.com/get?file=RoofingTiles003_2K-JPG.zip",
+    "taille_zip_octets": 24965807,
+    "sha256_zip": "c57e253c04f112a2c749495fee7f334bace7aea953bafacf7ed93b20bb48dbe5",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness"
+    ],
+    "luminosite_lineaire_moyenne": 0.03622,
+    "ecart_relatif": 0.815
+  },
+  {
+    "id": "CorrugatedSteel005",
+    "nom": "Tôle ondulée grise",
+    "categorie": "toit",
+    "url": "https://ambientcg.com/get?file=CorrugatedSteel005_2K-JPG.zip",
+    "taille_zip_octets": 19494451,
+    "sha256_zip": "9bec057d9db923cdf2208c0cc5b41e4df2072237c951ef4a4e22db0830a2a00a",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.33589,
+    "ecart_relatif": 0.16754
+  },
+  {
+    "id": "ThatchedRoof001A",
+    "nom": "Chaume",
+    "categorie": "toit",
+    "url": "https://ambientcg.com/get?file=ThatchedRoof001A_2K-JPG.zip",
+    "taille_zip_octets": 32480215,
+    "sha256_zip": "05631e8dcf50fc6969638ac2c2ba9a5066ea0ed26ae05c15b3f7950857b382eb",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.13179,
+    "ecart_relatif": 0.35049
+  },
+  {
+    "id": "Grass004",
+    "nom": "Herbe dense moyenne",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Grass004_2K-JPG.zip",
+    "taille_zip_octets": 39900302,
+    "sha256_zip": "d7d3f08e8bb1e59aed0c3dbb85ea0b46d5308481f89b6a3fd62c0ec9e862245b",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.14774,
+    "ecart_relatif": 0.47723
+  },
+  {
+    "id": "Grass005",
+    "nom": "Herbe vive rase",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Grass005_2K-JPG.zip",
+    "taille_zip_octets": 39523019,
+    "sha256_zip": "89183d8dceabc3c23a26978f426e1662143dd2f84f1dc3586a1592d101e5234b",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.20464,
+    "ecart_relatif": 0.36697
+  },
+  {
+    "id": "Grass003",
+    "nom": "Herbe sombre et sèche",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Grass003_2K-JPG.zip",
+    "taille_zip_octets": 38990849,
+    "sha256_zip": "7ccb05e97a433f99e31a183a74eeec8a50bf9e13297c6716a3a6a237c7930a59",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.06119,
+    "ecart_relatif": 0.43064
+  },
+  {
+    "id": "Ground037",
+    "nom": "Terre herbeuse",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Ground037_2K-JPG.zip",
+    "taille_zip_octets": 37874033,
+    "sha256_zip": "defa9f880ec692eb3ef5435fd7bc7b8721c0d577f7824ea18ac68537f01ab65b",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.31058,
+    "ecart_relatif": 0.4932
+  },
+  {
+    "id": "Ground048",
+    "nom": "Terre brune labourée",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Ground048_2K-JPG.zip",
+    "taille_zip_octets": 38873290,
+    "sha256_zip": "8219d18b030f1b930002b35e719432997ac6356f7e100d9d5c3474d3a2965272",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.0688,
+    "ecart_relatif": 0.95726
+  },
+  {
+    "id": "Ground066",
+    "nom": "Terre brun orangé",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Ground066_2K-JPG.zip",
+    "taille_zip_octets": 37361321,
+    "sha256_zip": "acfc0cf8611b3a52aa8c4c21c833e9706ef8fa44dc89419ccc02506969dc35b5",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.18779,
+    "ecart_relatif": 0.47005
+  },
+  {
+    "id": "Ground072",
+    "nom": "Terre avec chaume",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Ground072_2K-JPG.zip",
+    "taille_zip_octets": 36478192,
+    "sha256_zip": "7f21c584866b24bd23e093c1363c1d37125123824db255af3bc17f00aa79324c",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.21047,
+    "ecart_relatif": 0.61835
+  },
+  {
+    "id": "Ground084",
+    "nom": "Terre ocre sèche",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Ground084_2K-JPG.zip",
+    "taille_zip_octets": 38549468,
+    "sha256_zip": "3897295e52b9325d90088039a1e3ee7e4f8f26dd52751db936c7e5ecc4064bb2",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.23056,
+    "ecart_relatif": 0.47265
+  },
+  {
+    "id": "Gravel041",
+    "nom": "Gravier gris clair",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Gravel041_2K-JPG.zip",
+    "taille_zip_octets": 32000842,
+    "sha256_zip": "8d8363a2b5905d2a4b444a5294a462910b598233f5adb57964c905c418364944",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.27497,
+    "ecart_relatif": 0.44365
+  },
+  {
+    "id": "Gravel031",
+    "nom": "Gravier beige de chemin",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Gravel031_2K-JPG.zip",
+    "taille_zip_octets": 38618247,
+    "sha256_zip": "d6dba508fb06b2adaf7f82efb1248ccbd0208fad8c9af724f50f856d9dc9bd20",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.2783,
+    "ecart_relatif": 0.35636
+  },
+  {
+    "id": "Ground062S",
+    "nom": "Sable gravillonné",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Ground062S_2K-JPG.zip",
+    "taille_zip_octets": 35286224,
+    "sha256_zip": "03203762fb4aaeb17de2dac2ef30f519ab8abdd565cf810136674c0def8a3eab",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.29607,
+    "ecart_relatif": 0.37622
+  },
+  {
+    "id": "Ground061",
+    "nom": "Sable fin clair",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Ground061_2K-JPG.zip",
+    "taille_zip_octets": 12609570,
+    "sha256_zip": "641edb46d78f529c3a96092d23d4dce7a5508a00bd1c7d5ff0112c9ad876f44b",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.54061,
+    "ecart_relatif": 0.0443
+  },
+  {
+    "id": "Rock030",
+    "nom": "Roche grise",
+    "categorie": "sol",
+    "url": "https://ambientcg.com/get?file=Rock030_2K-JPG.zip",
+    "taille_zip_octets": 33491328,
+    "sha256_zip": "18992ddc09f8f0cc60eceb875243c0c2449666c662ab7fedbd8bdea4b3d15a99",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.07823,
+    "ecart_relatif": 0.62236
+  },
+  {
+    "id": "Asphalt031",
+    "nom": "Asphalte gris",
+    "categorie": "route",
+    "url": "https://ambientcg.com/get?file=Asphalt031_2K-JPG.zip",
+    "taille_zip_octets": 30862125,
+    "sha256_zip": "f2a02ea9ea1fd97d2a6d27f46ebac069a5851e3ae7c73fa991abf563b97786c7",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.20164,
+    "ecart_relatif": 0.45576
+  },
+  {
+    "id": "Asphalt025C",
+    "nom": "Asphalte sombre",
+    "categorie": "route",
+    "url": "https://ambientcg.com/get?file=Asphalt025C_2K-JPG.zip",
+    "taille_zip_octets": 32229495,
+    "sha256_zip": "55674756668d69657b9b4d13d8aeea02a1519161671304cb41d73d077067c980",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.02116,
+    "ecart_relatif": 0.50402
+  },
+  {
+    "id": "Concrete031",
+    "nom": "Béton de chaussée",
+    "categorie": "route",
+    "url": "https://ambientcg.com/get?file=Concrete031_2K-JPG.zip",
+    "taille_zip_octets": 29328920,
+    "sha256_zip": "a346866352d749ff36a298d2d8d783354ba80be4a03b7bf0370d92c89c5d7e56",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.12015,
+    "ecart_relatif": 0.20259
+  },
+  {
+    "id": "PavingStones070",
+    "nom": "Pavés gris",
+    "categorie": "route",
+    "url": "https://ambientcg.com/get?file=PavingStones070_2K-JPG.zip",
+    "taille_zip_octets": 31217984,
+    "sha256_zip": "0fb428c7d92b166185a3a2b2223f9dd0f26629146342416bcb823e94350f17e7",
+    "cartes": [
+      "Color",
+      "NormalGL",
+      "Roughness",
+      "AmbientOcclusion"
+    ],
+    "luminosite_lineaire_moyenne": 0.27704,
+    "ecart_relatif": 0.46282
+  }
+]

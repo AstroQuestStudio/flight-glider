@@ -171,6 +171,8 @@ pub struct Args {
     pub heading_deg: Option<f64>,
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--rayon-detail-arbres m` : rayon du palier de détail proche des arbres (0 = jamais détaillés).
+    pub tree_detail_radius: Option<f64>,
     /// `--sans-eau` : pas de surfaces d'eau ; `--rayon-eau m` : rayon d'affichage.
     pub no_water: bool,
     /// `--herbe m` : rayon de l'herbe proche (0 la coupe) ; `--densite-herbe n` : brins par m².
@@ -281,6 +283,7 @@ fn parse_args() -> Args {
         vario: None,
         tug_pilot: false,
         no_trees: false,
+        tree_detail_radius: None,
         no_water: false,
         grass_radius: None,
         grass_density: None,
@@ -339,6 +342,9 @@ fn parse_args() -> Args {
             "--cap" => a.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--rayon-detail-arbres" => {
+                a.tree_detail_radius = it.next().and_then(|v| v.parse().ok())
+            }
             "--sans-eau" => a.no_water = true,
             "--herbe" => a.grass_radius = it.next().and_then(|v| v.parse().ok()),
             "--densite-herbe" => a.grass_density = it.next().and_then(|v| v.parse().ok()),
@@ -676,10 +682,13 @@ fn main() {
                         "végétation : {} zones ({} doublons écartés) — source : IGN, BD TOPO",
                         info.items, info.duplicates
                     );
-                    Some(trees_view::TreesData::new(
+                    let mut data = trees_view::TreesData::new(
                         f,
                         args.tree_radius.unwrap_or(trees_view::DEFAULT_RADIUS),
-                    ))
+                    );
+                    data.detail_radius =
+                        args.tree_detail_radius.unwrap_or(trees_view::DETAIL_RADIUS);
+                    Some(data)
                 }
                 Err(e) => {
                     eprintln!("végétation indisponible ({e}). Lancer tools\\telecharger-sols.ps1.");

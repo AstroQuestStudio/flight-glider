@@ -619,11 +619,15 @@ fn add_balconies(
     mesh: &mut BuildingMesh,
     b: &Building,
     ground_h: f64,
+    floor_alt: f64,
     center: [f64; 2],
     r: &OrientedRect,
 ) {
     let len = r.half_long * 2.0;
-    if b.height < BALCONY_MIN_HEIGHT || len < BALCONY_MIN_FACADE {
+    // Les étages se comptent depuis le sol **visible** `floor_alt` (le pied du mur `ground_h` peut être enfoncé : la vue enterre
+    // les bâtiments de 3 m et les rallonge d'autant, un étage enterré ne porte pas de balcon).
+    let visible = ground_h + b.height - floor_alt;
+    if visible < BALCONY_MIN_HEIGHT || len < BALCONY_MIN_FACADE {
         return;
     }
     mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
@@ -643,7 +647,7 @@ fn add_balconies(
     );
     // Vers le sud : direction −v (comme la lucarne et la porte des maisons).
     let south = [-vr[0], 0.0, -vr[2]];
-    let storeys = ((b.height / FLOOR_HEIGHT).floor() as usize).min(12);
+    let storeys = ((visible / FLOOR_HEIGHT).floor() as usize).min(12);
     let bays = (len / BAY_WIDTH).floor().max(1.0) as usize;
     let bay_w = len / bays as f64;
     let hw = (bay_w * 0.35).min(1.2);
@@ -653,7 +657,7 @@ fn add_balconies(
         let a0 = -r.half_long + (bay as f64 + 0.5) * bay_w;
         let (al, ar) = (a0 - hw, a0 + hw);
         for floor in 1..storeys {
-            let z = ground_h + floor as f64 * FLOOR_HEIGHT;
+            let z = floor_alt + floor as f64 * FLOOR_HEIGHT;
             let (zb, zr) = (z - BALCONY_SLAB, z + BALCONY_RAIL);
             let start = mesh.positions.len();
             // Dalle : dessus, dessous, front, deux côtés.
@@ -725,7 +729,7 @@ pub fn extrude_detailed_at(
         // Pas de toit en pente : un immeuble rectangulaire reçoit des balcons, le reste reste identique à `extrude_at`.
         let mut mesh = extrude_at(b, ground_h, center);
         if let Some(r) = oriented_rect(&b.footprint) {
-            add_balconies(&mut mesh, b, ground_h, center, &r);
+            add_balconies(&mut mesh, b, ground_h, floor_alt, center, &r);
         }
         return mesh;
     };
@@ -1929,6 +1933,32 @@ mod tests {
     }
 
     #[test]
+    fn les_balcons_se_comptent_depuis_le_sol_visible_pas_depuis_le_pied_enfonce() {
+        // Cas de la vue : immeuble enfoncé de 3 m (hauteur 15, pied à −3, sol visible à 0) : douze mètres visibles, donc quatre
+        // étages et des balcons aux étages 1 à 3 (z = 3, 6 et 9), aucun à l'étage enterré ni au ras du sol. Toit plat (aire de
+        // 360 m² mais plus de 12 m de haut : pas de toit en pente).
+        let b = rect(30.0, 12.0, 0.0, 15.0);
+        let c = centroid(&b.footprint);
+        let simple = extrude_at(&b, -3.0, c);
+        let m = extrude_detailed_at(&b, -3.0, c, 0.0);
+        assert!(m.positions.len() > simple.positions.len());
+        let added = &m.positions[simple.positions.len()..];
+        let low = added.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+        let high = added.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+        assert!(
+            (low - 2.85).abs() < 1e-4,
+            "dalle la plus basse à {low} (attendu 2,85)"
+        );
+        assert!(
+            (high - 10.0).abs() < 1e-4,
+            "garde-corps le plus haut à {high} (attendu 10)"
+        );
+        // 8 travées : 4 colonnes × 3 étages = 12 balcons (12 sommets de verre chacun).
+        let glass = m.roles.iter().filter(|r| **r == ROLE_GLASS).count();
+        assert_eq!(glass / 12, 4 * 3, "{glass} sommets de verre");
+    }
+
+    #[test]
     fn les_balcons_ne_s_ajoutent_ni_aux_petits_immeubles_ni_aux_facades_courtes() {
         // Deux étages (6 m) : rien, le maillage est celui de l'immeuble simple.
         let bas = rect(40.0, 12.0, 0.0, 6.0);
@@ -2113,6 +2143,49 @@ mod tests {
             println!(
                 "à {d:.0} m : centre ({:.1}, {:.1}), long {l:.1} m, haut {h:.1} m",
                 c[0], c[1]
+            );
+        }
+    }
+
+    /// Liste les immeubles qui reçoivent des balcons (toit plat, au moins trois étages, façade assez longue) les plus proches de
+    /// l'origine locale, avec le centre de leur façade sud (là où se posent les balcons) :
+    /// `cargo test -p fg-zone lister_immeubles_proches -- --ignored --nocapture`. Sert à cadrer des captures.
+    #[test]
+    #[ignore = "demande data/bati"]
+    fn lister_immeubles_proches() {
+        let dir = std::env::var("FG_DATA")
+            .map(|d| std::path::PathBuf::from(d).join("bati"))
+            .unwrap_or_else(|_| {
+                std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/bati"))
+            });
+        let Ok((all, _)) = load_dir(&dir) else {
+            println!("pas de données dans {dir:?}");
+            return;
+        };
+        // (distance à l'origine, centre, longueur, hauteur, milieu de la façade sud)
+        type Candidat = (f64, [f64; 2], f64, f64, [f64; 2]);
+        let mut near: Vec<Candidat> = all
+            .iter()
+            .filter(|b| gable_rise(b).is_none() && b.height >= BALCONY_MIN_HEIGHT)
+            .filter_map(|b| {
+                let r = oriented_rect(&b.footprint)?;
+                (r.half_long * 2.0 >= BALCONY_MIN_FACADE).then(|| {
+                    let c = centroid(&b.footprint);
+                    // Façade sud : côté −v de l'axe long.
+                    let v = [-r.u[1], r.u[0]];
+                    let south = [
+                        r.centre[0] - v[0] * r.half_short,
+                        r.centre[1] - v[1] * r.half_short,
+                    ];
+                    (c[0].hypot(c[1]), c, r.half_long * 2.0, b.height, south)
+                })
+            })
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (d, c, l, h, south) in near.iter().take(10) {
+            println!(
+                "à {d:.0} m : centre ({:.1}, {:.1}), long {l:.1} m, haut {h:.1} m, milieu façade sud ({:.1}, {:.1})",
+                c[0], c[1], south[0], south[1]
             );
         }
     }

@@ -21,7 +21,7 @@ pub const BLADE_WIDTH: f64 = 0.04;
 pub struct GrassMesh {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
-    /// Couleur linéaire (r, g, b, a) par sommet.
+    /// Couleur linéaire (r, g, b) par sommet ; l'alpha est le poids du vent (0 au pied, 1 à la pointe).
     pub colors: Vec<[f32; 4]>,
     pub indices: Vec<u32>,
 }
@@ -116,17 +116,18 @@ pub fn grass_cell(
             srgb_to_linear(rgb[1]),
             srgb_to_linear(rgb[2]),
         ];
-        let col = |f: f32| {
+        // L'alpha est le **poids du vent** : 0 au pied (immobile), 1 à la pointe (le shader de sommets la déplace).
+        let col = |f: f32, wind: f32| {
             [
                 (lin[0] * f * v).min(1.0),
                 (lin[1] * f * v).min(1.0),
                 (lin[2] * f * v).min(1.0),
-                1.0,
+                wind,
             ]
         };
-        m.colors.push(col(0.75));
-        m.colors.push(col(0.75));
-        m.colors.push(col(1.3));
+        m.colors.push(col(0.75, 0.0));
+        m.colors.push(col(0.75, 0.0));
+        m.colors.push(col(1.3, 1.0));
         // Face visible vue d'en haut ou de côté : sens trigonométrique (est, nord) du pied vers la pointe.
         m.indices.extend([base, base + 1, base + 2]);
     }
@@ -275,6 +276,8 @@ mod tests {
             // Couleur : pointe plus claire que le pied.
             let (c0, c2) = (m.colors[3 * b], m.colors[3 * b + 2]);
             assert!(c2[1] > c0[1], "{c0:?} {c2:?}");
+            // Poids du vent : pied immobile (0), pointe qui bouge (1).
+            assert_eq!((c0[3], m.colors[3 * b + 1][3], c2[3]), (0.0, 0.0, 1.0));
         }
     }
 

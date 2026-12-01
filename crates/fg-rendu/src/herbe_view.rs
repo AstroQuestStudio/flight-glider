@@ -9,10 +9,13 @@
 use std::collections::{HashMap, HashSet};
 
 use bevy::{
-    asset::RenderAssetUsages,
+    asset::{RenderAssetUsages, embedded_asset},
     mesh::Indices,
+    pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin},
     prelude::*,
-    render::render_resource::PrimitiveTopology,
+    reflect::TypePath,
+    render::render_resource::{AsBindGroup, PrimitiveTopology},
+    shader::ShaderRef,
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
 use fg_sim::fg_base::DVec3;
@@ -28,11 +31,49 @@ const MAX_AGL: f64 = 70.0;
 /// Cellules en cours de fabrication en tâche de fond au plus (le fil principal ne calcule jamais de brins).
 const MAX_BUILDING: usize = 3;
 
+/// Vent dans l'herbe : extension du matériau standard dont le shader de sommets (`herbe_vent.wesl`) déplace la pointe des
+/// brins (poids = alpha de la couleur de sommet). Le fragment reste celui de Bevy.
+#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
+pub struct GrassWind {
+    /// x : temps (s), y : amplitude de la pointe (m ; 0 = pas de vent), zw : réservé.
+    #[uniform(100)]
+    pub tune: Vec4,
+}
+
+impl MaterialExtension for GrassWind {
+    fn vertex_shader() -> ShaderRef {
+        "embedded://fg_rendu/herbe_vent.wesl".into()
+    }
+}
+
+pub type GrassMaterial = ExtendedMaterial<StandardMaterial, GrassWind>;
+
+/// Amplitude du vent par défaut à la pointe d'un brin (m). NON VÉRIFIÉ : valeur d'essai, lisible sans caricature.
+pub const DEFAULT_WIND: f32 = 0.05;
+
+pub fn plugin(app: &mut App) {
+    embedded_asset!(app, "herbe_vent.wesl");
+    app.add_plugins(MaterialPlugin::<GrassMaterial>::default());
+}
+
+/// Avance le temps du vent (un seul matériau, mis à jour à chaque image).
+pub fn wind_tick(
+    time: Res<Time>,
+    view: Res<GrassView>,
+    mut materials: ResMut<Assets<GrassMaterial>>,
+) {
+    if let Some(mut m) = materials.get_mut(&view.material) {
+        m.extension.tune.x = time.elapsed_secs_wrapped();
+    }
+}
+
 #[derive(Resource)]
 pub struct GrassData {
     /// Rayon (m) autour de la caméra ; 0 coupe l'herbe.
     pub radius: f64,
     pub density: f64,
+    /// Amplitude du vent à la pointe (m) ; 0 = herbe immobile.
+    pub wind: f32,
 }
 
 /// État d'une cellule : en fabrication (tâche de fond) ou prête (entité).
@@ -43,23 +84,32 @@ enum Cell {
 
 #[derive(Resource, Default)]
 pub struct GrassView {
-    material: Handle<StandardMaterial>,
+    material: Handle<GrassMaterial>,
     live: HashMap<(i64, i64), Cell>,
 }
 
 #[derive(Component)]
 pub struct GrassCell(pub (i64, i64));
 
-pub fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let material = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        perceptual_roughness: 1.0,
-        reflectance: 0.05,
-        // Les deux faces du brin sont tracées avec la même normale (vers le haut) : `double_sided` retournerait la normale de
-        // la face arrière et la rendrait noire.
-        double_sided: false,
-        cull_mode: None,
-        ..default()
+pub fn setup(
+    mut commands: Commands,
+    mut materials: ResMut<Assets<GrassMaterial>>,
+    data: Res<GrassData>,
+) {
+    let material = materials.add(GrassMaterial {
+        base: StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 1.0,
+            reflectance: 0.05,
+            // Les deux faces du brin sont tracées avec la même normale (vers le haut) : `double_sided` retournerait la
+            // normale de la face arrière et la rendrait noire.
+            double_sided: false,
+            cull_mode: None,
+            ..default()
+        },
+        extension: GrassWind {
+            tune: Vec4::new(0.0, data.wind, 0.0, 0.0),
+        },
     });
     commands.insert_resource(GrassView {
         material,

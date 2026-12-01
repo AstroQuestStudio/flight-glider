@@ -261,6 +261,8 @@ pub struct Args {
     pub no_buds: bool,
     /// `--sans-diffusion` : éclairage des cumulus à diffusion simple (sans diffusion multiple approchée).
     pub no_multi_scatter: bool,
+    /// `--sans-phase` : pas de renforcement vers l'avant (liseré argenté) des cumulus face au soleil.
+    pub no_phase: bool,
     /// `--profil` : avec `--bench`, affiche en fin de mesure le temps CPU par système et le temps GPU par passe.
     pub profile: bool,
     /// `--sol-pbr` : éclairage PBR par pixel sur le terrain (par défaut : éclairage cuit dans les sommets, sans coût par pixel).
@@ -305,6 +307,7 @@ fn parse_args() -> Args {
         vol_clouds_plain: false,
         no_buds: false,
         no_multi_scatter: false,
+        no_phase: false,
         profile: false,
         pbr_ground: false,
         prepass: false,
@@ -470,6 +473,7 @@ fn parse_args() -> Args {
             "--nuages-simple" => a.vol_clouds_plain = true,
             "--sans-bourgeons" => a.no_buds = true,
             "--sans-diffusion" => a.no_multi_scatter = true,
+            "--sans-phase" => a.no_phase = true,
             "--profil" => a.profile = true,
             "--sol-pbr" => a.pbr_ground = true,
             "--prepass" => a.prepass = true,

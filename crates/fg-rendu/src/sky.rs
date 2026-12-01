@@ -271,7 +271,12 @@ pub fn setup(
                 70_000.0,
                 cloud_style(args.vol_clouds_plain, args.no_buds),
             ),
-            extra: Vec4::new(multi_scatter(args.no_multi_scatter), 0.0, 0.0, 0.0),
+            extra: Vec4::new(
+                multi_scatter(args.no_multi_scatter),
+                multi_scatter(args.no_phase),
+                0.0,
+                0.0,
+            ),
         });
         commands.insert_resource(VolClouds(h.clone()));
         h
@@ -530,7 +535,8 @@ mod tests {
     }
 
     #[test]
-    fn la_diffusion_multiple_est_active_par_defaut_et_se_coupe() {
+    fn la_diffusion_multiple_et_la_phase_sont_actives_par_defaut_et_se_coupent() {
+        // `multi_scatter` sert aux deux réglages (1 par défaut, 0 une fois coupé).
         assert_eq!(multi_scatter(false), 1.0);
         assert_eq!(multi_scatter(true), 0.0);
     }

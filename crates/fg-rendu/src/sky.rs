@@ -29,6 +29,20 @@ const CLOUD_KEEP: f64 = 1.12;
 /// Durée (s) d'apparition et de disparition d'un nuage (fondu d'échelle).
 const FADE_S: f32 = 2.5;
 
+/// Échelle (0..1) d'un nuage d'après son opacité de fondu `f` : lissage cubique (vitesse nulle aux deux bouts).
+fn shown(f: f32) -> f32 {
+    f * f * (3.0 - 2.0 * f)
+}
+
+/// Fait avancer le fondu de `dt` secondes vers 1 (nuage qui apparaît) ou 0 (nuage qui s'efface).
+fn fade_step(f: f32, dt: f32, appearing: bool) -> f32 {
+    if appearing {
+        (f + dt / FADE_S).min(1.0)
+    } else {
+        (f - dt / FADE_S).max(0.0)
+    }
+}
+
 /// Direction du soleil par défaut (vers le soleil), repère de rendu : valeur de repli et des tests. En vol, le soleil vient de
 /// [`SunState`].
 pub fn sun_direction() -> Vec3 {
@@ -399,7 +413,6 @@ pub fn update(
     }
 
     // Lissage de l'échelle (smoothstep) ; en dessous de 1 % on masque le nuage (pas d'échelle nulle dans le moteur).
-    let shown = |f: f32| f * f * (3.0 - 2.0 * f);
     for c in &clouds {
         let slot = if let Some(&s) = pool.map.get(&c.id) {
             s
@@ -413,7 +426,7 @@ pub fn update(
         } else {
             continue;
         };
-        pool.fade[slot] = (pool.fade[slot] + dt / FADE_S).min(1.0);
+        pool.fade[slot] = fade_step(pool.fade[slot], dt, true);
         let Ok((mut t, mut v)) = slots.get_mut(pool.slots[slot]) else {
             continue;
         };
@@ -441,7 +454,7 @@ pub fn update(
     // Fantômes : même forme, même place, échelle qui décroît ; l'emplacement est libéré une fois effacé.
     let ids: Vec<(u64, usize)> = pool.ghosts.iter().map(|(&i, &s)| (i, s)).collect();
     for (id, slot) in ids {
-        pool.fade[slot] = (pool.fade[slot] - dt / FADE_S).max(0.0);
+        pool.fade[slot] = fade_step(pool.fade[slot], dt, false);
         let k = shown(pool.fade[slot]);
         if let Ok((mut t, mut v)) = slots.get_mut(pool.slots[slot]) {
             t.scale = pool.base[slot] * k.max(0.01);
@@ -459,6 +472,56 @@ pub fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_fondu_d_un_nuage_est_monotone_borne_et_sans_saut() {
+        // Apparition à 60 i/s, puis à 10 i/s (le pas est borné à 0,1 s dans le système) : l'échelle monte sans jamais reculer,
+        // commence à 0, finit à 1 exactement, et ne bouge jamais de plus de 1,5 × dt / FADE_S par image (pente maximale du
+        // lissage cubique : 1,5).
+        for dt in [1.0f32 / 240.0, 1.0 / 60.0, 0.1] {
+            let (mut f, mut prev) = (0.0f32, shown(0.0));
+            assert_eq!(prev, 0.0);
+            let mut frames = 0;
+            while f < 1.0 {
+                f = fade_step(f, dt, true);
+                let s = shown(f);
+                assert!(s >= prev, "recul à {f}");
+                assert!(
+                    s - prev <= 1.5 * dt / FADE_S + 1e-6,
+                    "saut de {} à dt = {dt}",
+                    s - prev
+                );
+                prev = s;
+                frames += 1;
+                assert!(frames < 100_000);
+            }
+            assert_eq!((f, shown(f)), (1.0, 1.0));
+            // Durée : FADE_S secondes, à un pas près.
+            assert!(
+                (frames as f32 * dt - FADE_S).abs() <= dt + 1e-4,
+                "{frames} images à dt = {dt}"
+            );
+        }
+    }
+
+    #[test]
+    fn le_fondu_inverse_ramene_exactement_a_zero_et_une_reapparition_reprend_ou_elle_en_est() {
+        // Disparition complète.
+        let mut f = 1.0f32;
+        for _ in 0..1000 {
+            f = fade_step(f, 0.1, false);
+        }
+        assert_eq!((f, shown(f)), (0.0, 0.0));
+        // Un nuage qui s'efface à mi-course puis revient (hystérésis, « fantôme » récupéré) reprend sans saut : l'opacité est
+        // continue, seul le sens change.
+        let a = fade_step(0.0, 1.0, true); // 0,4
+        let b = fade_step(a, 0.5, false); // 0,2
+        let c = fade_step(b, 0.5, true); // 0,4
+        assert!((a - 0.4).abs() < 1e-6 && (b - 0.2).abs() < 1e-6 && (c - 0.4).abs() < 1e-6);
+        // Valeurs folles : borné dans [0, 1].
+        assert_eq!(fade_step(0.5, f32::INFINITY, true), 1.0);
+        assert_eq!(fade_step(0.5, f32::INFINITY, false), 0.0);
+    }
 
     #[test]
     fn le_style_des_nuages_suit_les_options() {

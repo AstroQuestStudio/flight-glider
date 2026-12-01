@@ -80,8 +80,18 @@ pub struct BuildingMesh {
     /// Coordonnées de texture : murs en mètres de façade (une travée en largeur = 1 en `u`, un étage en hauteur = 1 en `v`,
     /// pour une texture de façade qui se répète) ; toits et pignons au point fixe [`PLAIN_UV`] (mur sans fenêtre).
     pub uvs: Vec<[f32; 2]>,
+    /// Rôle de chaque sommet pour la couleur ([`ROLE_WALL`], [`ROLE_BRICK`], [`ROLE_DOOR`]) ; vide ou de même longueur que
+    /// `positions` (les maillages sans détail n'en ont pas : tout est « mur »).
+    pub roles: Vec<u8>,
     pub indices: Vec<u32>,
 }
+
+/// Rôles de sommet : le toit et le mur se distinguent par la normale, ces rôles servent aux éléments de détail.
+pub const ROLE_WALL: u8 = 0;
+pub const ROLE_BRICK: u8 = 2;
+pub const ROLE_DOOR: u8 = 3;
+/// Débord de toit (m) des maisons détaillées.
+pub const DETAIL_OVERHANG: f64 = 0.4;
 
 impl BuildingMesh {
     pub fn triangle_count(&self) -> usize {
@@ -277,6 +287,7 @@ fn extrude_core(b: &Building, ground_h: f64, center: [f64; 2], flat_roof: bool) 
         positions: Vec::with_capacity(5 * n),
         normals: Vec::with_capacity(5 * n),
         uvs: Vec::with_capacity(5 * n),
+        roles: Vec::new(),
         indices: Vec::with_capacity(6 * n + 3 * (n - 2)),
     };
     for i in 0..n {
@@ -494,6 +505,17 @@ pub fn extrude_with_roof(
     center: [f64; 2],
     kind: RoofKind,
 ) -> BuildingMesh {
+    roof_mesh(b, ground_h, center, kind, 0.0)
+}
+
+/// Murs et toit en pente avec un débord de `overhang` mètres (la pente est conservée : l'égout descend d'autant).
+fn roof_mesh(
+    b: &Building,
+    ground_h: f64,
+    center: [f64; 2],
+    kind: RoofKind,
+    overhang: f64,
+) -> BuildingMesh {
     let Some(rise) = gable_rise(b) else {
         return extrude_at(b, ground_h, center);
     };
@@ -518,7 +540,10 @@ pub fn extrude_with_roof(
             (-(y - center[1])) as f32,
         ]
     };
-    let (hl, hs) = (r.half_long, r.half_short);
+    let (hl0, hs0) = (r.half_long, r.half_short);
+    let ov = overhang.max(0.0);
+    let (hl, hs) = (hl0 + ov, hs0 + ov);
+    let eave_alt = eave_alt - ov * rise / hs0;
     let (ur, vr) = (
         [r.u[0] as f32, 0.0, -r.u[1] as f32],
         [v[0] as f32, 0.0, -v[1] as f32],
@@ -559,6 +584,119 @@ pub fn extrude_with_roof(
     mesh
 }
 
+/// Hachage déterministe de l'emprise (centroïde arrondi au demi-mètre) pour les choix de détail (cheminée, côté).
+fn house_hash(b: &Building) -> u64 {
+    let [cx, cy] = centroid(&b.footprint);
+    let mut h = ((cx * 2.0).floor() as i64 as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93)
+        ^ ((cy * 2.0).floor() as i64 as u64).wrapping_mul(0xA076_1D64_78BD_642F);
+    h ^= h >> 32;
+    h = h.wrapping_mul(0xE703_7ED1_A0B4_28DB);
+    h ^ (h >> 29)
+}
+
+/// Part (en %) des maisons détaillées qui ont une cheminée. NON VÉRIFIÉ : choix à l'estime.
+pub const CHIMNEY_SHARE_PERCENT: u64 = 70;
+
+/// Maison de **palier de détail proche** : [`extrude_with_roof`] avec débord de toit ([`DETAIL_OVERHANG`]), plus une cheminée
+/// en brique sur le faîtage (pour [`CHIMNEY_SHARE_PERCENT`] % des maisons) et une porte sur la face sud. `floor_alt` est l'altitude
+/// du sol visible (la porte y repose) ; `ground_h` celle du pied du mur (enfoncé). Les bâtiments qui n'ont pas de toit en pente
+/// restent identiques à [`extrude_at`]. Éléments de forme et de position **supposés** (la BD TOPO ne les donne pas).
+pub fn extrude_detailed_at(
+    b: &Building,
+    ground_h: f64,
+    center: [f64; 2],
+    floor_alt: f64,
+) -> BuildingMesh {
+    let (Some(_), Some(r)) = (gable_rise(b), oriented_rect(&b.footprint)) else {
+        return extrude_at(b, ground_h, center);
+    };
+    let kind = roof_kind(b);
+    let mut mesh = roof_mesh(b, ground_h, center, kind, DETAIL_OVERHANG);
+    mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
+    let top_alt = ground_h + b.height;
+    let v = [-r.u[1], r.u[0]];
+    let pt = |a: f64, bb: f64, alt: f64| -> [f32; 3] {
+        let x = r.centre[0] + a * r.u[0] + bb * v[0];
+        let y = r.centre[1] + a * r.u[1] + bb * v[1];
+        [
+            (x - center[0]) as f32,
+            alt as f32,
+            (-(y - center[1])) as f32,
+        ]
+    };
+    let (ur, vr) = (
+        [r.u[0] as f32, 0.0, -r.u[1] as f32],
+        [v[0] as f32, 0.0, -v[1] as f32],
+    );
+    let h = house_hash(b);
+
+    // Cheminée en brique, sur le faîtage (au quart de sa longueur, d'un côté ou de l'autre).
+    if h % 100 < CHIMNEY_SHARE_PERCENT {
+        let ridge_half = match kind {
+            RoofKind::Gable => r.half_long,
+            RoofKind::Hip => (r.half_long - r.half_short).max(0.0),
+        };
+        let sign = if (h >> 8) & 1 == 0 { 1.0 } else { -1.0 };
+        let a0 = ridge_half * 0.5 * sign;
+        let (low, high, hw) = (top_alt - 0.8, top_alt + 1.0, 0.3);
+        let corners = [(a0 - hw, -hw), (a0 + hw, -hw), (a0 + hw, hw), (a0 - hw, hw)];
+        let start = mesh.positions.len();
+        for k in 0..4 {
+            let ((a1, b1), (a2, b2)) = (corners[k], corners[(k + 1) % 4]);
+            // Normale sortante de la face : ±v si l'arête est à b constant, ±u si elle est à a constant.
+            let out = if (b1 - b2).abs() < 1e-9 {
+                let sg = if b1 > 0.0 { 1.0 } else { -1.0 };
+                [vr[0] * sg, 0.0, vr[2] * sg]
+            } else {
+                let sg = if a1 > a0 { 1.0 } else { -1.0 };
+                [ur[0] * sg, 0.0, ur[2] * sg]
+            };
+            push_face(
+                &mut mesh,
+                &[
+                    pt(a1, b1, low),
+                    pt(a2, b2, low),
+                    pt(a2, b2, high),
+                    pt(a1, b1, high),
+                ],
+                out,
+            );
+        }
+        push_face(
+            &mut mesh,
+            &[
+                pt(corners[0].0, corners[0].1, high),
+                pt(corners[1].0, corners[1].1, high),
+                pt(corners[2].0, corners[2].1, high),
+                pt(corners[3].0, corners[3].1, high),
+            ],
+            [0.0, 1.0, 0.0],
+        );
+        mesh.roles.resize(start, ROLE_WALL);
+        mesh.roles.resize(mesh.positions.len(), ROLE_BRICK);
+    }
+
+    // Porte sur la face sud locale (b = −demi-largeur), un peu décalée du milieu ; 1 m × 2,1 m, posée sur le sol visible.
+    if r.half_long * 2.0 >= 6.0 {
+        let a0 = r.half_long * 0.3 * if (h >> 9) & 1 == 0 { 1.0 } else { -1.0 };
+        let bb = -r.half_short - 0.04;
+        let start = mesh.positions.len();
+        push_face(
+            &mut mesh,
+            &[
+                pt(a0 - 0.5, bb, floor_alt),
+                pt(a0 + 0.5, bb, floor_alt),
+                pt(a0 + 0.5, bb, floor_alt + 2.1),
+                pt(a0 - 0.5, bb, floor_alt + 2.1),
+            ],
+            [-vr[0], 0.0, -vr[2]],
+        );
+        mesh.roles.resize(start, ROLE_WALL);
+        mesh.roles.resize(mesh.positions.len(), ROLE_DOOR);
+    }
+    mesh
+}
+
 /// Concatène des maillages en un seul (un maillage par zone). Les positions sont recopiées telles quelles : les
 /// maillages à fusionner doivent partager le même centre (voir [`extrude_at`]).
 pub fn merge(meshes: &[BuildingMesh]) -> BuildingMesh {
@@ -568,6 +706,7 @@ pub fn merge(meshes: &[BuildingMesh]) -> BuildingMesh {
         positions: Vec::with_capacity(vertices),
         normals: Vec::with_capacity(vertices),
         uvs: Vec::with_capacity(vertices),
+        roles: Vec::with_capacity(vertices),
         indices: Vec::with_capacity(indices),
     };
     for m in meshes {
@@ -575,6 +714,12 @@ pub fn merge(meshes: &[BuildingMesh]) -> BuildingMesh {
         out.positions.extend_from_slice(&m.positions);
         out.normals.extend_from_slice(&m.normals);
         out.uvs.extend_from_slice(&m.uvs);
+        if m.roles.len() == m.positions.len() {
+            out.roles.extend_from_slice(&m.roles);
+        } else {
+            out.roles
+                .extend(std::iter::repeat_n(ROLE_WALL, m.positions.len()));
+        }
         out.indices.extend(m.indices.iter().map(|i| base + i));
     }
     out
@@ -1506,5 +1651,97 @@ mod tests {
         let m = extrude_roofed_at(&b, 0.0, centroid(&b.footprint));
         let expect = extrude_with_roof(&b, 0.0, centroid(&b.footprint), roof_kind(&b));
         assert_eq!(m, expect);
+    }
+
+    #[test]
+    fn la_maison_detaillee_a_debord_cheminee_porte_et_roles_alignes() {
+        let (mut with_chimney, mut total) = (0, 0);
+        for i in 0..300 {
+            let mut b = rect(12.0, 8.0, 0.2, 7.0);
+            for p in &mut b.footprint {
+                p[0] += f64::from(i % 20) * 23.7;
+                p[1] += f64::from(i / 20) * 19.3;
+            }
+            let c = centroid(&b.footprint);
+            let simple = extrude_roofed_at(&b, 0.0, c);
+            let m = extrude_detailed_at(&b, 0.0, c, 3.0);
+            total += 1;
+            // Plus de détail que la version simple ; rôles de même longueur que les sommets.
+            assert!(m.positions.len() > simple.positions.len());
+            assert_eq!(m.roles.len(), m.positions.len());
+            assert_eq!(m.uvs.len(), m.positions.len());
+            // La porte existe toujours (face de 12 m), 4 sommets.
+            assert_eq!(m.roles.iter().filter(|r| **r == ROLE_DOOR).count(), 4);
+            let bricks = m.roles.iter().filter(|r| **r == ROLE_BRICK).count();
+            let max_y = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+            if bricks > 0 {
+                with_chimney += 1;
+                assert_eq!(bricks, 20, "4 faces + dessus");
+                assert!(
+                    (max_y - 8.0).abs() < 1e-4,
+                    "cheminée 1 m au-dessus du faîtage : {max_y}"
+                );
+            } else {
+                assert!((max_y - 7.0).abs() < 1e-4, "{max_y}");
+            }
+            // Le débord : le toit dépasse des murs d'au moins 0,3 m (étendue plus grande que la version simple).
+            let ext = |mm: &BuildingMesh| {
+                let xs: Vec<f32> = mm.positions.iter().map(|p| p[0]).collect();
+                let zs: Vec<f32> = mm.positions.iter().map(|p| p[2]).collect();
+                (xs.iter().cloned().fold(f32::MIN, f32::max)
+                    - xs.iter().cloned().fold(f32::MAX, f32::min))
+                .max(
+                    zs.iter().cloned().fold(f32::MIN, f32::max)
+                        - zs.iter().cloned().fold(f32::MAX, f32::min),
+                )
+            };
+            assert!(
+                ext(&m) > ext(&simple) + 0.3,
+                "{} contre {}",
+                ext(&m),
+                ext(&simple)
+            );
+            // Normales unitaires et triangles à l'endroit.
+            for n in &m.normals {
+                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                assert!((l - 1.0).abs() < 1e-4);
+            }
+            for t in m.indices.chunks(3) {
+                let (cr, area) = tri_normal_and_area(&m, t);
+                if area > 1e-9 {
+                    let n = m.normals[t[0] as usize];
+                    assert!(
+                        cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] > 0.0,
+                        "triangle à l'envers"
+                    );
+                }
+            }
+        }
+        let share = f64::from(with_chimney) / f64::from(total);
+        assert!((share - 0.70).abs() < 0.08, "{share}");
+    }
+
+    #[test]
+    fn la_maison_detaillee_se_deduit_du_toit_en_pente_et_la_fusion_garde_les_roles() {
+        // Pas de toit en pente (trop grand) : identique au maillage plat, sans rôles.
+        let big = rect(40.0, 30.0, 0.3, 7.0);
+        let c = centroid(&big.footprint);
+        assert_eq!(
+            extrude_detailed_at(&big, 0.0, c, 3.0),
+            extrude_at(&big, 0.0, c)
+        );
+        // Fusion : maison détaillée + maillage sans rôles → rôles alignés sur les sommets.
+        let h = rect(12.0, 8.0, 0.0, 7.0);
+        let hc = centroid(&h.footprint);
+        let d = extrude_detailed_at(&h, 0.0, hc, 3.0);
+        let flat = extrude_at(&big, 0.0, hc);
+        let all = merge(&[d.clone(), flat.clone()]);
+        assert_eq!(all.roles.len(), all.positions.len());
+        assert_eq!(&all.roles[..d.roles.len()], &d.roles[..]);
+        assert!(all.roles[d.roles.len()..].iter().all(|r| *r == ROLE_WALL));
+        // Maison étroite (< 6 m de long) : pas de porte.
+        let small = rect(5.5, 5.0, 0.0, 5.0);
+        let sm = extrude_detailed_at(&small, 0.0, centroid(&small.footprint), 3.0);
+        assert!(sm.roles.iter().all(|r| *r != ROLE_DOOR));
     }
 }

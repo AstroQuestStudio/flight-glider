@@ -174,6 +174,8 @@ pub struct Args {
     pub no_hud: bool,
     /// `--toits-plats` : pas de toits en pente (toits plats partout).
     pub flat_roofs: bool,
+    /// `--rayon-detail-bati m` : rayon du palier de détail proche des maisons (0 = jamais détaillées).
+    pub bati_detail_radius: Option<f64>,
     /// `--sans-facades` : murs unis, sans fenêtres.
     pub no_facades: bool,
     /// `--suivi-tete [port]` : écoute d'un suivi de tête OpenTrack (UDP, 4242 par défaut) ; `Some(None)` = port par défaut.
@@ -270,6 +272,7 @@ fn parse_args() -> Args {
         water_radius: None,
         no_hud: false,
         flat_roofs: false,
+        bati_detail_radius: None,
         no_facades: false,
         head_track: None,
         nmea: None,
@@ -317,6 +320,7 @@ fn parse_args() -> Args {
             "--rayon-eau" => a.water_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-hud" => a.no_hud = true,
             "--toits-plats" => a.flat_roofs = true,
+            "--rayon-detail-bati" => a.bati_detail_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-facades" => a.no_facades = true,
             "--plein-ecran" => a.fullscreen = Some(true),
             "--fenetre" => a.fullscreen = Some(false),
@@ -622,6 +626,8 @@ fn main() {
                         args.bati_radius.unwrap_or(bati_view::DEFAULT_RADIUS),
                     );
                     data.flat_roofs = args.flat_roofs;
+                    data.detail_radius =
+                        args.bati_detail_radius.unwrap_or(bati_view::DETAIL_RADIUS);
                     Some(data)
                 }
                 Err(e) => {

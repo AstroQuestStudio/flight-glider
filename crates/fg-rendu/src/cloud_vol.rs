@@ -18,9 +18,12 @@ pub struct CloudMaterial {
     /// xyz : direction du soleil ; w : temps (s).
     #[uniform(0)]
     pub sun: Vec4,
-    /// x : pas de lancer de rayons, y : extinction, z : distance de brume (m), w : réservé.
+    /// x : pas de lancer de rayons, y : extinction, z : distance de brume (m), w : style (0 à 3).
     #[uniform(0)]
     pub tune: Vec4,
+    /// x : force de la diffusion multiple (0 = éclairage à diffusion simple d'avant), yzw : réservés.
+    #[uniform(0)]
+    pub extra: Vec4,
 }
 
 impl Material for CloudMaterial {

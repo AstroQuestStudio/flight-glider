@@ -168,6 +168,11 @@ fn sky_color(d: Vec3, sun: Vec3) -> [f32; 3] {
     if d.y < 0.0 { horizon } else { c }
 }
 
+/// Force de la diffusion multiple des nuages : 1 par défaut, 0 avec `--sans-diffusion` (éclairage à diffusion simple).
+fn multi_scatter(off: bool) -> f32 {
+    if off { 0.0 } else { 1.0 }
+}
+
 /// Style des nuages volumétriques pour le shader : 0 ancien rendu en disque lisse (`--nuages-simple`), 1 cumulus à ellipsoïde
 /// (`--sans-bourgeons`), 2 cumulus à bourgeons (par défaut).
 fn cloud_style(plain: bool, no_buds: bool) -> f32 {
@@ -266,6 +271,7 @@ pub fn setup(
                 70_000.0,
                 cloud_style(args.vol_clouds_plain, args.no_buds),
             ),
+            extra: Vec4::new(multi_scatter(args.no_multi_scatter), 0.0, 0.0, 0.0),
         });
         commands.insert_resource(VolClouds(h.clone()));
         h
@@ -521,6 +527,12 @@ mod tests {
         // Valeurs folles : borné dans [0, 1].
         assert_eq!(fade_step(0.5, f32::INFINITY, true), 1.0);
         assert_eq!(fade_step(0.5, f32::INFINITY, false), 0.0);
+    }
+
+    #[test]
+    fn la_diffusion_multiple_est_active_par_defaut_et_se_coupe() {
+        assert_eq!(multi_scatter(false), 1.0);
+        assert_eq!(multi_scatter(true), 0.0);
     }
 
     #[test]

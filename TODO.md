@@ -98,6 +98,8 @@ Après téléchargement du jeu, le client choisit : **cuire** (télécharger et 
 
 - [ ] (IA ou M) **Vérification en vol au clavier du virage du remorqueur** : tentée le 01/12 par injection de touches, bloquée par l'écran verrouillé de la machine ; session déverrouillée requise (voir README).
 
+- [ ] (IA) Maillage de terrain plus fin : `--maille n` fait et mesuré (+0,7 ms GPU à 128) ; **reste** : le juger visuellement en relief réel (Pilat), le limiter aux abords des pistes, choisir le défaut par palier de qualité (ADR 0007).
+
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
 

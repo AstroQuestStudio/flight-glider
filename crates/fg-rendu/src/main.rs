@@ -178,6 +178,8 @@ pub struct Args {
     pub no_water: bool,
     /// `--eau-simple` : ancien aspect de l'eau (éclairage standard, sans vagues ni reflet du ciel).
     pub water_simple: bool,
+    /// `--maille n` : mailles par côté des morceaux de terrain de 2 km au plus près (64 par défaut, 16 à 256).
+    pub grid: Option<usize>,
     /// `--reflet-eau x` (force du ciel réfléchi) et `--vagues-eau x` (pente des vagues) ; 0 pour les couper.
     pub water_reflection: Option<f32>,
     pub water_waves: Option<f32>,
@@ -296,6 +298,7 @@ fn parse_args() -> Args {
         tree_detail_radius: None,
         no_water: false,
         water_simple: false,
+        grid: None,
         water_reflection: None,
         water_waves: None,
         relief: None,
@@ -362,6 +365,7 @@ fn parse_args() -> Args {
             }
             "--sans-eau" => a.no_water = true,
             "--eau-simple" => a.water_simple = true,
+            "--maille" => a.grid = it.next().and_then(|v| v.parse().ok()),
             "--reflet-eau" => a.water_reflection = it.next().and_then(|v| v.parse().ok()),
             "--vagues-eau" => a.water_waves = it.next().and_then(|v| v.parse().ok()),
             "--relief" => a.relief = it.next().and_then(|v| v.parse().ok()),
@@ -497,6 +501,9 @@ fn main() {
         return;
     }
     let args = parse_args();
+    if let Some(n) = args.grid {
+        terrain::set_fine_grid(n);
+    }
     if args.list_games {
         let games = lan_play::scan_games();
         if games.is_empty() {

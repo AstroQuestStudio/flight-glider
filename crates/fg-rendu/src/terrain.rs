@@ -130,15 +130,27 @@ pub fn desired_chunks(cam: (f64, f64), agl: f64) -> Vec<ChunkKey> {
 const BAKE_AMBIENT: f32 = 0.74;
 const BAKE_DIFFUSE: f32 = 0.42;
 
+/// Mailles par côté du niveau 0 (morceaux de 2 km) : 64 par défaut (32 m), réglable par `--maille n` de 16 à 256 (8 m). Le
+/// relief source (RGE ALTI) est à 5 m : une maille plus fine rend les pentes de près, au prix de sommets en plus (n² par morceau).
+static FINE_GRID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(N);
+
+/// Règle la finesse du niveau 0 (`--maille`) ; bornée à 16..=256.
+pub fn set_fine_grid(n: usize) {
+    FINE_GRID.store(n.clamp(16, 256), std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Nombre de mailles par côté d'un morceau selon son niveau : 64 (maille de 32 m) au plus près, puis de moins en moins.
 /// Valeurs de réglage, mesurées sur le coût GPU (`docs/PLAN-ULTIME.md`).
 fn grid_n(level: u8) -> usize {
+    let fine = FINE_GRID.load(std::sync::atomic::Ordering::Relaxed);
     match level {
-        0 => N,
-        1 => 48,
-        2 => 40,
-        3 => 32,
-        _ => 24,
+        0 => fine,
+        // Le niveau 1 suit le niveau 0 aux trois quarts, sans jamais être plus fin que lui.
+        1 => (fine * 3 / 4).clamp(16, fine),
+        // Les niveaux lointains ne sont jamais plus fins que le précédent (sinon `--maille 16` les rendrait plus fins que le proche).
+        2 => 40.min(grid_n(1)),
+        3 => 32.min(grid_n(2)),
+        _ => 24.min(grid_n(3)),
     }
 }
 
@@ -701,6 +713,19 @@ pub fn place_chunks(origin: Res<RenderOrigin>, mut q: Query<(&ChunkTag, &mut Tra
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn la_finesse_du_terrain_est_bornee_et_ne_croit_jamais_avec_l_eloignement() {
+        for n in [1usize, 16, 64, 128, 256, 10_000] {
+            set_fine_grid(n);
+            let g: Vec<usize> = (0..=MAX_LEVEL).map(grid_n).collect();
+            assert!((16..=256).contains(&g[0]), "{n} : {g:?}");
+            assert!(g.windows(2).all(|w| w[1] <= w[0]), "{n} : {g:?}");
+            assert!(g.iter().all(|&v| v >= 16));
+        }
+        set_fine_grid(N);
+        assert_eq!(grid_n(0), 64);
+    }
+
     use super::*;
     use fg_sim::fg_base::DVec3;
 

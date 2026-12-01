@@ -662,4 +662,50 @@ mod tests {
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(format!("{dir}/riviere.obj"), out).unwrap();
     }
+
+    /// Liste les cours d'eau et plans d'eau les plus proches de l'origine locale (données réelles `data/cours_eau` et
+    /// `data/eau`, ou `FG_DATA`) avec un point du tracé : `cargo test -p fg-zone lister_eau_proche -- --ignored --nocapture`.
+    /// Sert à cadrer des captures rapprochées.
+    #[test]
+    #[ignore = "demande data/cours_eau et data/eau"]
+    fn lister_eau_proche() {
+        let root = std::env::var("FG_DATA").unwrap_or_else(|_| "../../data".into());
+        let root = std::path::Path::new(&root);
+        if let Ok((rivers, _)) = crate::vegetation::load_rivers(&root.join("cours_eau")) {
+            let mut near: Vec<(f64, [f64; 2], f64)> = rivers
+                .iter()
+                .filter_map(|r| {
+                    r.line
+                        .iter()
+                        .map(|p| (p[0].hypot(p[1]), *p, r.width_m))
+                        .min_by(|a, b| a.0.total_cmp(&b.0))
+                })
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (d, p, w) in near.iter().take(6) {
+                println!(
+                    "rivière à {d:.0} m : point ({:.1}, {:.1}), largeur {w:.1} m",
+                    p[0], p[1]
+                );
+            }
+        }
+        if let Ok((ponds, _)) = crate::vegetation::load_water(&root.join("eau")) {
+            let mut near: Vec<(f64, [f64; 2])> = ponds
+                .iter()
+                .filter_map(|b| {
+                    b.rings[0]
+                        .iter()
+                        .map(|p| (p[0].hypot(p[1]), *p))
+                        .min_by(|a, c| a.0.total_cmp(&c.0))
+                })
+                .collect();
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (d, p) in near.iter().take(6) {
+                println!(
+                    "plan d'eau à {d:.0} m : point du bord ({:.1}, {:.1})",
+                    p[0], p[1]
+                );
+            }
+        }
+    }
 }

@@ -30,6 +30,15 @@ pub const DEFAULT_RADIUS: f64 = 4_500.0;
 pub const DETAIL_RADIUS: f64 = 600.0;
 const DETAIL_HYSTERESIS: f64 = 120.0;
 
+/// Distance (m) du point `(x, y)` au **bord** de la cellule carrée de côté `cell` centrée en `centre` (0 si le point est dedans) :
+/// c'est elle qui décide du palier de détail, pas la distance au centre (des objets tout proches peuvent se trouver dans une
+/// cellule dont le centre est à plus d'un demi-côté).
+pub fn rect_distance(x: f64, y: f64, centre: [f64; 2], cell: f64) -> f64 {
+    let dx = ((x - centre[0]).abs() - cell * 0.5).max(0.0);
+    let dy = ((y - centre[1]).abs() - cell * 0.5).max(0.0);
+    dx.hypot(dy)
+}
+
 /// Palier de détail d'une cellule à la distance `d` : 0 proche (détaillé), 1 loin. Une cellule déjà détaillée le reste jusqu'à
 /// `rayon + hystérésis`, une cellule simple ne passe en détail qu'en dessous de `rayon − hystérésis`.
 pub fn pick_lod(d: f64, current: Option<u8>, detail_radius: f64) -> u8 {
@@ -342,12 +351,13 @@ pub fn update(
     }
     // Fabriquer les plus proches d'abord.
     let mut built = 0;
-    for (c, d) in &wanted {
+    for (c, _) in &wanted {
         if built >= BUILD_PER_FRAME {
             break;
         }
         let current = view.live.get(c).map(|x| x.1);
-        let lod = pick_lod(*d, current, data.detail_radius);
+        let d = rect_distance(cx, cy, cell_center(*c), CELL);
+        let lod = pick_lod(d, current, data.detail_radius);
         if current == Some(lod) {
             continue;
         }
@@ -407,6 +417,18 @@ mod tests {
         let d = im.data.as_ref().unwrap();
         let last = &d[d.len() - 4..d.len() - 1];
         assert!(last.iter().all(|c| (200..255).contains(c)), "{last:?}");
+    }
+
+    #[test]
+    fn la_distance_au_bord_de_la_cellule_est_nulle_dedans_et_exacte_dehors() {
+        let c = [200.0, 200.0]; // cellule de 400 m : de 0 à 400
+        assert_eq!(rect_distance(10.0, 390.0, c, 400.0), 0.0);
+        assert_eq!(rect_distance(0.0, 0.0, c, 400.0), 0.0);
+        // À l'est : 100 m au-delà du bord (x = 500) ; au coin : racine de 3² + 4².
+        assert!((rect_distance(500.0, 200.0, c, 400.0) - 100.0).abs() < 1e-9);
+        assert!((rect_distance(403.0, 404.0, c, 400.0) - 5.0).abs() < 1e-9);
+        // Un point à 150 m du centre mais dans la cellule est à 0 du bord (le centre aurait dit 150 m).
+        assert_eq!(rect_distance(350.0, 200.0, c, 400.0), 0.0);
     }
 
     #[test]

@@ -18,6 +18,7 @@ mod eau_view;
 mod gfx;
 mod ground_detail;
 mod head_track;
+mod herbe_view;
 mod hud;
 mod lan_play;
 mod menu;
@@ -172,6 +173,9 @@ pub struct Args {
     pub no_trees: bool,
     /// `--sans-eau` : pas de surfaces d'eau ; `--rayon-eau m` : rayon d'affichage.
     pub no_water: bool,
+    /// `--herbe m` : rayon de l'herbe proche (0 la coupe) ; `--densite-herbe n` : brins par m².
+    pub grass_radius: Option<f64>,
+    pub grass_density: Option<f64>,
     pub water_radius: Option<f64>,
     /// `--sans-hud` : texte du HUD masqué dès le départ (captures de scènes cinématiques).
     pub no_hud: bool,
@@ -276,6 +280,8 @@ fn parse_args() -> Args {
         tug_pilot: false,
         no_trees: false,
         no_water: false,
+        grass_radius: None,
+        grass_density: None,
         water_radius: None,
         no_hud: false,
         flat_roofs: false,
@@ -331,6 +337,8 @@ fn parse_args() -> Args {
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
             "--sans-eau" => a.no_water = true,
+            "--herbe" => a.grass_radius = it.next().and_then(|v| v.parse().ok()),
+            "--densite-herbe" => a.grass_density = it.next().and_then(|v| v.parse().ok()),
             "--rayon-eau" => a.water_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-hud" => a.no_hud = true,
             "--toits-plats" => a.flat_roofs = true,
@@ -743,6 +751,14 @@ fn main() {
 
     let profile = args.profile;
     let hud_visible = !args.no_hud;
+    let grass_radius = args
+        .grass_radius
+        .unwrap_or(herbe_view::DEFAULT_RADIUS)
+        .max(0.0);
+    let grass_density = args
+        .grass_density
+        .unwrap_or(herbe_view::DEFAULT_DENSITY)
+        .clamp(0.0, 400.0);
     // Mode de fenêtre : fichier, puis options ; en capture on garde la fenêtre telle quelle (taille exacte demandée).
     let wcfg = {
         let mut c = window_cfg::WindowCfg::load();
@@ -923,6 +939,10 @@ fn main() {
         .insert_resource(atmo_view::AtmoOverlay { on: show_thermals })
         .insert_resource(sun)
         .insert_resource(TrainingEvents(training_events))
+        .insert_resource(herbe_view::GrassData {
+            radius: grass_radius,
+            density: grass_density,
+        })
         .insert_resource(water.unwrap_or_else(|| {
             eau_view::WaterData::new(Vec::new(), Vec::new(), eau_view::DEFAULT_RADIUS)
         }))
@@ -948,6 +968,7 @@ fn main() {
                 bati_view::setup,
                 trees_view::setup,
                 eau_view::setup,
+                herbe_view::setup,
                 crew_view::setup,
             ),
         )
@@ -980,7 +1001,13 @@ fn main() {
                     gfx::taa_reset_on_recenter,
                 )
                     .chain(),
-                (bati_view::update, trees_view::update, eau_view::update).chain(),
+                (
+                    bati_view::update,
+                    trees_view::update,
+                    eau_view::update,
+                    herbe_view::update,
+                )
+                    .chain(),
                 (
                     crew_view::update,
                     atmo_view::toggle,

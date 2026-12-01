@@ -1,0 +1,230 @@
+//! Herbe proche : brins d'herbe en 3D (voir `fg_zone::herbe`) posés par cellules de 24 m autour de la caméra, **seulement
+//! quand elle est à moins de 70 m du sol** (au décollage, à l'atterrissage, en rase-mottes) et là où la photo aérienne est
+//! verte. Les cellules sont fabriquées une par image et retirées quand la caméra s'éloigne.
+//!
+//! Limites : pas de vent, pas de fondu au bord du rayon (les brins y sont déjà minuscules), un seul niveau de densité (30 brins
+//! par m², **valeur d'essai**), pas d'herbe sans photo aérienne (la couleur du sol en décide). Coût mesuré dans le README.
+//! `--herbe m` règle le rayon (0 coupe l'herbe), `--densite-herbe n` la densité.
+
+use std::collections::{HashMap, HashSet};
+
+use bevy::{
+    asset::RenderAssetUsages,
+    mesh::Indices,
+    prelude::*,
+    render::render_resource::PrimitiveTopology,
+    tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
+};
+use fg_sim::fg_base::DVec3;
+use fg_sim::fg_zone::herbe::{GrassMesh, grass_cell};
+
+use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
+
+/// Côté d'une cellule (m), rayon par défaut (m), densité par défaut (brins par m²) et hauteur maximale de la caméra (m).
+const CELL: f64 = 24.0;
+pub const DEFAULT_RADIUS: f64 = 45.0;
+pub const DEFAULT_DENSITY: f64 = 30.0;
+const MAX_AGL: f64 = 70.0;
+/// Cellules en cours de fabrication en tâche de fond au plus (le fil principal ne calcule jamais de brins).
+const MAX_BUILDING: usize = 3;
+
+#[derive(Resource)]
+pub struct GrassData {
+    /// Rayon (m) autour de la caméra ; 0 coupe l'herbe.
+    pub radius: f64,
+    pub density: f64,
+}
+
+/// État d'une cellule : en fabrication (tâche de fond) ou prête (entité).
+enum Cell {
+    Building(Task<GrassMesh>),
+    Ready(Entity),
+}
+
+#[derive(Resource, Default)]
+pub struct GrassView {
+    material: Handle<StandardMaterial>,
+    live: HashMap<(i64, i64), Cell>,
+}
+
+#[derive(Component)]
+pub struct GrassCell(pub (i64, i64));
+
+pub fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
+    let material = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 1.0,
+        reflectance: 0.05,
+        // Les deux faces du brin sont tracées avec la même normale (vers le haut) : `double_sided` retournerait la normale de
+        // la face arrière et la rendrait noire.
+        double_sided: false,
+        cull_mode: None,
+        ..default()
+    });
+    commands.insert_resource(GrassView {
+        material,
+        live: HashMap::new(),
+    });
+}
+
+fn cell_center(c: (i64, i64)) -> [f64; 2] {
+    [(c.0 as f64 + 0.5) * CELL, (c.1 as f64 + 0.5) * CELL]
+}
+
+fn to_bevy(m: GrassMesh) -> Mesh {
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, m.colors)
+    .with_inserted_indices(Indices::U32(m.indices))
+}
+
+/// Cellules à tenir autour de `(cx, cy)` dans `radius`, les plus proches d'abord (distance au centre de la cellule).
+fn wanted_cells(cx: f64, cy: f64, radius: f64) -> Vec<((i64, i64), f64)> {
+    let reach = (radius / CELL).ceil() as i64 + 1;
+    let (c0x, c0y) = ((cx / CELL).floor() as i64, (cy / CELL).floor() as i64);
+    let mut out = Vec::new();
+    for j in c0y - reach..=c0y + reach {
+        for i in c0x - reach..=c0x + reach {
+            let [mx, my] = cell_center((i, j));
+            let d = ((mx - cx).powi(2) + (my - cy).powi(2)).sqrt();
+            // Une cellule est utile si une partie est dans le rayon : son centre à rayon + demi-diagonale.
+            if d < radius + CELL * 0.71 {
+                out.push(((i, j), d));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.1.total_cmp(&b.1));
+    out
+}
+
+pub fn update(
+    mut commands: Commands,
+    data: Res<GrassData>,
+    mut view: ResMut<GrassView>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    ts: Res<TerrainSeed>,
+    cam: Res<CameraSim>,
+    origin: Res<RenderOrigin>,
+    mut q: Query<(&GrassCell, &mut Transform)>,
+) {
+    let _prof = crate::prof::scope("herbe_view::update");
+    let (cx, cy) = (cam.pos.x, cam.pos.y);
+    let low = cam.pos.z - ts.ground.height(cx, cy) < MAX_AGL;
+    // Pas de photo, rayon nul ou trop haut : plus d'herbe du tout.
+    let wanted: Vec<((i64, i64), f64)> = if low && data.radius > 0.0 && ts.ortho.is_some() {
+        wanted_cells(cx, cy, data.radius)
+    } else {
+        Vec::new()
+    };
+    let wanted_set: HashSet<(i64, i64)> = wanted.iter().map(|w| w.0).collect();
+    let far: Vec<(i64, i64)> = view
+        .live
+        .keys()
+        .filter(|k| !wanted_set.contains(k))
+        .copied()
+        .collect();
+    for k in far {
+        if let Some(Cell::Ready(e)) = view.live.remove(&k) {
+            commands.entity(e).despawn();
+        }
+    }
+    let Some(ortho) = ts.ortho.as_ref() else {
+        return;
+    };
+    // Intégrer les cellules terminées.
+    let material = view.material.clone();
+    let keys: Vec<(i64, i64)> = view.live.keys().copied().collect();
+    for key in keys {
+        if let Some(Cell::Building(task)) = view.live.get_mut(&key)
+            && let Some(m) = check_ready(task)
+        {
+            let center = cell_center(key);
+            // Cellule sans herbe : une entité cachée, pour ne pas la recalculer à chaque image.
+            let e = if m.blade_count() == 0 {
+                commands
+                    .spawn((Transform::default(), Visibility::Hidden, GrassCell(key)))
+                    .id()
+            } else {
+                commands
+                    .spawn((
+                        Mesh3d(meshes.add(to_bevy(m))),
+                        MeshMaterial3d(material.clone()),
+                        Transform::from_translation(to_render(
+                            DVec3::new(center[0], center[1], 0.0),
+                            origin.0,
+                        )),
+                        GrassCell(key),
+                    ))
+                    .id()
+            };
+            view.live.insert(key, Cell::Ready(e));
+        }
+    }
+    // Lancer les nouvelles, les plus proches d'abord, en tâche de fond.
+    let mut building = view
+        .live
+        .values()
+        .filter(|c| matches!(c, Cell::Building(_)))
+        .count();
+    let pool = AsyncComputeTaskPool::get();
+    for (c, _) in &wanted {
+        if building >= MAX_BUILDING {
+            break;
+        }
+        if view.live.contains_key(c) {
+            continue;
+        }
+        building += 1;
+        let (cell, density) = (*c, data.density);
+        let (ground, ortho) = (ts.ground.clone(), ortho.clone());
+        let task = pool.spawn(async move {
+            grass_cell(
+                cell,
+                CELL,
+                density,
+                cell_center(cell),
+                &|x, y| ortho.sample(x, y),
+                &|x, y| ground.height(x, y),
+            )
+        });
+        view.live.insert(*c, Cell::Building(task));
+    }
+    for (tag, mut t) in &mut q {
+        let [mx, my] = cell_center(tag.0);
+        t.translation = to_render(DVec3::new(mx, my, 0.0), origin.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn les_cellules_voulues_couvrent_le_rayon_les_plus_proches_d_abord() {
+        let w = wanted_cells(10.0, 10.0, 45.0);
+        assert!(w.len() > 10);
+        // Triées par distance.
+        assert!(w.windows(2).all(|p| p[0].1 <= p[1].1));
+        // La cellule du point est la première et toute cellule retenue est assez proche.
+        assert_eq!(w[0].0, (0, 0));
+        assert!(w.iter().all(|(_, d)| *d < 45.0 + CELL * 0.71));
+        // Rayon nul : au plus les cellules voisines immédiates, jamais de cellule lointaine.
+        assert!(wanted_cells(0.0, 0.0, 0.0).len() <= 9);
+    }
+
+    #[test]
+    fn la_zone_de_cellules_suit_la_position_negative() {
+        let w = wanted_cells(-100.0, -250.0, 30.0);
+        assert_eq!(
+            w[0].0,
+            (
+                (-100.0f64 / CELL).floor() as i64,
+                (-250.0f64 / CELL).floor() as i64
+            )
+        );
+    }
+}

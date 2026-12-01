@@ -27,6 +27,12 @@ struct Detail {
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var tex_smp: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var soil_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var paved_tex: texture_2d<f32>;
+// Normales (OpenGL, linéaires) : le sol est cuit (sans éclairage par pixel), on s'en sert pour un ombrage de relief avec la direction
+// réelle du soleil (`detail.sun`). Repère local (est, nord, haut) ; « haut de l'image » = vers le sud (v croît vers le nord).
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var grass_nrm: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var soil_nrm: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var paved_nrm: texture_2d<f32>;
+const RELIEF_TEX_K: f32 = 0.9;
 const GRASS_TEX_M: f32 = 1.5;
 const SOIL_TEX_M: f32 = 2.0;
 const PAVED_TEX_M: f32 = 2.0;
@@ -91,6 +97,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let l_grass = dot(textureSampleGrad(grass_tex, tex_smp, uv_g, dpdx(uv_g), dpdy(uv_g)).rgb, lum_w);
     let l_soil = dot(textureSampleGrad(soil_tex, tex_smp, uv_s, dpdx(uv_s), dpdy(uv_s)).rgb, lum_w);
     let l_paved = dot(textureSampleGrad(paved_tex, tex_smp, uv_p, dpdx(uv_p), dpdy(uv_p)).rgb, lum_w);
+    let ng = textureSampleGrad(grass_nrm, tex_smp, uv_g, dpdx(uv_g), dpdy(uv_g)).xyz * 2.0 - 1.0;
+    let ns = textureSampleGrad(soil_nrm, tex_smp, uv_s, dpdx(uv_s), dpdy(uv_s)).xyz * 2.0 - 1.0;
+    let np = textureSampleGrad(paved_nrm, tex_smp, uv_p, dpdx(uv_p), dpdy(uv_p)).xyz * 2.0 - 1.0;
     if detail.tune.x > 0.0 && fade > 0.0 {
         // Repère local (est, nord) : indépendant de l'origine flottante du rendu.
         let p = vec2<f32>(world.x + detail.origin.x, -world.z + detail.origin.y);
@@ -157,6 +166,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             if wsum > 0.001 {
                 let r = (wg * r_grass + wb * r_soil + wp * r_paved) / wsum;
                 rgb = rgb * mix(1.0, r, detail.extra.x * fade * min(wsum, 1.0));
+
+                // Ombrage de relief par les normales : éclairement de la normale perturbée moins celui du sol plat, rapporté à ce
+                // dernier. `detail.sun.xy` a pour longueur 1 − sin(hauteur) (nulle au zénith et sous l'horizon : rien alors).
+                let sl = length(detail.sun.xy);
+                if sl > 1.0e-4 {
+                    let sin_h = clamp(1.0 - sl, 0.0, 1.0);
+                    let sd = vec3<f32>(detail.sun.xy / sl * sqrt(1.0 - sin_h * sin_h), sin_h);
+                    // Normale (x est, y « haut de l'image » = sud, z haut) → (est, nord, haut) : y change de signe.
+                    let tn = (wg * normalize(vec3<f32>(ng.x, -ng.y, ng.z)) + wb * normalize(vec3<f32>(ns.x, -ns.y, ns.z)) + wp * normalize(vec3<f32>(np.x, -np.y, np.z))) / wsum;
+                    let rel = (dot(normalize(tn), sd) - sin_h) / max(sin_h, 0.3);
+                    rgb = rgb * (1.0 + RELIEF_TEX_K * detail.extra.x * fade * min(wsum, 1.0) * clamp(rel, -0.6, 0.6));
+                }
             }
         }
 

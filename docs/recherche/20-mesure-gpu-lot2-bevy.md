@@ -80,3 +80,26 @@ Série alternée de 3 tours, 720p, 12 s par cas, sans anticrénélage, `--agl 70
 | sans bâtiments (`--sans-bati`) | 175 | 170 | 171 | 172 i/s |
 
 **Lecture** : même en **supprimant tous les bâtiments**, on ne gagne que ≈ 3 % (172 contre 167 i/s), dans le bruit de la machine (±10 %). Un LOD des bâtiments (formes simplifiées au loin, fondu) ne peut donc pas apporter plus que cela : **non justifié par la mesure, non construit**. À revoir si le nombre de bâtiments augmente fortement (autre agglomération, rayon > 6 km) ou sur un GPU plus faible. Le fondu visuel du bord (apparition des cellules à 4,5 km) reste un sujet esthétique, indépendant du coût ; il est caché par la brume à cette distance.
+
+## Annexe : où va le temps de la passe opaque ? (01/12, `--profil`, 720p, `--agl 300`, sans anticrénélage)
+
+**Machine bridée** : secteur, mode « performances maximales », mais l'horloge du processeur reste à **1 201 MHz sur 2 803** (bridage thermique ou constructeur, hors de contrôle). Les images par seconde varient de ±40 % d'une série à l'autre (77 à 134 i/s pour le même cas) ; elles ne permettent aucune conclusion. On compare donc le **temps GPU de la passe opaque**, mesuré par passe (`render/main_opaque_pass_3d/elapsed_gpu`), moyenne de 3 à 4 séries alternées de 8 s.
+
+**1. Le CPU de rendu n'est pas le problème.** Encodage de la passe opaque : **0,16 ms par image** pour les 228 morceaux de terrain et tout le reste (total CPU du rendu < 0,3 ms). Réduire le nombre d'appels de dessin (instancing, clipmaps) ne peut gagner **qu'une fraction de ces 0,16 ms** : **non justifié**, et non fait. Le seul poste CPU notable est la fabrication des morceaux de terrain en tâche de fond (10,6 ms par image **cumulés sur les fils d'arrière-plan**, hors fil de rendu).
+
+**2. Le GPU : les bâtiments pèsent ≈ 1,3 ms.**
+
+| Cas | passe opaque GPU (moyenne) | écart au cas complet |
+|---|---|---|
+| tout | 4,90 ms | — |
+| sans bâtiments | 3,62 ms | **−1,28 ms** |
+| sans façades | 4,54 ms | −0,36 ms |
+| toits plats | 4,50 ms | −0,40 ms |
+| palier de détail des maisons coupé | 5,00 ms | 0 (bruit) |
+| sans arbres, sans eau, sans ombres, sans micro-détail | 4,6 à 5,0 ms | ≤ 0,3 ms, dans le bruit |
+
+Selon le rayon d'affichage des bâtiments : 4 500 m **4,49 ms**, 3 000 m 4,25, 1 500 m 4,04, 600 m 3,74, aucun 3,40. Le coût croît régulièrement avec le rayon (≈ 0,3 ms par palier) et il reste ≈ 0,3 ms même à 600 m.
+
+**Lecture honnête.** Le « ≈ 3 % » de l'annexe précédente (en i/s, à 700 m) et le « ≈ 20 % de la passe opaque » d'ici (en ms GPU, à 300 m) ne se contredisent pas : à 170 i/s la limite n'est pas toujours la passe opaque. Ramener le rayon des bâtiments de 4 500 à 1 500 m économise ≈ 0,45 ms GPU (≈ 7 % d'une image de 7 ms) : c'est un **réglage de palier de qualité** (ADR 0007), pas une optimisation sans perte. Le reste de la passe (≈ 3,4 ms : terrain, ciel) n'a pas été décomposé.
+
+**Pas fait, à ne pas présenter comme fait** : instancing, clipmaps, textures virtuelles, fondu entre paliers de bâtiments. Aucune ne s'appuie sur un écart mesuré à combler ; la première priorité de mesure reste une machine non bridée.

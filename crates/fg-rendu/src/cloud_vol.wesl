@@ -11,6 +11,8 @@ struct Params {
     // 1 = cumulus : sommet bombé et bords érodés, dessous plus sombre, ombres plus marquées ; 2 = cumulus à bourgeons :
     // union lissée de six boules de graine stable, le chou-fleur au lieu d'un ellipsoïde).
     tune: vec4<f32>,
+    // x : force de la diffusion multiple (0 = diffusion simple d'avant), yzw : réservés.
+    extra: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: Params;
 
@@ -135,10 +137,21 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             for (var k = 1; k <= 3; k++) {
                 occl += density(p + sun_u * (0.22 * f32(k)), seed, buds);
             }
-            let sun_light = exp(-occl * mix(2.4, 3.4, params.tune.w));
+            // Le style vaut 0 à 3 mais l'éclairage n'a que deux réglages (disque lisse, cumulus) : on borne à 1 (sans cela
+            // `mix` extrapolait pour le style 2 : extinction 4,4 et ambiant trop sombre).
+            let lit_style = min(params.tune.w, 1.0);
+            let kx = mix(2.4, 3.4, lit_style);
+            var sun_light = exp(-occl * kx);
+            // Diffusion multiple approchée (octaves) : la lumière diffusée plusieurs fois traverse mieux le nuage ; chaque octave
+            // a une extinction moitié moindre et un poids moitié moindre, ce qui éclaire le ventre sans effacer les ombres.
+            if params.extra.x > 0.0 {
+                let s2 = exp(-occl * kx * 0.5);
+                let s3 = exp(-occl * kx * 0.25);
+                sun_light = mix(sun_light, (sun_light + 0.5 * s2 + 0.25 * s3) / 1.75, params.extra.x);
+            }
             // Éclairage : soleil direct + ciel (le dessous reste clair) ; sommets plus éclatants.
             let up = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
-            let amb = mix(mix(vec3(0.50, 0.58, 0.74), vec3(0.40, 0.47, 0.62), params.tune.w), vec3(0.78, 0.84, 0.95), up);
+            let amb = mix(mix(vec3(0.50, 0.58, 0.74), vec3(0.40, 0.47, 0.62), lit_style), vec3(0.78, 0.84, 0.95), up);
             let lit = amb * 0.50 + vec3(1.0, 0.96, 0.88) * sun_light * 1.25;
             let step_ext = dens * sigma * dt;
             let a_step = 1.0 - exp(-step_ext);

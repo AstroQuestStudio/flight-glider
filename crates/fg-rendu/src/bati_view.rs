@@ -21,6 +21,7 @@ use fg_sim::fg_zone::bati::{
     extrude_detailed_at, extrude_roofed_at, grid, merge,
 };
 
+use crate::toits_tuiles::{BuildingMaterial, DEFAULT_STRENGTH as DEFAULT_TILE_STRENGTH, RoofTiles};
 use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
 
 /// Côté d'une cellule (m) et rayon d'affichage autour de la caméra (m).
@@ -84,7 +85,7 @@ impl BatiData {
 
 #[derive(Resource, Default)]
 pub struct BatiView {
-    material: Handle<StandardMaterial>,
+    material: Handle<BuildingMaterial>,
     /// Cellules créées : entité et palier de détail (0 = proche détaillé, 1 = simple).
     live: HashMap<(i64, i64), (Entity, u8)>,
 }
@@ -183,16 +184,24 @@ fn facade_image() -> Image {
 
 pub fn setup(
     mut commands: Commands,
-    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut materials: ResMut<Assets<BuildingMaterial>>,
     mut images: ResMut<Assets<Image>>,
     args: Res<crate::Args>,
 ) {
-    let material = materials.add(StandardMaterial {
+    let base = StandardMaterial {
         base_color: Color::WHITE,
         base_color_texture: (!args.no_facades).then(|| images.add(facade_image())),
         perceptual_roughness: 0.9,
         reflectance: 0.1,
         ..default()
+    };
+    let material = materials.add(BuildingMaterial {
+        base,
+        extension: RoofTiles::new(if args.no_tiles {
+            0.0
+        } else {
+            DEFAULT_TILE_STRENGTH
+        }),
     });
     commands.insert_resource(BatiView {
         material,

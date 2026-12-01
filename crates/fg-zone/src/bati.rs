@@ -2083,4 +2083,37 @@ mod tests {
         let sm = extrude_detailed_at(&small, 0.0, centroid(&small.footprint), 3.0);
         assert!(sm.roles.iter().all(|r| *r != ROLE_GLASS));
     }
+
+    /// Liste les maisons à toit en pente les plus proches de l'origine locale (données réelles `data/bati`, ou `FG_DATA`) :
+    /// `cargo test -p fg-zone lister_maisons_proches -- --ignored --nocapture`. Sert à cadrer des captures.
+    #[test]
+    #[ignore = "demande data/bati"]
+    fn lister_maisons_proches() {
+        let dir = std::env::var("FG_DATA")
+            .map(|d| std::path::PathBuf::from(d).join("bati"))
+            .unwrap_or_else(|_| {
+                std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/bati"))
+            });
+        let Ok((all, _)) = load_dir(&dir) else {
+            println!("pas de données dans {dir:?}");
+            return;
+        };
+        let mut near: Vec<(f64, [f64; 2], f64, f64)> = all
+            .iter()
+            .filter(|b| gable_rise(b).is_some())
+            .map(|b| {
+                let c = centroid(&b.footprint);
+                let r = oriented_rect(&b.footprint).unwrap();
+                (c[0].hypot(c[1]), c, r.half_long * 2.0, b.height)
+            })
+            .filter(|t| t.2 >= 9.0)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (d, c, l, h) in near.iter().take(8) {
+            println!(
+                "à {d:.0} m : centre ({:.1}, {:.1}), long {l:.1} m, haut {h:.1} m",
+                c[0], c[1]
+            );
+        }
+    }
 }

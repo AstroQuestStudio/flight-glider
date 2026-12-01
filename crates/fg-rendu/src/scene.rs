@@ -102,6 +102,23 @@ pub fn setup(
     } else {
         args.micro.unwrap_or(crate::ground_detail::DEFAULT_STRENGTH)
     };
+    // Textures libres du sol (CC0, ambientCG) : absentes ou `--sans-textures-libres`, le détail correspondant est omis.
+    let mut ground_tex = |name: &str| {
+        if args.no_free_textures {
+            None
+        } else {
+            crate::toits_tuiles::load_tiling_image(
+                &format!("assets/textures/sol/{name}_color.jpg"),
+                true,
+            )
+            .map(|i| images.add(i))
+        }
+    };
+    let (grass, soil, paved) = (
+        ground_tex("herbe"),
+        ground_tex("terre"),
+        ground_tex("asphalte"),
+    );
     let ground_mat = ground_materials.add(crate::ground_detail::GroundMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
@@ -117,7 +134,8 @@ pub fn setup(
             ..default()
         },
         extension: crate::ground_detail::GroundDetail::new(strength, origin.0)
-            .with_relief(args.relief.unwrap_or(crate::ground_detail::DEFAULT_RELIEF)),
+            .with_relief(args.relief.unwrap_or(crate::ground_detail::DEFAULT_RELIEF))
+            .with_textures(grass, soil, paved, 1.0),
     });
     commands.insert_resource(make_terrain(&ts, ground_mat));
 

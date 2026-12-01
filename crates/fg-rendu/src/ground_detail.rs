@@ -51,6 +51,20 @@ pub struct GroundDetail {
     /// xy : direction horizontale du soleil (est, nord) de longueur 1 − sin(hauteur) ; zw : réservé.
     #[uniform(100)]
     pub sun: Vec4,
+    /// x : force du détail des textures libres (0 = coupé) ; y, z, w : 1 si la texture d'herbe, de terre ou de sol imperméable
+    /// est présente (une texture absente est remplacée par du blanc par Bevy : le shader doit l'ignorer).
+    #[uniform(100)]
+    pub extra: Vec4,
+    /// Herbe (CC0, ambientCG « Grass 004 »), pour les sols verts.
+    #[texture(101)]
+    #[sampler(102)]
+    pub grass: Option<Handle<Image>>,
+    /// Terre et sous-bois (CC0, ambientCG « Ground 037 »), pour les sols nus.
+    #[texture(103)]
+    pub soil: Option<Handle<Image>>,
+    /// Asphalte (CC0, ambientCG « Asphalt 031 »), pour les routes et surfaces grises.
+    #[texture(104)]
+    pub paved: Option<Handle<Image>>,
 }
 
 impl Default for GroundDetail {
@@ -65,7 +79,29 @@ impl GroundDetail {
             tune: Vec4::new(strength, FADE_START_M, FADE_END_M, DEFAULT_RELIEF),
             origin: origin_vec(origin),
             sun: Vec4::ZERO,
+            extra: Vec4::ZERO,
+            grass: None,
+            soil: None,
+            paved: None,
         }
+    }
+
+    /// Ajoute les textures libres de sol avec la force `strength` (0 à 2) ; une texture absente est ignorée par le shader.
+    pub fn with_textures(
+        mut self,
+        grass: Option<Handle<Image>>,
+        soil: Option<Handle<Image>>,
+        paved: Option<Handle<Image>>,
+        strength: f32,
+    ) -> Self {
+        self.extra = Vec4::new(
+            strength.clamp(0.0, 2.0),
+            f32::from(u8::from(grass.is_some())),
+            f32::from(u8::from(soil.is_some())),
+            f32::from(u8::from(paved.is_some())),
+        );
+        (self.grass, self.soil, self.paved) = (grass, soil, paved);
+        self
     }
 
     /// Force de l'ombrage de relief (0 = coupé).
@@ -157,6 +193,27 @@ mod tests {
         assert_eq!(d.clone().with_relief(-1.0).tune.w, 0.0);
         // Pire facteur de lumière : 1 − 0,5 x borne, strictement positif.
         const { assert!(1.0 - 0.5 * MAX_RELIEF > 0.1) };
+    }
+
+    #[test]
+    fn les_textures_du_sol_se_branchent_avec_des_drapeaux_de_presence() {
+        let nue = GroundDetail::new(1.0, DVec3::ZERO);
+        assert_eq!(nue.extra, Vec4::ZERO);
+        assert!(nue.grass.is_none() && nue.soil.is_none() && nue.paved.is_none());
+        let seule = GroundDetail::new(1.0, DVec3::ZERO).with_textures(
+            Some(Handle::default()),
+            None,
+            None,
+            1.0,
+        );
+        assert_eq!(seule.extra, Vec4::new(1.0, 1.0, 0.0, 0.0));
+        let toutes = GroundDetail::new(1.0, DVec3::ZERO).with_textures(
+            Some(Handle::default()),
+            Some(Handle::default()),
+            Some(Handle::default()),
+            9.0,
+        );
+        assert_eq!(toutes.extra, Vec4::new(2.0, 1.0, 1.0, 1.0)); // force bornée à 2
     }
 
     #[test]

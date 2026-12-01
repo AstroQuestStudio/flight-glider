@@ -15,8 +15,25 @@ struct Detail {
     origin: vec4<f32>,
     // xy : direction horizontale du soleil (est, nord), de longueur 1 − sin(hauteur) (soleil bas = 1, au zénith = 0) ; zw : réservé.
     sun: vec4<f32>,
+    // x : force du détail des textures libres (0 = coupé) ; y, z, w : 1 si l'herbe, la terre, le sol imperméable sont présents.
+    extra: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
+
+// Textures libres (CC0, ambientCG) projetées dans le monde sur le plan (est, nord) : herbe, terre et sous-bois, asphalte. On ne
+// module que la LUMINOSITÉ de la photo, normalisée par la luminosité linéaire moyenne de la texture (mesurée sur le fichier) ; le
+// poids de chaque matière est celui de la classe de sol déjà estimée d'après la couleur. Tailles réelles : NON VÉRIFIÉES.
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var grass_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var tex_smp: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var soil_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var paved_tex: texture_2d<f32>;
+const GRASS_TEX_M: f32 = 1.5;
+const SOIL_TEX_M: f32 = 2.0;
+const PAVED_TEX_M: f32 = 2.0;
+const GRASS_MEAN: f32 = 0.1454;
+const SOIL_MEAN: f32 = 0.3022;
+const PAVED_MEAN: f32 = 0.1977;
+const TEX_GAIN: f32 = 0.8;
 
 fn hash12(p: vec2<f32>) -> f32 {
     var q = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
@@ -65,6 +82,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let world = in.world_position.xyz;
     let dist = distance(world, view.world_position);
     let fade = 1.0 - smoothstep(detail.tune.y, detail.tune.z, dist);
+    // Échantillons des textures libres, en flot uniforme (les dérivées l'exigent), appliqués plus bas selon la classe de sol.
+    let p_t = vec2<f32>(world.x + detail.origin.x, -world.z + detail.origin.y);
+    let uv_g = p_t / GRASS_TEX_M;
+    let uv_s = p_t / SOIL_TEX_M;
+    let uv_p = p_t / PAVED_TEX_M;
+    let lum_w = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let l_grass = dot(textureSampleGrad(grass_tex, tex_smp, uv_g, dpdx(uv_g), dpdy(uv_g)).rgb, lum_w);
+    let l_soil = dot(textureSampleGrad(soil_tex, tex_smp, uv_s, dpdx(uv_s), dpdy(uv_s)).rgb, lum_w);
+    let l_paved = dot(textureSampleGrad(paved_tex, tex_smp, uv_p, dpdx(uv_p), dpdy(uv_p)).rgb, lum_w);
     if detail.tune.x > 0.0 && fade > 0.0 {
         // Repère local (est, nord) : indépendant de l'origine flottante du rendu.
         let p = vec2<f32>(world.x + detail.origin.x, -world.z + detail.origin.y);
@@ -118,6 +144,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             m_all = mix(m, 0.10 * fbm(p, 1.1, 2, fw), w_dark);
         }
         rgb = rgb * (1.0 + detail.tune.x * fade * m_all);
+
+        // Textures libres : moyenne des rapports de luminosité des matières présentes, pondérée par leur classe de sol.
+        if detail.extra.x > 0.0 {
+            let r_grass = clamp(1.0 + TEX_GAIN * (l_grass / GRASS_MEAN - 1.0), 0.4, 2.2);
+            let r_soil = clamp(1.0 + TEX_GAIN * (l_soil / SOIL_MEAN - 1.0), 0.4, 2.2);
+            let r_paved = clamp(1.0 + TEX_GAIN * (l_paved / PAVED_MEAN - 1.0), 0.4, 2.2);
+            let wg = w_green * detail.extra.y;
+            let wb = w_bare * detail.extra.z;
+            let wp = w_grey * detail.extra.w;
+            let wsum = wg + wb + wp;
+            if wsum > 0.001 {
+                let r = (wg * r_grass + wb * r_soil + wp * r_paved) / wsum;
+                rgb = rgb * mix(1.0, r, detail.extra.x * fade * min(wsum, 1.0));
+            }
+        }
 
         // Ombrage de relief : le sol est cuit (sans éclairage par pixel), on fait donc sentir mottes et brins à la lumière rasante en
         // éclaircissant les pentes tournées vers le soleil et en assombrissant les autres. Gradient du bruit par différences finies

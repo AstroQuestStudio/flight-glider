@@ -16,6 +16,10 @@ struct Tiles {
     // xy : origine de rendu en repère local (m, est puis nord), ramenée modulo 8192 ; z : 1 si la texture de mur est présente ;
     // w : 1 si celle de toit est présente (une texture absente est remplacée par du blanc : il ne faut pas s'en servir).
     origin: vec4<f32>,
+    // Moyennes mesurées au chargement : x luminosité linéaire du mur, y du toit, z rugosité du mur, w du toit.
+    means: vec4<f32>,
+    // x gain du détail de luminosité du mur, y du toit.
+    gains: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> tiles: Tiles;
 
@@ -33,12 +37,6 @@ struct Tiles {
 @group(constants::MATERIAL_BIND_GROUP) @binding(108) var roof_rgh: texture_2d<f32>;
 const WALL_TEX_M: f32 = 2.0;    // largeur (m) couverte par une répétition de l'enduit (hypothèse)
 const ROOF_TEX_M: f32 = 2.5;    // largeur (m) couverte par une répétition de l'ardoise (hypothèse)
-const WALL_MEAN: f32 = 0.5250;  // luminosité linéaire moyenne de l'enduit
-const ROOF_MEAN: f32 = 0.0269;  // luminosité linéaire moyenne de l'ardoise
-const WALL_GAIN: f32 = 3.0;     // l'enduit varie de 3,8 % seulement : gain pour le rendre lisible
-const ROOF_GAIN: f32 = 1.0;
-const WALL_ROUGH_MEAN: f32 = 0.515; // rugosité moyenne des fichiers (mesurée) ; la rugosité de base est conservée en moyenne
-const ROOF_ROUGH_MEAN: f32 = 0.500;
 
 const ROW_H: f32 = 0.34;   // longueur visible d'une rangée, mesurée le long du pan (m)
 const TILE_W: f32 = 0.26;  // largeur d'une tuile (m)
@@ -85,8 +83,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let tex_k = tiles.tune.w * fade;
     var detail_mul = 1.0;
     if tex_k > 0.0 {
-        let wr = clamp(1.0 + WALL_GAIN * (wall_lum / WALL_MEAN - 1.0), 0.5, 2.0);
-        let rr = clamp(1.0 + ROOF_GAIN * (roof_lum / ROOF_MEAN - 1.0), 0.4, 2.5);
+        let wr = clamp(1.0 + tiles.gains.x * (wall_lum / max(tiles.means.x, 1.0e-4) - 1.0), 0.5, 2.0);
+        let rr = clamp(1.0 + tiles.gains.y * (roof_lum / max(tiles.means.y, 1.0e-4) - 1.0), 0.4, 2.5);
         let kw = tex_k * wall_w * tiles.origin.z;
         let kr = tex_k * pitched * tiles.origin.w;
         detail_mul = mix(1.0, wr, kw) * mix(1.0, rr, kr);
@@ -94,7 +92,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // base est conservée en moyenne et ne varie qu'autour de sa valeur.
         pbr_input.N = normalize(n + (n_wall - n) * kw + (n_roof - n) * kr);
         let rough_base = pbr_input.material.perceptual_roughness;
-        let d_rough = (wall_r - WALL_ROUGH_MEAN) * kw + (roof_r - ROOF_ROUGH_MEAN) * kr;
+        let d_rough = (wall_r - tiles.means.z) * kw + (roof_r - tiles.means.w) * kr;
         pbr_input.material.perceptual_roughness = clamp(rough_base + d_rough, 0.25, 1.0);
     }
     pbr_input.material.base_color = vec4<f32>(

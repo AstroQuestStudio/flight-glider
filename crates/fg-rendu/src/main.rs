@@ -176,6 +176,8 @@ pub struct Args {
     /// `--herbe m` : rayon de l'herbe proche (0 la coupe) ; `--densite-herbe n` : brins par m².
     pub grass_radius: Option<f64>,
     pub grass_density: Option<f64>,
+    /// `--vent-herbe m` : amplitude du vent à la pointe des brins (0 = herbe immobile).
+    pub grass_wind: Option<f32>,
     pub water_radius: Option<f64>,
     /// `--sans-hud` : texte du HUD masqué dès le départ (captures de scènes cinématiques).
     pub no_hud: bool,
@@ -282,6 +284,7 @@ fn parse_args() -> Args {
         no_water: false,
         grass_radius: None,
         grass_density: None,
+        grass_wind: None,
         water_radius: None,
         no_hud: false,
         flat_roofs: false,
@@ -339,6 +342,7 @@ fn parse_args() -> Args {
             "--sans-eau" => a.no_water = true,
             "--herbe" => a.grass_radius = it.next().and_then(|v| v.parse().ok()),
             "--densite-herbe" => a.grass_density = it.next().and_then(|v| v.parse().ok()),
+            "--vent-herbe" => a.grass_wind = it.next().and_then(|v| v.parse().ok()),
             "--rayon-eau" => a.water_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-hud" => a.no_hud = true,
             "--toits-plats" => a.flat_roofs = true,
@@ -755,6 +759,10 @@ fn main() {
         .grass_radius
         .unwrap_or(herbe_view::DEFAULT_RADIUS)
         .max(0.0);
+    let grass_wind = args
+        .grass_wind
+        .unwrap_or(herbe_view::DEFAULT_WIND)
+        .clamp(0.0, 0.5);
     let grass_density = args
         .grass_density
         .unwrap_or(herbe_view::DEFAULT_DENSITY)
@@ -920,6 +928,7 @@ fn main() {
         .add_plugins(vario_audio::plugin)
         .add_plugins(cloud_vol::plugin)
         .add_plugins(ground_detail::plugin)
+        .add_plugins(herbe_view::plugin)
         .init_resource::<Stick>()
         .insert_resource(hud::HudState::new(hud_visible))
         .init_resource::<scene::CamMode>()
@@ -942,6 +951,7 @@ fn main() {
         .insert_resource(herbe_view::GrassData {
             radius: grass_radius,
             density: grass_density,
+            wind: grass_wind,
         })
         .insert_resource(water.unwrap_or_else(|| {
             eau_view::WaterData::new(Vec::new(), Vec::new(), eau_view::DEFAULT_RADIUS)
@@ -1006,6 +1016,7 @@ fn main() {
                     trees_view::update,
                     eau_view::update,
                     herbe_view::update,
+                    herbe_view::wind_tick,
                 )
                     .chain(),
                 (

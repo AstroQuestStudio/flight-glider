@@ -20,6 +20,7 @@
 pub mod client;
 pub mod crc;
 pub mod degraded;
+pub mod discovery;
 pub mod host;
 pub mod link;
 pub mod protocol;

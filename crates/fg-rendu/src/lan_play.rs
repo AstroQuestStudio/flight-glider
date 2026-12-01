@@ -17,6 +17,7 @@ use fg_lan::{
     LanViewer, LanViewerConfig, PartialControls, Pose, controls_from_role, euler_of,
     has_foreign_commands, merge_controls, partial_from_controls, state_from_snapshot,
 };
+use fg_net::discovery::{self, Announcement, Responder};
 use fg_net::protocol::CableStatus;
 use fg_net::{ClientConfig, Host, HostConfig, HostEvent, Role, UdpTransport};
 use fg_sim::{Controls, Snapshot, Status, TowStatus};
@@ -29,6 +30,9 @@ pub const DEFAULT_PORT: u16 = 4777;
 /// Côté hôte : sockets, commandes reçues par rôle.
 pub struct HostSide {
     host: Host<UdpTransport>,
+    /// Répond aux recherches de parties (`--rejoindre auto`, `--parties`) ; absent si le port de découverte est pris.
+    discovery: Option<Responder>,
+    game_port: u16,
     tug: Option<PartialControls>,
     glider: Option<PartialControls>,
     last_tick_tug: u64,
@@ -77,6 +81,37 @@ fn now_us(start: Instant) -> u64 {
     start.elapsed().as_micros() as u64
 }
 
+/// Cibles d'une recherche de parties : diffusion sur le réseau local, et cette machine (hôte lancé à côté).
+fn scan_targets() -> [std::net::SocketAddr; 2] {
+    [
+        discovery::broadcast_target(),
+        std::net::SocketAddr::from(([127, 0, 0, 1], discovery::DISCOVERY_PORT)),
+    ]
+}
+
+/// Parties trouvées en 1,5 s (adresse de jeu et annonce).
+pub fn scan_games() -> Vec<(std::net::SocketAddr, Announcement)> {
+    discovery::scan(&scan_targets(), std::time::Duration::from_millis(1500)).unwrap_or_default()
+}
+
+/// Première partie trouvée (`--rejoindre auto`).
+fn find_game() -> Option<std::net::SocketAddr> {
+    let games = scan_games();
+    match games.first() {
+        Some((addr, a)) => {
+            eprintln!(
+                "partie trouvée : « {} » à {addr} ({} joueur(s))",
+                a.name, a.players
+            );
+            Some(*addr)
+        }
+        None => {
+            eprintln!("aucune partie trouvée sur le réseau local (l'hôte lance `--heberger`)");
+            None
+        }
+    }
+}
+
 /// Rôle demandé par `--role` (remorqueur par défaut pour un client).
 pub fn parse_role(s: &str) -> Option<Role> {
     match s {
@@ -101,8 +136,17 @@ impl Lan {
                         timeout_us: HOST_TIMEOUT_US,
                         ..HostConfig::default()
                     };
+                    let discovery = Responder::bind(("0.0.0.0", discovery::DISCOVERY_PORT)).ok();
+                    if discovery.is_none() {
+                        eprintln!(
+                            "découverte LAN indisponible (port UDP {} pris) : les clients devront taper l'adresse",
+                            discovery::DISCOVERY_PORT
+                        );
+                    }
                     Lan::Host(Box::new(HostSide {
                         host: Host::new(t, cfg),
+                        discovery,
+                        game_port: port,
                         tug: None,
                         glider: None,
                         last_tick_tug: 0,
@@ -122,8 +166,15 @@ impl Lan {
                 .as_deref()
                 .and_then(parse_role)
                 .unwrap_or(Role::Tug);
-            let Some(host) = addr.to_socket_addrs().ok().and_then(|mut a| a.next()) else {
-                eprintln!("adresse de l'hôte illisible : {addr} (attendu ip:port)");
+            let found = if addr == "auto" {
+                find_game()
+            } else {
+                addr.to_socket_addrs().ok().and_then(|mut a| a.next())
+            };
+            let Some(host) = found else {
+                eprintln!(
+                    "adresse de l'hôte illisible ou aucune partie trouvée : {addr} (attendu ip:port ou auto)"
+                );
                 return Lan::Off;
             };
             eprintln!(
@@ -242,6 +293,13 @@ impl HostSide {
 pub fn host_poll(mut lan: ResMut<Lan>) {
     let _prof = crate::prof::scope("lan_play::host_poll");
     if let Lan::Host(h) = &mut *lan {
+        if let Some(r) = &h.discovery {
+            r.poll(&Announcement {
+                game_port: h.game_port,
+                players: h.host.clients().len().min(255) as u8,
+                name: "flight-glider".into(),
+            });
+        }
         let events = h.host.poll(now_us(h.start));
         for ev in &events {
             h.on_event(ev);

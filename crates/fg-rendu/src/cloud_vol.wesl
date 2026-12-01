@@ -7,7 +7,8 @@ import bevy_pbr::render::mesh_view_bindings::view;
 struct Params {
     // xyz : direction du soleil (monde, vers le soleil) ; w : durée (s) pour l'animation.
     sun: vec4<f32>,
-    // x : nombre de pas, y : opacité (extinction), z : distance de brume (m), w : réservé.
+    // x : nombre de pas, y : opacité (extinction), z : distance de brume (m), w : style (0 = ancien rendu en disque lisse,
+    // 1 = cumulus : sommet bombé et bords érodés, dessous plus sombre, ombres plus marquées).
     tune: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: Params;
@@ -35,12 +36,14 @@ fn fbm(p: vec3<f32>) -> f32 {
 
 // Densité au point p (espace de l'ellipsoïde unité), graine propre à chaque nuage.
 fn density(p: vec3<f32>, seed: vec3<f32>) -> f32 {
-    let r = length(vec3(p.x, p.y * 1.15, p.z));
+    // Style cumulus : l'ellipsoïde est plus haut (y compté 0,8 au lieu de 1,15) et le bruit plus fin et plus contrasté.
+    let st = params.tune.w;
+    let r = length(vec3(p.x, p.y * mix(1.15, 0.8, st), p.z));
     let shape = 1.0 - smoothstep(0.25, 1.0, r);
-    let n = fbm(p * 2.4 + seed + vec3(0.0, 0.0, params.sun.w * 0.015));
+    let n = fbm(p * mix(2.4, 3.4, st) + seed + vec3(0.0, 0.0, params.sun.w * 0.015));
     // Base plate : le nuage ne descend pas sous le niveau de condensation.
     let flat_base = smoothstep(-0.50, -0.32, p.y);
-    return max(0.0, shape * 1.9 - (1.0 - n) * 1.25) * flat_base;
+    return max(0.0, shape * mix(1.9, 1.75, st) - (1.0 - n) * mix(1.25, 1.55, st)) * flat_base;
 }
 
 @fragment
@@ -92,10 +95,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             for (var k = 1; k <= 3; k++) {
                 occl += density(p + sun_u * (0.22 * f32(k)), seed);
             }
-            let sun_light = exp(-occl * 2.4);
+            let sun_light = exp(-occl * mix(2.4, 3.4, params.tune.w));
             // Éclairage : soleil direct + ciel (le dessous reste clair) ; sommets plus éclatants.
             let up = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
-            let amb = mix(vec3(0.50, 0.58, 0.74), vec3(0.78, 0.84, 0.95), up);
+            let amb = mix(mix(vec3(0.50, 0.58, 0.74), vec3(0.40, 0.47, 0.62), params.tune.w), vec3(0.78, 0.84, 0.95), up);
             let lit = amb * 0.50 + vec3(1.0, 0.96, 0.88) * sun_light * 1.25;
             let step_ext = dens * sigma * dt;
             let a_step = 1.0 - exp(-step_ext);

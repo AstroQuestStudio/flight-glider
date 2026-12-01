@@ -225,6 +225,8 @@ pub struct Args {
     pub no_bc: bool,
     /// `--nuages-vol` : nuages volumétriques (lancer de rayons) au lieu des amas de sphères.
     pub vol_clouds: bool,
+    /// `--nuages-simple` : nuages volumétriques en disques lisses (ancien rendu, pour comparer).
+    pub vol_clouds_plain: bool,
     /// `--profil` : avec `--bench`, affiche en fin de mesure le temps CPU par système et le temps GPU par passe.
     pub profile: bool,
     /// `--sol-pbr` : éclairage PBR par pixel sur le terrain (par défaut : éclairage cuit dans les sommets, sans coût par pixel).
@@ -266,6 +268,7 @@ fn parse_args() -> Args {
         bati_radius: None,
         no_bc: false,
         vol_clouds: false,
+        vol_clouds_plain: false,
         profile: false,
         pbr_ground: false,
         prepass: false,
@@ -387,6 +390,7 @@ fn parse_args() -> Args {
             "--rayon-arbres" => a.tree_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-bc" => a.no_bc = true,
             "--nuages-vol" => a.vol_clouds = true,
+            "--nuages-simple" => a.vol_clouds_plain = true,
             "--profil" => a.profile = true,
             "--sol-pbr" => a.pbr_ground = true,
             "--prepass" => a.prepass = true,

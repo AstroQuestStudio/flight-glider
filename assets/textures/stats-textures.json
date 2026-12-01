@@ -1,0 +1,203 @@
+{
+  "description": "Luminosité linéaire moyenne et écart relatif des cartes Color du catalogue ambientCG (outil : tools/stats-textures.py).",
+  "gamma": 2.2,
+  "poids_luminance": [
+    0.2126,
+    0.7152,
+    0.0722
+  ],
+  "materiaux": {
+    "PaintedPlaster017": {
+      "luminosite_lineaire_moyenne": 0.52542,
+      "ecart_relatif": 0.0564,
+      "largeur": 2048,
+      "hauteur": 1024
+    },
+    "Plaster003": {
+      "luminosite_lineaire_moyenne": 0.67613,
+      "ecart_relatif": 0.21917,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Plaster007": {
+      "luminosite_lineaire_moyenne": 0.52405,
+      "ecart_relatif": 0.14126,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Concrete044D": {
+      "luminosite_lineaire_moyenne": 0.12111,
+      "ecart_relatif": 0.24832,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Bricks070": {
+      "luminosite_lineaire_moyenne": 0.24934,
+      "ecart_relatif": 0.30265,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Bricks072": {
+      "luminosite_lineaire_moyenne": 0.34801,
+      "ecart_relatif": 0.11489,
+      "largeur": 2048,
+      "hauteur": 1024
+    },
+    "Bricks089": {
+      "luminosite_lineaire_moyenne": 0.20752,
+      "ecart_relatif": 0.6167,
+      "largeur": 2048,
+      "hauteur": 1024
+    },
+    "RoofingTiles013A": {
+      "luminosite_lineaire_moyenne": 0.0269,
+      "ecart_relatif": 0.19936,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "RoofingTiles012A": {
+      "luminosite_lineaire_moyenne": 0.17105,
+      "ecart_relatif": 0.07243,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "RoofingTiles014A": {
+      "luminosite_lineaire_moyenne": 0.13893,
+      "ecart_relatif": 0.13798,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "RoofingTiles006": {
+      "luminosite_lineaire_moyenne": 0.08275,
+      "ecart_relatif": 0.2571,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "RoofingTiles013B": {
+      "luminosite_lineaire_moyenne": 0.03344,
+      "ecart_relatif": 0.40496,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "RoofingTiles003": {
+      "luminosite_lineaire_moyenne": 0.03622,
+      "ecart_relatif": 0.815,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "CorrugatedSteel005": {
+      "luminosite_lineaire_moyenne": 0.33589,
+      "ecart_relatif": 0.16754,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "ThatchedRoof001A": {
+      "luminosite_lineaire_moyenne": 0.13179,
+      "ecart_relatif": 0.35049,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Grass004": {
+      "luminosite_lineaire_moyenne": 0.14774,
+      "ecart_relatif": 0.47723,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Grass005": {
+      "luminosite_lineaire_moyenne": 0.20464,
+      "ecart_relatif": 0.36697,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Grass003": {
+      "luminosite_lineaire_moyenne": 0.06119,
+      "ecart_relatif": 0.43064,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Ground037": {
+      "luminosite_lineaire_moyenne": 0.31058,
+      "ecart_relatif": 0.4932,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Ground048": {
+      "luminosite_lineaire_moyenne": 0.0688,
+      "ecart_relatif": 0.95726,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Ground066": {
+      "luminosite_lineaire_moyenne": 0.18779,
+      "ecart_relatif": 0.47005,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Ground072": {
+      "luminosite_lineaire_moyenne": 0.21047,
+      "ecart_relatif": 0.61835,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Ground084": {
+      "luminosite_lineaire_moyenne": 0.23056,
+      "ecart_relatif": 0.47265,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Gravel041": {
+      "luminosite_lineaire_moyenne": 0.27497,
+      "ecart_relatif": 0.44365,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Gravel031": {
+      "luminosite_lineaire_moyenne": 0.2783,
+      "ecart_relatif": 0.35636,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Ground062S": {
+      "luminosite_lineaire_moyenne": 0.29607,
+      "ecart_relatif": 0.37622,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Ground061": {
+      "luminosite_lineaire_moyenne": 0.54061,
+      "ecart_relatif": 0.0443,
+      "largeur": 2048,
+      "hauteur": 1024
+    },
+    "Rock030": {
+      "luminosite_lineaire_moyenne": 0.07823,
+      "ecart_relatif": 0.62236,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Asphalt031": {
+      "luminosite_lineaire_moyenne": 0.20164,
+      "ecart_relatif": 0.45576,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Asphalt025C": {
+      "luminosite_lineaire_moyenne": 0.02116,
+      "ecart_relatif": 0.50402,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "Concrete031": {
+      "luminosite_lineaire_moyenne": 0.12015,
+      "ecart_relatif": 0.20259,
+      "largeur": 2048,
+      "hauteur": 2048
+    },
+    "PavingStones070": {
+      "luminosite_lineaire_moyenne": 0.27704,
+      "ecart_relatif": 0.46282,
+      "largeur": 2048,
+      "hauteur": 2048
+    }
+  }
+}

@@ -21,3 +21,6 @@ fab-raw/
 config/graphismes.txt
 config/cockpit.txt
 traces/
+
+# Catalogue de textures ambientCG telecharge a l installation (tools/telecharger-textures.ps1), jamais versionne
+assets/textures/catalogue/

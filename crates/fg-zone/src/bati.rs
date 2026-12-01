@@ -601,6 +601,116 @@ pub const DORMER_SHARE_PERCENT: u64 = 40;
 /// Part (en %) des maisons détaillées qui ont une cheminée. NON VÉRIFIÉ : choix à l'estime.
 pub const CHIMNEY_SHARE_PERCENT: u64 = 70;
 
+/// Hauteur minimale (m) d'un immeuble pour recevoir des balcons : trois étages au moins.
+pub const BALCONY_MIN_HEIGHT: f64 = 3.0 * FLOOR_HEIGHT - 0.5;
+/// Longueur minimale (m) de la façade sud pour recevoir des balcons.
+pub const BALCONY_MIN_FACADE: f64 = 8.0;
+/// Profondeur (m) d'un balcon, épaisseur de sa dalle et hauteur de son garde-corps (**supposées**, pas des données).
+pub const BALCONY_DEPTH: f64 = 1.2;
+pub const BALCONY_SLAB: f64 = 0.15;
+pub const BALCONY_RAIL: f64 = 1.0;
+
+/// Ajoute des **balcons** sur la façade sud d'un immeuble rectangulaire à toit plat : à chaque étage sauf le rez-de-chaussée,
+/// une travée sur deux (la parité vient du hachage de la position), une dalle (rôle mur) et un garde-corps vitré (rôle verre)
+/// sur trois côtés. Ne fait rien pour un bâtiment de moins de [`BALCONY_MIN_HEIGHT`], de façade de moins de
+/// [`BALCONY_MIN_FACADE`] ou à toit en pente (les maisons ont leurs propres éléments). Position, taille et répartition sont
+/// **supposées** : la BD TOPO ne donne ni balcons ni façades.
+fn add_balconies(
+    mesh: &mut BuildingMesh,
+    b: &Building,
+    ground_h: f64,
+    center: [f64; 2],
+    r: &OrientedRect,
+) {
+    let len = r.half_long * 2.0;
+    if b.height < BALCONY_MIN_HEIGHT || len < BALCONY_MIN_FACADE {
+        return;
+    }
+    mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
+    let v = [-r.u[1], r.u[0]];
+    let pt = |a: f64, bb: f64, alt: f64| -> [f32; 3] {
+        let x = r.centre[0] + a * r.u[0] + bb * v[0];
+        let y = r.centre[1] + a * r.u[1] + bb * v[1];
+        [
+            (x - center[0]) as f32,
+            alt as f32,
+            (-(y - center[1])) as f32,
+        ]
+    };
+    let (ur, vr) = (
+        [r.u[0] as f32, 0.0, -r.u[1] as f32],
+        [v[0] as f32, 0.0, -v[1] as f32],
+    );
+    // Vers le sud : direction −v (comme la lucarne et la porte des maisons).
+    let south = [-vr[0], 0.0, -vr[2]];
+    let storeys = ((b.height / FLOOR_HEIGHT).floor() as usize).min(12);
+    let bays = (len / BAY_WIDTH).floor().max(1.0) as usize;
+    let bay_w = len / bays as f64;
+    let hw = (bay_w * 0.35).min(1.2);
+    let parity = (house_hash(b) & 1) as usize;
+    let (b0, b1) = (-r.half_short, -r.half_short - BALCONY_DEPTH);
+    for bay in (0..bays).filter(|i| i % 2 == parity) {
+        let a0 = -r.half_long + (bay as f64 + 0.5) * bay_w;
+        let (al, ar) = (a0 - hw, a0 + hw);
+        for floor in 1..storeys {
+            let z = ground_h + floor as f64 * FLOOR_HEIGHT;
+            let (zb, zr) = (z - BALCONY_SLAB, z + BALCONY_RAIL);
+            let start = mesh.positions.len();
+            // Dalle : dessus, dessous, front, deux côtés.
+            push_face(
+                mesh,
+                &[pt(al, b0, z), pt(ar, b0, z), pt(ar, b1, z), pt(al, b1, z)],
+                [0.0, 1.0, 0.0],
+            );
+            push_face(
+                mesh,
+                &[
+                    pt(al, b0, zb),
+                    pt(ar, b0, zb),
+                    pt(ar, b1, zb),
+                    pt(al, b1, zb),
+                ],
+                [0.0, -1.0, 0.0],
+            );
+            push_face(
+                mesh,
+                &[pt(al, b1, zb), pt(ar, b1, zb), pt(ar, b1, z), pt(al, b1, z)],
+                south,
+            );
+            push_face(
+                mesh,
+                &[pt(al, b0, zb), pt(al, b1, zb), pt(al, b1, z), pt(al, b0, z)],
+                [-ur[0], 0.0, -ur[2]],
+            );
+            push_face(
+                mesh,
+                &[pt(ar, b0, zb), pt(ar, b1, zb), pt(ar, b1, z), pt(ar, b0, z)],
+                ur,
+            );
+            mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
+            let rail = mesh.positions.len();
+            // Garde-corps vitré : front et deux côtés, au-dessus de la dalle.
+            push_face(
+                mesh,
+                &[pt(al, b1, z), pt(ar, b1, z), pt(ar, b1, zr), pt(al, b1, zr)],
+                south,
+            );
+            push_face(
+                mesh,
+                &[pt(al, b0, z), pt(al, b1, z), pt(al, b1, zr), pt(al, b0, zr)],
+                [-ur[0], 0.0, -ur[2]],
+            );
+            push_face(
+                mesh,
+                &[pt(ar, b0, z), pt(ar, b1, z), pt(ar, b1, zr), pt(ar, b0, zr)],
+                ur,
+            );
+            debug_assert!(rail > start);
+            mesh.roles.resize(mesh.positions.len(), ROLE_GLASS);
+        }
+    }
+}
+
 /// Maison de **palier de détail proche** : [`extrude_with_roof`] avec débord de toit ([`DETAIL_OVERHANG`]), plus une cheminée
 /// en brique sur le faîtage (pour [`CHIMNEY_SHARE_PERCENT`] % des maisons) et une porte sur la face sud. `floor_alt` est l'altitude
 /// du sol visible (la porte y repose) ; `ground_h` celle du pied du mur (enfoncé). Les bâtiments qui n'ont pas de toit en pente
@@ -612,7 +722,12 @@ pub fn extrude_detailed_at(
     floor_alt: f64,
 ) -> BuildingMesh {
     let (Some(rise), Some(r)) = (gable_rise(b), oriented_rect(&b.footprint)) else {
-        return extrude_at(b, ground_h, center);
+        // Pas de toit en pente : un immeuble rectangulaire reçoit des balcons, le reste reste identique à `extrude_at`.
+        let mut mesh = extrude_at(b, ground_h, center);
+        if let Some(r) = oriented_rect(&b.footprint) {
+            add_balconies(&mut mesh, b, ground_h, center, &r);
+        }
+        return mesh;
     };
     let kind = roof_kind(b);
     let mut mesh = roof_mesh(b, ground_h, center, kind, DETAIL_OVERHANG);
@@ -1741,6 +1856,94 @@ mod tests {
         let m = extrude_roofed_at(&b, 0.0, centroid(&b.footprint));
         let expect = extrude_with_roof(&b, 0.0, centroid(&b.footprint), roof_kind(&b));
         assert_eq!(m, expect);
+    }
+
+    #[test]
+    fn un_immeuble_haut_recoit_des_balcons_a_chaque_etage_sauf_le_rez_de_chaussee() {
+        // 30 m de façade, 12 m de profondeur, 18 m de haut : 6 étages ; toit plat (aire > 400 m²).
+        let b = rect(30.0, 12.0, 0.0, 18.0);
+        let c = centroid(&b.footprint);
+        let simple = extrude_at(&b, 0.0, c);
+        let m = extrude_detailed_at(&b, 0.0, c, 0.0);
+        assert!(m.positions.len() > simple.positions.len());
+        assert_eq!(m.roles.len(), m.positions.len());
+        assert_eq!(m.uvs.len(), m.positions.len());
+        assert_eq!(m.normals.len(), m.positions.len());
+        // Le début du maillage est celui de l'immeuble simple, inchangé.
+        assert_eq!(
+            &m.positions[..simple.positions.len()],
+            &simple.positions[..]
+        );
+        assert_eq!(&m.indices[..simple.indices.len()], &simple.indices[..]);
+        // Un balcon = 5 faces de dalle + 3 de garde-corps (4 sommets) : 12 sommets de verre par face de garde-corps ×.
+        let glass = m.roles.iter().filter(|r| **r == ROLE_GLASS).count();
+        assert!(glass > 0 && glass % 12 == 0, "{glass} sommets de verre");
+        let balconies = glass / 12;
+        // 8 travées (30 / 3,5 = 8,57 → 8) : 4 colonnes, 5 étages (1 à 5) → 20 balcons.
+        assert_eq!(balconies, 4 * 5, "{balconies} balcons");
+        // Aucun balcon au rez-de-chaussée : le plus bas sommet ajouté est sous la dalle du 1er étage (3 − 0,15).
+        let low = m.positions[simple.positions.len()..]
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::MAX, f32::min);
+        assert!((low - 2.85).abs() < 1e-4, "{low}");
+        // Tout dépasse de la façade sud d'au plus la profondeur du balcon ; indices valides, normales unitaires.
+        assert!(m.indices.iter().all(|&i| (i as usize) < m.positions.len()));
+        assert_eq!(m.indices.len() % 3, 0);
+        for n in &m.normals {
+            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            assert!((l - 1.0).abs() < 1e-4, "{n:?}");
+        }
+        assert!(m.positions.iter().all(|p| p.iter().all(|v| v.is_finite())));
+        // Déterminisme.
+        assert_eq!(m, extrude_detailed_at(&b, 0.0, c, 0.0));
+    }
+
+    /// Écrit l'immeuble à balcons en OBJ pour le regarder hors du moteur :
+    /// `cargo test -p fg-zone exporter_immeuble_balcons -- --ignored`.
+    #[test]
+    #[ignore = "export manuel vers _agents/balcons.obj"]
+    fn exporter_immeuble_balcons_en_obj() {
+        let b = rect(30.0, 12.0, 0.0, 18.0);
+        let m = extrude_detailed_at(&b, 0.0, centroid(&b.footprint), 0.0);
+        let mut out = String::new();
+        for p in &m.positions {
+            out += &format!(
+                "v {} {} {}
+",
+                p[0], p[1], p[2]
+            );
+        }
+        for t in m.indices.chunks(3) {
+            out += &format!(
+                "f {} {} {}
+",
+                t[0] + 1,
+                t[1] + 1,
+                t[2] + 1
+            );
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../_agents/balcons.obj");
+        std::fs::create_dir_all(concat!(env!("CARGO_MANIFEST_DIR"), "/../../_agents")).unwrap();
+        std::fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn les_balcons_ne_s_ajoutent_ni_aux_petits_immeubles_ni_aux_facades_courtes() {
+        // Deux étages (6 m) : rien, le maillage est celui de l'immeuble simple.
+        let bas = rect(40.0, 12.0, 0.0, 6.0);
+        let c = centroid(&bas.footprint);
+        assert_eq!(
+            extrude_detailed_at(&bas, 0.0, c, 0.0),
+            extrude_at(&bas, 0.0, c)
+        );
+        // Façade de 6 m (carré de 6 m sur 18 m de haut) : rien.
+        let carre = rect(6.0, 6.0, 0.0, 18.0);
+        let c = centroid(&carre.footprint);
+        assert_eq!(
+            extrude_detailed_at(&carre, 0.0, c, 0.0),
+            extrude_at(&carre, 0.0, c)
+        );
     }
 
     #[test]

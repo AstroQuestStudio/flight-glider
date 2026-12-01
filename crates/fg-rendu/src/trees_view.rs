@@ -20,6 +20,8 @@ use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
 /// Côté d'une cellule (m), rayon d'affichage par défaut (m) et espacement moyen des arbres (m).
 const CELL: f64 = 400.0;
 pub const DEFAULT_RADIUS: f64 = 1_200.0;
+/// Rayon (m) du palier de détail proche (mesuré au centre de la cellule de 400 m).
+pub const DETAIL_RADIUS: f64 = 300.0;
 const SPACING: f64 = 14.0;
 /// Cellules fabriquées par image (le reste attend l'image suivante).
 const BUILD_PER_FRAME: usize = 1;
@@ -78,6 +80,8 @@ pub struct TreesData {
     pub forests: Arc<Vec<Forest>>,
     pub cells: HashMap<(i64, i64), Vec<usize>>,
     pub radius: f64,
+    /// Rayon (m) du palier de détail proche (arbres à couronne organique et tronc) : `--rayon-detail-arbres`, 0 pour le couper.
+    pub detail_radius: f64,
 }
 
 impl TreesData {
@@ -87,6 +91,7 @@ impl TreesData {
             forests: Arc::new(forests),
             cells,
             radius,
+            detail_radius: DETAIL_RADIUS,
         }
     }
 }
@@ -94,7 +99,8 @@ impl TreesData {
 #[derive(Resource, Default)]
 pub struct TreesView {
     material: Handle<StandardMaterial>,
-    live: HashMap<(i64, i64), Entity>,
+    /// Cellules créées : entité et palier de détail (0 = proche détaillé, 1 = simple).
+    live: HashMap<(i64, i64), (Entity, u8)>,
 }
 
 #[derive(Component)]
@@ -127,6 +133,17 @@ struct Soup {
 }
 
 impl Soup {
+    /// Triangle à normales et couleurs par sommet (couronnes arrondies, dégradé de pied à sommet).
+    fn smooth_tri(&mut self, v: [([f32; 3], [f32; 3], [f32; 4]); 3]) {
+        let base = self.positions.len() as u32;
+        for (p, n, c) in v {
+            self.positions.push(p);
+            self.normals.push(n);
+            self.colors.push(c);
+        }
+        self.indices.extend_from_slice(&[base, base + 1, base + 2]);
+    }
+
     fn tri(&mut self, a: [f32; 3], b: [f32; 3], c: [f32; 3], color: [f32; 4]) {
         let (u, v) = (
             [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
@@ -217,8 +234,142 @@ fn add_tree(soup: &mut Soup, t: &Tree, foot: [f32; 3]) {
     }
 }
 
+/// Icosaèdre subdivisé une fois (42 sommets, 80 faces) de rayon 1, calculé une seule fois.
+fn icosphere1() -> &'static (Vec<[f32; 3]>, Vec<[usize; 3]>) {
+    static CELL_: std::sync::OnceLock<(Vec<[f32; 3]>, Vec<[usize; 3]>)> =
+        std::sync::OnceLock::new();
+    CELL_.get_or_init(|| {
+        let mut verts: Vec<[f32; 3]> = ico_vertices().to_vec();
+        let mut mids: HashMap<(usize, usize), usize> = HashMap::new();
+        let mut faces = Vec::with_capacity(80);
+        let mut mid = |verts: &mut Vec<[f32; 3]>, a: usize, b: usize| -> usize {
+            let key = (a.min(b), a.max(b));
+            *mids.entry(key).or_insert_with(|| {
+                let (p, q) = (verts[a], verts[b]);
+                let m = [p[0] + q[0], p[1] + q[1], p[2] + q[2]];
+                let l = (m[0] * m[0] + m[1] * m[1] + m[2] * m[2]).sqrt();
+                verts.push([m[0] / l, m[1] / l, m[2] / l]);
+                verts.len() - 1
+            })
+        };
+        for f in ICO_FACES {
+            let (ab, bc, ca) = (
+                mid(&mut verts, f[0], f[1]),
+                mid(&mut verts, f[1], f[2]),
+                mid(&mut verts, f[2], f[0]),
+            );
+            faces.push([f[0], ab, ca]);
+            faces.push([f[1], bc, ab]);
+            faces.push([f[2], ca, bc]);
+            faces.push([ab, bc, ca]);
+        }
+        (verts, faces)
+    })
+}
+
+/// Tronc : prisme à `SIDES` faces, brun, de `foot` à `foot + height`, de rayon `r0` au pied à `r1` au sommet.
+fn add_trunk(soup: &mut Soup, foot: [f32; 3], height: f32, r0: f32, r1: f32) {
+    let color = [0.26, 0.17, 0.10, 1.0];
+    let ring = |r: f32, y: f32| -> [[f32; 3]; SIDES] {
+        std::array::from_fn(|i| {
+            let a = i as f32 / SIDES as f32 * std::f32::consts::TAU;
+            [foot[0] + r * a.cos(), foot[1] + y, foot[2] + r * a.sin()]
+        })
+    };
+    let (lo, hi) = (ring(r0, 0.0), ring(r1, height));
+    for i in 0..SIDES {
+        let j = (i + 1) % SIDES;
+        soup.tri(lo[i], lo[j], hi[j], color);
+        soup.tri(lo[i], hi[j], hi[i], color);
+    }
+}
+
+/// Boule de feuillage : icosphère subdivisée de rayons `(rx, ry, rz)` autour de `centre`, sommets tirés par un hachage de la
+/// position (silhouette irrégulière), normales radiales (rendu arrondi), plus claire au sommet qu'à la base.
+fn add_blob(
+    soup: &mut Soup,
+    centre: [f32; 3],
+    radii: [f32; 3],
+    seed: (i64, i64, i64),
+    color: [f32; 4],
+) {
+    let (verts, faces) = icosphere1();
+    let pos: Vec<([f32; 3], [f32; 3], [f32; 4])> = verts
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let j =
+                0.82 + 0.36 * unit(hash_cell(41, seed.0, seed.1, seed.2 * 64 + i as i64)) as f32;
+            let p = [
+                centre[0] + radii[0] * j * v[0],
+                centre[1] + radii[1] * j * v[1],
+                centre[2] + radii[2] * j * v[2],
+            ];
+            // Dégradé : 0,72 à la base, 1,12 au sommet.
+            let shade = 0.72 + 0.20 * (v[1] + 1.0);
+            let c = [color[0] * shade, color[1] * shade, color[2] * shade, 1.0];
+            (p, *v, c)
+        })
+        .collect();
+    for f in faces {
+        soup.smooth_tri([pos[f[0]], pos[f[1]], pos[f[2]]]);
+    }
+}
+
+/// Arbre du **palier de détail proche** : feuillu = tronc et quatre boules de feuillage irrégulières aux normales radiales ;
+/// conifère = tronc et trois étages de cônes à huit faces. Formes et proportions **supposées** (la BD TOPO ne donne que le
+/// type et la zone), déterministes.
+fn add_tree_detailed(soup: &mut Soup, t: &Tree, foot: [f32; 3]) {
+    let h = t.height_m as f32;
+    let color = tree_color(t);
+    let phase = unit(hash_cell(29, (t.x * 0.7) as i64, (t.y * 0.7) as i64, 1)) as f32
+        * std::f32::consts::TAU;
+    let seed = ((t.x * 0.9) as i64, (t.y * 0.9) as i64, t.kind as i64);
+    if t.kind == 1 {
+        add_trunk(soup, foot, 0.30 * h, 0.030 * h, 0.018 * h);
+        for tier in 0..3 {
+            let k = tier as f32;
+            let (r, y0) = ((0.26 - 0.07 * k) * h, (0.10 + 0.24 * k) * h);
+            let apex_y = (0.10 + 0.24 * k + 0.44 - 0.04 * k).min(1.0) * h;
+            let sides = 8usize;
+            let ring: Vec<[f32; 3]> = (0..sides)
+                .map(|i| {
+                    let a = phase + k + i as f32 / sides as f32 * std::f32::consts::TAU;
+                    [foot[0] + r * a.cos(), foot[1] + y0, foot[2] + r * a.sin()]
+                })
+                .collect();
+            let apex = [foot[0], foot[1] + apex_y, foot[2]];
+            let shade = 0.80 + 0.14 * k;
+            let c = [color[0] * shade, color[1] * shade, color[2] * shade, 1.0];
+            for i in 0..sides {
+                soup.tri(ring[i], ring[(i + 1) % sides], apex, c);
+            }
+        }
+    } else {
+        add_trunk(soup, foot, 0.50 * h, 0.036 * h, 0.022 * h);
+        let main = [foot[0], foot[1] + 0.64 * h, foot[2]];
+        add_blob(soup, main, [0.30 * h, 0.30 * h, 0.30 * h], seed, color);
+        for k in 0..3 {
+            let a = phase + k as f32 * std::f32::consts::TAU / 3.0;
+            let dy = (0.50 + 0.12 * unit(hash_cell(43, seed.0, seed.1, k)) as f32) * h;
+            let c = [
+                foot[0] + 0.19 * h * a.cos(),
+                foot[1] + dy,
+                foot[2] + 0.19 * h * a.sin(),
+            ];
+            add_blob(
+                soup,
+                c,
+                [0.21 * h, 0.20 * h, 0.21 * h],
+                (seed.0, seed.1, seed.2 + 1 + k),
+                color,
+            );
+        }
+    }
+}
+
 /// Arbres d'une cellule, dans le repère local de la cellule (centrée sur son centre).
-fn build_cell(data: &TreesData, ground: &dyn Ground, c: (i64, i64)) -> Option<Mesh> {
+fn build_cell(data: &TreesData, ground: &dyn Ground, c: (i64, i64), lod: u8) -> Option<Mesh> {
     let ids = data.cells.get(&c)?;
     let center = cell_center(c);
     let rect = (
@@ -241,7 +392,11 @@ fn build_cell(data: &TreesData, ground: &dyn Ground, c: (i64, i64)) -> Option<Me
                 height_m: t.height_m + EMBED,
                 ..t
             };
-            add_tree(&mut soup, &t, foot);
+            if lod == 0 {
+                add_tree_detailed(&mut soup, &t, foot);
+            } else {
+                add_tree(&mut soup, &t, foot);
+            }
         }
     }
     (!soup.indices.is_empty()).then(|| {
@@ -294,22 +449,36 @@ pub fn update(
         .copied()
         .collect();
     for k in far {
-        if let Some(e) = view.live.remove(&k) {
+        if let Some((e, _)) = view.live.remove(&k) {
             commands.entity(e).despawn();
         }
     }
     let mut built = 0;
-    for (c, _) in &wanted {
+    for (c, d) in &wanted {
         if built >= BUILD_PER_FRAME {
             break;
         }
-        if view.live.contains_key(c) {
+        let current = view.live.get(c).map(|x| x.1);
+        // Palier selon la distance au **bord** de la cellule (400 m) et non à son centre : des arbres tout proches peuvent se
+        // trouver dans une cellule dont le centre est à 280 m.
+        let [mx, my] = cell_center(*c);
+        let (ex, ey) = (
+            ((cx - mx).abs() - CELL * 0.5).max(0.0),
+            ((cy - my).abs() - CELL * 0.5).max(0.0),
+        );
+        let _ = d;
+        let lod = crate::bati_view::pick_lod(ex.hypot(ey), current, data.detail_radius);
+        if current == Some(lod) {
             continue;
         }
         built += 1;
-        let Some(mesh) = build_cell(&data, ts.ground.as_ref(), *c) else {
+        // Changement de palier : l'ancien maillage disparaît quand le nouveau est prêt (jamais de trou).
+        let Some(mesh) = build_cell(&data, ts.ground.as_ref(), *c, lod) else {
             continue;
         };
+        if let Some((old, _)) = view.live.remove(c) {
+            commands.entity(old).despawn();
+        }
         let [mx, my] = cell_center(*c);
         let e = commands
             .spawn((
@@ -319,7 +488,7 @@ pub fn update(
                 TreeCell(*c),
             ))
             .id();
-        view.live.insert(*c, e);
+        view.live.insert(*c, (e, lod));
     }
     for (tag, mut t) in &mut q {
         let [mx, my] = cell_center(tag.0);
@@ -380,5 +549,66 @@ mod tests {
         assert!(a[1] > a[0] && a[1] > a[2]);
         let c = tree_color(&arbre(1));
         assert!(c[1] > c[0] && c[1] > c[2]);
+    }
+
+    #[test]
+    fn l_arbre_detaille_a_plus_de_detail_un_tronc_et_des_normales_valides() {
+        for kind in [0u8, 1] {
+            let t = arbre(kind);
+            let (mut simple, mut det) = (Soup::default(), Soup::default());
+            add_tree(&mut simple, &t, [0.0, 5.0, 0.0]);
+            add_tree_detailed(&mut det, &t, [0.0, 5.0, 0.0]);
+            assert!(
+                det.indices.len() > 3 * simple.indices.len(),
+                "{kind} : {} contre {}",
+                det.indices.len(),
+                simple.indices.len()
+            );
+            assert!(
+                det.positions
+                    .iter()
+                    .all(|p| p.iter().all(|v| v.is_finite()))
+            );
+            assert!(
+                det.colors
+                    .iter()
+                    .all(|c| c.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 1.4))
+            );
+            for n in &det.normals {
+                let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+                assert!((l - 1.0).abs() < 1e-3, "normale {n:?}");
+            }
+            // Le pied est au sol (tronc) ; rien ne descend dessous ; le sommet est à hauteur d'arbre (couronne irrégulière : ± 25 %).
+            let low = det.positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+            let top = det.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+            assert!((low - 5.0).abs() < 1e-4, "pied à {low}");
+            assert!(
+                (5.0 + 0.75 * 15.0..=5.0 + 1.3 * 15.0).contains(&top),
+                "sommet à {top}"
+            );
+            // Tronc brun présent.
+            assert!(
+                det.colors
+                    .iter()
+                    .any(|c| (c[0] - 0.26).abs() < 1e-5 && (c[1] - 0.17).abs() < 1e-5)
+            );
+            // Déterminisme.
+            let mut again = Soup::default();
+            add_tree_detailed(&mut again, &t, [0.0, 5.0, 0.0]);
+            assert_eq!(
+                (det.positions, det.indices),
+                (again.positions, again.indices)
+            );
+        }
+    }
+
+    #[test]
+    fn l_icosphere_subdivisee_a_80_faces_sur_la_sphere_unite() {
+        let (v, f) = icosphere1();
+        assert_eq!((v.len(), f.len()), (42, 80));
+        for p in v {
+            assert!(((p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt() - 1.0).abs() < 1e-5);
+        }
+        assert!(f.iter().all(|t| t.iter().all(|&i| i < v.len())));
     }
 }

@@ -32,7 +32,7 @@ const DETAIL_HYSTERESIS: f64 = 120.0;
 
 /// Palier de détail d'une cellule à la distance `d` : 0 proche (détaillé), 1 loin. Une cellule déjà détaillée le reste jusqu'à
 /// `rayon + hystérésis`, une cellule simple ne passe en détail qu'en dessous de `rayon − hystérésis`.
-fn pick_lod(d: f64, current: Option<u8>, detail_radius: f64) -> u8 {
+pub fn pick_lod(d: f64, current: Option<u8>, detail_radius: f64) -> u8 {
     if detail_radius <= 0.0 {
         return 1;
     }

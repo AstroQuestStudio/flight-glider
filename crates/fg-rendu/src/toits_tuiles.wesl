@@ -26,12 +26,19 @@ struct Tiles {
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var wall_smp: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var roof_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var roof_smp: sampler;
+// Normales (OpenGL : vert vers le haut de l'image) et rugosités, linéaires ; elles partagent le sampler de la couleur.
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var wall_nrm: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var wall_rgh: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(107) var roof_nrm: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(108) var roof_rgh: texture_2d<f32>;
 const WALL_TEX_M: f32 = 2.0;    // largeur (m) couverte par une répétition de l'enduit (hypothèse)
 const ROOF_TEX_M: f32 = 2.5;    // largeur (m) couverte par une répétition de l'ardoise (hypothèse)
 const WALL_MEAN: f32 = 0.5250;  // luminosité linéaire moyenne de l'enduit
 const ROOF_MEAN: f32 = 0.0269;  // luminosité linéaire moyenne de l'ardoise
 const WALL_GAIN: f32 = 3.0;     // l'enduit varie de 3,8 % seulement : gain pour le rendre lisible
 const ROOF_GAIN: f32 = 1.0;
+const WALL_ROUGH_MEAN: f32 = 0.515; // rugosité moyenne des fichiers (mesurée) ; la rugosité de base est conservée en moyenne
+const ROOF_ROUGH_MEAN: f32 = 0.500;
 
 const ROW_H: f32 = 0.34;   // longueur visible d'une rangée, mesurée le long du pan (m)
 const TILE_W: f32 = 0.26;  // largeur d'une tuile (m)
@@ -62,6 +69,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let roof_uv = vec2<f32>(dot(p_all, vec2<f32>(-hn.y, hn.x)), dot(p_all, hn) / max(n.y, 0.3)) / ROOF_TEX_M;
     let wall_c = textureSampleGrad(wall_tex, wall_smp, wall_uv, dpdx(wall_uv), dpdy(wall_uv)).rgb;
     let roof_c = textureSampleGrad(roof_tex, roof_smp, roof_uv, dpdx(roof_uv), dpdy(roof_uv)).rgb;
+    // Normales : repère tangent analytique. Mur : T = horizontale le long de la face, « vers le haut de l'image » = vers le bas du
+    // monde (v croît avec l'altitude). Toit : T = horizontale en travers du pan, « vers le haut de l'image » = vers le faîtage.
+    let wall_t = vec3<f32>(-hn.y, 0.0, -hn.x);
+    let roof_d = normalize(vec3<f32>(n.x, -(n.x * n.x + n.z * n.z) / max(n.y, 0.3), n.z));
+    let wn = textureSampleGrad(wall_nrm, wall_smp, wall_uv, dpdx(wall_uv), dpdy(wall_uv)).xyz * 2.0 - 1.0;
+    let rn = textureSampleGrad(roof_nrm, roof_smp, roof_uv, dpdx(roof_uv), dpdy(roof_uv)).xyz * 2.0 - 1.0;
+    let n_wall = normalize(wall_t * wn.x - vec3<f32>(0.0, 1.0, 0.0) * wn.y + n * wn.z);
+    let n_roof = normalize(wall_t * rn.x - roof_d * rn.y + n * rn.z);
+    let wall_r = textureSampleGrad(wall_rgh, wall_smp, wall_uv, dpdx(wall_uv), dpdy(wall_uv)).r;
+    let roof_r = textureSampleGrad(roof_rgh, roof_smp, roof_uv, dpdx(roof_uv), dpdy(roof_uv)).r;
     let wall_lum = dot(wall_c, vec3<f32>(0.2126, 0.7152, 0.0722));
     let roof_lum = dot(roof_c, vec3<f32>(0.2126, 0.7152, 0.0722));
     let wall_w = 1.0 - smoothstep(0.25, 0.45, n.y);
@@ -70,7 +87,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     if tex_k > 0.0 {
         let wr = clamp(1.0 + WALL_GAIN * (wall_lum / WALL_MEAN - 1.0), 0.5, 2.0);
         let rr = clamp(1.0 + ROOF_GAIN * (roof_lum / ROOF_MEAN - 1.0), 0.4, 2.5);
-        detail_mul = mix(1.0, wr, tex_k * wall_w * tiles.origin.z) * mix(1.0, rr, tex_k * pitched * tiles.origin.w);
+        let kw = tex_k * wall_w * tiles.origin.z;
+        let kr = tex_k * pitched * tiles.origin.w;
+        detail_mul = mix(1.0, wr, kw) * mix(1.0, rr, kr);
+        // Normale perturbée (les deux matières se combinent par leurs écarts à la normale géométrique) et rugosité : la rugosité de
+        // base est conservée en moyenne et ne varie qu'autour de sa valeur.
+        pbr_input.N = normalize(n + (n_wall - n) * kw + (n_roof - n) * kr);
+        let rough_base = pbr_input.material.perceptual_roughness;
+        let d_rough = (wall_r - WALL_ROUGH_MEAN) * kw + (roof_r - ROOF_ROUGH_MEAN) * kr;
+        pbr_input.material.perceptual_roughness = clamp(rough_base + d_rough, 0.25, 1.0);
     }
     pbr_input.material.base_color = vec4<f32>(
         pbr_input.material.base_color.rgb * detail_mul,

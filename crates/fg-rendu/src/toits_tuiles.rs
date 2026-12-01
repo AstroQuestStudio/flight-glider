@@ -34,14 +34,31 @@ pub struct RoofTiles {
     /// l'est (une texture absente est remplacée par du blanc par Bevy : le shader doit l'ignorer).
     #[uniform(100)]
     pub origin: Vec4,
-    /// Enduit (CC0, ambientCG « Painted Plaster 017 ») projeté sur les murs ; `None` : pas de détail de mur.
+    /// Enduit (CC0, ambientCG « Painted Plaster 017 ») projeté sur les murs ; `None` : pas de détail de mur. Couleur (sRGB),
+    /// puis normale et rugosité (linéaires) : ces trois textures partagent le sampler de la couleur.
     #[texture(101)]
     #[sampler(102)]
     pub wall: Option<Handle<Image>>,
+    #[texture(105)]
+    pub wall_normal: Option<Handle<Image>>,
+    #[texture(106)]
+    pub wall_rough: Option<Handle<Image>>,
     /// Ardoise (CC0, ambientCG « Roofing Tiles 013 A ») projetée sur les pans de toit ; `None` : pas de détail de toit.
     #[texture(103)]
     #[sampler(104)]
     pub roof: Option<Handle<Image>>,
+    #[texture(107)]
+    pub roof_normal: Option<Handle<Image>>,
+    #[texture(108)]
+    pub roof_rough: Option<Handle<Image>>,
+}
+
+/// Jeu de textures d'une matière : couleur (sRGB), normale (OpenGL, linéaire) et rugosité (linéaire).
+#[derive(Clone, Debug)]
+pub struct TextureSet {
+    pub color: Handle<Image>,
+    pub normal: Handle<Image>,
+    pub rough: Handle<Image>,
 }
 
 impl RoofTiles {
@@ -50,33 +67,44 @@ impl RoofTiles {
             tune: Vec4::new(strength.clamp(0.0, 2.0), FADE_START_M, FADE_END_M, 0.0),
             origin: Vec4::ZERO,
             wall: None,
+            wall_normal: None,
+            wall_rough: None,
             roof: None,
+            roof_normal: None,
+            roof_rough: None,
         }
     }
 
     /// Ajoute les textures libres de mur et de toit avec la force `strength` du détail (0 à 2).
     pub fn with_textures(
         mut self,
-        wall: Option<Handle<Image>>,
-        roof: Option<Handle<Image>>,
+        wall: Option<TextureSet>,
+        roof: Option<TextureSet>,
         strength: f32,
     ) -> Self {
         self.origin.z = f32::from(u8::from(wall.is_some()));
         self.origin.w = f32::from(u8::from(roof.is_some()));
-        self.wall = wall;
-        self.roof = roof;
+        if let Some(w) = wall {
+            (self.wall, self.wall_normal, self.wall_rough) =
+                (Some(w.color), Some(w.normal), Some(w.rough));
+        }
+        if let Some(r) = roof {
+            (self.roof, self.roof_normal, self.roof_rough) =
+                (Some(r.color), Some(r.normal), Some(r.rough));
+        }
         self.tune.w = strength.clamp(0.0, 2.0);
         self
     }
 }
 
-/// Chaîne de mipmaps d'une image RGBA 8 bits sRGB (largeur × hauteur quelconques, pas forcément carrées) : chaque niveau est la
-/// moyenne 2 × 2 du précédent **en lumière linéaire**. Renvoie les octets de tous les niveaux, du plus grand au plus petit, et
+/// Chaîne de mipmaps d'une image RGBA 8 bits (largeur × hauteur quelconques, pas forcément carrées) : chaque niveau est la
+/// moyenne 2 × 2 du précédent, **en lumière linéaire** si `srgb` (couleurs), telle quelle sinon (normales, rugosité). Renvoie les octets de tous les niveaux, du plus grand au plus petit, et
 /// le nombre de niveaux (jusqu'à 1 × 1). Alpha forcé à 255.
-pub fn mip_chain(width: usize, height: usize, rgba: &[u8]) -> (Vec<u8>, u32) {
+pub fn mip_chain(width: usize, height: usize, rgba: &[u8], srgb: bool) -> (Vec<u8>, u32) {
     assert_eq!(rgba.len(), width * height * 4);
-    let to_lin = |v: u8| (f32::from(v) / 255.0).powf(2.2);
-    let to_srgb = |v: f32| (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
+    let g = if srgb { 2.2 } else { 1.0 };
+    let to_lin = |v: u8| (f32::from(v) / 255.0).powf(g);
+    let to_srgb = |v: f32| (v.clamp(0.0, 1.0).powf(1.0 / g) * 255.0).round() as u8;
     let mut data = rgba.to_vec();
     let (mut cur, mut w, mut h) = (rgba.to_vec(), width, height);
     let mut levels = 1;
@@ -109,10 +137,10 @@ pub fn mip_chain(width: usize, height: usize, rgba: &[u8]) -> (Vec<u8>, u32) {
 
 /// Charge une image JPG ou PNG de `path` (relatif au dossier de travail) comme texture répétée avec mipmaps et anisotropie ;
 /// `None` si le fichier est absent ou illisible (le détail correspondant est alors simplement omis).
-pub fn load_tiling_image(path: &str) -> Option<Image> {
+pub fn load_tiling_image(path: &str, srgb: bool) -> Option<Image> {
     let rgba = image::open(path).ok()?.to_rgba8();
     let (w, h) = (rgba.width() as usize, rgba.height() as usize);
-    let (data, levels) = mip_chain(w, h, rgba.as_raw());
+    let (data, levels) = mip_chain(w, h, rgba.as_raw(), srgb);
     let mut image = Image::new(
         Extent3d {
             width: w as u32,
@@ -121,7 +149,11 @@ pub fn load_tiling_image(path: &str) -> Option<Image> {
         },
         TextureDimension::D2,
         data[..w * h * 4].to_vec(),
-        TextureFormat::Rgba8UnormSrgb,
+        if srgb {
+            TextureFormat::Rgba8UnormSrgb
+        } else {
+            TextureFormat::Rgba8Unorm
+        },
         RenderAssetUsages::RENDER_WORLD,
     );
     image.texture_descriptor.mip_level_count = levels;
@@ -231,7 +263,7 @@ mod tests {
             let v = if (i % 4 + i / 4) % 2 == 0 { 0u8 } else { 255 };
             rgba.extend_from_slice(&[v, v, v, 7]);
         }
-        let (data, levels) = mip_chain(4, 2, &rgba);
+        let (data, levels) = mip_chain(4, 2, &rgba, true);
         assert_eq!(levels, 3);
         assert_eq!(data.len(), (8 + 2 + 1) * 4);
         // Premier niveau recopié tel quel ; alpha des niveaux suivants forcé à 255.
@@ -240,9 +272,13 @@ mod tests {
         // Moyenne en lumière linéaire de noir et blanc : 0,5 linéaire = 186 en sRGB (0,5^(1/2,2) × 255).
         let last = &data[data.len() - 4..];
         assert!((i32::from(last[0]) - 186).abs() <= 1, "{last:?}");
+        // Sans gamma (normales, rugosité) : la moyenne de noir et blanc est le gris médian 127 ou 128.
+        let (lin, _) = mip_chain(4, 2, &rgba, false);
+        let last_lin = &lin[lin.len() - 4..];
+        assert!((i32::from(last_lin[0]) - 128).abs() <= 1, "{last_lin:?}");
         // Une image unie reste unie à tous les niveaux.
         let flat: Vec<u8> = (0..16 * 16).flat_map(|_| [120, 80, 40, 255]).collect();
-        let (d, l) = mip_chain(16, 16, &flat);
+        let (d, l) = mip_chain(16, 16, &flat, true);
         assert_eq!(l, 5);
         assert!(
             d.chunks(4)
@@ -252,18 +288,29 @@ mod tests {
 
     #[test]
     fn un_fichier_absent_ne_donne_pas_de_texture_et_les_textures_se_branchent() {
-        assert!(load_tiling_image("assets/textures/facades/inexistant.jpg").is_none());
+        assert!(load_tiling_image("assets/textures/facades/inexistant.jpg", true).is_none());
         let t = RoofTiles::new(1.0).with_textures(None, None, 9.0);
         assert_eq!(t.tune.w, 2.0);
-        assert!(t.wall.is_none() && t.roof.is_none());
+        assert!(
+            t.wall.is_none()
+                && t.roof.is_none()
+                && t.wall_normal.is_none()
+                && t.roof_rough.is_none()
+        );
         // Les drapeaux disent quelles textures existent (une texture absente est du blanc pour Bevy : à ne pas utiliser).
         assert_eq!((t.origin.z, t.origin.w), (0.0, 0.0));
-        let only_wall = RoofTiles::new(1.0).with_textures(Some(Handle::default()), None, 1.0);
+        let set = || TextureSet {
+            color: Handle::default(),
+            normal: Handle::default(),
+            rough: Handle::default(),
+        };
+        let only_wall = RoofTiles::new(1.0).with_textures(Some(set()), None, 1.0);
         assert_eq!((only_wall.origin.z, only_wall.origin.w), (1.0, 0.0));
-        let both = RoofTiles::new(1.0).with_textures(
-            Some(Handle::default()),
-            Some(Handle::default()),
-            1.0,
+        let both = RoofTiles::new(1.0).with_textures(Some(set()), Some(set()), 1.0);
+        assert!(
+            both.wall_normal.is_some()
+                && both.roof_rough.is_some()
+                && only_wall.roof_normal.is_none()
         );
         assert_eq!((both.origin.z, both.origin.w), (1.0, 1.0));
     }

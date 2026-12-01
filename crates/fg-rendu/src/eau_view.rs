@@ -3,8 +3,9 @@
 //! aérienne montre déjà l'eau ; la surface y ajoute le **reflet du soleil** (très brillante, peu opaque). Un objet est tracé
 //! dans la cellule de son coin sud-ouest, tout entier, quelle que soit la cellule que voit la caméra.
 //!
-//! Limites : pas d'îles (un plan d'eau avec île est omis), pas de vagues ni de ciel réfléchi (pas de carte d'environnement),
-//! rubans de rivière sans berges, largeurs de la BD TOPO ou valeurs de repli **NON VÉRIFIÉES**. `--sans-eau` coupe tout.
+//! La surface a des **vagues** et réfléchit le **ciel** et le soleil (`eau_surface.rs`, `--eau-simple` pour l'ancien aspect).
+//!
+//! Limites : rubans de rivière sans berges, largeurs de la BD TOPO ou valeurs de repli **NON VÉRIFIÉES**. `--sans-eau` coupe tout.
 //! Les données viennent de `tools/telecharger-sols.ps1` (dossiers `data/eau` et `data/cours_eau`) ; absentes : rien.
 
 use std::collections::{HashMap, HashSet};
@@ -18,7 +19,8 @@ use fg_sim::fg_zone::bati::cell_of;
 use fg_sim::fg_zone::eau::{WaterMesh, pond_mesh, river_mesh};
 use fg_sim::fg_zone::vegetation::{River, WaterBody};
 
-use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
+use crate::eau_surface::{DEFAULT_REFLECTION, DEFAULT_WAVES, WaterMaterial, WaterSurface};
+use crate::{Args, CameraSim, RenderOrigin, TerrainSeed, to_render};
 
 /// Côté d'une cellule (m) et rayon d'affichage par défaut (m).
 const CELL: f64 = 800.0;
@@ -61,15 +63,27 @@ impl WaterData {
 
 #[derive(Resource, Default)]
 pub struct WaterView {
-    material: Handle<StandardMaterial>,
+    material: Handle<WaterMaterial>,
     live: HashMap<(i64, i64), Entity>,
 }
 
 #[derive(Component)]
 pub struct WaterCell(pub (i64, i64));
 
-pub fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
-    let material = materials.add(StandardMaterial {
+pub fn setup(
+    mut commands: Commands,
+    mut materials: ResMut<Assets<WaterMaterial>>,
+    args: Res<Args>,
+) {
+    let (waves, reflection) = if args.water_simple {
+        (0.0, 0.0)
+    } else {
+        (
+            args.water_waves.unwrap_or(DEFAULT_WAVES),
+            args.water_reflection.unwrap_or(DEFAULT_REFLECTION),
+        )
+    };
+    let base = StandardMaterial {
         // Bleu-vert sombre à 45 % : la photo reste visible dessous ; très lisse pour que le soleil y brille.
         base_color: Color::srgba(0.07, 0.20, 0.27, 0.45),
         alpha_mode: AlphaMode::Blend,
@@ -81,6 +95,10 @@ pub fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMateri
         // Tirée un peu vers la caméra contre le scintillement avec le relief.
         depth_bias: 1.0,
         ..default()
+    };
+    let material = materials.add(WaterMaterial {
+        base,
+        extension: WaterSurface::new(waves, reflection),
     });
     commands.insert_resource(WaterView {
         material,

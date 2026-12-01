@@ -160,7 +160,15 @@ grille, sur la version à une bande, donnait |r| ≥ 1,0 seulement avec une chut
 demandée) et une chute de 28,4 m/s, ou avec un moment piqueur de 0,2, mais la vrille devenait alors plate (incidence
 60 à 71°, hors bornes).
 
-## 8. Ce qu'il reste à faire
+## 8. Recherche de données publiées (01/12/2026)
+Deux recherches web (planeur, taux de rotation et vitesse de chute en vrille) ont été faites pour donner une base aux seuils du test (a).
+- **NASA, qualités de vol de planeurs** (<https://ntrs.nasa.gov/api/citations/19780015138/downloads/19780015138.pdf>, téléchargé et lu : § 3.5 « Sailplane Stall/Spin Characteristics ») : **cotations de pilotes** (susceptibilité au décrochage-vrille, entrée, sortie), vrille **naissante** seulement ; **aucun taux de rotation ni vitesse de chute**. Inutilisable pour caler des seuils chiffrés.
+- **US Air Force Test Pilot School, essais de vrille du DG-1000S** (<https://apps.dtic.mil/sti/pdfs/ADA626043.pdf>) : seule source trouvée susceptible de contenir des vrilles mesurées d'un planeur moderne, mais le serveur renvoie **403** à l'agent de lecture et une **page de contrôle anti-robot** au téléchargement direct ; je ne contourne pas ce contrôle. **Contenu NON LU.**
+- Un article AOPA donne 200 °/s et 7 500 ft/min (≈ 38 m/s) pour un **avion à moteur**, non transposable à un planeur : écarté.
+
+**Conclusion** : les seuils |r| ≥ 1,0 rad/s et chute ≤ 28 m/s restent des ordres de grandeur **sans source** ; les « atteindre » en retouchant le modèle serait un ajustement sur une cible fictive, ce que je refuse. Le test (a') actif protège les valeurs mesurées du modèle. **Déblocage précis (dépend d'une personne)** : télécharger à la main le rapport DTIC ADA626043 (navigateur) et en donner les tableaux de vrille développée (taux de rotation, vitesse verticale, assiette, incidence, tours de sortie), ou fournir une trace IGC/avis de pilote d'essai ; on remplacera alors les seuils de (a) par ces valeurs et on l'activera.
+
+## 8 bis. Ce qu'il reste à faire
 - **Données** : aucune vrille d'ASH 31 n'existe (interdite). Il faudrait des vrilles mesurées (trace IGC à 1 Hz ou
   mieux, rotation et taux de chute) d'un planeur de classe comparable autorisé à vriller, ou l'avis d'un pilote
   d'essai.

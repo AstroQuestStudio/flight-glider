@@ -179,6 +179,9 @@ pub struct Args {
     pub no_water: bool,
     /// `--eau-simple` : ancien aspect de l'eau (éclairage standard, sans vagues ni reflet du ciel).
     pub water_simple: bool,
+    /// `--cam-fixe x y agl az el` : caméra immobile au point (x, y) du repère local, `agl` m au-dessus du sol, regard `az`
+    /// degrés (sens horaire depuis le nord) et `el` degrés au-dessus de l'horizon (captures rapprochées).
+    pub fixed_cam: Option<[f64; 5]>,
     /// `--sans-tuiles` : toits en pente sans motif de tuiles.
     pub no_tiles: bool,
     /// `--sans-berges` : pas de bandes de berge le long des rivières.
@@ -303,6 +306,7 @@ fn parse_args() -> Args {
         tree_detail_radius: None,
         no_water: false,
         water_simple: false,
+        fixed_cam: None,
         no_tiles: false,
         no_banks: false,
         grid: None,
@@ -372,6 +376,18 @@ fn parse_args() -> Args {
             }
             "--sans-eau" => a.no_water = true,
             "--eau-simple" => a.water_simple = true,
+            "--cam-fixe" => {
+                let v: Vec<f64> = (0..5)
+                    .map_while(|_| it.next().and_then(|s| s.parse().ok()))
+                    .collect();
+                if let Ok(five) = <[f64; 5]>::try_from(v)
+                    && five.iter().all(|x| x.is_finite())
+                {
+                    a.fixed_cam = Some(five);
+                } else {
+                    eprintln!("--cam-fixe attend cinq nombres : x y agl az el");
+                }
+            }
             "--sans-tuiles" => a.no_tiles = true,
             "--sans-berges" => a.no_banks = true,
             "--maille" => a.grid = it.next().and_then(|v| v.parse().ok()),

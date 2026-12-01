@@ -514,6 +514,7 @@ pub fn update_camera(
     head: Res<crate::cockpit_view::Head>,
     look: Res<crate::cockpit_view::HeadLook>,
     track: Res<crate::head_track::HeadTrack>,
+    args: Res<crate::Args>,
     mut yaw: Local<Option<f64>>,
     mut q: Query<&mut Transform, With<MainCamera>>,
 ) {
@@ -529,7 +530,7 @@ pub fn update_camera(
     *cy = lerp_angle(*cy, pose.heading, k);
     let behind = Vec3::new(-(*cy).cos() as f32, 0.0, ((*cy).sin()) as f32);
 
-    let (pos, look_at) = match *mode {
+    let (mut pos, mut look_at) = match *mode {
         CamMode::Chase => (
             target + behind * 26.0 + Vec3::Y * 7.0,
             target + Vec3::Y * 1.5,
@@ -560,6 +561,13 @@ pub fn update_camera(
             (eye, eye + rot * (gaze * Vec3::NEG_Z) * 10.0)
         }
     };
+    // `--cam-fixe` : caméra immobile à une position et un regard donnés (captures rapprochées), quel que soit le vol.
+    if let Some([x, y, agl, az, el]) = args.fixed_cam {
+        let ground = terrain.as_ref().map_or(0.0, |t| t.ground.height(x, y));
+        let (p, dir) = fixed_camera(x, y, ground, agl, az, el, origin.0);
+        pos = p;
+        look_at = p + dir * 100.0;
+    }
     // En cockpit l'horizon penche avec le planeur ; ailleurs la caméra reste à plat.
     let up = if matches!(*mode, CamMode::Cockpit | CamMode::Wool | CamMode::Scenery) {
         rot * ((look.rotation() * track.rotation()) * Vec3::Y)
@@ -580,6 +588,24 @@ pub fn update_camera(
     } else {
         cam_sim.pos = pose.pos;
     }
+}
+
+/// Pose d'une caméra fixe : position de rendu (point `(x, y)` du repère local, `agl` mètres au-dessus du sol de hauteur
+/// `ground`) et direction unitaire du regard (`az` en degrés dans le sens horaire depuis le nord, `el` au-dessus de l'horizon).
+pub fn fixed_camera(
+    x: f64,
+    y: f64,
+    ground: f64,
+    agl: f64,
+    az: f64,
+    el: f64,
+    origin: DVec3,
+) -> (Vec3, Vec3) {
+    let pos = to_render(DVec3::new(x, y, ground + agl), origin);
+    let (a, e) = (az.to_radians() as f32, el.to_radians() as f32);
+    // Repère de rendu : x est, y haut, z = −nord.
+    let dir = Vec3::new(a.sin() * e.cos(), e.sin(), -a.cos() * e.cos());
+    (pos, dir)
 }
 
 /// Rétroviseur du remorqueur : allumé en vue « remorqueur » seulement, petite fenêtre à droite, sous le texte du HUD, qui
@@ -802,5 +828,42 @@ pub fn bench(
             }
         }
         std::process::exit(0);
+    }
+}
+
+#[cfg(test)]
+mod cam_fixe_tests {
+    use super::*;
+
+    #[test]
+    fn la_camera_fixe_regarde_dans_la_bonne_direction_du_repere_de_rendu() {
+        let o = DVec3::ZERO;
+        let dir = |az, el| fixed_camera(0.0, 0.0, 0.0, 0.0, az, el, o).1;
+        // Nord = −z en rendu, est = +x, sud = +z, ouest = −x, zénith = +y.
+        let near = |a: Vec3, b: Vec3| (a - b).length() < 1e-5;
+        assert!(near(dir(0.0, 0.0), Vec3::NEG_Z));
+        assert!(near(dir(90.0, 0.0), Vec3::X));
+        assert!(near(dir(180.0, 0.0), Vec3::Z));
+        assert!(near(dir(270.0, 0.0), Vec3::NEG_X));
+        assert!(near(dir(123.0, 90.0), Vec3::Y));
+        for (az, el) in [(10.0, 5.0), (200.0, -30.0), (-45.0, 60.0)] {
+            assert!((dir(az, el).length() - 1.0).abs() < 1e-5);
+        }
+        // Une élévation positive monte, une négative descend.
+        assert!(dir(40.0, 20.0).y > 0.0 && dir(40.0, -20.0).y < 0.0);
+    }
+
+    #[test]
+    fn la_camera_fixe_est_a_la_hauteur_demandee_au_dessus_du_sol_et_suit_l_origine() {
+        let origin = DVec3::new(1000.0, -500.0, 0.0);
+        let (p, _) = fixed_camera(1200.0, -400.0, 180.0, 6.5, 0.0, 0.0, origin);
+        // Repère de rendu : x = est − origine, z = −(nord − origine), y = altitude du sol + agl.
+        assert!((p.x - 200.0).abs() < 1e-3);
+        assert!((p.z - (-100.0)).abs() < 1e-3);
+        assert!((p.y - 186.5).abs() < 1e-3);
+        // Recentrer l'origine déplace la position de rendu de la même quantité : la caméra reste au même endroit du monde.
+        let o2 = DVec3::new(900.0, -450.0, 0.0);
+        let (p2, _) = fixed_camera(1200.0, -400.0, 180.0, 6.5, 0.0, 0.0, o2);
+        assert!((p2.x - p.x - 100.0).abs() < 1e-3 && (p2.z - p.z - 50.0).abs() < 1e-3);
     }
 }

@@ -19,6 +19,22 @@ use crate::RenderOrigin;
 pub const DEFAULT_STRENGTH: f32 = 2.0;
 pub const FADE_START_M: f32 = 70.0;
 pub const FADE_END_M: f32 = 320.0;
+/// Force par défaut de l'ombrage de relief. NON VÉRIFIÉ : valeur d'essai, lisible sans caricature.
+pub const DEFAULT_RELIEF: f32 = 0.6;
+/// Borne de la force : le facteur de lumière vaut au pire 1 − 0,5 x force, jamais négatif (2,5 donnait des taches noires).
+pub const MAX_RELIEF: f32 = 1.6;
+
+/// Direction du soleil pour le shader : (est, nord) horizontal, de longueur 1 − sin(hauteur), d'après la direction de rendu
+/// (x est, y haut, z sud). Nulle si le soleil est au zénith ou sous l'horizon.
+pub fn sun_vec(dir: Vec3) -> Vec4 {
+    let h = Vec2::new(dir.x, -dir.z);
+    let len = h.length();
+    if len < 1e-4 || dir.y <= 0.0 {
+        return Vec4::ZERO;
+    }
+    let k = 1.0 - dir.y.clamp(0.0, 1.0);
+    Vec4::new(h.x / len * k, h.y / len * k, 0.0, 0.0)
+}
 
 /// Période (m) à laquelle l'origine de rendu est ramenée pour le bruit : assez grande pour ne rien répéter de visible,
 /// assez petite pour que les nombres flottants du shader restent précis.
@@ -32,6 +48,9 @@ pub struct GroundDetail {
     /// xy : origine de rendu en repère local (m, est puis nord) modulo [`ORIGIN_PERIOD`], zw : réservé.
     #[uniform(100)]
     pub origin: Vec4,
+    /// xy : direction horizontale du soleil (est, nord) de longueur 1 − sin(hauteur) ; zw : réservé.
+    #[uniform(100)]
+    pub sun: Vec4,
 }
 
 impl Default for GroundDetail {
@@ -43,9 +62,16 @@ impl Default for GroundDetail {
 impl GroundDetail {
     pub fn new(strength: f32, origin: DVec3) -> Self {
         Self {
-            tune: Vec4::new(strength, FADE_START_M, FADE_END_M, 0.0),
+            tune: Vec4::new(strength, FADE_START_M, FADE_END_M, DEFAULT_RELIEF),
             origin: origin_vec(origin),
+            sun: Vec4::ZERO,
         }
+    }
+
+    /// Force de l'ombrage de relief (0 = coupé).
+    pub fn with_relief(mut self, relief: f32) -> Self {
+        self.tune.w = relief.clamp(0.0, MAX_RELIEF);
+        self
     }
 }
 
@@ -74,6 +100,20 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<GroundMaterial>::default());
 }
 
+/// Met à jour la direction du soleil dans tous les matériaux du sol quand le soleil change.
+pub fn update_sun(sun: Res<crate::sky::SunState>, mut materials: ResMut<Assets<GroundMaterial>>) {
+    if !sun.is_changed() {
+        return;
+    }
+    let v = sun_vec(sun.dir);
+    let ids: Vec<_> = materials.ids().collect();
+    for id in ids {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.extension.sun = v;
+        }
+    }
+}
+
 /// Met à jour l'origine de tous les matériaux du sol quand le rendu est recentré (rare : tous les 6 km).
 pub fn update_origin(origin: Res<RenderOrigin>, mut materials: ResMut<Assets<GroundMaterial>>) {
     if !origin.is_changed() {
@@ -91,6 +131,33 @@ pub fn update_origin(origin: Res<RenderOrigin>, mut materials: ResMut<Assets<Gro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_direction_du_soleil_pour_le_shader_est_horizontale_et_nulle_au_zenith() {
+        // Soleil bas à l'est (hauteur 10°) : x positif, y nul, longueur 1 − sin 10° = 0,826.
+        let e = 10f32.to_radians();
+        let v = sun_vec(Vec3::new(e.cos(), e.sin(), 0.0));
+        assert!(
+            (v.x - (1.0 - e.sin())).abs() < 1e-5 && v.y.abs() < 1e-5,
+            "{v:?}"
+        );
+        // Soleil au sud (z positif en rendu) : le nord local est −z, donc y local négatif.
+        let s = sun_vec(Vec3::new(0.0, 0.5, 0.866));
+        assert!(s.y < -0.3 && s.x.abs() < 1e-5, "{s:?}");
+        // Au zénith, sous l'horizon : rien.
+        assert_eq!(sun_vec(Vec3::Y), Vec4::ZERO);
+        assert_eq!(sun_vec(Vec3::new(0.6, -0.2, 0.7)), Vec4::ZERO);
+    }
+
+    #[test]
+    fn la_force_du_relief_est_bornee_pour_ne_jamais_noircir() {
+        let d = GroundDetail::new(0.5, DVec3::ZERO);
+        assert_eq!(d.tune.w, DEFAULT_RELIEF);
+        assert_eq!(d.clone().with_relief(5.0).tune.w, MAX_RELIEF);
+        assert_eq!(d.clone().with_relief(-1.0).tune.w, 0.0);
+        // Pire facteur de lumière : 1 − 0,5 x borne, strictement positif.
+        const { assert!(1.0 - 0.5 * MAX_RELIEF > 0.1) };
+    }
 
     #[test]
     fn l_origine_est_ramenee_dans_la_periode_meme_negative() {

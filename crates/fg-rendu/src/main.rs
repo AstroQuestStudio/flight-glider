@@ -175,6 +175,8 @@ pub struct Args {
     pub tree_detail_radius: Option<f64>,
     /// `--sans-eau` : pas de surfaces d'eau ; `--rayon-eau m` : rayon d'affichage.
     pub no_water: bool,
+    /// `--relief x` : force de l'ombrage de relief du sol (0 = coupé).
+    pub relief: Option<f32>,
     /// `--herbe m` : rayon de l'herbe proche (0 la coupe) ; `--densite-herbe n` : brins par m².
     pub grass_radius: Option<f64>,
     pub grass_density: Option<f64>,
@@ -285,6 +287,7 @@ fn parse_args() -> Args {
         no_trees: false,
         tree_detail_radius: None,
         no_water: false,
+        relief: None,
         grass_radius: None,
         grass_density: None,
         grass_wind: None,
@@ -346,6 +349,7 @@ fn parse_args() -> Args {
                 a.tree_detail_radius = it.next().and_then(|v| v.parse().ok())
             }
             "--sans-eau" => a.no_water = true,
+            "--relief" => a.relief = it.next().and_then(|v| v.parse().ok()),
             "--herbe" => a.grass_radius = it.next().and_then(|v| v.parse().ok()),
             "--densite-herbe" => a.grass_density = it.next().and_then(|v| v.parse().ok()),
             "--vent-herbe" => a.grass_wind = it.next().and_then(|v| v.parse().ok()),
@@ -1003,7 +1007,12 @@ fn main() {
                 lan_play::host_poll,
                 advance_sim,
                 lan_play::client_frame,
-                (recenter_origin, ground_detail::update_origin).chain(),
+                (
+                    recenter_origin,
+                    ground_detail::update_origin,
+                    ground_detail::update_sun,
+                )
+                    .chain(),
                 scene::update_glider,
                 (scene::update_camera, tow_feel::apply).chain(),
                 scene::update_mirror,

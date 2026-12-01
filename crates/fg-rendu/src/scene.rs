@@ -621,6 +621,7 @@ pub fn capture(
     mut frames: Local<u32>,
     mut ready_frames: Local<u32>,
     mut ready_since: Local<Option<f64>>,
+    mut delay_since: Local<Option<f64>>,
     time: Res<Time>,
     mut state: Local<u8>,
     cam: Query<&Transform, With<MainCamera>>,
@@ -645,7 +646,14 @@ pub fn capture(
             let waited = ready_since
                 .map(|t| time.elapsed_secs_f64() - t)
                 .unwrap_or(0.0);
+            // Le délai supplémentaire court depuis la PREMIÈRE fois que la condition de base est remplie : le terrain continue de
+            // se construire en vol et remettrait sinon le compte à zéro.
             if *ready_frames >= 60 && waited >= 3.0 {
+                delay_since.get_or_insert(time.elapsed_secs_f64());
+            }
+            let delayed =
+                delay_since.is_some_and(|t| time.elapsed_secs_f64() - t >= args.capture_delay);
+            if delayed {
                 if std::env::var("FG_DIAG").is_ok()
                     && let (Ok(c), Ok((g, vis, inh))) = (cam.single(), glider.single())
                 {
@@ -664,7 +672,7 @@ pub fn capture(
                     .observe(save_to_disk(path.clone()));
                 *state = 1;
                 *frames = 0;
-            } else if time.elapsed_secs_f64() > 120.0 {
+            } else if time.elapsed_secs_f64() > 120.0 + args.capture_delay {
                 // Limite en temps réel (120 s) et non en images : sur une machine lente ou bridée, des milliers d'images
                 // passent sans que les textures de 2048 px soient prêtes.
                 eprintln!(

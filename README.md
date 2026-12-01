@@ -347,6 +347,7 @@ target\debug\fg-rendu.exe --lyon --nuages-vol           # essai de nuages volum√
 target\debug\fg-rendu.exe --lyon --mois 7 --heure 15 --journee excellente   # conditions tir√©es du climat
 target\debug\fg-rendu.exe --lyon --pos -31000 -32500 --agl 1000   # vers le Pilat
 target\debug\fg-rendu.exe --capture image.png --warp 25 --bank 0.5 --view chase   # prend une photo
+target\debug\fg-rendu.exe --capture image.png --capture-delai 60            # attend 60 s de plus avant la photo (le planeur vole pendant ce temps)
 target\debug\fg-rendu.exe --bench 30 --res 1920x1080                              # mesure les performances
 ```
 

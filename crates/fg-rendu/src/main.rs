@@ -133,6 +133,9 @@ pub fn bank_hold(current_bank: f64, target_bank: f64) -> f64 {
 #[derive(Resource, Clone, Debug)]
 pub struct Args {
     pub capture: Option<String>,
+    /// `--capture-delai s` : secondes de temps réel à attendre APRÈS que le terrain est prêt avant de photographier (les nuages
+    /// apparaissent en fondu au bout de quelques dizaines de secondes).
+    pub capture_delay: f64,
     pub warp: f64,
     pub view: Option<String>,
     pub bank: f64,
@@ -239,6 +242,7 @@ pub struct Args {
 fn parse_args() -> Args {
     let mut a = Args {
         capture: None,
+        capture_delay: 0.0,
         warp: 0.0,
         view: None,
         bank: 0.0,
@@ -299,6 +303,13 @@ fn parse_args() -> Args {
     while let Some(k) = it.next() {
         match k.as_str() {
             "--capture" => a.capture = it.next(),
+            "--capture-delai" => {
+                a.capture_delay = it
+                    .next()
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .filter(|v| v.is_finite())
+                    .map_or(0.0, |v| v.clamp(0.0, 600.0));
+            }
             "--warp" => a.warp = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0),
             "--view" => a.view = it.next(),
             "--bank" => a.bank = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0),

@@ -2737,9 +2737,10 @@ mod tests {
         for (nom, f) in variantes {
             let (m, _) = mesure_vrille(f, 1.0, 1.0, 0.0, 10.0, 25.0);
             println!(
-                "{nom:<32} |r| {:.2} Ω {:.2} α {:>4.1}° chute {:>4.1} θ {:>5.1}° [{:>5.1};{:>5.1}] V {:>4.1} nmax {:.2} sens {:+.2}",
+                "{nom:<32} |r| {:.2} Ω {:.2} perte/tour {:>4.0} m α {:>4.1}° chute {:>4.1} θ {:>5.1}° [{:>5.1};{:>5.1}] V {:>4.1} nmax {:.2} sens {:+.2}",
                 m.r,
                 m.omega,
+                m.chute * std::f64::consts::TAU / m.omega.max(1e-9),
                 m.alpha,
                 m.chute,
                 m.assiette,

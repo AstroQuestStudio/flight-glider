@@ -216,6 +216,19 @@ Le Grob G103 (un tour en 3 s, ≈ 80 m par tour) n'est connu que par un message 
 - |r| ≥ 1,0 (seuil d'origine sans source) : **enfin atteint** (1,09 contre 0,92).
 - **Perte par tour : 122 m contre 46 à 79 m dans les manuels, encore 1,5 fois le maximum** (133 m avant) ; le taux de chute **monte** (32,5 contre 28,8 m/s, le seuil d'origine ≤ 28 s'éloigne). Baisser le CD90 accélère la rotation mais aussi la chute : le gain sur la perte par tour est faible (−8 %). Il faudrait une autre cause à l'écart (portance de l'aile intérieure, traînée du fuselage, inerties), non investiguée ; test (a'''') **ignoré**.
 
+## 8 quinquies. La perte par tour à échelle comparable (01/12/2026)
+
+**Faits supplémentaires lus dans les manuels** :
+- ASK 21 : en vrille, l'indicateur de vitesse oscille **entre 30 et 40 KIAS** (56 à 74 km/h, soit 15 à 21 m/s) ; vrille inversée : 40 KIAS, 61 à 91 m par tour, un tour en 2,5 à 3 s ; la vrille dure tant que l'indication reste sous 60 KIAS (au-delà, c'est une spirale).
+- Blanik L-23 : surface alaire **19,15 m²**, masse maximale **925 lb (420 kg) en solo**, soit **22 kg/m²** ; décrochage à environ **32 KIAS** (16,5 m/s) ; 79 m par tour en solo.
+- Modèle ASH 31 (13,16 m²) : 455 à 700 kg, soit **35 à 53 kg/m²** ; vitesse de décrochage de **27,9 m/s à 3 000 m** (doc § 5), vrille entretenue à **33,9 m/s** : **1,2 fois la vitesse de décrochage**, cohérent avec des vrilles de planeurs qui volent près de la vitesse de décrochage (l'ASK 21 spin 30–40 KIAS ; **sa vitesse de décrochage n'est pas dans les pages lues** : rapport non établi pour lui).
+
+**Conséquence** : la comparaison directe à 46–79 m compare un planeur de 22 kg/m² et 16–17 m à un planeur de 35–53 kg/m² et 21 m. Une **loi d'échelle simple** (la rotation Ω ∝ V/b et le taux de chute ∝ V, donc la perte par tour ∝ l'envergure b, indépendante de la vitesse) donnerait pour l'ASH 31 : ASK 21 (≈ 17 m d'envergure, **valeur non lue**, 60 m × 21/17) ≈ 74 m (57 à 98 m), Blanik (16,2 m, 79 m × 21/16,2) ≈ 102 m. Le modèle fait **122 m** : l'écart n'est plus de 1,5 à 2,6 fois mais de **1,2 à 1,65 fois**. **Cette loi d'échelle est une hypothèse de ma part, NON VÉRIFIÉE** (aucune source ne la donne) ; elle explique qu'un écart persiste sans l'attribuer à un défaut du modèle.
+
+**Autre constat (diagnostic `diag_sensibilite_vrille`, qui affiche maintenant la perte par tour)** : de petits changements de paramètres font tomber le modèle dans une **vrille plate** (incidence 67 à 88°, assiette de −22° à 0°, perte par tour de 11 à 57 m) : moment piqueur du décroché 0,3 (|r| 4,8 rad/s), direction ×2 (6,6 rad/s), dièdre ×2 (2,6 rad/s). Le régime raide (assiette −50°, ≈ 120 m par tour) est donc **un des deux régimes** du modèle, séparés par peu de marge. Les manuels décrivent une vrille raide oscillante avec des phases plates qui ne deviennent pas irrécupérables ; le modèle ne reproduit pas cette oscillation (assiette entre −55° et −46° seulement, alors que l'ASK 21 oscille de ± 15 à ± 30° autour de 40–50°).
+
+**Ce qui reste** : l'oscillation en tangage de la vrille (non reproduite), la cause du reste de l'écart, et la vérification de l'échelle avec les charges alaires et envergures réelles de l'ASK 21 (à lire dans son manuel, section I) ; polaires post-décrochage d'un profil proche de l'ASH 31 pour sortir du réglage de paramètres.
+
 ## 8 bis. Ce qu'il reste à faire
 - **Données** : aucune vrille d'ASH 31 n'existe (interdite). Il faudrait des vrilles mesurées (trace IGC à 1 Hz ou
   mieux, rotation et taux de chute) d'un planeur de classe comparable autorisé à vriller, ou l'avis d'un pilote

@@ -16,7 +16,7 @@ use bevy::{
 };
 use fg_sim::fg_base::{DVec3, Ground};
 use fg_sim::fg_zone::bati::cell_of;
-use fg_sim::fg_zone::eau::{WaterMesh, pond_mesh, river_mesh};
+use fg_sim::fg_zone::eau::{BANK_WIDTH, WaterMesh, pond_mesh, river_bank_mesh, river_mesh};
 use fg_sim::fg_zone::vegetation::{River, WaterBody};
 
 use crate::eau_surface::{DEFAULT_REFLECTION, DEFAULT_WAVES, WaterMaterial, WaterSurface};
@@ -64,6 +64,8 @@ impl WaterData {
 #[derive(Resource, Default)]
 pub struct WaterView {
     material: Handle<WaterMaterial>,
+    /// Berges des rivières (sol humide) ; `None` avec `--sans-berges`.
+    bank_material: Option<Handle<StandardMaterial>>,
     live: HashMap<(i64, i64), Entity>,
 }
 
@@ -73,6 +75,7 @@ pub struct WaterCell(pub (i64, i64));
 pub fn setup(
     mut commands: Commands,
     mut materials: ResMut<Assets<WaterMaterial>>,
+    mut standard: ResMut<Assets<StandardMaterial>>,
     args: Res<Args>,
 ) {
     let (waves, reflection) = if args.water_simple {
@@ -100,8 +103,21 @@ pub fn setup(
         base,
         extension: WaterSurface::new(waves, reflection),
     });
+    // Berge : sol humide brun sombre, translucide pour laisser voir la photo, posé à la hauteur du ruban.
+    let bank_material = (!args.no_banks).then(|| {
+        standard.add(StandardMaterial {
+            base_color: Color::srgba(0.17, 0.13, 0.08, 0.55),
+            alpha_mode: AlphaMode::Blend,
+            perceptual_roughness: 0.9,
+            double_sided: true,
+            cull_mode: None,
+            depth_bias: 0.5,
+            ..default()
+        })
+    });
     commands.insert_resource(WaterView {
         material,
+        bank_material,
         live: HashMap::new(),
     });
 }
@@ -111,10 +127,22 @@ fn cell_center(c: (i64, i64)) -> [f64; 2] {
 }
 
 /// Maillage de toute l'eau d'origine dans la cellule `c`, centré sur le centre de la cellule.
-fn build_cell(data: &WaterData, ground: &dyn Ground, c: (i64, i64)) -> Option<WaterMesh> {
+/// Maillages d'une cellule : l'eau et ses berges.
+struct CellMeshes {
+    water: WaterMesh,
+    banks: WaterMesh,
+}
+
+fn build_cell(
+    data: &WaterData,
+    ground: &dyn Ground,
+    c: (i64, i64),
+    with_banks: bool,
+) -> Option<CellMeshes> {
     let (ponds, rivers) = data.cells.get(&c)?;
     let center = cell_center(c);
     let mut out = WaterMesh::default();
+    let mut banks = WaterMesh::default();
     for &i in ponds {
         let p = &data.ponds[i];
         let Some((x0, y0, x1, y1)) = p.bounds() else {
@@ -136,8 +164,11 @@ fn build_cell(data: &WaterData, ground: &dyn Ground, c: (i64, i64)) -> Option<Wa
         if let Some(m) = river_mesh(r, &levels, center) {
             out.append(&m);
         }
+        if with_banks && let Some(m) = river_bank_mesh(r, &levels, center, BANK_WIDTH) {
+            banks.append(&m);
+        }
     }
-    (!out.is_empty()).then_some(out)
+    (!out.is_empty()).then_some(CellMeshes { water: out, banks })
 }
 
 fn to_bevy(m: WaterMesh) -> Mesh {
@@ -201,18 +232,30 @@ pub fn update(
             continue;
         }
         built += 1;
-        let Some(mesh) = build_cell(&data, ts.ground.as_ref(), *c) else {
+        let Some(cell) = build_cell(&data, ts.ground.as_ref(), *c, view.bank_material.is_some())
+        else {
             continue;
         };
         let [mx, my] = cell_center(*c);
         let e = commands
             .spawn((
-                Mesh3d(meshes.add(to_bevy(mesh))),
+                Mesh3d(meshes.add(to_bevy(cell.water))),
                 MeshMaterial3d(view.material.clone()),
                 Transform::from_translation(to_render(DVec3::new(mx, my, 0.0), origin.0)),
                 WaterCell(*c),
             ))
             .id();
+        if let (false, Some(bank_mat)) = (cell.banks.is_empty(), view.bank_material.clone()) {
+            // Les berges sont un enfant de la cellule : elles la suivent et disparaissent avec elle.
+            let child = commands
+                .spawn((
+                    Mesh3d(meshes.add(to_bevy(cell.banks))),
+                    MeshMaterial3d(bank_mat),
+                    Transform::IDENTITY,
+                ))
+                .id();
+            commands.entity(e).add_child(child);
+        }
         view.live.insert(*c, e);
     }
     for (tag, mut t) in &mut q {
@@ -275,7 +318,7 @@ mod tests {
             }],
             DEFAULT_RADIUS,
         );
-        let m = build_cell(&d, &Flat(200.0), (0, 0)).unwrap();
+        let m = build_cell(&d, &Flat(200.0), (0, 0), true).unwrap().water;
         // Plan d'eau (4 sommets) et ruban (4 sommets) ; tout à 200 + LIFT.
         assert_eq!(m.positions.len(), 8);
         assert!(
@@ -284,6 +327,6 @@ mod tests {
                 .all(|p| (f64::from(p[1]) - (200.0 + LIFT)).abs() < 1e-4)
         );
         // Cellule sans eau : rien.
-        assert!(build_cell(&d, &Flat(0.0), (5, 5)).is_none());
+        assert!(build_cell(&d, &Flat(0.0), (5, 5), true).is_none());
     }
 }

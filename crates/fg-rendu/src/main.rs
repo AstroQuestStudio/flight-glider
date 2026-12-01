@@ -178,6 +178,8 @@ pub struct Args {
     pub no_water: bool,
     /// `--eau-simple` : ancien aspect de l'eau (éclairage standard, sans vagues ni reflet du ciel).
     pub water_simple: bool,
+    /// `--sans-berges` : pas de bandes de berge le long des rivières.
+    pub no_banks: bool,
     /// `--maille n` : mailles par côté des morceaux de terrain de 2 km au plus près (64 par défaut, 16 à 256).
     pub grid: Option<usize>,
     /// `--reflet-eau x` (force du ciel réfléchi) et `--vagues-eau x` (pente des vagues) ; 0 pour les couper.
@@ -298,6 +300,7 @@ fn parse_args() -> Args {
         tree_detail_radius: None,
         no_water: false,
         water_simple: false,
+        no_banks: false,
         grid: None,
         water_reflection: None,
         water_waves: None,
@@ -365,6 +368,7 @@ fn parse_args() -> Args {
             }
             "--sans-eau" => a.no_water = true,
             "--eau-simple" => a.water_simple = true,
+            "--sans-berges" => a.no_banks = true,
             "--maille" => a.grid = it.next().and_then(|v| v.parse().ok()),
             "--reflet-eau" => a.water_reflection = it.next().and_then(|v| v.parse().ok()),
             "--vagues-eau" => a.water_waves = it.next().and_then(|v| v.parse().ok()),

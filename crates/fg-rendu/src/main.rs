@@ -186,6 +186,8 @@ pub struct Args {
     pub no_tiles: bool,
     /// `--sans-berges` : pas de bandes de berge le long des rivières.
     pub no_banks: bool,
+    /// `--berges-etangs` : ajoute une berge brune autour des plans d'eau (désactivée par défaut : la photo montre déjà leur rive).
+    pub pond_banks: bool,
     /// `--maille n` : mailles par côté des morceaux de terrain de 2 km au plus près (64 par défaut, 16 à 256).
     pub grid: Option<usize>,
     /// `--reflet-eau x` (force du ciel réfléchi) et `--vagues-eau x` (pente des vagues) ; 0 pour les couper.
@@ -312,6 +314,7 @@ fn parse_args() -> Args {
         fixed_cam: None,
         no_tiles: false,
         no_banks: false,
+        pond_banks: false,
         grid: None,
         water_reflection: None,
         water_waves: None,
@@ -393,6 +396,7 @@ fn parse_args() -> Args {
             }
             "--sans-tuiles" => a.no_tiles = true,
             "--sans-berges" => a.no_banks = true,
+            "--berges-etangs" => a.pond_banks = true,
             "--maille" => a.grid = it.next().and_then(|v| v.parse().ok()),
             "--reflet-eau" => a.water_reflection = it.next().and_then(|v| v.parse().ok()),
             "--vagues-eau" => a.water_waves = it.next().and_then(|v| v.parse().ok()),

@@ -162,6 +162,99 @@ pub fn pond_mesh(w: &WaterBody, level: f64, center: [f64; 2]) -> Option<WaterMes
     Some(m)
 }
 
+/// Bandes de **berge** autour d'un plan d'eau : une bande de largeur `bank_w` le long de chaque anneau, du côté **opposé à
+/// l'eau** (vers l'extérieur pour la rive, vers l'intérieur de l'île pour un trou), à la même altitude `level` que le plan
+/// d'eau. Le décalage utilise la normale moyenne aux sommets (onglet limité à deux fois la largeur). `None` si `level` n'est
+/// pas fini, si `bank_w` n'est pas strictement positif, ou si aucun anneau n'a trois sommets distincts. Les concavités plus
+/// étroites que `bank_w` peuvent faire se recouvrir la bande (approximation, sans conséquence visible à 2 m).
+pub fn pond_bank_mesh(
+    w: &WaterBody,
+    level: f64,
+    center: [f64; 2],
+    bank_w: f64,
+) -> Option<WaterMesh> {
+    if !level.is_finite() || !(bank_w.is_finite() && bank_w > 0.0) {
+        return None;
+    }
+    let mut m = WaterMesh::default();
+    for (k, raw) in w.rings.iter().enumerate() {
+        // Sommets distincts consécutifs (l'anneau est implicitement fermé).
+        let mut ring: Vec<[f64; 2]> = Vec::with_capacity(raw.len());
+        for p in raw {
+            if ring
+                .last()
+                .is_none_or(|q| (q[0] - p[0]).hypot(q[1] - p[1]) > 1e-3)
+            {
+                ring.push(*p);
+            }
+        }
+        if ring.len() > 1
+            && (ring[0][0] - ring[ring.len() - 1][0]).hypot(ring[0][1] - ring[ring.len() - 1][1])
+                <= 1e-3
+        {
+            ring.pop();
+        }
+        let n = ring.len();
+        let area = signed_area(&ring);
+        if n < 3 || area.abs() < 1e-6 {
+            continue;
+        }
+        // Normale gauche de chaque arête ; l'intérieur de l'anneau est à gauche si l'anneau est antihoraire. L'eau est à
+        // l'intérieur de l'anneau extérieur et à l'extérieur d'un trou : la berge est du côté opposé à l'eau.
+        let sgn = area.signum();
+        let away = if k == 0 { -sgn } else { sgn };
+        let edge_n: Vec<[f64; 2]> = (0..n)
+            .map(|i| {
+                let (p, q) = (ring[i], ring[(i + 1) % n]);
+                let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+                let l = dx.hypot(dy);
+                [-dy / l * away, dx / l * away]
+            })
+            .collect();
+        let base = (m.positions.len()) as u32;
+        for i in 0..n {
+            let (a, b) = (edge_n[(i + n - 1) % n], edge_n[i]);
+            let s = [a[0] + b[0], a[1] + b[1]];
+            let l = s[0].hypot(s[1]);
+            let off = if l < 1e-9 {
+                [a[0] * bank_w, a[1] * bank_w]
+            } else {
+                let u = [s[0] / l, s[1] / l];
+                let cos = (u[0] * a[0] + u[1] * a[1]).max(0.5);
+                [u[0] / cos * bank_w, u[1] / cos * bank_w]
+            };
+            m.positions.push(to_render(ring[i], level, center));
+            m.positions.push(to_render(
+                [ring[i][0] + off[0], ring[i][1] + off[1]],
+                level,
+                center,
+            ));
+            m.normals.extend([[0.0, 1.0, 0.0]; 2]);
+        }
+        for i in 0..n as u32 {
+            let j = (i + 1) % n as u32;
+            let (p0, q0, p1, q1) = (
+                base + 2 * i,
+                base + 2 * i + 1,
+                base + 2 * j,
+                base + 2 * j + 1,
+            );
+            // Chaque triangle est orienté pour regarder vers le haut (y > 0), quel que soit le sens de l'anneau.
+            for tri in [[p0, q0, q1], [p0, q1, p1]] {
+                let pos = |t: u32| m.positions[t as usize];
+                let (a, b, c) = (pos(tri[0]), pos(tri[1]), pos(tri[2]));
+                let cross_y = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+                if cross_y >= 0.0 {
+                    m.indices.extend(tri);
+                } else {
+                    m.indices.extend([tri[0], tri[2], tri[1]]);
+                }
+            }
+        }
+    }
+    (!m.is_empty()).then_some(m)
+}
+
 /// Demi-largeur (m) d'un ruban de rivière, bornée.
 fn river_half_width(r: &River) -> f64 {
     r.width_m.clamp(MIN_RIVER_WIDTH, MAX_RIVER_WIDTH) * 0.5
@@ -707,5 +800,93 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Anneau régulier de `n` côtés de rayon `r` autour de `c`, antihoraire.
+    fn disque(c: [f64; 2], r: f64, n: usize) -> Vec<[f64; 2]> {
+        (0..n)
+            .map(|i| {
+                let a = std::f64::consts::TAU * i as f64 / n as f64;
+                [c[0] + r * a.cos(), c[1] + r * a.sin()]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn la_berge_d_un_etang_entoure_la_rive_dans_les_deux_sens() {
+        let mut cw = disque([0.0, 0.0], 50.0, 96);
+        let ccw = cw.clone();
+        cw.reverse();
+        let area_ref = std::f64::consts::PI * ((52.0f64).powi(2) - 50.0f64.powi(2));
+        for ring in [ccw, cw] {
+            let m = pond_bank_mesh(&pond(ring), 12.0, [0.0, 0.0], 2.0).unwrap();
+            let areas = tri_up_areas(&m);
+            assert!(areas.iter().all(|a| *a > 0.0), "triangle à l'envers");
+            // Aire de la couronne de 2 m (polygone à 96 côtés : écart de l'ordre du pour cent).
+            assert!(
+                (areas.iter().sum::<f64>() / area_ref - 1.0).abs() < 0.03,
+                "{}",
+                areas.iter().sum::<f64>()
+            );
+            // Altitude constante ; tous les points à un rayon de 50 à 52 m (donc hors de l'eau) ; normales vers le haut.
+            assert!(m.positions.iter().all(|p| (p[1] - 12.0).abs() < 1e-4));
+            assert!(m.positions.iter().all(|p| {
+                let r = f64::from(p[0]).hypot(f64::from(p[2]));
+                (49.9..=52.4).contains(&r)
+            }));
+            assert!(m.normals.iter().all(|n| *n == [0.0, 1.0, 0.0]));
+        }
+    }
+
+    #[test]
+    fn la_berge_d_une_ile_est_dans_l_ile_pas_dans_l_eau() {
+        let w = WaterBody {
+            id: "i".into(),
+            nature: String::new(),
+            rings: vec![disque([0.0, 0.0], 50.0, 64), disque([5.0, 0.0], 10.0, 48)],
+        };
+        let m = pond_bank_mesh(&w, 3.0, [0.0, 0.0], 2.0).unwrap();
+        // Deux anneaux : 64 + 48 sommets, deux sommets par nœud.
+        assert_eq!(m.positions.len(), 2 * (64 + 48));
+        // Les points de la berge de l'île sont entre 8 m et 10 m du centre de l'île (dans l'île, côté opposé à l'eau).
+        let isl: Vec<&[f32; 3]> = m
+            .positions
+            .iter()
+            .filter(|p| (f64::from(p[0]) - 5.0).hypot(f64::from(p[2])) < 11.0)
+            .collect();
+        assert_eq!(isl.len(), 2 * 48);
+        assert!(isl.iter().all(|p| {
+            let r = (f64::from(p[0]) - 5.0).hypot(f64::from(p[2]));
+            (7.9..=10.1).contains(&r)
+        }));
+        assert!(tri_up_areas(&m).iter().all(|a| *a > 0.0));
+    }
+
+    #[test]
+    fn la_berge_d_un_etang_refuse_les_cas_invalides() {
+        let ring = disque([0.0, 0.0], 10.0, 16);
+        for bad in [0.0, -2.0, f64::NAN, f64::INFINITY] {
+            assert!(pond_bank_mesh(&pond(ring.clone()), 1.0, [0.0, 0.0], bad).is_none());
+        }
+        assert!(pond_bank_mesh(&pond(ring.clone()), f64::NAN, [0.0, 0.0], 2.0).is_none());
+        // Moins de trois sommets distincts, anneau dégénéré (aire nulle) : rien.
+        assert!(
+            pond_bank_mesh(&pond(vec![[0.0, 0.0], [1.0, 1.0]]), 1.0, [0.0, 0.0], 2.0).is_none()
+        );
+        assert!(
+            pond_bank_mesh(
+                &pond(vec![[0.0, 0.0], [1.0, 0.0], [2.0, 0.0]]),
+                1.0,
+                [0.0, 0.0],
+                2.0
+            )
+            .is_none()
+        );
+        // Anneau fermé explicitement (dernier point = premier) : même résultat que non fermé.
+        let mut closed = ring.clone();
+        closed.push(ring[0]);
+        let a = pond_bank_mesh(&pond(ring), 1.0, [0.0, 0.0], 2.0).unwrap();
+        let b = pond_bank_mesh(&pond(closed), 1.0, [0.0, 0.0], 2.0).unwrap();
+        assert_eq!(a.positions.len(), b.positions.len());
     }
 }

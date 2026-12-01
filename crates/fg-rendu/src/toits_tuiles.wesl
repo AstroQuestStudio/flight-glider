@@ -32,6 +32,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var pbr_input = pbr_input_from_standard_material(in, is_front);
     let world = in.world_position.xyz;
     let dist = distance(world, view.world_position);
+    // Taille d'un pixel sur le pan (m), mesurée AVANT tout branchement : les dérivées ne sont valables qu'en flot uniforme.
+    let pixel_m = max(length(dpdx(world)), length(dpdy(world)));
     let fade = 1.0 - smoothstep(tiles.tune.y, tiles.tune.z, dist);
     let n = normalize(pbr_input.N);
     // Pan incliné : pente (cosinus de l'inclinaison) entre 0,5 et 0,96 ; murs (≈ 0) et toits plats (≈ 1) exclus.
@@ -52,8 +54,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let tone = 0.93 + 0.14 * hash12(vec2<f32>(floor(u), row));
         let detail = shade_row * joint * tone;
         // Extinction quand une tuile fait moins d'environ un pixel et quand le pan est loin.
-        let px = max(fwidth(u), fwidth(v));
-        let smear = clamp(1.0 - px * 1.5, 0.0, 1.0);
+        // Un pixel couvre `pixel_m` mètres : en tuiles, il vaut pixel_m / (plus petite dimension d'une tuile).
+        let px = pixel_m / min(TILE_W, ROW_H * max(n.y, 0.3));
+        // Plein effet jusqu'à ≈ 2,5 pixels par tuile, éteint (teinte moyenne) à ≈ 1 pixel par tuile.
+        let smear = 1.0 - smoothstep(0.4, 0.9, px);
         let k = tiles.tune.x * fade * smear * pitched;
         let factor = mix(1.0, detail / MEAN, k);
         pbr_input.material.base_color = vec4<f32>(

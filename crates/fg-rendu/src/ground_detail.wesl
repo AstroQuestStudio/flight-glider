@@ -13,6 +13,8 @@ struct Detail {
     tune: vec4<f32>,
     // xy : origine de rendu en repère local (m, est puis nord), ramenée modulo 8192 ; zw : réservé.
     origin: vec4<f32>,
+    // xy : direction horizontale du soleil (est, nord), de longueur 1 − sin(hauteur) (soleil bas = 1, au zénith = 0) ; zw : réservé.
+    sun: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
 
@@ -116,6 +118,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             m_all = mix(m, 0.10 * fbm(p, 1.1, 2, fw), w_dark);
         }
         rgb = rgb * (1.0 + detail.tune.x * fade * m_all);
+
+        // Ombrage de relief : le sol est cuit (sans éclairage par pixel), on fait donc sentir mottes et brins à la lumière rasante en
+        // éclaircissant les pentes tournées vers le soleil et en assombrissant les autres. Gradient du bruit par différences finies
+        // (4 évaluations), poids = force du relief (`tune.w`) x fondu x longueur de `sun.xy` (nul au zénith).
+        if detail.tune.w > 0.0 && dot(detail.sun.xy, detail.sun.xy) > 1.0e-6 {
+            let e = max(fw * 2.0, 0.12);
+            let gx = fbm(p + vec2<f32>(e, 0.0), 2.5, 3, fw) - fbm(p - vec2<f32>(e, 0.0), 2.5, 3, fw);
+            let gy = fbm(p + vec2<f32>(0.0, e), 2.5, 3, fw) - fbm(p - vec2<f32>(0.0, e), 2.5, 3, fw);
+            let slope = -(gx * detail.sun.x + gy * detail.sun.y) / (2.0 * e);
+            rgb = rgb * (1.0 + detail.tune.w * fade * clamp(slope * 0.18, -0.5, 0.5));
+        }
     }
 
     pbr_input.material.base_color = vec4<f32>(rgb, pbr_input.material.base_color.a);

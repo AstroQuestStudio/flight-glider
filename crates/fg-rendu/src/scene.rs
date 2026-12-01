@@ -116,7 +116,8 @@ pub fn setup(
             unlit: variant == "unlit",
             ..default()
         },
-        extension: crate::ground_detail::GroundDetail::new(strength, origin.0),
+        extension: crate::ground_detail::GroundDetail::new(strength, origin.0)
+            .with_relief(args.relief.unwrap_or(crate::ground_detail::DEFAULT_RELIEF)),
     });
     commands.insert_resource(make_terrain(&ts, ground_mat));
 

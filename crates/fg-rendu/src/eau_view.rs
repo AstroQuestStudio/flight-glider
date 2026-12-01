@@ -16,7 +16,9 @@ use bevy::{
 };
 use fg_sim::fg_base::{DVec3, Ground};
 use fg_sim::fg_zone::bati::cell_of;
-use fg_sim::fg_zone::eau::{BANK_WIDTH, WaterMesh, pond_mesh, river_bank_mesh, river_mesh};
+use fg_sim::fg_zone::eau::{
+    BANK_WIDTH, WaterMesh, pond_bank_mesh, pond_mesh, river_bank_mesh, river_mesh,
+};
 use fg_sim::fg_zone::vegetation::{River, WaterBody};
 
 use crate::eau_surface::{DEFAULT_REFLECTION, DEFAULT_WAVES, WaterMaterial, WaterSurface};
@@ -66,6 +68,8 @@ pub struct WaterView {
     material: Handle<WaterMaterial>,
     /// Berges des rivières (sol humide) ; `None` avec `--sans-berges`.
     bank_material: Option<Handle<StandardMaterial>>,
+    /// Berges des plans d'eau (`--berges-etangs`) : désactivées par défaut, la photo montre déjà leur rive.
+    pond_banks: bool,
     live: HashMap<(i64, i64), Entity>,
 }
 
@@ -118,6 +122,7 @@ pub fn setup(
     commands.insert_resource(WaterView {
         material,
         bank_material,
+        pond_banks: args.pond_banks,
         live: HashMap::new(),
     });
 }
@@ -138,6 +143,7 @@ fn build_cell(
     ground: &dyn Ground,
     c: (i64, i64),
     with_banks: bool,
+    pond_banks: bool,
 ) -> Option<CellMeshes> {
     let (ponds, rivers) = data.cells.get(&c)?;
     let center = cell_center(c);
@@ -152,6 +158,12 @@ fn build_cell(
         let level = ground.height((x0 + x1) * 0.5, (y0 + y1) * 0.5) + LIFT;
         if let Some(m) = pond_mesh(p, level, center) {
             out.append(&m);
+        }
+        if with_banks
+            && pond_banks
+            && let Some(m) = pond_bank_mesh(p, level, center, BANK_WIDTH)
+        {
+            banks.append(&m);
         }
     }
     for &i in rivers {
@@ -232,8 +244,13 @@ pub fn update(
             continue;
         }
         built += 1;
-        let Some(cell) = build_cell(&data, ts.ground.as_ref(), *c, view.bank_material.is_some())
-        else {
+        let Some(cell) = build_cell(
+            &data,
+            ts.ground.as_ref(),
+            *c,
+            view.bank_material.is_some(),
+            view.pond_banks,
+        ) else {
             continue;
         };
         let [mx, my] = cell_center(*c);
@@ -318,7 +335,9 @@ mod tests {
             }],
             DEFAULT_RADIUS,
         );
-        let m = build_cell(&d, &Flat(200.0), (0, 0), true).unwrap().water;
+        let m = build_cell(&d, &Flat(200.0), (0, 0), true, true)
+            .unwrap()
+            .water;
         // Plan d'eau (4 sommets) et ruban (4 sommets) ; tout à 200 + LIFT.
         assert_eq!(m.positions.len(), 8);
         assert!(
@@ -327,6 +346,6 @@ mod tests {
                 .all(|p| (f64::from(p[1]) - (200.0 + LIFT)).abs() < 1e-4)
         );
         // Cellule sans eau : rien.
-        assert!(build_cell(&d, &Flat(0.0), (5, 5), true).is_none());
+        assert!(build_cell(&d, &Flat(0.0), (5, 5), true, true).is_none());
     }
 }

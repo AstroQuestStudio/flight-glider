@@ -196,15 +196,26 @@ pub fn setup(
         ..default()
     };
     // Textures libres (CC0, ambientCG) de mur et de toit : absentes ou `--sans-textures-libres`, le détail est simplement omis.
-    let load = |path: &str, images: &mut Assets<Image>| {
+    // Un jeu est complet (couleur, normale, rugosité) ou absent : un jeu incomplet est ignoré.
+    let load_set = |name: &str, images: &mut Assets<Image>| {
         if args.no_free_textures {
-            None
-        } else {
-            crate::toits_tuiles::load_tiling_image(path).map(|i| images.add(i))
+            return None;
         }
+        let dir = "assets/textures/facades";
+        let color =
+            crate::toits_tuiles::load_tiling_image(&format!("{dir}/{name}_color.jpg"), true)?;
+        let normal =
+            crate::toits_tuiles::load_tiling_image(&format!("{dir}/{name}_normal.jpg"), false)?;
+        let rough =
+            crate::toits_tuiles::load_tiling_image(&format!("{dir}/{name}_rugosite.jpg"), false)?;
+        Some(crate::toits_tuiles::TextureSet {
+            color: images.add(color),
+            normal: images.add(normal),
+            rough: images.add(rough),
+        })
     };
-    let wall = load("assets/textures/facades/enduit_color.jpg", &mut images);
-    let roof = load("assets/textures/facades/tuiles_color.jpg", &mut images);
+    let wall = load_set("enduit", &mut images);
+    let roof = load_set("tuiles", &mut images);
     let material = materials.add(BuildingMaterial {
         base,
         extension: RoofTiles::new(if args.no_tiles {

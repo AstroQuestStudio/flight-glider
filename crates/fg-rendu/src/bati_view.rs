@@ -17,8 +17,8 @@ use bevy::{
 };
 use fg_sim::fg_base::{DVec3, Ground};
 use fg_sim::fg_zone::bati::{
-    Building, BuildingMesh, ROLE_BRICK, ROLE_DOOR, centroid, extrude_at, extrude_detailed_at,
-    extrude_roofed_at, grid, merge,
+    Building, BuildingMesh, ROLE_BRICK, ROLE_DOOR, ROLE_GLASS, centroid, extrude_at,
+    extrude_detailed_at, extrude_roofed_at, grid, merge,
 };
 
 use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
@@ -99,6 +99,9 @@ fn facade_texel(x: f32, y: f32) -> [u8; 3] {
     } else if inside(0.26, 0.74, 0.28, 0.80) {
         // Cadre.
         [236, 234, 228]
+    } else if inside(0.19, 0.26, 0.30, 0.78) || inside(0.74, 0.81, 0.30, 0.78) {
+        // Volets de part et d'autre de la fenêtre (vert-gris : teinte d'essai, pas relevée sur des façades réelles).
+        [96, 118, 104]
     } else if inside(0.24, 0.76, 0.80, 0.86) {
         // Ombre portée sous l'appui de fenêtre.
         [196, 192, 184]
@@ -270,6 +273,7 @@ fn build_cell(
                 match m.roles.get(k).copied().unwrap_or(0) {
                     ROLE_BRICK => [0.55, 0.26, 0.19, 1.0],
                     ROLE_DOOR => [0.28, 0.19, 0.12, 1.0],
+                    ROLE_GLASS => [0.14, 0.19, 0.27, 1.0],
                     _ => face_color(base, n[1], cx, cy),
                 }
             }));

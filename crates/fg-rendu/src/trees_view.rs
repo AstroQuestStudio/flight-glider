@@ -454,20 +454,15 @@ pub fn update(
         }
     }
     let mut built = 0;
-    for (c, d) in &wanted {
+    for (c, _) in &wanted {
         if built >= BUILD_PER_FRAME {
             break;
         }
         let current = view.live.get(c).map(|x| x.1);
         // Palier selon la distance au **bord** de la cellule (400 m) et non à son centre : des arbres tout proches peuvent se
         // trouver dans une cellule dont le centre est à 280 m.
-        let [mx, my] = cell_center(*c);
-        let (ex, ey) = (
-            ((cx - mx).abs() - CELL * 0.5).max(0.0),
-            ((cy - my).abs() - CELL * 0.5).max(0.0),
-        );
-        let _ = d;
-        let lod = crate::bati_view::pick_lod(ex.hypot(ey), current, data.detail_radius);
+        let d = crate::bati_view::rect_distance(cx, cy, cell_center(*c), CELL);
+        let lod = crate::bati_view::pick_lod(d, current, data.detail_radius);
         if current == Some(lod) {
             continue;
         }

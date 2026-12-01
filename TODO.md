@@ -96,6 +96,8 @@ Après téléchargement du jeu, le client choisit : **cuire** (télécharger et 
 
 - [x] (IA) Découverte des parties LAN (`--parties`, `--rejoindre auto`, port 4778) : faite, essayée sur la carte réseau de cette machine ; **reste, dépend d'un second PC** : essai à deux machines, pare-feu, réglage du tampon de 100 ms.
 
+- [ ] (IA ou M) **Vérification en vol au clavier du virage du remorqueur** : tentée le 01/12 par injection de touches, bloquée par l'écran verrouillé de la machine ; session déverrouillée requise (voir README).
+
 ## 6. Plus tard
 Cockpit réel (après M3), retour d'efforts avec arrêt d'urgence matériel, treuil, onde, nuages volumétriques, multijoueur, VR, moitié de la France.
 

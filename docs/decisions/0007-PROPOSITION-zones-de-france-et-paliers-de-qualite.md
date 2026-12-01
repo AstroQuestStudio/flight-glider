@@ -15,6 +15,7 @@
 Le client sait déjà charger ces dossiers (`--lyon [dossier]`), décoder les photos à la demande (cache de 160 Mo), construire le bâti, les arbres et l'eau par cellules, et se replier proprement quand une donnée manque.
 
 ## 2. Extrapolation à la France métropolitaine (ordres de grandeur, **NON VÉRIFIÉ**)
+**Mise à jour du 01/12/2026 : mesures réelles.** Le tableau ci-dessous est l'estimation initiale ; [`docs/recherche/21`](../recherche/21-tailles-couches-ign.md) la remplace par des **mesures sur échantillons** (extrapolées linéairement, donc **estimées**). Corrections : (1) le bâti BD TOPO brut fait **≈ 31 Go** (pas 114 Go : l'estimation étendait la densité de Lyon à tout le pays), la BD TOPO brute complète ≈ 64 Go ; (2) photos JPEG de la Géoplateforme : 3 m ≈ 13 Go, 1 m ≈ 106 Go, **0,5 m ≈ 380 Go** (pas 336), 0,2 m ≈ 1,7 To ; (3) relief **5 m** compressé par `fgpack` (ε = 1 m) ≈ **1,1 Go** pour toute la France (≈ 2,4 Go au rythme du Pilat, un seul échantillon) ; MNT LiDAR HD à 0,5 m ≈ 20 Go ; (4) **le relief actuel du simulateur est de la BD ALTI à 25 m, pas du RGE ALTI** (corrigé le 01/12, voir doc 12) ; (5) **budget 50 Go** (consigne du 01/12) : base France ≈ 20 Go, il reste ≈ 29 Go, soit ≈ 40 000 km² de photos à 0,5 m ou ≈ 9 000 km² à 0,2 m. Le chargement des tuiles de relief **à la demande** (`fg_zone::real::LazyMosaic`, PR de la même date) lève la contrainte de mémoire pour le relief fin.
 Surface prise à ≈ 551 000 km² (≈ 13 450 tuiles de 6,4 km ; chiffre de mémoire, à confirmer avec une source IGN).
 | Palier | Contenu | Taille France estimée | Remarque |
 |---|---|---|---|
@@ -44,7 +45,7 @@ Les services IGN utilisés sont sous **Licence Ouverte Etalab 2.0** (mention « 
 6. Packs de **textures de boost** et niveaux de détail du sol.
 
 ## 6. Ce qui reste à décider par Mathis
-- Taille maximale acceptable du jeu livré et du dossier de données cuit (on suppose 20 Go livrés, 40 Go au plus, comme décidé le 30/11).
+- Taille maximale acceptable du jeu livré et du dossier de données cuit (on supposait 20 Go livrés, 40 Go au plus, le 30/11) : **consigne de Mathis du 01/12 : 50 Go installés acceptés, streaming accepté** (fibre 500 Mbit/s supposée).
 - Zones livrées avec le jeu (au-delà de Lyon).
 - Accord sur le recours aux services IGN pour le streaming (conditions d'usage à relire).
 - Priorité entre « bâti détaillé » (déjà commencé) et « gestionnaire de zones » (grand chantier).

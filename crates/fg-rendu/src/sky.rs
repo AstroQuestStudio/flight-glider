@@ -154,6 +154,18 @@ fn sky_color(d: Vec3, sun: Vec3) -> [f32; 3] {
     if d.y < 0.0 { horizon } else { c }
 }
 
+/// Style des nuages volumétriques pour le shader : 0 ancien rendu en disque lisse (`--nuages-simple`), 1 cumulus à ellipsoïde
+/// (`--sans-bourgeons`), 2 cumulus à bourgeons (par défaut).
+fn cloud_style(plain: bool, no_buds: bool) -> f32 {
+    if plain {
+        0.0
+    } else if no_buds {
+        1.0
+    } else {
+        2.0
+    }
+}
+
 fn build_dome(sun: Vec3) -> Mesh {
     let (rings, segs) = (40usize, 72usize);
     let mut pos = Vec::new();
@@ -238,7 +250,7 @@ pub fn setup(
                 12.0,
                 9.0,
                 70_000.0,
-                if args.vol_clouds_plain { 0.0 } else { 1.0 },
+                cloud_style(args.vol_clouds_plain, args.no_buds),
             ),
         });
         commands.insert_resource(VolClouds(h.clone()));
@@ -447,6 +459,14 @@ pub fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_style_des_nuages_suit_les_options() {
+        assert_eq!(cloud_style(false, false), 2.0); // défaut : bourgeons
+        assert_eq!(cloud_style(false, true), 1.0); // --sans-bourgeons
+        assert_eq!(cloud_style(true, false), 0.0); // --nuages-simple
+        assert_eq!(cloud_style(true, true), 0.0); // le rendu simple l'emporte
+    }
 
     #[test]
     fn l_horizon_a_la_couleur_de_la_brume() {

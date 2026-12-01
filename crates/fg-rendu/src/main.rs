@@ -255,6 +255,8 @@ pub struct Args {
     pub vol_clouds: bool,
     /// `--nuages-simple` : nuages volumétriques en disques lisses (ancien rendu, pour comparer).
     pub vol_clouds_plain: bool,
+    /// `--sans-bourgeons` : cumulus à ellipsoïde lisse (style 1) au lieu des bourgeons (style 2, par défaut).
+    pub no_buds: bool,
     /// `--profil` : avec `--bench`, affiche en fin de mesure le temps CPU par système et le temps GPU par passe.
     pub profile: bool,
     /// `--sol-pbr` : éclairage PBR par pixel sur le terrain (par défaut : éclairage cuit dans les sommets, sans coût par pixel).
@@ -297,6 +299,7 @@ fn parse_args() -> Args {
         no_bc: false,
         vol_clouds: false,
         vol_clouds_plain: false,
+        no_buds: false,
         profile: false,
         pbr_ground: false,
         prepass: false,
@@ -458,6 +461,7 @@ fn parse_args() -> Args {
             "--sans-bc" => a.no_bc = true,
             "--nuages-vol" => a.vol_clouds = true,
             "--nuages-simple" => a.vol_clouds_plain = true,
+            "--sans-bourgeons" => a.no_buds = true,
             "--profil" => a.profile = true,
             "--sol-pbr" => a.pbr_ground = true,
             "--prepass" => a.prepass = true,

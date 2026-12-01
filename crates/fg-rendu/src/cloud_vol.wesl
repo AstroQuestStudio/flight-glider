@@ -8,7 +8,8 @@ struct Params {
     // xyz : direction du soleil (monde, vers le soleil) ; w : durée (s) pour l'animation.
     sun: vec4<f32>,
     // x : nombre de pas, y : opacité (extinction), z : distance de brume (m), w : style (0 = ancien rendu en disque lisse,
-    // 1 = cumulus : sommet bombé et bords érodés, dessous plus sombre, ombres plus marquées).
+    // 1 = cumulus : sommet bombé et bords érodés, dessous plus sombre, ombres plus marquées ; 2 = cumulus à bourgeons :
+    // union lissée de six boules de graine stable, le chou-fleur au lieu d'un ellipsoïde).
     tune: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: Params;
@@ -34,12 +35,50 @@ fn fbm(p: vec3<f32>) -> f32 {
     return 0.55 * noise3(p) + 0.28 * noise3(p * 2.03 + 11.7) + 0.17 * noise3(p * 4.11 + 5.3);
 }
 
-// Densité au point p (espace de l'ellipsoïde unité), graine propre à chaque nuage.
-fn density(p: vec3<f32>, seed: vec3<f32>) -> f32 {
-    // Style cumulus : l'ellipsoïde est plus haut (y compté 0,8 au lieu de 1,15) et le bruit plus fin et plus contrasté.
-    let st = params.tune.w;
+// Bourgeons d'un nuage : centre (xyz) et rayon (w) de six boules, tirés de la graine STABLE du nuage (donc fixes pendant sa
+// vie). Les centres restent dans le tiers supérieur de l'ellipsoïde (la base du nuage est plate).
+fn make_buds(seed: vec3<f32>) -> array<vec4<f32>, 6> {
+    var buds: array<vec4<f32>, 6>;
+    for (var k = 0; k < 6; k++) {
+        let kf = f32(k);
+        let hx = hash13(seed + vec3(kf * 3.7, 1.0, 2.0));
+        let hy = hash13(seed + vec3(4.0, kf * 5.3, 6.0));
+        let hz = hash13(seed + vec3(7.0, 8.0, kf * 2.9));
+        let hr = hash13(seed + vec3(kf, kf * 1.7, 9.0));
+        buds[k] = vec4((hx * 2.0 - 1.0) * 0.50, 0.06 + hy * 0.22, (hz * 2.0 - 1.0) * 0.50, 0.36 + 0.20 * hr);
+    }
+    return buds;
+}
+
+// Un bourgeon : 1 au cœur, 0 hors du rayon, boule légèrement aplatie en hauteur.
+fn bud_one(p: vec3<f32>, b: vec4<f32>) -> f32 {
+    return 1.0 - smoothstep(0.3 * b.w, b.w, length((p - b.xyz) * vec3(1.0, 1.15, 1.0)));
+}
+
+// Forme en bourgeons (0..1) : maximum des six boules. Déroulé à indices constants (une indexation dynamique d'un tableau
+// ralentissait fortement le shader : mesuré −33 % d'images par seconde avec la boucle).
+fn bud_shape(p: vec3<f32>, buds: array<vec4<f32>, 6>) -> f32 {
+    var s = bud_one(p, buds[0]);
+    s = max(s, bud_one(p, buds[1]));
+    s = max(s, bud_one(p, buds[2]));
+    s = max(s, bud_one(p, buds[3]));
+    s = max(s, bud_one(p, buds[4]));
+    s = max(s, bud_one(p, buds[5]));
+    return s;
+}
+
+// Densité au point p (espace de l'ellipsoïde unité), graine propre à chaque nuage, bourgeons précalculés.
+fn density(p: vec3<f32>, seed: vec3<f32>, buds: array<vec4<f32>, 6>) -> f32 {
+    // Style cumulus : l'ellipsoïde est plus haut (y compté 0,8 au lieu de 1,15) et le bruit plus fin et plus contrasté ;
+    // style 2 : la forme est l'union des bourgeons (avec 55 % du cœur ellipsoïdal pour que le nuage reste compact).
+    let st = min(params.tune.w, 1.0);
+    let bud = clamp(params.tune.w - 1.0, 0.0, 1.0);
     let r = length(vec3(p.x, p.y * mix(1.15, 0.8, st), p.z));
-    let shape = 1.0 - smoothstep(0.25, 1.0, r);
+    let core = 1.0 - smoothstep(0.25, 1.0, r);
+    var shape = core;
+    if bud > 0.0 {
+        shape = mix(core, max(bud_shape(p, buds), core * 0.55), bud);
+    }
     let n = fbm(p * mix(2.4, 3.4, st) + seed + vec3(0.0, 0.0, params.sun.w * 0.015));
     // Base plate : le nuage ne descend pas sous le niveau de condensation.
     let flat_base = smoothstep(-0.50, -0.32, p.y);
@@ -76,6 +115,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // ferait « se régénérer » en permanence.
     let theta = atan2(-m[0].z, m[0].x);
     let seed = vec3(theta * 7.3 + 3.0, theta * 3.1 + 17.0, theta * 5.7 + 31.0);
+    let buds = make_buds(seed);
     let steps = i32(params.tune.x);
     let dt = (t1 - t0) / f32(steps);
     // Direction du soleil dans l'espace de l'ellipsoïde.
@@ -88,12 +128,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     var t = t0 + dt * hash13(vec3(in.position.xy, 1.0));
     for (var i = 0; i < steps; i++) {
         let p = o + d * t;
-        let dens = density(p, seed);
+        let dens = density(p, seed, buds);
         if dens > 0.005 {
             // Ombre vers le soleil : trois échantillons.
             var occl = 0.0;
             for (var k = 1; k <= 3; k++) {
-                occl += density(p + sun_u * (0.22 * f32(k)), seed);
+                occl += density(p + sun_u * (0.22 * f32(k)), seed, buds);
             }
             let sun_light = exp(-occl * mix(2.4, 3.4, params.tune.w));
             // Éclairage : soleil direct + ciel (le dessous reste clair) ; sommets plus éclatants.

@@ -316,6 +316,11 @@ pub struct Airframe {
     pub post_stall_drop_alpha: f64,
     /// Incidence comptée depuis α0 (rad) au-delà de laquelle la portance est celle de la plaque plane. NON VÉRIFIÉ.
     pub post_stall_plate_alpha: f64,
+    /// Traînée de la plaque plane à 90° d'incidence (CD90) **des demi-ailes décrochées** (vrille) : 2,0 pour une plaque
+    /// d'allongement infini, moins pour un allongement fini (l'ASH 31 a 33). Le vol normal garde 2,0 (identique au bit près).
+    /// 1,6 : valeur plausible, **NON VÉRIFIÉE** (pas de source de CD90 d'un profil d'ASH 31), choisie parce qu'elle place la
+    /// rotation de la vrille dans la plage des manuels ; voir `docs/recherche/14-vrille.md` § 8 ter.
+    pub plate_cd90: f64,
     /// Nombre de bandes par demi-aile du modèle de décrochage (1 = une bande à ±b/4) et effilement de l'aile (corde
     /// au saumon / corde à l'emplanture, répartition linéaire) qui pondère leurs surfaces. NON VÉRIFIÉS : la forme
     /// en plan de l'ASH 31 n'est pas publiée (`docs/recherche/04` §2).
@@ -435,6 +440,7 @@ impl Airframe {
             post_stall_drop: 0.15,
             post_stall_drop_alpha: 0.57,
             post_stall_plate_alpha: 0.85,
+            plate_cd90: 1.6,
             half_wing_strips: 5,
             wing_taper: 0.4,
             contacts: vec![
@@ -764,12 +770,24 @@ impl RigidGlider {
     /// Coefficients de l'aile du modèle global : (fraction attachée, CL, CD), écoulement attaché mélangé à une plaque
     /// plane post-décrochage. Sans les aérofreins.
     fn wing_coefficients(&self, alpha: f64, alpha0: f64, cl_max: f64, cd0: f64) -> (f64, f64, f64) {
+        self.wing_coefficients_k(alpha, alpha0, cl_max, cd0, 2.0)
+    }
+
+    /// Comme [`Self::wing_coefficients`] avec la traînée `plate_cd` de la plaque à 90° (2,0 : vol normal, inchangé au bit près).
+    fn wing_coefficients_k(
+        &self,
+        alpha: f64,
+        alpha0: f64,
+        cl_max: f64,
+        cd0: f64,
+        plate_cd: f64,
+    ) -> (f64, f64, f64) {
         let f = &self.frame;
         let att = self.attached_fraction(alpha, alpha0, cl_max);
         let cl_att = f.cl_alpha * (alpha - alpha0);
         let cd_att = cd0 + f.k_induced * cl_att * cl_att;
         let cl_fp = 2.0 * alpha.sin() * alpha.cos();
-        let cd_fp = cd0 + 2.0 * alpha.sin().powi(2);
+        let cd_fp = cd0 + plate_cd * alpha.sin().powi(2);
         (
             att,
             att * cl_att + (1.0 - att) * cl_fp,
@@ -812,11 +830,30 @@ impl RigidGlider {
 
     /// Coefficients (CL, CD) d'une demi-aile à l'incidence locale `alpha` : ceux du modèle global en vol normal, la
     /// courbe post-décrochage en plateau au-delà de `post_stall_onset`.
-    fn half_wing_coefficients(&self, alpha: f64, alpha0: f64, cl_max: f64, cd0: f64) -> (f64, f64) {
+    fn half_wing_coefficients(
+        &self,
+        alpha: f64,
+        alpha0: f64,
+        cl_max: f64,
+        cd0: f64,
+        spin: f64,
+    ) -> (f64, f64) {
         let (_, cl, cd) = self.wing_coefficients(alpha, alpha0, cl_max, cd0);
         let x = (alpha - alpha0).abs() * self.frame.cl_alpha / cl_max;
         let w = self.post_stall_weight(x);
         if w > 0.0 {
+            // La traînée de plaque propre à la vrille (`plate_cd90`) n'agit qu'au-delà de l'incidence de décrochage (x ≥ 1,
+            // fondu jusqu'à 1,3) **et** en rotation établie (`spin`, de 0 à 1 pour |r| de 0,6 à 1,0 rad/s), pondérée par le poids
+            // du décrochage : nulle près du décrochage, en décrochage sans rotation et en vol normal, donc identique au bit près
+            // pour les vols qui n'y vont pas (remorquages par défaut comprises).
+            let beyond = smoothstep((x - 1.0) / 0.3) * spin;
+            let cd = if beyond > 0.0 {
+                let (_, _, cd_spin) =
+                    self.wing_coefficients_k(alpha, alpha0, cl_max, cd0, self.frame.plate_cd90);
+                cd + w * beyond * (cd_spin - cd)
+            } else {
+                cd
+            };
             (
                 cl + w * (self.post_stall_lift(alpha, alpha0, cl_max) - cl),
                 cd,
@@ -858,6 +895,9 @@ impl RigidGlider {
         let frac = |a: f64| (a - alpha0).abs() * f.cl_alpha / cl_max;
         let x_max = frac(alpha).max(frac(a_right)).max(frac(a_left));
         let gate = self.post_stall_weight(x_max) * smoothstep((v - 6.0) / 6.0);
+        // Rotation établie (traînée de plaque propre à la vrille) : 0 sous 0,6 rad/s de lacet, 1 à partir de 1,0 (la vrille
+        // entretenue est à ≈ 1,1). Un décrochage de remorquage en turbulence (|r| ≈ 0,3) ne la déclenche pas.
+        let spin = smoothstep((r.abs() - 0.6) / 0.4);
         if gate <= 0.0 {
             return None;
         }
@@ -867,7 +907,7 @@ impl RigidGlider {
             let a = vl.z.atan2(vl.x);
             let speed = vl.length().max(0.5);
             let q = 0.5 * rho * speed * speed;
-            let (cl, cd) = self.half_wing_coefficients(a, alpha0, cl_max, cd0);
+            let (cl, cd) = self.half_wing_coefficients(a, alpha0, cl_max, cd0, spin);
             let cl = cl + f.cl_brake * brake;
             let cd = cd + f.cd_brake * brake;
             let lift_dir = DVec3::new(a.sin(), 0.0, -a.cos());
@@ -2720,12 +2760,12 @@ mod tests {
     /// au neutre. Seuils (moyennes de 10 à 20 s après l'application des commandes) : |r| ≥ 1,0 rad/s ; incidence
     /// entre 25° et 50° ; taux de chute entre 10 et 28 m/s ; assiette (tangage) entre −75° et −15°.
     ///
-    /// NON ATTEINT (22/11/2026) : mesuré |r| = 0,92 rad/s et chute 28,8 m/s (incidence 37,2° et assiette −47,4° dans
-    /// les bornes). Les réglages permis (sans effet sur le vol normal) échangent rotation contre chute sans jamais
-    /// satisfaire les deux ; voir `docs/recherche/14-vrille.md`. Les seuils ne sont PAS relâchés : le test reste
-    /// exécutable par `cargo test -p fg-vol vrille_a -- --ignored`.
+    /// NON ATTEINT : mesuré (01/12/2026, `plate_cd90` = 1,6) |r| = 1,09 rad/s (seuil atteint) et chute 32,5 m/s (seuil 28
+    /// non atteint ; incidence 37,1° et assiette −49,9° dans les bornes). Avant le calage du CD90 : |r| = 0,92 et chute
+    /// 28,8. Ces seuils n'ont pas de source (voir `docs/recherche/14-vrille.md` § 8 ter pour les valeurs publiées). Ils
+    /// ne sont PAS relâchés : le test reste exécutable par `cargo test -p fg-vol vrille_a -- --ignored`.
     #[test]
-    #[ignore = "seuils non atteints : |r| 0,92 rad/s (≥ 1,0) et chute 28,8 m/s (≤ 28), voir docs/recherche/14-vrille.md"]
+    #[ignore = "seuil non atteint : chute 32,5 m/s (≤ 28) ; |r| 1,09 (≥ 1,0) atteint ; seuils sans source, voir docs/recherche/14-vrille.md § 8 ter"]
     fn vrille_a_entree_depuis_un_decrochage_a_1g() {
         let (m, _) = mesure_vrille(Airframe::ash31_21m_estimate(), 1.0, 1.0, 0.0, 10.0, 20.0);
         println!("(a) {m:?}");
@@ -2745,7 +2785,7 @@ mod tests {
     }
 
     /// (a') Garde de non-régression de (a) : mêmes commandes, mêmes bornes d'incidence et d'assiette, mais seuils posés
-    /// **sur ce que le modèle tient** (mesuré le 22/11/2026 : |r| 0,92 rad/s, chute 28,8 m/s) avec une marge de 8 %. Ce
+    /// **sur ce que le modèle tient** (mesuré le 01/12/2026 avec `plate_cd90` = 1,6 : |r| 1,09 rad/s, chute 32,5 m/s) avec une marge de 8 %. Ce
     /// ne sont pas des seuils de réalité (aucune mesure de vrille de l'ASH 31 Mi n'existe) : ils empêchent seulement une
     /// régression silencieuse de la vrille entretenue, tandis que (a) garde les seuils d'origine comme cible non atteinte.
     #[test]
@@ -2753,13 +2793,13 @@ mod tests {
         let (m, _) = mesure_vrille(Airframe::ash31_21m_estimate(), 1.0, 1.0, 0.0, 10.0, 20.0);
         println!("(a') {m:?}");
         assert!(!m.nan);
-        assert!(m.r >= 0.85, "|r| moyen {:.3} rad/s", m.r);
+        assert!(m.r >= 1.0, "|r| moyen {:.3} rad/s", m.r);
         assert!(
             (25.0..=50.0).contains(&m.alpha),
             "incidence {:.1}°",
             m.alpha
         );
-        assert!((10.0..=31.0).contains(&m.chute), "chute {:.1} m/s", m.chute);
+        assert!((10.0..=35.0).contains(&m.chute), "chute {:.1} m/s", m.chute);
         assert!(
             (-75.0..=-15.0).contains(&m.assiette),
             "assiette {:.1}°",
@@ -2779,8 +2819,8 @@ mod tests {
     const REF_PERTE_PAR_TOUR_MAX_M: f64 = 79.0;
 
     /// (a'') Assiette moyenne conforme aux manuels : entre −55° et −35° (ASK 21 : 40 à 50° piqué en moyenne, marge de 5°
-    /// de chaque côté) et jamais plus raide que −75° (Blanik : 60 à 70°, ASK 21 : au plus 70°). Mesuré le 22/11 : −47,4°
-    /// de moyenne, de −51,4° à −40,7°. **Actif** : première borne de la vrille qui repose sur une source publiée.
+    /// de chaque côté) et jamais plus raide que −75° (Blanik : 60 à 70°, ASK 21 : au plus 70°). Mesuré le 01/12 avec
+    /// `plate_cd90` = 1,6 : −49,9° de moyenne, de −55,4° à −46,5° (avec 2,0 : −47,4°). **Actif** : première borne de la vrille qui repose sur une source publiée.
     #[test]
     fn vrille_a_seconde_assiette_conforme_aux_manuels() {
         let (m, _) = mesure_vrille(Airframe::ash31_21m_estimate(), 1.0, 1.0, 0.0, 10.0, 20.0);
@@ -2798,17 +2838,36 @@ mod tests {
         );
     }
 
-    /// (a''') Rotation et perte de hauteur par tour d'après les manuels : rotation autour de la verticale ≥ 90 °/s
-    /// (1,57 rad/s, la phase plate la plus lente de l'ASK 21) et perte par tour (taux de chute × période) ≤ 79 m (le
-    /// maximum de l'ASK 21 et la valeur du Blanik en solo).
-    ///
-    /// NON ATTEINT (01/12/2026) : mesuré Ω = 1,36 rad/s (78 °/s, 13 % sous la borne) et ≈ 133 m par tour (28,8 m/s × 4,6 s,
-    /// soit 1,7 fois le maximum du manuel, 2,2 fois la valeur moyenne de 60 m) : la vrille du modèle est trop lente et
-    /// **perd trop de hauteur par tour**. Cause non établie (l'ASH 31 Mi est plus chargé et plus grand que ces biplaces :
-    /// NON VÉRIFIÉ que cela explique l'écart). Voir `docs/recherche/14-vrille.md` § 8.
+    /// (a''') Rotation d'après les manuels : rotation autour de la verticale entre 90 °/s (1,57 rad/s, la phase plate la
+    /// plus lente de l'ASK 21) et 140 °/s (2,44 rad/s, la phase raide la plus rapide). **Actif.** Mesuré le 01/12/2026 :
+    /// 1,67 rad/s (96 °/s) avec `plate_cd90` = 1,6 (1,36 rad/s, 78 °/s, avec 2,0 : 13 % sous la borne). Marge de 6 %
+    /// sur la borne basse.
     #[test]
-    #[ignore = "écart connu aux manuels : Ω 1,36 rad/s (< 1,57) et ≈ 133 m par tour (> 79 m), voir docs/recherche/14-vrille.md § 8"]
-    fn vrille_a_troisieme_rotation_et_perte_par_tour_des_manuels() {
+    fn vrille_a_troisieme_rotation_dans_la_plage_des_manuels() {
+        let (m, _) = mesure_vrille(Airframe::ash31_21m_estimate(), 1.0, 1.0, 0.0, 10.0, 20.0);
+        println!(
+            "(a''') Ω {:.2} rad/s ({:.0} °/s)",
+            m.omega,
+            m.omega.to_degrees()
+        );
+        assert!(!m.nan);
+        assert!(
+            (REF_ASK21_ROTATION_MIN_RAD_S..=140f64.to_radians()).contains(&m.omega),
+            "rotation {:.2} rad/s",
+            m.omega
+        );
+    }
+
+    /// (a'''') Perte de hauteur par tour d'après les manuels : taux de chute × période ≤ 79 m (le maximum de l'ASK 21 et la
+    /// valeur du Blanik en solo ; moyenne de l'ASK 21 : 60 m).
+    ///
+    /// NON ATTEINT (01/12/2026) : ≈ 122 m par tour avec `plate_cd90` = 1,6 (32,5 m/s × 3,8 s), contre ≈ 133 m avec 2,0, soit
+    /// 1,5 fois le maximum du manuel : la vrille du modèle **perd trop de hauteur par tour**. Cause non établie (l'ASH 31 Mi
+    /// est plus chargé et plus grand que ces biplaces : NON VÉRIFIÉ que cela explique l'écart). Voir
+    /// `docs/recherche/14-vrille.md` § 8 ter.
+    #[test]
+    #[ignore = "écart connu aux manuels : ≈ 122 m par tour (> 79 m), voir docs/recherche/14-vrille.md § 8 ter"]
+    fn vrille_a_quatrieme_perte_par_tour_des_manuels() {
         let (m, _) = mesure_vrille(Airframe::ash31_21m_estimate(), 1.0, 1.0, 0.0, 10.0, 20.0);
         let perte_par_tour = m.chute * std::f64::consts::TAU / m.omega.max(1e-9);
         println!(
@@ -2820,14 +2879,33 @@ mod tests {
         );
         assert!(!m.nan);
         assert!(
-            m.omega >= REF_ASK21_ROTATION_MIN_RAD_S,
-            "rotation {:.2} rad/s",
-            m.omega
-        );
-        assert!(
             perte_par_tour <= REF_PERTE_PAR_TOUR_MAX_M,
             "perte par tour {perte_par_tour:.0} m"
         );
+    }
+
+    /// Diagnostic : Ω, chute et perte de hauteur par tour selon `plate_cd90`, à comparer aux manuels (voir
+    /// `docs/recherche/14-vrille.md` § 8 ter) : `cargo test -p fg-vol diag_cd90_vrille -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "diagnostic : cargo test -p fg-vol diag_cd90_vrille -- --ignored --nocapture"]
+    fn diag_cd90_vrille() {
+        for k in [1.4, 1.7, 2.0, 2.3, 2.6] {
+            let f = Airframe {
+                plate_cd90: k,
+                ..Airframe::ash31_21m_estimate()
+            };
+            let (m, _) = mesure_vrille(f, 1.0, 1.0, 0.0, 10.0, 20.0);
+            println!(
+                "CD90 {k:.1} : Ω {:.2} rad/s ({:>3.0} °/s) chute {:>4.1} m/s perte/tour {:>4.0} m assiette {:>5.1}° α {:>4.1}° V {:>4.1}",
+                m.omega,
+                m.omega.to_degrees(),
+                m.chute,
+                m.chute * std::f64::consts::TAU / m.omega.max(1e-9),
+                m.assiette,
+                m.alpha,
+                m.vitesse
+            );
+        }
     }
 
     /// (b) La vrille est entretenue : de 10 à 25 s, r garde à chaque pas le sens du palonnier (à droite puis, en
@@ -3311,7 +3389,7 @@ mod tests {
         for deg in (0..=90).step_by(2) {
             let a = (deg as f64).to_radians();
             let (att, cl0, cd0) = g.wing_coefficients(a, f.alpha0, f.cl_max, f.cd0);
-            let (cl, cd) = g.half_wing_coefficients(a, f.alpha0, f.cl_max, f.cd0);
+            let (cl, cd) = g.half_wing_coefficients(a, f.alpha0, f.cl_max, f.cd0, 1.0);
             let cn = cl * a.cos() + cd * a.sin();
             println!(
                 "α={deg:>3}° att={att:.3} CL global {cl0:.3} → demi-aile {cl:.3}  CD {cd0:.3}/{cd:.3}  CN {cn:.3}"

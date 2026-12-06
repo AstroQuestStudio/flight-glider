@@ -216,8 +216,20 @@ impl Atmosphere {
         // Les origines possibles sont le rectangle décalé de 0 à −dérive maximale.
         let (ox0, ox1) = (xmin - dx.max(0.0), xmax - dx.min(0.0));
         let (oy0, oy1) = (ymin - dy.max(0.0), ymax - dy.min(0.0));
-        let (cx0, cx1) = ((ox0 / cell).floor() as i64, (ox1 / cell).floor() as i64);
-        let (cy0, cy1) = ((oy0 / cell).floor() as i64, (oy1 / cell).floor() as i64);
+        let (cx0, cx1) = ((ox0 / cell).floor() as i64 - 1, (ox1 / cell).floor() as i64 + 1);
+        let (cy0, cy1) = ((oy0 / cell).floor() as i64 - 1, (oy1 / cell).floor() as i64 + 1);
+        let wmag = (wx * wx + wy * wy).sqrt();
+        let street_k = if wmag > 3.5 {
+            ((wmag - 3.5) / 6.0).clamp(0.0, 0.52)
+        } else {
+            0.0
+        };
+        let (nx, ny) = if wmag > 1e-3 {
+            (-wy / wmag, wx / wmag)
+        } else {
+            (0.0, 1.0)
+        };
+        let street_spacing = (2.4 * c.zi).max(1200.0);
         let slot_now = (t / SLOT).floor() as i64;
         let slots_back = (MAX_LIFE / SLOT).ceil() as i64;
 
@@ -238,8 +250,16 @@ impl Atmosphere {
                     }
                     let h4 = splitmix64(h3);
                     let h5 = splitmix64(h4);
-                    let ox = (cx as f64 + unit(h4)) * cell;
-                    let oy = (cy as f64 + unit(h5)) * cell;
+                    let mut ox = (cx as f64 + unit(h4)) * cell;
+                    let mut oy = (cy as f64 + unit(h5)) * cell;
+                    if street_k > 0.0 {
+                        // Rues de nuages : alignement doux perpendiculaire au vent moyen.
+                        let perp = ox * nx + oy * ny;
+                        let target = (perp / street_spacing).round() * street_spacing;
+                        let shift = (target - perp) * street_k;
+                        ox += nx * shift;
+                        oy += ny * shift;
+                    }
                     let (px, py) = (ox + DRIFT * wx * age, oy + DRIFT * wy * age);
                     if px < xmin || px > xmax || py < ymin || py > ymax {
                         continue;

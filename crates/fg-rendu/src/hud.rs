@@ -248,6 +248,7 @@ fn compass_deg(heading_rad: f64) -> f64 {
 pub struct HudEnv<'w> {
     pub args: Res<'w, crate::Args>,
     pub fai: Option<Res<'w, crate::fai_task::FaiTask>>,
+    pub keybinds: Res<'w, crate::keybinds::Keybinds>,
 }
 
 pub fn update(
@@ -413,18 +414,25 @@ pub fn update(
     // Fiche d'informations : une ligne par sujet actif.
     let mut lines: Vec<String> = Vec::new();
     if let Some(tow) = s.tow {
-        let etat = match tow.status {
-            fg_sim::TowStatus::Attached if tow.tension < 30.0 => "mou",
-            fg_sim::TowStatus::Attached => "tendu",
-            fg_sim::TowStatus::Released => "LARGUÉ",
-            fg_sim::TowStatus::Broken => "ROMPU",
-        };
-        lines.push(format!(
-            "REMORQUAGE {} · tension {:.0} N ({:.0} % du faible maillon) · câble {etat} · L larguer",
-            tow.tug_kind.name(),
-            tow.tension,
-            (tow.tension / 60.0).round()
-        ));
+        let rel_key = crate::keybinds::key_label(env.keybinds.key(crate::keybinds::BindAction::Release));
+        match tow.status {
+            fg_sim::TowStatus::Attached => {
+                let etat = if tow.tension < 30.0 { "mou" } else { "tendu" };
+                lines.push(format!(
+                    "REMORQUAGE {} · câble {etat} ({:.0} N, {:.0} % du faible maillon) · Appuyez sur {rel_key} pour larguer",
+                    tow.tug_kind.name(),
+                    tow.tension,
+                    (tow.tension / 60.0).round()
+                ));
+            }
+            fg_sim::TowStatus::Broken => {
+                lines.push("CÂBLE ROMPU · Gardez votre vitesse et préparez un atterrissage en sécurité.".to_string());
+            }
+            fg_sim::TowStatus::Released => {}
+        }
+    }
+    if let Some(guide) = beginner_guidance(&s, &clock.sim.atmo, env.fai.as_deref(), &env.keybinds) {
+        lines.push(guide);
     }
     if let Some(p) = s.power {
         use fg_sim::fg_vol::powerplant::{EngineState, MastState};
@@ -590,13 +598,114 @@ pub fn nav_summary(
     let wind_kmh = (wind.0 * wind.0 + wind.1 * wind.1).sqrt() * 3.6;
     let sign = if margin_m >= 0.0 { "+" } else { "−" };
     let sub = format!(
-        "ter. {:.1} km {:03.0}°  {sign}{:.0} m  vent {:.0}",
+        "Terrain {:.1} km au {:03.0}° · marge {sign}{:.0} m · vent {:.0} km/h",
         dist_km,
         qdm,
         margin_m.abs(),
         wind_kmh
     );
     (val, sub, col)
+}
+
+/// Direction relative en français naturel selon l'écart de cap (`delta_deg` dans `[-180, 180]`).
+pub fn relative_turn_fr(delta_deg: f64) -> &'static str {
+    if delta_deg.abs() < 12.0 {
+        "tout droit"
+    } else if delta_deg > 0.0 {
+        "à droite"
+    } else {
+        "à gauche"
+    }
+}
+
+/// Guidage débutant en français irréprochable : conseils contextuels (train, spirale, approche)
+/// et cap conseillé vers la prochaine ascendance ou le point de virage FAI actif.
+pub fn beginner_guidance(
+    s: &fg_sim::Snapshot,
+    atmo: &fg_sim::fg_atmo::Atmosphere,
+    fai: Option<&crate::fai_task::FaiTask>,
+    keybinds: &crate::keybinds::Keybinds,
+) -> Option<String> {
+    use crate::keybinds::{BindAction, key_label};
+    if s.agl < 1.5 && s.vel.truncate().length() < 8.0 {
+        return None;
+    }
+    if let Some(tow) = s.tow
+        && tow.status == fg_sim::TowStatus::Attached
+    {
+        if s.agl > 350.0 {
+            let k = key_label(keybinds.key(BindAction::Release));
+            return Some(format!(
+                "CONSEIL · Altitude de largage atteinte ({:.0} m) : appuyez sur {k} pour larguer le câble.",
+                s.agl
+            ));
+        }
+        return Some("CONSEIL · Maintenez les ailes à plat et suivez l'avion remorqueur.".to_string());
+    }
+    let gear_key = key_label(keybinds.key(BindAction::Gear));
+    if s.gear > 0.5 && s.agl > 60.0 {
+        return Some(format!(
+            "CONSEIL · Rentrez le train d'atterrissage ({gear_key}) pour améliorer votre finesse."
+        ));
+    }
+    if s.gear < 0.5 && s.agl < 150.0 {
+        return Some(format!(
+            "APPROCHE · Sortez le train ({gear_key}) et préparez votre prise de terrain."
+        ));
+    }
+    let hdg_deg = (90.0_f64 - s.vel.y.atan2(s.vel.x).to_degrees()).rem_euclid(360.0);
+    if s.vel.z > 0.75 {
+        return Some(format!(
+            "ASCENDANCE (+{} m/s) · Inclinez à 30° pour centrer et spiraler dans le thermique.",
+            fr(s.vel.z, 1)
+        ));
+    }
+    if let Some(task) = fai
+        && let Some(tp) = task.current_tp()
+    {
+        let dx = tp.x_m - s.pos.x;
+        let dy = tp.y_m - s.pos.y;
+        let dist_km = dx.hypot(dy) / 1000.0;
+        let brg = (90.0_f64 - dy.atan2(dx).to_degrees()).rem_euclid(360.0);
+        let delta = (brg - hdg_deg + 540.0).rem_euclid(360.0) - 180.0;
+        return Some(format!(
+            "NAVIGATION · Visez {} : tournez {} (cap {:03.0}°, à {:.1} km).",
+            tp.name,
+            relative_turn_fr(delta),
+            brg,
+            dist_km
+        ));
+    }
+    let rect = (
+        s.pos.x - 5_000.0,
+        s.pos.y - 5_000.0,
+        s.pos.x + 5_000.0,
+        s.pos.y + 5_000.0,
+    );
+    if let Some(best) = atmo
+        .thermal_views_in(rect, s.time)
+        .into_iter()
+        .filter(|th| th.core_w >= 0.6)
+        .min_by(|a, b| {
+            let da = (a.x - s.pos.x).hypot(a.y - s.pos.y);
+            let db = (b.x - s.pos.x).hypot(b.y - s.pos.y);
+            da.total_cmp(&db)
+        })
+    {
+        let dx = best.x - s.pos.x;
+        let dy = best.y - s.pos.y;
+        let dist_km = dx.hypot(dy) / 1000.0;
+        let brg = (90.0_f64 - dy.atan2(dx).to_degrees()).rem_euclid(360.0);
+        let delta = (brg - hdg_deg + 540.0).rem_euclid(360.0) - 180.0;
+        return Some(format!(
+            "GUIDAGE · Thermique (+{} m/s) à {:.1} km {} (cap {:03.0}°).",
+            fr(best.core_w, 1),
+            dist_km,
+            relative_turn_fr(delta),
+            brg
+        ));
+    }
+    None
 }
 
 #[cfg(test)]
@@ -612,7 +721,14 @@ mod tests {
             200.0,
         );
         assert_eq!(v, "30:1");
-        assert!(sub.contains("10.0 km 270°"), "{sub}");
+        assert!(sub.contains("10.0 km au 270°"), "{sub}");
+    }
+
+    #[test]
+    fn direction_relative_et_conjugaison_debutant() {
+        assert_eq!(relative_turn_fr(0.0), "tout droit");
+        assert_eq!(relative_turn_fr(35.0), "à droite");
+        assert_eq!(relative_turn_fr(-45.0), "à gauche");
     }
 
     #[test]

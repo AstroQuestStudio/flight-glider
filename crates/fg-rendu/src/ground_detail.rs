@@ -55,6 +55,9 @@ pub struct GroundDetail {
     /// est présente (une texture absente est remplacée par du blanc par Bevy : le shader doit l'ignorer).
     #[uniform(100)]
     pub extra: Vec4,
+    /// x : 1 si la photo du morceau est une couche du tableau `photos`, 0 sinon ; yzw : réservés.
+    #[uniform(100)]
+    pub photo: Vec4,
     /// Herbe (CC0, ambientCG « Grass 004 »), pour les sols verts.
     #[texture(101)]
     #[sampler(102)]
@@ -72,6 +75,11 @@ pub struct GroundDetail {
     pub soil_normal: Option<Handle<Image>>,
     #[texture(107)]
     pub paved_normal: Option<Handle<Image>>,
+    /// Photos aériennes des morceaux lointains : tableau de textures BC1 de même taille, une couche par morceau (indice porté par
+    /// la seconde coordonnée de texture du sommet), son propre échantillonneur (bords tenus, pas de répétition).
+    #[texture(108, dimension = "2d_array")]
+    #[sampler(109)]
+    pub photos: Option<Handle<Image>>,
 }
 
 /// Couleur (sRGB) et normale (linéaire) d'une matière de sol.
@@ -94,12 +102,14 @@ impl GroundDetail {
             origin: origin_vec(origin),
             sun: Vec4::ZERO,
             extra: Vec4::ZERO,
+            photo: Vec4::ZERO,
             grass: None,
             soil: None,
             paved: None,
             grass_normal: None,
             soil_normal: None,
             paved_normal: None,
+            photos: None,
         }
     }
 

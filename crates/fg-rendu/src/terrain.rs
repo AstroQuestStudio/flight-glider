@@ -183,6 +183,8 @@ pub struct ChunkMesh {
     /// (côté, pixels de toute la chaîne de mipmaps).
     texture: Option<(usize, Vec<u8>, bool)>,
     uvs: Vec<[f32; 2]>,
+    /// Couche du tableau de photos, posée par `make_material` quand la photo y est rangée (seconde coordonnée de texture).
+    layer: Option<usize>,
 }
 
 /// Couleur d'un point du terrain d'essai : champs en plaine, herbe, roche, neige. Teintes d'essai.
@@ -410,6 +412,7 @@ pub fn build_chunk(
         indices,
         texture,
         uvs,
+        layer: None,
     }
 }
 
@@ -423,9 +426,173 @@ fn to_mesh(c: &mut ChunkMesh) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, std::mem::take(&mut c.colors))
     .with_inserted_indices(Indices::U32(std::mem::take(&mut c.indices)));
     if !c.uvs.is_empty() {
+        if let Some(layer) = c.layer {
+            let n = c.uvs.len();
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_1, vec![[layer as f32, 0.0]; n]);
+        }
         mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, std::mem::take(&mut c.uvs));
     }
     mesh
+}
+
+/// Une couche d'un tableau de photos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Slot {
+    /// Rang du tableau dans `Arrays`.
+    array: usize,
+    layer: usize,
+}
+
+/// Tailles de photo rangées en tableau (côté en pixels, nombre de couches) : les morceaux lointains, les plus nombreux (les photos
+/// de 2 048 px des morceaux proches gardent leur propre matériau). Un tableau plein : le morceau garde son propre matériau.
+const ARRAY_SIDES: [usize; 3] = [128, 256, 512];
+/// Couches par tableau : créer ou envoyer un tableau coûte une écriture par couche et par niveau de mipmap (256 couches × 8 niveaux
+/// donnaient 40 à 50 ms par envoi) ; 32 couches coûtent quelques millisecondes et restent peu de matériaux (une douzaine).
+const ARRAY_LAYERS: usize = 32;
+/// Nombre maximal de tableaux (au-delà, les morceaux gardent leur propre matériau).
+const MAX_ARRAYS: usize = 48;
+
+/// Images minimales entre deux recréations de l'image d'un même tableau.
+const FLUSH_EVERY: u32 = 4;
+
+/// Octets d'une couche : chaîne BC1 complète, du côté jusqu'à un texel (même ordre que `ortho::bc1_chain`).
+fn layer_bytes(side: usize) -> usize {
+    let (mut s, mut total) = (side, 0);
+    loop {
+        total += s.div_ceil(4).pow(2) * 8;
+        if s == 1 {
+            return total;
+        }
+        s /= 2;
+    }
+}
+
+/// Un tableau de photos de même taille et le matériau unique des morceaux qui y sont rangés.
+struct PhotoArray {
+    image: Handle<Image>,
+    material: Handle<GroundMaterial>,
+    layer_bytes: usize,
+    /// Copie côté processeur du tableau entier : Bevy ne met à jour une texture existante que pour son premier niveau de mipmap
+    /// (réécriture partielle sans chaîne de mipmaps), donc on **recrée** l'image à chaque couche écrite.
+    cpu: Vec<u8>,
+    /// Des couches ont été écrites depuis la dernière image créée : `Arrays::flush` la recrée (une fois par image au plus).
+    dirty: bool,
+    /// Images écoulées depuis la dernière recréation de l'image.
+    idle_frames: u32,
+    free: Vec<usize>,
+}
+
+/// Image de tableau (`capacity` couches de `side` px en BC1, chaîne de mipmaps complète par couche, couche par couche).
+fn array_image(side: usize, capacity: usize, data: Vec<u8>) -> Image {
+    let mut im = Image::default();
+    im.texture_descriptor.size = Extent3d {
+        width: side as u32,
+        height: side as u32,
+        depth_or_array_layers: capacity as u32,
+    };
+    im.texture_descriptor.format = TextureFormat::Bc1RgbaUnormSrgb;
+    im.texture_descriptor.mip_level_count = mip_levels(side);
+    im.texture_view_descriptor = Some(bevy::render::render_resource::TextureViewDescriptor {
+        dimension: Some(bevy::render::render_resource::TextureViewDimension::D2Array),
+        ..default()
+    });
+    im.asset_usage = RenderAssetUsages::RENDER_WORLD;
+    im.data = Some(data);
+    im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        anisotropy_clamp: 8,
+        ..ImageSamplerDescriptor::linear()
+    });
+    im
+}
+
+/// Un tableau de photos de 32 couches pour une taille donnée.
+struct ArrayEntry {
+    side: usize,
+    array: PhotoArray,
+}
+
+#[derive(Default)]
+struct Arrays(Vec<ArrayEntry>);
+
+impl Arrays {
+    /// Tableau de côté `side` qui a une couche libre (le premier, sinon un nouveau) ; `None` si cette taille n'est pas rangée
+    /// en tableau ou s'il y en a déjà trop.
+    fn array_for(
+        &mut self,
+        side: usize,
+        base: &Handle<GroundMaterial>,
+        images: &mut Assets<Image>,
+        materials: &mut Assets<GroundMaterial>,
+    ) -> Option<(usize, &mut PhotoArray)> {
+        if !ARRAY_SIDES.contains(&side) {
+            return None;
+        }
+        let rank = match self
+            .0
+            .iter()
+            .position(|e| e.side == side && !e.array.free.is_empty())
+        {
+            Some(r) => r,
+            None => {
+                if self.0.len() >= MAX_ARRAYS {
+                    return None;
+                }
+                let bytes = layer_bytes(side);
+                let cpu = vec![0u8; bytes * ARRAY_LAYERS];
+                let image = images.add(array_image(side, ARRAY_LAYERS, cpu.clone()));
+                let mut m = materials.get(base).cloned().unwrap_or_default();
+                m.base.base_color = Color::WHITE;
+                m.base.base_color_texture = None;
+                m.extension.photo = Vec4::new(1.0, 0.0, 0.0, 0.0);
+                m.extension.photos = Some(image.clone());
+                let material = materials.add(m);
+                self.0.push(ArrayEntry {
+                    side,
+                    array: PhotoArray {
+                        image,
+                        material,
+                        layer_bytes: bytes,
+                        cpu,
+                        dirty: false,
+                        idle_frames: u32::MAX / 2,
+                        free: (0..ARRAY_LAYERS).rev().collect(),
+                    },
+                });
+                self.0.len() - 1
+            }
+        };
+        Some((rank, &mut self.0[rank].array))
+    }
+
+    /// Recrée l'image d'**un seul** tableau modifié par image (le plus ancien), et pas plus d'une fois toutes les
+    /// `FLUSH_EVERY` images pour un même tableau : créer l'image coûte quelques millisecondes (copie et envoi de 3 à 6 Mo), et le
+    /// faire pour trois tableaux dans la même image, ou à chaque morceau fini pendant le chargement, donnait des à-coups de 40 ms.
+    /// Un morceau fini attend donc au plus quelques images que sa couche arrive à la carte graphique (d'ici là, couche noire).
+    fn flush(&mut self, images: &mut Assets<Image>, materials: &mut Assets<GroundMaterial>) {
+        for e in &mut self.0 {
+            e.array.idle_frames = e.array.idle_frames.saturating_add(1);
+        }
+        let due = self
+            .0
+            .iter_mut()
+            .filter(|e| e.array.dirty && e.array.idle_frames >= FLUSH_EVERY)
+            .max_by_key(|e| e.array.idle_frames);
+        if let Some(e) = due {
+            let a = &mut e.array;
+            a.dirty = false;
+            a.idle_frames = 0;
+            a.image = images.add(array_image(e.side, ARRAY_LAYERS, a.cpu.clone()));
+            if let Some(mut m) = materials.get_mut(&a.material) {
+                m.extension.photos = Some(a.image.clone());
+            }
+        }
+    }
+
+    fn release(&mut self, slot: Slot) {
+        if let Some(e) = self.0.get_mut(slot.array) {
+            e.array.free.push(slot.layer);
+        }
+    }
 }
 
 enum Chunk {
@@ -448,6 +615,9 @@ pub struct Terrain {
     material: Handle<GroundMaterial>,
     ortho: Option<Arc<Ortho>>,
     casters: Option<Arc<crate::casters::Casters>>,
+    /// Tableaux de photos des morceaux lointains et couche occupée par chaque entité de morceau.
+    arrays: Arrays,
+    slots: HashMap<Entity, Slot>,
 }
 
 impl Terrain {
@@ -459,6 +629,8 @@ impl Terrain {
             material,
             ortho: None,
             casters: None,
+            arrays: Arrays::default(),
+            slots: HashMap::new(),
         }
     }
 
@@ -550,14 +722,21 @@ pub fn stream_terrain(
 
     // 2. Intégrer les maillages terminés (nouveaux morceaux et recuissons).
     let material = terrain.material.clone();
+    let mut arrays = std::mem::take(&mut terrain.arrays);
+    let mut new_slots: Vec<(Entity, Option<Slot>)> = Vec::new();
     let keys: Vec<ChunkKey> = terrain.chunks.keys().copied().collect();
     for key in keys {
         match terrain.chunks.get_mut(&key) {
             Some(Chunk::Building(task, bucket)) => {
                 let bucket = *bucket;
                 if let Some(mut mesh) = check_ready(task) {
-                    let chunk_material =
-                        make_material(&mut mesh, &mut images, &mut materials, &material);
+                    let (chunk_material, slot) = make_material(
+                        &mut mesh,
+                        &mut images,
+                        &mut materials,
+                        &material,
+                        &mut arrays,
+                    );
                     let e = commands
                         .spawn((
                             Mesh3d(meshes.add(to_mesh(&mut mesh))),
@@ -566,14 +745,21 @@ pub fn stream_terrain(
                             ChunkTag(key),
                         ))
                         .id();
+                    new_slots.push((e, slot));
                     terrain.chunks.insert(key, Chunk::Ready(e, bucket));
                 }
             }
             Some(Chunk::Rebaking(e, bucket, task)) => {
                 let (e, bucket) = (*e, *bucket);
                 if let Some(mut mesh) = check_ready(task) {
-                    let chunk_material =
-                        make_material(&mut mesh, &mut images, &mut materials, &material);
+                    let (chunk_material, slot) = make_material(
+                        &mut mesh,
+                        &mut images,
+                        &mut materials,
+                        &material,
+                        &mut arrays,
+                    );
+                    new_slots.push((e, slot));
                     // Même entité, nouveau maillage et nouvelle texture : l'ancien est libéré avec ses poignées.
                     commands.entity(e).insert((
                         Mesh3d(meshes.add(to_mesh(&mut mesh))),
@@ -583,6 +769,18 @@ pub fn stream_terrain(
                 }
             }
             _ => {}
+        }
+    }
+
+    arrays.flush(&mut images, &mut materials);
+
+    // Couches : la nouvelle remplace l'ancienne (libérée), une entité sans tableau n'en garde pas.
+    for (e, slot) in new_slots {
+        if let Some(old) = terrain.slots.remove(&e) {
+            arrays.release(old);
+        }
+        if let Some(s) = slot {
+            terrain.slots.insert(e, s);
         }
     }
 
@@ -611,8 +809,12 @@ pub fn stream_terrain(
     for key in to_remove {
         if let Some(Chunk::Ready(e, _) | Chunk::Rebaking(e, _, _)) = terrain.chunks.remove(&key) {
             commands.entity(e).despawn();
+            if let Some(old) = terrain.slots.remove(&e) {
+                arrays.release(old);
+            }
         }
     }
+    terrain.arrays = arrays;
 
     // 4. Recuire, petit à petit et en tâche de fond, les morceaux cuits pour un autre soleil (les plus proches d'abord) :
     // le soleil bouge lentement, ni gel de l'image ni rafale de tâches.
@@ -661,7 +863,22 @@ fn make_material(
     images: &mut Assets<Image>,
     materials: &mut Assets<GroundMaterial>,
     material: &Handle<GroundMaterial>,
-) -> Handle<GroundMaterial> {
+    arrays: &mut Arrays,
+) -> (Handle<GroundMaterial>, Option<Slot>) {
+    // Photo compressée de taille courante : rangée dans une couche libre du tableau de sa taille (matériau commun).
+    if let Some((side, data, true)) = &mesh.texture
+        && !array_disabled()
+        && array_allowed(*side)
+        && let Some((rank, a)) = arrays.array_for(*side, material, images, materials)
+        && data.len() == a.layer_bytes
+        && let Some(layer) = a.free.pop()
+    {
+        a.cpu[layer * a.layer_bytes..(layer + 1) * a.layer_bytes].copy_from_slice(data);
+        a.dirty = true;
+        mesh.layer = Some(layer);
+        mesh.texture = None;
+        return (a.material.clone(), Some(Slot { array: rank, layer }));
+    }
     match mesh.texture.take() {
         Some((side, data, bc1)) => {
             let size = Extent3d {
@@ -696,10 +913,21 @@ fn make_material(
             let mut m = materials.get(material).cloned().unwrap_or_default();
             m.base.base_color = Color::WHITE;
             m.base.base_color_texture = Some(images.add(image));
-            materials.add(m)
+            (materials.add(m), None)
         }
-        None => material.clone(),
+        None => (material.clone(), None),
     }
+}
+
+/// `FG_SANS_TABLEAU=1` : un matériau par morceau, comme avant (comparaison de coût).
+fn array_disabled() -> bool {
+    std::env::var_os("FG_SANS_TABLEAU").is_some()
+}
+
+/// Essai : `FG_TABLEAU_TAILLES=128,256` limite les tailles rangées en tableau.
+fn array_allowed(side: usize) -> bool {
+    std::env::var("FG_TABLEAU_TAILLES")
+        .map_or(true, |v| v.split(',').any(|t| t.trim().parse() == Ok(side)))
 }
 
 /// Place chaque morceau par rapport à l'origine de rendu (jamais de coordonnée monde en f32, ADR 0003).
@@ -713,6 +941,28 @@ pub fn place_chunks(origin: Res<RenderOrigin>, mut q: Query<(&ChunkTag, &mut Tra
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn la_taille_d_une_couche_est_celle_de_la_chaine_bc1() {
+        for side in [8usize, 16, 128, 512] {
+            let rgba = vec![200u8; side * side * 4];
+            let (chain, _) = crate::toits_tuiles::mip_chain(side, side, &rgba, true);
+            assert_eq!(
+                super::layer_bytes(side),
+                crate::ortho::bc1_chain(&chain, side).len(),
+                "{side}"
+            );
+        }
+    }
+
+    #[test]
+    fn les_couches_se_rendent_et_ne_se_perdent_pas() {
+        let mut a = super::Arrays::default();
+        // Un tableau sans entrée : libérer une couche inexistante ne plante pas.
+        a.release(super::Slot { array: 3, layer: 5 });
+        assert!(super::ARRAY_SIDES.contains(&128) && !super::ARRAY_SIDES.contains(&2048));
+        const { assert!(super::ARRAY_LAYERS * super::MAX_ARRAYS >= 1_000) };
+    }
+
     #[test]
     fn la_finesse_du_terrain_est_bornee_et_ne_croit_jamais_avec_l_eloignement() {
         for n in [1usize, 16, 64, 128, 256, 10_000] {

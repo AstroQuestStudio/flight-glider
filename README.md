@@ -56,6 +56,16 @@ Les cumulus volumétriques (bourgeons, éclairage et diffusion approchée) étai
 
 *Capture réelle, sans option de nuages (heure et journée par défaut, 40 s après le début, caméra fixe au sol).* Aux heures et journées où le niveau de condensation est au-dessus de la couche convective (par exemple juillet, 14 h, journée « bonne » ou « excellente » dans le climat de Lyon : ascendances en ciel bleu), **le ciel reste vide, comme dans le climat** (le menu l'annonce : « pas de cumulus »). **Limites** : couche jamais traversée en vol ; cumulus uniquement (pas de cirrus ni de stratus) ; aspect jugé à l'œil seul.
 
+## Photos du sol en tableaux de textures : un matériau pour 32 morceaux (06/12/2026, chantiers 4 et 5)
+
+Le plancher de coût mesuré plus haut (228 matériaux → 8,8 ms, une trentaine → 7,0 ms) est maintenant levé pour les morceaux **lointains** : leurs photos (128, 256 et 512 px, BC1) sont rangées dans des **tableaux de 32 couches** (`texture_2d_array`), **un matériau par tableau** (une douzaine au lieu de 228) ; la couche du morceau est portée par la seconde coordonnée de texture de ses sommets (`uv_b`), le shader (`ground_detail.wesl`) l'échantillonne. Les photos de 2 048 px des morceaux proches gardent leur matériau. `FG_SANS_TABLEAU=1` rétablit l'ancien rangement (comparaisons).
+
+**Mesuré** (dev, scène complète de Lyon, 720p, `--attendre-terrain`, 2 tours) : **7,87 ms (127 i/s) contre 9,71 ms (103 i/s)** (autres tours : 7,56 / 7,37 contre 8,98 / 9,21) : **−1,8 ms, −19 %** ; en cours de chargement et de survol de nouveaux morceaux (`--pos` au Pilat, 15 s) : moyenne 5,7 à 6,0 contre 7,8 ms, p99 9,5 à 10,5 contre 10,9 ms, pire image 19 à 21 contre 18 ms. **Image identique** à celle sans tableau (même vue fixe : écart moyen 0,98 sur 255, p99 = 9, bruit de dérive du soleil).
+
+![Même vue, sans tableau (haut) et avec tableaux de photos (bas)](docs/images/107-tableau-photos.jpg)
+
+**Deux pièges trouvés en route (consignés pour la suite)** : (1) **Bevy ne met à jour une texture existante que pour son premier niveau de mipmap** (`GpuImage::prepare_asset` réécrit « le niveau 0 » avec la donnée brute) : modifier les octets d'une image à mipmaps donne des morceaux faux ou noirs ; il faut **recréer l'image** à chaque modification ; (2) recréer un tableau de 256 couches coûte une écriture par couche et par niveau (≈ 2 000) soit **40 à 50 ms** d'à-coup ; 32 couches suffisent à le ramener à quelques millisecondes, et **une seule** recréation par image au plus, au plus tous les 4 images par tableau. **Limites** : un morceau fini montre une couche noire jusqu'à quatre images (≈ 60 ms) le temps que son tableau soit renvoyé à la carte (visible seulement sur des morceaux lointains qui apparaissent) ; non mesuré en release, ni à 1080p ; le plafond est de 48 tableaux (1 536 couches).
+
 ## Textures de couleur compressées en BC1 (06/12/2026, chantier 5)
 
 Les cartes de **couleur** du catalogue (enduit et tuiles des bâtiments, herbe, terre et asphalte du sol : 2 048 px, sRGB) sont maintenant **compressées en BC1** au chargement (encodeur déjà utilisé pour les photos aériennes) : **4 bits par texel au lieu de 32, soit 8 fois moins de mémoire de carte graphique** (22,4 Mo → 2,8 Mo par carte avec ses mipmaps, **calcul**, non mesuré sur la carte). Les cartes de normales et de rugosité restent en RGBA8 (BC1 les abîmerait ; BC5 ou BC7 serait la bonne voie : **non fait**). **Mesuré** : +0,13 s à la construction de la scène en profil dev ; **écart visuel** entre la capture sans et avec compression : écart moyen 1,7 sur 255 par canal (p99 = 11), **comprenant** la dérive du soleil et des nuages entre deux lancements (ce n'est pas l'erreur de compression seule) ; à l'œil, indiscernable (`docs/images/106-textures-bc1-comparaison.jpg`, gauche RGBA8, droite BC1). `--sans-bc` coupe cette compression comme celle des photos.
@@ -709,6 +719,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #173 | **Photos du sol en tableaux de textures** : −1,8 ms (−19 %) à l'identique |
 | #172 | **Textures de couleur du catalogue en BC1** (÷ 8 de mémoire de carte) |
 | #170 | **Manette complète** (palonnier, largage, volets, gaz, train, vidange, caméra) ; test de vrille actif dans l'enveloppe ramenée à 21 m |
 | #169 | **Raccourcis** (`tools/raccourcis.ps1`), essai d'endurance, mesures du release final |

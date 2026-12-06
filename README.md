@@ -26,6 +26,14 @@ Le menu a été refait : **police Barlow avec tous les accents** (l'ancienne pol
 
 **Souris, clavier, manette** : flèches haut/bas pour choisir, gauche/droite pour changer une valeur (mois et heure dans les deux sens), Entrée ou A pour valider, Échap ou B pour revenir. **Essais** : les quatre modes ont été lancés depuis le menu (`--vol-auto`) et ont tourné jusqu'à la capture ; les parcours d'écrans et les arguments produits sont couverts par **125 tests** (9 pour la logique pure de `menu_data.rs`). **Limites** : un seul aérodrome jouable ; un seul planeur (provisoire) ; pas encore de choix de résolution, de sons ni de commandes dans les réglages ; le HUD en vol garde l'ancienne police sans accents ; le clic sur les puces et la manette n'ont été vérifiés que par les tests de logique, pas à la main (écran verrouillé).
 
+## Nuages volumétriques par défaut (06/12/2026)
+
+Les cumulus volumétriques (bourgeons, éclairage et diffusion approchée) étaient une option (`--nuages-vol`) ; **ils sont maintenant le réglage par défaut dès la qualité « moyen »** (`nuages-volumetriques=oui` dans `config/graphismes.txt`, « Nuages » dans les réglages, effet au prochain vol) ; la qualité « léger » garde les nuages simples ; `--nuages-boules` force les nuages simples. **Coût mesuré** (dev, scène complète de Lyon, 720p, 2 tours alternés, `--attendre-terrain`) : **8,85 ms contre 8,69 et 8,79 ms** sans, soit **+0,1 à +0,15 ms (≈ 1,5 %)** ; non mesuré dans la couche de nuages ni à 1080p.
+
+![Champ de cumulus volumétriques par défaut, vu du sol de Corbas](docs/images/102-nuages-volumetriques-defaut.jpg)
+
+*Capture réelle, sans option de nuages (heure et journée par défaut, 40 s après le début, caméra fixe au sol).* Aux heures et journées où le niveau de condensation est au-dessus de la couche convective (par exemple juillet, 14 h, journée « bonne » ou « excellente » dans le climat de Lyon : ascendances en ciel bleu), **le ciel reste vide, comme dans le climat** (le menu l'annonce : « pas de cumulus »). **Limites** : couche jamais traversée en vol ; cumulus uniquement (pas de cirrus ni de stratus) ; aspect jugé à l'œil seul.
+
 ## Bilan de vol et « Rejouer » (06/12/2026)
 
 Quand le planeur est posé ou détruit, un **écran de bilan** apparaît après 1,4 s : titre (POSÉ en vert, ACCIDENT en rouge avec la cause : impact, rupture des ailes, flottement), puis les statistiques du vol tirées des instantanés du cœur : **durée, altitude maximale, largage (altitude et instant), gain depuis le largage ou le départ, distance parcourue au sol, variomètre mini et maxi, facteur de charge mini et maxi, vitesse et vitesse verticale au contact**. Deux boutons : **REJOUER CE VOL** (ou Entrée) et **Retour au menu**.
@@ -640,6 +648,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #161 | **Nuages volumétriques par défaut** (qualité moyen et plus), réglage « Nuages » |
 | #160 | **Bilan de vol** (statistiques, écran de fin, Rejouer) ; R relançait le terrain d'essai au lieu du sol réel : corrigé |
 | #158 | **Arbres** : 7 espèces × 3 niveaux de détail (modèles Blender) dans les forêts ; README performances (release × 2,0 après correctif) |
 | #157 | **Performances** : le sol réécrivait ses 228 matériaux à chaque image (× 2,0 sur la scène de Lyon, mesuré en dev) ; banc `--attendre-terrain` |

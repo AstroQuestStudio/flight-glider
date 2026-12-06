@@ -68,6 +68,7 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [x] (IA) **Refonte du menu** (PR #153) : accents (Barlow), parcours zone, vol, météo (valeurs ERA5 réelles), briefing, « PRÊT À VOLER », ouverture animée, modes remorqué, formation, vol libre, moto-planeur, manette (D-pad, A, B).
 - [x] (IA) Volume général (menu et pause, `config/audio.txt`) et liste des commandes (PR #155).
 - [x] (IA) Bilan de vol et « Rejouer » (PR #160) ; **reste** : carte du vol, trace IGC dans le bilan, records, comparaison avec un vol précédent.
+- [x] (IA) Nuages volumétriques par défaut dès la qualité moyen (PR #161) ; **reste** : traverser la couche (dedans), cirrus et stratus, nuages d'orage, coût à 1080p.
 - [ ] (IA) **Commandes** : réaffectation des touches et des axes, joystick et palonnier (axes de manette : seuls le stick gauche et la gâchette droite sont lus), gaz et volets à la manette, volumes séparés (variomètre, vent, câble), résolution ; vérifier à la main le clic des puces d'étapes et la manette (écran verrouillé : seulement testé en logique).
 - [x] (IA) **HUD v2** (PR #154) : quatre grands instruments, bandeau d'alerte, fiche d'informations, ligne d'état, Barlow avec accents. **Reste** : échelle 4K, réglage de taille et de position, cadrans à aiguilles optionnels.
 - [ ] (IA) Choix du planeur (dépend de plusieurs planeurs jouables), fiches de site (altitude, piste : sources SIA/BD TOPO), météo du jour réelle en ligne (ERA5 récent, METAR).

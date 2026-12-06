@@ -50,7 +50,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let sun_disc = smoothstep(0.99965, 0.99993, cos_t);
     col += mie_col * sun_disc * 4.5 * params.cirrus.w;
 
-    // Couche de cirrus haute altitude (projection planaire au-dessus de l'horizon).
+    // Couche de cirrus + bancs d'altocumulus haute altitude (projection planaire au-dessus de l'horizon).
     if dir.y > 0.015 && params.cirrus.x > 0.001 {
         let uv_plane = dir.xz / (dir.y + 0.14);
         let t = params.sun.w * params.cirrus.z;
@@ -59,9 +59,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let c1 = textureSample(cirrus_tex, cirrus_smp, uv1).r;
         let c2 = textureSample(cirrus_tex, cirrus_smp, uv2).r;
         let wisp = clamp(c1 * 0.68 + c2 * 0.45 - 0.18, 0.0, 1.0);
+        // Bancs d'altocumulus ondulés (fréquence moyenne + ombrage doux).
+        let uv_alto = uv_plane * (params.cirrus.y * 1.45) + vec2<f32>(t * 0.0048, -t * 0.0012);
+        let alto_raw = textureSample(cirrus_tex, cirrus_smp, uv_alto).g;
+        let alto_band = smoothstep(0.46, 0.78, alto_raw * (0.65 + 0.35 * c2));
         let fade = smoothstep(0.015, 0.22, dir.y) * params.cirrus.x;
         let cirrus_lit = mix(vec3<f32>(0.85, 0.89, 0.96), vec3<f32>(1.0, 0.95, 0.88), low_sun * 0.7 + sun_side * 0.3);
-        col = mix(col, cirrus_lit, wisp * fade * 0.55);
+        let alto_lit = mix(vec3<f32>(0.62, 0.70, 0.82), vec3<f32>(0.98, 0.94, 0.89), 0.35 + 0.65 * sun_side);
+        col = mix(col, cirrus_lit, wisp * fade * 0.52);
+        col = mix(col, alto_lit, alto_band * fade * 0.34);
     }
 
     // Fondu exact dans la couleur du brouillard à l'horizon et sous l'horizon.

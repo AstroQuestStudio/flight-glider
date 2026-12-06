@@ -28,8 +28,12 @@ pub struct Prepared {
 }
 
 /// Charge tout ce qu'il faut au vol décrit par `args`. `progress(part, texte)` signale l'avancement (0 à 1).
-pub fn prepare(args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
+pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     progress(0.01, "Préparation du vol");
+    if let Some((ident, lat, lon)) = args.stream_site.clone() {
+        let mnt = ign_stream::ensure_site(&ident, lat, lon, progress);
+        args.lyon = Some(mnt.to_string_lossy().into_owned());
+    }
     toits_tuiles::NO_BC.store(args.no_bc, std::sync::atomic::Ordering::Relaxed);
     if let Some(n) = args.grid {
         terrain::set_fine_grid(n);

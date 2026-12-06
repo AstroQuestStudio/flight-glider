@@ -42,9 +42,10 @@ impl Site {
         n.to_string()
     }
 
-    /// Seul Corbas a ses données (relief, photos, bâtiments, arbres) : les autres sites ne sont pas simulés.
+    /// Tous les aérodromes de la carte de France sont jouables : Corbas via `data/mnt` local,
+    /// les autres via streaming IGN en direct + cache local `data/cache/<ident>/`.
     pub fn playable(&self) -> bool {
-        self.ident == "LFHJ"
+        true
     }
 }
 
@@ -388,13 +389,13 @@ mod tests {
     }
 
     #[test]
-    fn les_aerodromes_sont_lus_et_seul_corbas_est_jouable() {
+    fn les_aerodromes_sont_lus_et_jouables() {
         let sites = parse_sites(AERODROMES);
         assert!(sites.len() >= 15, "{}", sites.len());
         let corbas = sites.iter().find(|s| s.ident == "LFHJ").unwrap();
         assert_eq!(corbas.short_name(), "Lyon Corbas");
         assert!((corbas.lat - 45.65).abs() < 0.05 && (corbas.lon - 4.91).abs() < 0.05);
-        assert_eq!(sites.iter().filter(|s| s.playable()).count(), 1);
+        assert!(sites.iter().all(|s| s.playable()));
         assert!(
             sites
                 .iter()

@@ -244,11 +244,17 @@ fn compass_deg(heading_rad: f64) -> f64 {
     (90.0 - heading_rad.to_degrees()).rem_euclid(360.0)
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct HudEnv<'w> {
+    pub args: Res<'w, crate::Args>,
+    pub fai: Option<Res<'w, crate::fai_task::FaiTask>>,
+}
+
 pub fn update(
     clock: Res<Clock>,
     time: Res<Time>,
     mode: Res<CamMode>,
-    args: Res<crate::Args>,
+    env: HudEnv,
     audio: Res<crate::vario_audio::VarioAudio>,
     training: Res<crate::TowTraining>,
     lan: Res<crate::lan_play::Lan>,
@@ -328,7 +334,12 @@ pub fn update(
 
     let wind = clock.sim.atmo.mean_wind(s.pos.z);
     let ground_z = s.pos.z - s.agl;
-    let (nav_val, nav_sub, nav_col) = nav_summary(s.pos, s.vel, wind, ground_z);
+    let (nav_val, mut nav_sub, nav_col) = nav_summary(s.pos, s.vel, wind, ground_z);
+    if let Some(ref f) = env.fai
+        && let Some(sum) = f.hud_summary(s.pos.x, s.pos.y, s.time)
+    {
+        nav_sub = sum;
+    }
 
     // Grands instruments.
     for (g, mut t, mut c) in &mut values {
@@ -446,7 +457,7 @@ pub fn update(
             p.temp_c
         ));
     }
-    if args.tug_pilot {
+    if env.args.tug_pilot {
         lines.push(
             "VOUS PILOTEZ LE REMORQUEUR : A/D virage, W/S tangage, U/J gaz, L largage · instructeur : 1 largage du planeur, 2 baisse de gaz"
                 .to_string(),

@@ -99,6 +99,7 @@ pub struct Loadout {
     pub hour: u32,
     pub day: usize,
     pub assist: bool,
+    pub task: usize,
 }
 
 impl Default for Loadout {
@@ -112,6 +113,7 @@ impl Default for Loadout {
             hour: 14,
             day: 2,
             assist: false,
+            task: 0,
         }
     }
 }
@@ -161,6 +163,12 @@ impl Loadout {
         );
         if self.assist {
             v.push("--aide".into());
+        }
+        let tasks = crate::fai_task::TaskPreset::ALL;
+        let t = tasks[self.task % tasks.len()];
+        if t != crate::fai_task::TaskPreset::Libre {
+            v.push("--circuit".into());
+            v.push(t.code().into());
         }
         v
     }

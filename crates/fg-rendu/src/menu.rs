@@ -161,6 +161,7 @@ enum Action {
     CycleHour,
     CycleDay,
     ToggleAssist,
+    CycleTask,
     Takeoff,
     Quit,
     /// Bouton grisé (par exemple décoller depuis un site sans données).
@@ -815,6 +816,17 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
                 _ => {}
             }
             v.push(e(
+                format!(
+                    "Circuit FAI : {}",
+                    crate::fai_task::TaskPreset::ALL
+                        [l.task % crate::fai_task::TaskPreset::ALL.len()]
+                        .label()
+                ),
+                "Tâche chronométrée & validation de cylindres",
+                Action::CycleTask,
+                false,
+            ));
+            v.push(e(
                 format!("Aide au pilotage : {}", yes_no(l.assist)),
                 "Protection de décrochage, palonnier automatique",
                 Action::ToggleAssist,
@@ -1019,6 +1031,13 @@ fn briefing_rows(state: &MenuState) -> Vec<Row> {
                 format!("{} : {detail}", mode.1)
             },
             Color::WHITE,
+        ),
+        (
+            "Circuit".into(),
+            crate::fai_task::TaskPreset::ALL[l.task % crate::fai_task::TaskPreset::ALL.len()]
+                .label()
+                .into(),
+            ICE,
         ),
         (
             "Météo".into(),
@@ -2091,6 +2110,9 @@ fn apply(state: &mut MenuState, action: &Action) {
         Action::PrevMonth => state.loadout.month = (state.loadout.month + 10) % 12 + 1,
         Action::CycleDay => state.loadout.day = (state.loadout.day + 1) % DAYS.len(),
         Action::ToggleAssist => state.loadout.assist = !state.loadout.assist,
+        Action::CycleTask => {
+            state.loadout.task = (state.loadout.task + 1) % crate::fai_task::TaskPreset::ALL.len();
+        }
         Action::Takeoff => {
             let site = state.site().clone();
             let use_lyon = site.ident == "LFHJ" && state.data_present;

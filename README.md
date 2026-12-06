@@ -40,6 +40,14 @@ Le menu a été refait : **police Barlow avec tous les accents** (l'ancienne pol
 
 **Souris, clavier, manette** : flèches haut/bas pour choisir, gauche/droite pour changer une valeur (mois et heure dans les deux sens), Entrée ou A pour valider, Échap ou B pour revenir. **Essais** : les quatre modes ont été lancés depuis le menu (`--vol-auto`) et ont tourné jusqu'à la capture ; les parcours d'écrans et les arguments produits sont couverts par **125 tests** (9 pour la logique pure de `menu_data.rs`). **Limites** : un seul aérodrome jouable ; un seul planeur (provisoire) ; pas encore de choix de résolution, de sons ni de commandes dans les réglages ; le HUD en vol garde l'ancienne police sans accents ; le clic sur les puces et la manette n'ont été vérifiés que par les tests de logique, pas à la main (écran verrouillé).
 
+## Travelling de départ (06/12/2026)
+
+Quand l'écran de chargement s'efface, la caméra de poursuite **part d'un point de vue large, de côté et plus haut (≈ 69°, +34 m, +6 m), et vient se placer derrière le planeur en 5 s** (lissage cubique, sans à-coup : le test vérifie qu'aucune image à 60 i/s ne saute de plus de 20 % de l'amplitude). Seulement pour un vol lancé depuis le menu, et seulement en caméra de poursuite ; le pilotage est actif dès le début, la caméra seule bouge.
+
+![Travelling de départ : à 0,6 s (haut) et à 1,6 s (bas) de son début](docs/images/103-travelling-depart.jpg)
+
+*Deux captures réelles (terrain d'essai, HUD masqué).* **Limite** : l'animation n'est jugée que sur deux images fixes et sur le test de continuité, pas à l'œil en mouvement.
+
 ## Nuages volumétriques par défaut (06/12/2026)
 
 Les cumulus volumétriques (bourgeons, éclairage et diffusion approchée) étaient une option (`--nuages-vol`) ; **ils sont maintenant le réglage par défaut dès la qualité « moyen »** (`nuages-volumetriques=oui` dans `config/graphismes.txt`, « Nuages » dans les réglages, effet au prochain vol) ; la qualité « léger » garde les nuages simples ; `--nuages-boules` force les nuages simples. **Coût mesuré** (dev, scène complète de Lyon, 720p, 2 tours alternés, `--attendre-terrain`) : **8,85 ms contre 8,69 et 8,79 ms** sans, soit **+0,1 à +0,15 ms (≈ 1,5 %)** ; non mesuré dans la couche de nuages ni à 1080p.
@@ -662,6 +670,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #164 | **Travelling de départ** de la caméra de poursuite après le chargement |
 | #161 | **Nuages volumétriques par défaut** (qualité moyen et plus), réglage « Nuages » |
 | #160 | **Bilan de vol** (statistiques, écran de fin, Rejouer) ; R relançait le terrain d'essai au lieu du sol réel : corrigé |
 | #158 | **Arbres** : 7 espèces × 3 niveaux de détail (modèles Blender) dans les forêts ; README performances (release × 2,0 après correctif) |

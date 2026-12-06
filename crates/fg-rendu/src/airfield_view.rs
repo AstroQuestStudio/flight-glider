@@ -23,6 +23,48 @@ pub struct AirfieldProp {
     pub local_pos: DVec3,
 }
 
+#[derive(Clone, Debug)]
+pub struct RunwaySpec {
+    pub ident: String,
+    pub le_ident: String,
+    pub he_ident: String,
+    pub length_m: f64,
+    pub width_m: f64,
+    pub paved: bool,
+    pub le_lat: f64,
+    pub le_lon: f64,
+    pub he_lat: f64,
+    pub he_lon: f64,
+}
+
+const PISTES_CSV: &str = include_str!("../../../assets/carte/pistes_fr.csv");
+
+pub fn parse_runways(ident: &str) -> Vec<RunwaySpec> {
+    let target = ident.trim().to_ascii_uppercase();
+    PISTES_CSV
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let cols: Vec<&str> = line.split(',').collect();
+            if cols.len() < 11 || cols[0].trim() != target {
+                return None;
+            }
+            Some(RunwaySpec {
+                ident: cols[0].trim().to_string(),
+                le_ident: cols[1].trim().to_string(),
+                he_ident: cols[2].trim().to_string(),
+                length_m: cols[3].parse().ok()?,
+                width_m: cols[4].parse().ok()?,
+                paved: cols[5].trim() == "ASP",
+                le_lat: cols[7].parse().ok()?,
+                le_lon: cols[8].parse().ok()?,
+                he_lat: cols[9].parse().ok()?,
+                he_lon: cols[10].parse().ok()?,
+            })
+        })
+        .collect()
+}
+
 fn load_gen_texture(
     images: &mut Assets<Image>,
     path: &str,
@@ -70,8 +112,16 @@ pub fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     ts: Res<TerrainSeed>,
+    args: Res<crate::Args>,
 ) {
-    // 1. Manche à air près du seuil 36 (côté ouest de la piste, visible dès le roulage).
+    let (ident, site_lat, site_lon) = args
+        .stream_site
+        .as_ref()
+        .map(|(id, la, lo)| (id.as_str(), *la, *lo))
+        .unwrap_or(("LFHJ", 45.654, 4.909));
+    let (ox, oy) = crate::ign_stream::wgs84_to_lambert93(site_lat, site_lon);
+
+    // 1. Manche à air près du seuil (visible dès le roulage).
     let sock_tex = load_gen_texture(
         &mut images,
         "assets/textures/gen/manche_a_air.jpg",
@@ -103,7 +153,6 @@ pub fn setup(
         },
     ));
 
-    // Cône ouvert de la manche à air (le sommet pivote selon le vent).
     let sock_mesh = meshes.add(Cone::new(0.42, 2.6));
     commands.spawn((
         Mesh3d(sock_mesh),
@@ -114,30 +163,22 @@ pub fn setup(
         },
     ));
 
-    // 2. Aire d'accès / marquage asphalte au seuil de piste (texture générée piste_asphalte_marquage.jpg).
+    // 2. Pistes réelles de l'aérodrome (OurAirports France) suivies au plus près du relief local.
     let runway_tex = load_gen_texture(
         &mut images,
         "assets/textures/gen/piste_asphalte_marquage.jpg",
         [60, 60, 62, 255],
     );
-    let runway_mat = materials.add(StandardMaterial {
-        base_color_texture: Some(runway_tex),
+    let paved_mat = materials.add(StandardMaterial {
+        base_color_texture: Some(runway_tex.clone()),
         perceptual_roughness: 0.85,
         ..default()
     });
-    let apron_mesh = meshes.add(Cuboid::new(14.0, 0.08, 42.0));
-    let ap_z = ts.ground.height(-36.0, 20.0);
-    commands.spawn((
-        Mesh3d(apron_mesh),
-        MeshMaterial3d(runway_mat),
-        Transform::default(),
-        AirfieldProp {
-            local_pos: DVec3::new(-36.0, 20.0, ap_z + 0.03),
-        },
-    ));
-
-    // 3. Balises latérales de piste (cônes blancs et orange tous les 120 m le long de la piste 18/36).
-    let cone_mesh = meshes.add(Cone::new(0.35, 0.55));
+    let grass_strip_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.24, 0.36, 0.16),
+        perceptual_roughness: 0.92,
+        ..default()
+    });
     let white_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.95, 0.95, 0.96),
         perceptual_roughness: 0.6,
@@ -148,25 +189,216 @@ pub fn setup(
         perceptual_roughness: 0.6,
         ..default()
     });
+    let cone_mesh = meshes.add(Cone::new(0.35, 0.55));
 
-    for step in -1..=7 {
-        let y = (step as f64) * 120.0;
-        for &x in &[-19.0_f64, 19.0_f64] {
-            let z = ts.ground.height(x, y);
-            let mat = if step <= 0 || step >= 7 {
-                orange_mat.clone()
-            } else {
-                white_mat.clone()
-            };
+    let runways = parse_runways(ident);
+    let mut primary_center = (0.0_f64, 0.0_f64);
+    let mut primary_dir = (0.0_f64, 1.0_f64);
+    let mut primary_width = 24.0_f64;
+
+    if runways.is_empty() {
+        // Piste par défaut 18/36 (900 × 24 m) centrée sur l'aérodrome.
+        let seg_mesh = meshes.add(Cuboid::new(24.0, 0.08, 90.0));
+        for i in -5..5 {
+            let y = (i as f64 + 0.5) * 90.0;
+            let z = ts.ground.height(0.0, y);
             commands.spawn((
-                Mesh3d(cone_mesh.clone()),
-                MeshMaterial3d(mat),
+                Mesh3d(seg_mesh.clone()),
+                MeshMaterial3d(paved_mat.clone()),
                 Transform::default(),
                 AirfieldProp {
-                    local_pos: DVec3::new(x, y, z + 0.25),
+                    local_pos: DVec3::new(0.0, y, z + 0.04),
                 },
             ));
         }
+        for step in -4i32..=4 {
+            let y = (step as f64) * 100.0;
+            for &x in &[-14.0_f64, 14.0_f64] {
+                let z = ts.ground.height(x, y);
+                let mat = if step.abs() >= 4 {
+                    orange_mat.clone()
+                } else {
+                    white_mat.clone()
+                };
+                commands.spawn((
+                    Mesh3d(cone_mesh.clone()),
+                    MeshMaterial3d(mat),
+                    Transform::default(),
+                    AirfieldProp {
+                        local_pos: DVec3::new(x, y, z + 0.25),
+                    },
+                ));
+            }
+        }
+    } else {
+        for (idx, rwy) in runways.iter().enumerate() {
+            let (lx, ly) = crate::ign_stream::wgs84_to_lambert93(rwy.le_lat, rwy.le_lon);
+            let (hx, hy) = crate::ign_stream::wgs84_to_lambert93(rwy.he_lat, rwy.he_lon);
+            let (p0x, p0y) = (lx - ox, ly - oy);
+            let (p1x, p1y) = (hx - ox, hy - oy);
+            let dx = p1x - p0x;
+            let dy = p1y - p0y;
+            let len = dx.hypot(dy).max(rwy.length_m).max(200.0);
+            let ux = dx / len;
+            let uy = dy / len;
+            let nx = -uy;
+            let ny = ux;
+            // En repère rendu (+X est, -Z nord), l'axe Z local pointe vers (0, 0, -1) après rotation Y(yaw).
+            let yaw = (-ux).atan2(uy) as f32;
+            let rot = Quat::from_rotation_y(yaw);
+            if idx == 0 {
+                primary_center = ((p0x + p1x) * 0.5, (p0y + p1y) * 0.5);
+                primary_dir = (ux, uy);
+                primary_width = rwy.width_m.clamp(18.0, 48.0);
+            }
+            let segs = (len / 80.0).ceil().max(2.0) as usize;
+            let seg_len = len / segs as f64;
+            let wid = rwy.width_m.clamp(18.0, 48.0);
+            let seg_mesh = meshes.add(Cuboid::new(wid as f32, 0.09, seg_len as f32));
+            let mat = if rwy.paved {
+                paved_mat.clone()
+            } else {
+                grass_strip_mat.clone()
+            };
+            for s in 0..segs {
+                let frac = (s as f64 + 0.5) / segs as f64;
+                let rx = p0x + dx * frac;
+                let ry = p0y + dy * frac;
+                let rz = ts.ground.height(rx, ry);
+                commands.spawn((
+                    Mesh3d(seg_mesh.clone()),
+                    MeshMaterial3d(mat.clone()),
+                    Transform::from_rotation(rot),
+                    AirfieldProp {
+                        local_pos: DVec3::new(rx, ry, rz + 0.05),
+                    },
+                ));
+            }
+            let marker_steps = (len / 100.0).floor().max(2.0) as usize;
+            for s in 0..=marker_steps {
+                let frac = s as f64 / marker_steps as f64;
+                let mx = p0x + dx * frac;
+                let my = p0y + dy * frac;
+                let edge = wid * 0.5 + 1.5;
+                let m_mat = if s == 0 || s == marker_steps {
+                    orange_mat.clone()
+                } else {
+                    white_mat.clone()
+                };
+                for sign in [-1.0_f64, 1.0_f64] {
+                    let cx = mx + nx * edge * sign;
+                    let cy = my + ny * edge * sign;
+                    let cz = ts.ground.height(cx, cy);
+                    commands.spawn((
+                        Mesh3d(cone_mesh.clone()),
+                        MeshMaterial3d(m_mat.clone()),
+                        Transform::default(),
+                        AirfieldProp {
+                            local_pos: DVec3::new(cx, cy, cz + 0.25),
+                        },
+                    ));
+                }
+            }
+        }
+    }
+
+    // 3. Infrastructures du club : hangar vélivole, tour de contrôle et 2 planeurs parqués près de la piste principale.
+    let (ux, uy) = primary_dir;
+    let (nx, ny) = (-uy, ux);
+    let side_dist = primary_width * 0.5 + 34.0;
+    let (hx, hy) = (primary_center.0 + nx * side_dist, primary_center.1 + ny * side_dist);
+    let hz = ts.ground.height(hx, hy);
+    let club_yaw = (-ux).atan2(uy) as f32;
+    let club_rot = Quat::from_rotation_y(club_yaw);
+
+    let wall_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.84, 0.84, 0.82),
+        perceptual_roughness: 0.78,
+        ..default()
+    });
+    let roof_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.32, 0.36, 0.42),
+        perceptual_roughness: 0.65,
+        metallic: 0.25,
+        ..default()
+    });
+    let glass_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.14, 0.28, 0.42),
+        perceptual_roughness: 0.12,
+        reflectance: 0.90,
+        ..default()
+    });
+    // Hangar principal (28 × 18 × 5,5 m) + tablier béton.
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(36.0, 0.10, 28.0))),
+        MeshMaterial3d(paved_mat),
+        Transform::from_rotation(club_rot),
+        AirfieldProp {
+            local_pos: DVec3::new(hx - nx * 6.0, hy - ny * 6.0, hz + 0.05),
+        },
+    ));
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(18.0, 5.4, 28.0))),
+        MeshMaterial3d(wall_mat.clone()),
+        Transform::from_rotation(club_rot),
+        AirfieldProp {
+            local_pos: DVec3::new(hx, hy, hz + 2.7),
+        },
+    ));
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(19.2, 0.6, 29.0))),
+        MeshMaterial3d(roof_mat),
+        Transform::from_rotation(club_rot),
+        AirfieldProp {
+            local_pos: DVec3::new(hx, hy, hz + 5.7),
+        },
+    ));
+    // Tour de contrôle / club-house à côté du hangar.
+    let (tx, ty) = (hx + ux * 24.0, hy + uy * 24.0);
+    let tz = ts.ground.height(tx, ty);
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(6.5, 7.5, 6.5))),
+        MeshMaterial3d(wall_mat),
+        Transform::from_rotation(club_rot),
+        AirfieldProp {
+            local_pos: DVec3::new(tx, ty, tz + 3.75),
+        },
+    ));
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(7.4, 2.2, 7.4))),
+        MeshMaterial3d(glass_mat),
+        Transform::from_rotation(club_rot),
+        AirfieldProp {
+            local_pos: DVec3::new(tx, ty, tz + 8.6),
+        },
+    ));
+
+    // Deux planeurs du club parqués devant le hangar.
+    let park_white = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.96, 0.96, 0.95),
+        perceptual_roughness: 0.20,
+        ..default()
+    });
+    let park_fus = meshes.add(crate::models::glider_fuselage());
+    let park_wr = meshes.add(crate::models::glider_half_wing());
+    let park_wl = meshes.add(crate::models::glider_half_wing_mirrored());
+    for g_idx in 0..2 {
+        let gx = hx - nx * 16.0 + ux * (g_idx as f64 * 20.0 - 10.0);
+        let gy = hy - ny * 16.0 + uy * (g_idx as f64 * 20.0 - 10.0);
+        let gz = ts.ground.height(gx, gy);
+        commands
+            .spawn((
+                Transform::from_rotation(club_rot * Quat::from_rotation_y(1.3)),
+                Visibility::default(),
+                AirfieldProp {
+                    local_pos: DVec3::new(gx, gy, gz + 0.45),
+                },
+            ))
+            .with_children(|p| {
+                p.spawn((Mesh3d(park_fus.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+                p.spawn((Mesh3d(park_wr.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+                p.spawn((Mesh3d(park_wl.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+            });
     }
 }
 
@@ -222,5 +454,12 @@ mod tests {
         // Vecteur pointe (+Y local du cône) dirigé vers l'est (+X rendu) quand wind_east = 10.
         let axis = strong * Vec3::Y;
         assert!(axis.x > 0.7, "doit pointer vers l'est, reçu {axis:?}");
+    }
+
+    #[test]
+    fn pistes_reelles_france_se_lisent_et_couvrent_saint_auban() {
+        let r = parse_runways("LFMX");
+        assert!(!r.is_empty(), "Saint-Auban doit avoir sa piste réelle");
+        assert!(r[0].length_m > 500.0);
     }
 }

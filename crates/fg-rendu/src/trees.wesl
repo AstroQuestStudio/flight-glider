@@ -1,9 +1,7 @@
-// Forêts 3D : balancement au vent en vertex shader, textures de canopée feuillus/conifères,
-// cartes de feuillage croisées avec découpe organique et fondu progressif anti pop-in.
+// Forêts 3D : textures de canopée feuillus/conifères, cartes de feuillage croisées
+// avec découpe organique et fondu progressif anti pop-in.
 import bevy_pbr::render::{
-    mesh_functions,
-    forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
-    view_transformations::position_world_to_clip,
+    forward_io::{VertexOutput, FragmentOutput},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT,
@@ -21,44 +19,6 @@ struct TreeUniforms {
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var feuillus_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var tree_smp: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var coniferes_tex: texture_2d<f32>;
-
-@vertex
-fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
-    var out: VertexOutput;
-    let vertex = decompress_vertex(vertex_no_morph, vertex_no_morph.instance_index);
-    let world_from_local = mesh_functions::get_world_from_local(vertex_no_morph.instance_index);
-
-    out.world_normal = mesh_functions::mesh_normal_local_to_world(
-        vertex.normal,
-        vertex_no_morph.instance_index,
-    );
-
-    var world_position = mesh_functions::mesh_position_local_to_world(
-        world_from_local,
-        vec4<f32>(vertex.position, 1.0),
-    );
-
-    // Balancement au vent sur le feuillage (uv.x >= -0.5) selon la hauteur locale au-dessus du pied.
-    if vertex.uv.x >= -0.5 {
-        let t = tree_uni.wind_info.x;
-        let phase = world_position.x * 0.13 + world_position.z * 0.17;
-        let wind_mag = clamp(length(tree_uni.wind_info.yz) * 0.032, 0.07, 0.42);
-        let sway = (sin(t * 1.45 + phase) + 0.45 * sin(t * 2.7 + phase * 1.7)) * wind_mag;
-        let height_factor = clamp(vertex.uv.y, 0.15, 1.0);
-        world_position.x += sway * height_factor;
-        world_position.z += 0.6 * cos(t * 1.15 + phase * 0.9) * wind_mag * height_factor;
-    }
-
-    out.world_position = world_position;
-    out.position = position_world_to_clip(world_position.xyz);
-    out.uv = vertex.uv;
-    out.color = vertex.color;
-
-@if(VERTEX_OUTPUT_INSTANCE_INDEX)
-    out.instance_index = vertex_no_morph.instance_index;
-
-    return out;
-}
 
 @fragment
 fn fragment(
@@ -100,15 +60,23 @@ fn fragment(
         let is_conif = (in.uv.x >= 1.5 && in.uv.x < 3.5) || (in.uv.x >= 5.5);
         let tex_col = select(feuillus_s.rgb, coniferes_s.rgb, is_conif);
         let has_tex = select(tree_uni.flags.x, tree_uni.flags.y, is_conif);
+        // Albédo physique des feuilles (strictement multiplicatif, sans composante blanche) pour rester vert profond sous 132 000 lux.
+        let tinted_tex = clamp(tex_col * in.color.rgb * 1.85, vec3<f32>(0.01), vec3<f32>(0.22, 0.32, 0.16));
         let modulated = select(
-            in.color.rgb,
-            in.color.rgb * tex_col * 1.45,
+            in.color.rgb * 0.65,
+            tinted_tex,
             has_tex > 0.5,
         );
         pbr_input.material.base_color = vec4<f32>(modulated, 1.0);
+        pbr_input.material.perceptual_roughness = 0.90;
+        pbr_input.material.reflectance = vec3<f32>(0.03);
     }
 
-    pbr_input.material.base_color = alpha_discard(pbr_input.material, pbr_input.material.base_color);
+    pbr_input.material.base_color = alpha_discard(
+        pbr_input.material.flags,
+        pbr_input.material.alpha_cutoff,
+        pbr_input.material.base_color,
+    );
 
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {

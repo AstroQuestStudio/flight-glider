@@ -204,7 +204,7 @@ impl Lan {
             Lan::Host(h) => {
                 let n = h.host.clients().len();
                 Some(format!(
-                    "LAN HOTE : {n} joueur(s) connecte(s){}",
+                    "LAN HÔTE : {n} joueur(s) connecté(s){}",
                     if n == 0 { " (attente)" } else { "" }
                 ))
             }

@@ -58,7 +58,18 @@ pub fn face(size: f32) -> TextFont {
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, load_fonts)
+    // Les polices sont demandées dès la construction de l'application : un vol lancé en ligne de commande construit son
+    // affichage dès la première image, avant les systèmes de démarrage.
+    let assets = app.world().resource::<AssetServer>().clone();
+    let fonts = UiFonts {
+        regular: assets.load("fonts/Barlow-Regular.ttf"),
+        medium: assets.load("fonts/Barlow-Medium.ttf"),
+        semibold: assets.load("fonts/Barlow-SemiBold.ttf"),
+        bold: assets.load("fonts/Barlow-Bold.ttf"),
+        condensed: assets.load("fonts/BarlowCondensed-SemiBold.ttf"),
+    };
+    let _ = FONTS.set(fonts.clone());
+    app.insert_resource(fonts)
         .add_systems(Update, ecran_capture);
 }
 
@@ -104,18 +115,6 @@ fn ecran_capture(
         }
         _ => {}
     }
-}
-
-fn load_fonts(mut commands: Commands, assets: Res<AssetServer>) {
-    let fonts = UiFonts {
-        regular: assets.load("fonts/Barlow-Regular.ttf"),
-        medium: assets.load("fonts/Barlow-Medium.ttf"),
-        semibold: assets.load("fonts/Barlow-SemiBold.ttf"),
-        bold: assets.load("fonts/Barlow-Bold.ttf"),
-        condensed: assets.load("fonts/BarlowCondensed-SemiBold.ttf"),
-    };
-    let _ = FONTS.set(fonts.clone());
-    commands.insert_resource(fonts);
 }
 
 /// Lissage exponentiel indépendant du nombre d'images par seconde : `rate` en 1/s.

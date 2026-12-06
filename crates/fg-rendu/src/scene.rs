@@ -70,8 +70,8 @@ impl CamMode {
         match self {
             Self::Chase => "poursuite",
             Self::Cockpit => "cockpit",
-            Self::Wool => "decor + fil de laine",
-            Self::Scenery => "decor seul",
+            Self::Wool => "décor + fil de laine",
+            Self::Scenery => "décor seul",
             Self::Wing => "bout d'aile",
             Self::Far => "lointaine",
             Self::Tug => "remorqueur",

@@ -11,6 +11,20 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 *L'ancienne image d'accueil (30/11) reste dans [`docs/images/00-accueil-remorquage-lyon-sud.jpg`](docs/images/00-accueil-remorquage-lyon-sud.jpg).*
 
+| | | |
+|---|---|---|
+| ![Menu principal](docs/images/89-menu-accueil.jpg) | ![Briefing avant le vol](docs/images/93-menu-briefing.jpg) | ![HUD en vol](docs/images/95-hud-v2-remorquage.jpg) |
+| **Menu** | **Briefing, « Prêt à voler »** | **HUD en vol** |
+
+### Ce qui a changé le 06/12/2026 (tout est dans `main`)
+
+- **Une seule fenêtre** du menu au vol : menu, chargement à progression réelle, vol, pause, bilan, retour au menu, sans relancer le programme ([section](#une-seule-fenêtre-du-menu-au-vol-06122026)).
+- **Menu en parcours** zone, vol, météo (valeurs du climat ERA5 de Lyon), briefing, avec accents (police Barlow), ouverture animée, manette ([section](#le-parcours--voler--zone-vol-météo-briefing--prêt-à-voler--06122026)).
+- **HUD refait**, **bilan de vol** avec « Rejouer », **volume** et **liste des commandes** ([HUD](#le-hud-en-vol-refait-06122026), [bilan](#bilan-de-vol-et--rejouer--06122026), [réglages](#réglages--volume-et-liste-des-commandes-06122026)).
+- **Performances** : le sol réécrivait ses 228 matériaux à chaque image ; corrigé, **× 2,0** sur la scène de Lyon (release 15,2 → 7,7 ms) ([mesures](#performances-mesurées)).
+- **Forêts** avec sept espèces d'arbres générées par script, **nuages volumétriques par défaut** ([forêts](#forêts-en-3d), [nuages](#nuages-volumétriques-par-défaut-06122026)).
+- **Reste à faire** (honnêtement) : réaffectation des touches et axes de joystick ([recherche](docs/recherche/25-axes-joystick-palonnier-bevy.md)), matériau commun du sol (≈ −1,8 ms), vrille et remorqueur 6 ddl (données manquantes), LAN sur deux machines, écoute des sons de vario ; voir [`TODO.md`](TODO.md).
+
 ## Le parcours « Voler » : zone, vol, météo, briefing, « Prêt à voler » (06/12/2026)
 
 Le menu a été refait : **police Barlow avec tous les accents** (l'ancienne police intégrée n'en avait pas), ouverture animée (fondu depuis le noir, titre, boutons en cascade), et un **parcours en quatre étapes** avec des puces cliquables en haut. Rien n'est inventé : les cartes de droite affichent des valeurs réelles du simulateur.

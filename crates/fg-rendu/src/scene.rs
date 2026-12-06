@@ -161,15 +161,18 @@ pub fn setup(
         DirectionalLight {
             illuminance: lux::AMBIENT_DAYLIGHT * 1.2,
             shadow_maps_enabled: false,
+            soft_shadow_size: Some(2.0),
+            shadow_depth_bias: 0.04,
+            shadow_normal_bias: 1.8,
             color: Color::srgb(1.0, 0.96, 0.88),
             ..default()
         },
         bevy::light::CascadeShadowConfigBuilder {
-            num_cascades: 3,
+            num_cascades: 4,
             minimum_distance: 0.4,
-            first_cascade_far_bound: 18.0,
-            maximum_distance: 220.0,
-            overlap_proportion: 0.2,
+            first_cascade_far_bound: 45.0,
+            maximum_distance: 1_100.0,
+            overlap_proportion: 0.35,
         }
         .build(),
         Transform::from_xyz(-0.35, 0.75, 0.55).looking_at(Vec3::ZERO, Vec3::Y),

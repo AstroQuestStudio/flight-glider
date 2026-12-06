@@ -339,7 +339,9 @@ pub fn input(
     ts: Res<TerrainSeed>,
     mut stats: ResMut<crate::bilan::FlightStats>,
     mut training: ResMut<crate::TowTraining>,
+    keybinds: Res<crate::keybinds::Keybinds>,
 ) {
+    use crate::keybinds::{AxisSettings, BindAction};
     let _prof = crate::prof::scope("scene::input");
     let axis = |neg: &[KeyCode], pos: &[KeyCode]| {
         let n = neg.iter().any(|k| keys.pressed(*k));
@@ -347,14 +349,14 @@ pub fn input(
         (p as i32 - n as i32) as f64
     };
     let mut roll_t = axis(
-        &[KeyCode::KeyA, KeyCode::ArrowLeft],
-        &[KeyCode::KeyD, KeyCode::ArrowRight],
+        &[keybinds.key(BindAction::RollLeft), KeyCode::ArrowLeft],
+        &[keybinds.key(BindAction::RollRight), KeyCode::ArrowRight],
     );
     let mut pitch_t = axis(
-        &[KeyCode::KeyW, KeyCode::ArrowUp],
-        &[KeyCode::KeyS, KeyCode::ArrowDown],
+        &[keybinds.key(BindAction::PitchDown), KeyCode::ArrowUp],
+        &[keybinds.key(BindAction::PitchUp), KeyCode::ArrowDown],
     );
-    let mut brake_t: f64 = if keys.pressed(KeyCode::Space) {
+    let mut brake_t: f64 = if keys.pressed(keybinds.key(BindAction::Airbrakes)) {
         1.0
     } else {
         0.0
@@ -365,9 +367,12 @@ pub fn input(
         let target = 30f64.to_radians() * (time.elapsed_secs_f64() / 12.0).sin();
         roll_t = crate::bank_hold(clock.cur.bank, target);
     }
-    let mut rudder_t = axis(&[KeyCode::KeyQ], &[KeyCode::KeyE]);
+    let mut rudder_t = axis(
+        &[keybinds.key(BindAction::RudderLeft)],
+        &[keybinds.key(BindAction::RudderRight)],
+    );
     // Largage du câble : L (maintenir). Banc et captures en remorquage : le pilote automatique tient la position.
-    let mut release_t: f64 = if keys.pressed(KeyCode::KeyL) {
+    let mut release_t: f64 = if keys.pressed(keybinds.key(BindAction::Release)) {
         1.0
     } else {
         0.0
@@ -396,10 +401,10 @@ pub fn input(
             pad.get(GamepadAxis::LeftStickX).unwrap_or(0.0),
             pad.get(GamepadAxis::LeftStickY).unwrap_or(0.0),
         );
-        let dead = |v: f32| if v.abs() < 0.08 { 0.0 } else { v as f64 };
-        if x.abs() > 0.08 || y.abs() > 0.08 {
-            roll_t = dead(x);
-            pitch_t = -dead(y);
+        let ax = keybinds.axis;
+        if x.abs() > ax.deadzone || y.abs() > ax.deadzone {
+            roll_t = AxisSettings::shape(x, ax.deadzone, ax.expo, ax.invert_roll);
+            pitch_t = AxisSettings::shape(-y, ax.deadzone, ax.expo, ax.invert_pitch);
             analog = true;
         }
         if let Some(t) = pad.get(GamepadButton::RightTrigger2) {
@@ -410,7 +415,11 @@ pub fn input(
     // Boutons de la manette : palonnier, largage ; les crans de volets, le train, la vidange, la caméra et les gaz plus bas.
     for i in &pad_intents {
         if i.rudder != 0.0 {
-            rudder_t = i.rudder;
+            rudder_t = if keybinds.axis.invert_rudder {
+                -i.rudder
+            } else {
+                i.rudder
+            };
         }
         release_t = release_t.max(f64::from(u8::from(i.release)));
     }
@@ -431,35 +440,35 @@ pub fn input(
     stick.rudder = ramp(stick.rudder, rudder_t);
     stick.release = release_t;
     // Moto-planeur : M sort ou rentre le mât, I met ou coupe le contact, U et J règlent les gaz.
-    if keys.just_pressed(KeyCode::KeyM) {
+    if keys.just_pressed(keybinds.key(BindAction::Mast)) {
         stick.mast = 1.0 - stick.mast;
     }
-    if keys.just_pressed(KeyCode::KeyI) {
+    if keys.just_pressed(keybinds.key(BindAction::Ignition)) {
         stick.ignition = 1.0 - stick.ignition;
     }
     // Si c'est le joueur qui pilote le remorqueur, U et J règlent les gaz du remorqueur (et non ceux du moto-planeur).
     if args.tug_pilot {
-        if keys.pressed(KeyCode::KeyU) {
+        if keys.pressed(keybinds.key(BindAction::ThrottleUp)) {
             stick.tug_throttle_cut = (stick.tug_throttle_cut - 0.5 * dt).max(0.0);
         }
-        if keys.pressed(KeyCode::KeyJ) {
+        if keys.pressed(keybinds.key(BindAction::ThrottleDown)) {
             stick.tug_throttle_cut = (stick.tug_throttle_cut + 0.5 * dt).min(1.0);
         }
     } else {
-        if keys.pressed(KeyCode::KeyU) {
+        if keys.pressed(keybinds.key(BindAction::ThrottleUp)) {
             stick.throttle = (stick.throttle + 0.5 * dt).min(1.0);
         }
-        if keys.pressed(KeyCode::KeyJ) {
+        if keys.pressed(keybinds.key(BindAction::ThrottleDown)) {
             stick.throttle = (stick.throttle - 0.5 * dt).max(0.0);
         }
     }
 
     // Volets : F vers l'atterrissage, G vers la vitesse (crans de 0,5) ; T rentre ou sort le train ; Y ouvre ou ferme
     // la vidange du ballast d'eau.
-    if keys.just_pressed(KeyCode::KeyF) {
+    if keys.just_pressed(keybinds.key(BindAction::FlapsLanding)) {
         stick.flap = (stick.flap + 0.5).min(1.0);
     }
-    if keys.just_pressed(KeyCode::KeyG) {
+    if keys.just_pressed(keybinds.key(BindAction::FlapsSpeed)) {
         stick.flap = (stick.flap - 0.5).max(-1.0);
     }
     for i in &pad_intents {
@@ -482,30 +491,34 @@ pub fn input(
             }
         }
     }
-    if keys.just_pressed(KeyCode::KeyT) {
+    if keys.just_pressed(keybinds.key(BindAction::Gear)) {
         stick.gear_up = 1.0 - stick.gear_up;
     }
-    if keys.just_pressed(KeyCode::KeyY) {
+    if keys.just_pressed(keybinds.key(BindAction::Dump)) {
         stick.dump = 1.0 - stick.dump;
     }
 
-    if keys.just_pressed(KeyCode::KeyC) {
+    if keys.just_pressed(keybinds.key(BindAction::Camera)) {
         *mode = mode.next();
     }
-    if keys.just_pressed(KeyCode::KeyP) {
+    if keys.just_pressed(keybinds.key(BindAction::Pause)) {
         clock.paused = !clock.paused;
     }
-    if keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::NumpadAdd) {
+    if keys.just_pressed(keybinds.key(BindAction::TimeFaster))
+        || keys.just_pressed(KeyCode::NumpadAdd)
+    {
         clock.speed = (clock.speed * 2.0).min(16.0);
     }
-    if keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::NumpadSubtract) {
+    if keys.just_pressed(keybinds.key(BindAction::TimeSlower))
+        || keys.just_pressed(KeyCode::NumpadSubtract)
+    {
         clock.speed = (clock.speed / 2.0).max(0.125);
     }
-    if keys.just_pressed(KeyCode::KeyR) {
+    if keys.just_pressed(keybinds.key(BindAction::Restart)) {
         // Cœur neuf sur le sol réel du vol (et non le terrain d'essai de `Sim::new`).
         crate::bilan::restart(&mut clock, ts.ground.clone(), &mut stats, &mut training);
     }
-    if keys.just_pressed(KeyCode::KeyH) {
+    if keys.just_pressed(keybinds.key(BindAction::Hud)) {
         hud.visible = !hud.visible;
     }
 }

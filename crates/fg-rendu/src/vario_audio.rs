@@ -309,14 +309,15 @@ pub fn update(
     mut audio: ResMut<VarioAudio>,
     clock: Res<Clock>,
     keys: Res<ButtonInput<KeyCode>>,
+    keybinds: Res<crate::keybinds::Keybinds>,
     feel: Res<crate::tow_feel::TowFeel>,
 ) {
     let _prof = crate::prof::scope("vario_audio::update");
-    if keys.just_pressed(KeyCode::KeyV) {
+    if keys.just_pressed(keybinds.key(crate::keybinds::BindAction::VarioProfile)) {
         audio.on = !audio.on;
     }
     // K : variomètre → vitesse à adopter (XCSoar) → vitesse à adopter (Borgelt) → variomètre.
-    if keys.just_pressed(KeyCode::KeyK) {
+    if keys.just_pressed(keybinds.key(crate::keybinds::BindAction::VarioMode)) {
         let m = (audio.mode.load(Ordering::Relaxed) + 1) % 3;
         audio.mode.store(m, Ordering::Relaxed);
     }

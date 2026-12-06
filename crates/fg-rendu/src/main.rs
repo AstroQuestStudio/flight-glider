@@ -25,6 +25,7 @@ mod ground_detail;
 mod head_track;
 mod herbe_view;
 mod hud;
+mod keybinds;
 mod lan_play;
 mod manette;
 mod menu;
@@ -716,6 +717,7 @@ fn main() {
     .add_plugins(menu::plugin)
     .add_plugins(chargement::plugin)
     .add_plugins(audio_cfg::plugin)
+    .add_plugins(keybinds::plugin)
     .add_plugins(bilan::plugin)
     .add_plugins(pause::plugin)
     .add_plugins(flight_plugin);
@@ -827,6 +829,7 @@ fn flight_plugin(app: &mut App) {
             )
                 .chain(),
             hud::update,
+            hud::update_help,
             scene::capture,
             scene::bench,
         )

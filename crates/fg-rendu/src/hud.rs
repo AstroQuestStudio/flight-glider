@@ -12,6 +12,7 @@ use crate::{Clock, scene::CamMode};
 #[derive(Resource)]
 pub struct HudState {
     pub visible: bool,
+    pub help_visible: bool,
     fps: f64,
 }
 
@@ -28,6 +29,7 @@ impl Default for HudState {
     fn default() -> Self {
         Self {
             visible: true,
+            help_visible: false,
             fps: 60.0,
         }
     }
@@ -57,13 +59,17 @@ pub struct InfoPanel;
 pub struct InfoText;
 #[derive(Component)]
 pub struct StatusText;
+#[derive(Component)]
+pub struct HelpOverlay;
+#[derive(Component)]
+pub struct HelpOverlayText;
 
 const PANEL: Color = Color::srgba(0.03, 0.05, 0.09, 0.62);
 const SOFT: Color = Color::srgb(0.78, 0.85, 0.93);
 const RED: Color = Color::srgb(1.0, 0.36, 0.30);
 
 /// Aide des touches (bas de l'écran).
-const HELP: &str = "A/D inclinaison   ·   W/S piquer, cabrer   ·   Q/E palonnier   ·   Espace aérofreins   ·   L larguer   ·   C caméra   ·   P pause   ·   +/− vitesse du temps   ·   R recommencer   ·   H masquer   ·   O ascendances   ·   F/G volets   ·   T train   ·   Y vidange   ·   V son   ·   K mode du variomètre   ·   F5/F6/F7 image   ·   Échap menu";
+const HELP: &str = "F1 aide commandes   ·   C caméra   ·   P pause   ·   +/− temps   ·   O ascendances   ·   H masquer   ·   F5/F6/F7 image   ·   Échap menu";
 
 fn gauge_cell(commands: &mut Commands, label: &str, g: Gauge) -> Entity {
     let name = commands
@@ -162,6 +168,31 @@ pub fn setup(mut commands: Commands) {
             Visibility::Hidden,
         ))
         .add_children(&[info]);
+
+    // Aide rapide (F1) : centrée à gauche sous les instruments.
+    let help_txt = commands
+        .spawn((
+            HelpOverlayText,
+            Text::new(""),
+            face(15.0),
+            TextColor(Color::WHITE),
+        ))
+        .id();
+    commands
+        .spawn((
+            HelpOverlay,
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(112),
+                left: px(14),
+                max_width: px(520),
+                padding: UiRect::axes(px(18), px(14)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.84)),
+            Visibility::Hidden,
+        ))
+        .add_children(&[help_txt]);
 
     // Ligne d'état et aide, en bas.
     let status = commands
@@ -460,6 +491,55 @@ pub fn update(
     for mut t in &mut status {
         if t.0 != line {
             t.0 = line.clone();
+        }
+    }
+}
+
+pub fn update_help(
+    keys: Res<ButtonInput<KeyCode>>,
+    keybinds: Res<crate::keybinds::Keybinds>,
+    mut hud: ResMut<HudState>,
+    mut help_panel: Query<&mut Visibility, With<HelpOverlay>>,
+    mut help_text: Query<&mut Text, With<HelpOverlayText>>,
+) {
+    if keys.just_pressed(keybinds.key(crate::keybinds::BindAction::QuickHelp)) {
+        hud.help_visible = !hud.help_visible;
+    }
+    let help_vis = if hud.help_visible {
+        Visibility::Visible
+    } else {
+        Visibility::Hidden
+    };
+    for mut v in &mut help_panel {
+        if *v != help_vis {
+            *v = help_vis;
+        }
+    }
+    if hud.help_visible {
+        use crate::keybinds::{BindAction, key_label};
+        let k = |a: BindAction| key_label(keybinds.key(a));
+        let txt = format!(
+            "COMMANDES ({})\n{} / {}  Inclinaison    {} / {}  Piquer / Cabrer\n{} / {}  Palonnier      {}  Aérofreins\n{}  Larguer câble     {} / {}  Volets\n{}  Train   {}  Ballast   {}  Caméra   {}  Thermiques",
+            keybinds.preset.display(),
+            k(BindAction::RollLeft),
+            k(BindAction::RollRight),
+            k(BindAction::PitchDown),
+            k(BindAction::PitchUp),
+            k(BindAction::RudderLeft),
+            k(BindAction::RudderRight),
+            k(BindAction::Airbrakes),
+            k(BindAction::Release),
+            k(BindAction::FlapsLanding),
+            k(BindAction::FlapsSpeed),
+            k(BindAction::Gear),
+            k(BindAction::Dump),
+            k(BindAction::Camera),
+            k(BindAction::Thermals),
+        );
+        for mut t in &mut help_text {
+            if t.0 != txt {
+                t.0 = txt.clone();
+            }
         }
     }
 }

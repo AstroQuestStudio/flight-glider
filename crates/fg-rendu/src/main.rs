@@ -22,6 +22,7 @@ mod data_out;
 mod eau_surface;
 mod eau_view;
 mod gfx;
+mod globe_3d;
 mod ground_detail;
 mod head_track;
 mod herbe_view;

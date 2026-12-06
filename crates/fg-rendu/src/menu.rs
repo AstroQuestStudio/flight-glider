@@ -13,18 +13,13 @@
 // doit être insérée à la main (le composant `Button` a disparu).
 #![allow(deprecated)]
 
-use bevy::{
-    asset::RenderAssetUsages,
-    prelude::*,
-    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
-    window::PrimaryWindow,
-};
+use bevy::{prelude::*, window::PrimaryWindow};
 
 use crate::AppState;
 use crate::audio_cfg::AudioCfg;
 use crate::gfx::{GfxSettings, Quality};
 use crate::menu_data::{self, DAYS, Loadout, MODES, MONTHS, Mode, TRAININGS, TUGS};
-use crate::menu_map::{self, MapView, Site};
+use crate::menu_map::{self, Site};
 use crate::ui::{ACCENT, BG, GREEN, GREY, ICE, face};
 use crate::window_cfg::WindowCfg;
 
@@ -159,6 +154,8 @@ enum Action {
     ToggleClouds,
     ToggleFullscreen,
     SelectSite(usize),
+    FilterRegion(crate::menu_map::Region),
+    DownloadRegionPack,
     CycleTug,
     CycleMonth,
     CycleHour,
@@ -185,6 +182,8 @@ struct MenuState {
     data_present: bool,
     sites: Vec<Site>,
     site: usize,
+    region_filter: crate::menu_map::Region,
+    pack_progress: std::sync::Arc<crate::ign_stream::RegionPackProgress>,
     loadout: Loadout,
     /// Climat ERA5 de Lyon (météo du briefing), s'il a été téléchargé.
     climate: Option<fg_sim::fg_atmo::climate::Climate>,
@@ -231,7 +230,7 @@ struct Cinema {
 }
 
 #[derive(Resource)]
-struct MapImage(Handle<Image>, MapView);
+struct MapImage;
 
 #[derive(Resource)]
 struct MenuLogo(Handle<Image>);
@@ -328,6 +327,7 @@ pub fn plugin(app: &mut App) {
                 animate_chips,
                 curtain_tick,
                 cinema_tick,
+                globe_tick,
                 fit_ui_scale,
                 sync_window_mode,
             )
@@ -339,7 +339,13 @@ pub fn plugin(app: &mut App) {
 /// Quitte le menu : retire toute l'interface et rend l'échelle d'interface au simulateur.
 fn teardown(
     mut commands: Commands,
-    entities: Query<Entity, (Or<(With<MenuEntity>, With<MenuContent>)>, Without<ChildOf>)>,
+    entities: Query<
+        Entity,
+        (
+            Or<(With<MenuEntity>, With<MenuContent>, With<crate::globe_3d::GlobeEntity>)>,
+            Without<ChildOf>,
+        ),
+    >,
     mut scale: ResMut<UiScale>,
 ) {
     for e in &entities {
@@ -348,6 +354,7 @@ fn teardown(
     commands.remove_resource::<MenuState>();
     commands.remove_resource::<Cinema>();
     commands.remove_resource::<MapImage>();
+    commands.remove_resource::<crate::globe_3d::GlobeView>();
     scale.0 = 1.0;
 }
 
@@ -397,9 +404,17 @@ fn setup(
     mut commands: Commands,
     assets: Res<AssetServer>,
     mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
     start: Res<StartScreen>,
     seen: Option<Res<MenuSeen>>,
 ) {
+    let sites = menu_map::parse_sites(menu_map::AERODROMES);
+    let default_site = sites
+        .iter()
+        .position(|s| s.ident == "LFMX")
+        .or_else(|| sites.iter().position(|s| s.playable()))
+        .unwrap_or(0);
     commands.insert_resource(MenuState {
         intro_delay: if seen.is_none() { 0.9 } else { 0.0 },
         screen: start.0,
@@ -410,11 +425,10 @@ fn setup(
         cascade: true,
         status: String::new(),
         data_present: std::path::Path::new("data/mnt").exists(),
-        sites: menu_map::parse_sites(menu_map::AERODROMES),
-        site: {
-            let sites = menu_map::parse_sites(menu_map::AERODROMES);
-            sites.iter().position(|s| s.playable()).unwrap_or(0)
-        },
+        sites,
+        site: default_site,
+        region_filter: crate::menu_map::Region::Toutes,
+        pack_progress: std::sync::Arc::new(crate::ign_stream::RegionPackProgress::default()),
         loadout: Loadout::default(),
         climate: fg_sim::fg_atmo::climate::Climate::load(std::path::Path::new(
             "data/climat/era5-lyon.csv",
@@ -429,6 +443,8 @@ fn setup(
     });
     commands.insert_resource(ClearColor(BG));
     commands.spawn((Camera2d, MenuEntity));
+    commands.insert_resource(crate::globe_3d::GlobeView::default());
+    crate::globe_3d::spawn_globe_scene(&mut commands, &mut meshes, &mut materials);
     if seen.is_none() {
         // Première ouverture : on part du noir (le titre et les boutons arrivent ensuite en cascade).
         commands.insert_resource(MenuSeen);
@@ -448,24 +464,8 @@ fn setup(
     let scenes: Vec<Handle<Image>> = SCENES.iter().map(|s| assets.load(s.0)).collect();
     commands.insert_resource(MenuLogo(assets.load("menu/logo.png")));
 
-    // Carte de France rastérisée une fois pour toutes (contour IGN simplifié, voir `menu_map`).
-    let rings = menu_map::parse_rings(menu_map::CONTOUR);
-    let view = MapView::fit(&rings);
-    let size = 1100usize;
-    let data = menu_map::rasterize(&rings, &view, size);
-    let mut img = Image::new(
-        Extent3d {
-            width: size as u32,
-            height: size as u32,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    img.sampler = bevy::image::ImageSampler::linear();
-    commands.insert_resource(MapImage(images.add(img), view));
+    let _ = (&mut images,);
+    commands.insert_resource(MapImage);
 
     commands.insert_resource(Cinema {
         t: 0.0,
@@ -733,24 +733,50 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
         |label: String, hint: &str, a: Action, accent: bool| (label, hint.to_string(), a, accent);
     let yes_no = |b: bool| if b { "oui" } else { "non" };
     match state.screen {
-        Screen::Zone => vec![
-            if state.site().playable() {
-                e(
-                    "CONTINUER : LE VOL".into(),
-                    "Mode, remorqueur, départ",
-                    Action::Goto(Screen::Vol),
-                    true,
-                )
+        Screen::Zone => {
+            let active = state
+                .pack_progress
+                .active
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let done = state
+                .pack_progress
+                .done
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let total = state
+                .pack_progress
+                .total
+                .load(std::sync::atomic::Ordering::Relaxed);
+            let cache_gb = crate::ign_stream::total_cache_bytes() as f64 / (1024.0 * 1024.0 * 1024.0);
+            let pack_label = if active {
+                format!("Téléchargement région ({done}/{total})…")
             } else {
+                format!("Pack région : {}", state.region_filter.short())
+            };
+            vec![
+                if state.site().playable() {
+                    e(
+                        "CONTINUER : LE VOL".into(),
+                        "Mode, remorqueur, départ",
+                        Action::Goto(Screen::Vol),
+                        true,
+                    )
+                } else {
+                    e(
+                        "DONNÉES ABSENTES".into(),
+                        "Ce site n'est pas simulé pour l'instant",
+                        Action::Disabled,
+                        true,
+                    )
+                },
                 e(
-                    "DONNÉES ABSENTES".into(),
-                    "Ce site n'est pas simulé pour l'instant",
-                    Action::Disabled,
-                    true,
-                )
-            },
-            e("Retour".into(), "", Action::Back, false),
-        ],
+                    pack_label,
+                    &format!("Cache disque : {cache_gb:.2} / 80 Go max"),
+                    Action::DownloadRegionPack,
+                    false,
+                ),
+                e("Retour".into(), "", Action::Back, false),
+            ]
+        }
         Screen::Vol => {
             let mut v = vec![e(
                 format!("Mode : {}", MODES[l.mode % MODES.len()].1),
@@ -1378,7 +1404,7 @@ fn rebuild(
     mut commands: Commands,
     mut state: ResMut<MenuState>,
     old: Query<Entity, (With<MenuContent>, Without<ChildOf>)>,
-    map: Res<MapImage>,
+    _map: Res<MapImage>,
     logo_img: Res<MenuLogo>,
 ) {
     if !state.dirty {
@@ -1614,36 +1640,93 @@ fn rebuild(
         Screen::Zone | Screen::Vol | Screen::Meteo | Screen::Briefing => {
             if state.screen == Screen::Zone {
                 let site = state.site().clone();
-                let head = text(&mut commands, "AÉRODROME", 15.0, ACCENT);
-                let name = text(&mut commands, site.short_name(), 34.0, Color::WHITE);
+                let elev = crate::globe_3d::france_elevation_m(site.lat, site.lon);
+                let head = text(
+                    &mut commands,
+                    format!("GLOBE FRANCE 3D · {}", site.region().label().to_uppercase()),
+                    14.0,
+                    ACCENT,
+                );
+                let name = text(&mut commands, site.short_name(), 32.0, Color::WHITE);
                 let ident = text(
                     &mut commands,
-                    format!("{}    {}", site.ident, coord_text(site.lat, site.lon)),
-                    16.0,
+                    format!(
+                        "{}  ·  {}  ·  ~{:.0} m",
+                        site.ident,
+                        coord_text(site.lat, site.lon),
+                        elev
+                    ),
+                    15.0,
                     ICE,
                 );
                 let (msg, color) = if site.ident == "LFHJ" && state.data_present {
                     (
-                        "Données IGN présentes : relief, photos à 0,5 m, bâtiments, arbres",
+                        "Données IGN locales : relief, photos 0,5 m, bâti, forêts",
                         GREEN,
                     )
                 } else if crate::ign_stream::is_cached(&site.ident) {
                     (
-                        "Cache IGN local prêt : relief 25 m + photos aériennes (32×32 km)",
+                        "Cache IGN local prêt : relief + photos aériennes (32×32 km)",
                         GREEN,
                     )
                 } else {
                     (
-                        "Streaming IGN en direct : téléchargement BD ALTI + BD ORTHO au décollage",
+                        "Streaming IGN direct (30-40 Mo/s) + cache disque au décollage",
                         ICE,
                     )
                 };
-                let status = text(&mut commands, msg, 15.0, color);
+                let status = text(&mut commands, msg, 14.0, color);
                 commands.entity(status).insert(Node {
-                    margin: UiRect::bottom(px(18)),
+                    margin: UiRect::bottom(px(10)),
                     ..default()
                 });
-                kids.extend([head, name, ident, status]);
+
+                // Filtres par région française.
+                let regions_row = commands
+                    .spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        flex_wrap: FlexWrap::Wrap,
+                        column_gap: px(6),
+                        row_gap: px(6),
+                        margin: UiRect::bottom(px(14)),
+                        ..default()
+                    })
+                    .id();
+                for &reg in crate::menu_map::Region::FILTERS.iter() {
+                    let active = state.region_filter == reg;
+                    let pill = commands
+                        .spawn((
+                            Interaction::None,
+                            Action::FilterRegion(reg),
+                            Node {
+                                padding: UiRect::axes(px(10), px(5)),
+                                border: UiRect::all(px(1)),
+                                border_radius: BorderRadius::all(px(6)),
+                                ..default()
+                            },
+                            BackgroundColor(if active {
+                                Color::srgba(0.95, 0.58, 0.16, 0.25)
+                            } else {
+                                Color::srgba(0.08, 0.12, 0.18, 0.72)
+                            }),
+                            BorderColor::all(if active {
+                                ACCENT
+                            } else {
+                                Color::srgba(0.55, 0.72, 0.90, 0.25)
+                            }),
+                        ))
+                        .id();
+                    let lbl = text(
+                        &mut commands,
+                        reg.short(),
+                        13.0,
+                        if active { Color::WHITE } else { ICE },
+                    );
+                    commands.entity(pill).add_child(lbl);
+                    commands.entity(regions_row).add_child(pill);
+                }
+
+                kids.extend([head, name, ident, status, regions_row]);
             } else {
                 let title = match state.screen {
                     Screen::Vol => "VOTRE VOL",
@@ -1728,83 +1811,87 @@ fn rebuild(
         ),
         Screen::Meteo => spawn_card(
             &mut commands,
-            "CONDITIONS (CLIMAT RÉEL DE LYON)",
+            "CONDITIONS MÉTÉO DU SITE",
             &meteo_rows(&state),
         ),
         Screen::Briefing => spawn_card(&mut commands, "AVANT DE DÉCOLLER", &briefing_rows(&state)),
         _ => {}
     }
 
-    // Carte de France à droite, avec les aérodromes cliquables.
+    // Marqueurs d'aérodromes projetés en temps réel sur le Globe 3D France.
     if state.screen == Screen::Zone {
-        let area = commands
+        let overlay = commands
             .spawn((
                 MenuContent,
                 Node {
                     position_type: PositionType::Absolute,
-                    right: px(0),
+                    left: px(0),
                     top: px(0),
-                    width: percent(60),
+                    width: percent(100),
                     height: percent(100),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
                     ..default()
                 },
-                GlobalZIndex(0),
-            ))
-            .id();
-        let square = commands
-            .spawn((
-                ImageNode::new(map.0.clone()),
-                Node {
-                    height: percent(90),
-                    aspect_ratio: Some(1.0),
-                    ..default()
-                },
+                GlobalZIndex(1),
             ))
             .id();
         let mut markers = Vec::new();
         for (i, s) in state.sites.iter().enumerate() {
-            let u = map.1.unit_of(s.lon, s.lat);
             let selected = i == state.site;
-            let size = if selected { 22.0 } else { 14.0 };
-            let (col, border) = if s.playable() {
+            if state.region_filter != crate::menu_map::Region::Toutes
+                && s.region() != state.region_filter
+                && !selected
+            {
+                continue;
+            }
+            let cached = (s.ident == "LFHJ" && state.data_present)
+                || crate::ign_stream::is_cached(&s.ident);
+            let size = if selected { 20.0 } else { 12.0 };
+            let (col, border) = if selected {
                 (ACCENT, Color::WHITE)
+            } else if cached {
+                (GREEN, Color::WHITE)
             } else {
-                (Color::srgb(0.30, 0.50, 0.66), ICE)
+                (Color::srgb(0.28, 0.62, 0.90), ICE)
             };
-            let label = text(
-                &mut commands,
-                if selected {
-                    s.short_name()
-                } else {
-                    s.ident.clone()
-                },
-                if selected { 18.0 } else { 12.0 },
-                if selected {
-                    Color::WHITE
-                } else {
-                    Color::srgb(0.75, 0.85, 0.95)
-                },
-            );
-            commands.entity(label).insert((
-                TextLayout::new(Justify::Left, LineBreak::NoWrap),
-                if selected {
+            let label = if selected {
+                let pill = commands
+                    .spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(size + 8.0),
+                            top: px(-8),
+                            padding: UiRect::axes(px(8), px(3)),
+                            border: UiRect::all(px(1)),
+                            border_radius: BorderRadius::all(px(5)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.04, 0.07, 0.12, 0.92)),
+                        BorderColor::all(ACCENT),
+                        GlobalZIndex(3),
+                    ))
+                    .id();
+                let t = text(&mut commands, s.short_name(), 16.0, Color::WHITE);
+                commands.entity(t).insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
+                commands.entity(pill).add_child(t);
+                pill
+            } else {
+                let t = text(
+                    &mut commands,
+                    s.ident.clone(),
+                    11.0,
+                    Color::srgb(0.82, 0.90, 0.98),
+                );
+                commands.entity(t).insert((
+                    TextLayout::new(Justify::Left, LineBreak::NoWrap),
                     Node {
                         position_type: PositionType::Absolute,
-                        right: px(-6),
-                        top: px(-30),
-                        ..default()
-                    }
-                } else {
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: px(size + 8.0),
+                        left: px(size + 5.0),
                         top: px(-3),
                         ..default()
-                    }
-                },
-            ));
+                    },
+                ));
+                t
+            };
             let marker = commands
                 .spawn((
                     MapMarker(i),
@@ -1812,8 +1899,8 @@ fn rebuild(
                     Action::SelectSite(i),
                     Node {
                         position_type: PositionType::Absolute,
-                        left: percent(u.x * 100.0),
-                        top: percent(u.y * 100.0),
+                        left: px(-200),
+                        top: px(-200),
                         width: px(size),
                         height: px(size),
                         border: UiRect::all(px(2)),
@@ -1828,8 +1915,20 @@ fn rebuild(
             commands.entity(marker).add_child(label);
             markers.push(marker);
         }
-        commands.entity(square).add_children(&markers);
-        commands.entity(area).add_child(square);
+        let hint = text(
+            &mut commands,
+            "Globe 3D France · Cliquer-glisser pour pivoter · Molette pour zoomer",
+            13.0,
+            Color::srgba(0.70, 0.84, 0.96, 0.85),
+        );
+        commands.entity(hint).insert(Node {
+            position_type: PositionType::Absolute,
+            right: px(28),
+            bottom: px(24),
+            ..default()
+        });
+        commands.entity(overlay).add_children(&markers);
+        commands.entity(overlay).add_child(hint);
     }
 }
 
@@ -1955,7 +2054,36 @@ fn apply(state: &mut MenuState, action: &Action) {
                 Some(*a)
             };
         }
-        Action::SelectSite(i) => state.site = (*i).min(state.sites.len() - 1),
+        Action::SelectSite(i) => {
+            state.site = (*i).min(state.sites.len() - 1);
+        }
+        Action::FilterRegion(reg) => {
+            state.region_filter = *reg;
+            if *reg != crate::menu_map::Region::Toutes
+                && state.site().region() != *reg
+                && let Some(pos) = state.sites.iter().position(|s| s.region() == *reg)
+            {
+                state.site = pos;
+            }
+        }
+        Action::DownloadRegionPack => {
+            let list: Vec<(String, f64, f64)> = state
+                .sites
+                .iter()
+                .filter(|s| {
+                    state.region_filter == crate::menu_map::Region::Toutes
+                        || s.region() == state.region_filter
+                })
+                .map(|s| (s.ident.clone(), s.lat, s.lon))
+                .collect();
+            if !list.is_empty() {
+                crate::ign_stream::start_region_pack(list, state.pack_progress.clone());
+                state.status = format!(
+                    "Téléchargement pack {} lancé en arrière-plan…",
+                    state.region_filter.label()
+                );
+            }
+        }
         Action::CycleTug => state.loadout.tug = (state.loadout.tug + 1) % TUGS.len(),
         Action::CycleMonth => state.loadout.month = state.loadout.month % 12 + 1,
         Action::CycleHour => state.loadout.next_hour(),
@@ -1987,6 +2115,7 @@ fn apply(state: &mut MenuState, action: &Action) {
 
 fn interact(
     mut state: ResMut<MenuState>,
+    mut globe: ResMut<crate::globe_3d::GlobeView>,
     q: Query<(&Interaction, &Action, Option<&MenuButton>), Changed<Interaction>>,
 ) {
     for (i, a, button) in &q {
@@ -1994,6 +2123,10 @@ fn interact(
             Interaction::Pressed => {
                 let a = a.clone();
                 apply(&mut state, &a);
+                if matches!(a, Action::SelectSite(_) | Action::FilterRegion(_)) {
+                    let s = state.site();
+                    globe.focus_on(s.lat, s.lon);
+                }
             }
             Interaction::Hovered => {
                 if let Some(b) = button
@@ -2435,17 +2568,123 @@ fn cinema_tick(
         *c = TextColor(Color::srgba(0.62, 0.90, 1.0, a * 0.9));
     }
 
-    // Assombrissement : fort sur la carte (elle doit se lire), léger dans les réglages.
+    // Assombrissement : fort sur les fiches, transparent sur la carte 3D (Camera3d dessous).
+    let is_zone = state.screen == Screen::Zone;
     let target = match state.screen {
         Screen::Main => 0.0,
         Screen::Settings => 0.22,
         Screen::Controls => 0.62,
-        Screen::Zone => 0.74,
+        Screen::Zone => 0.0,
         Screen::Vol | Screen::Meteo | Screen::Briefing => 0.62,
     };
     cin.dim += (target - cin.dim) * (dt * 4.0).min(1.0);
     if let Ok(mut bg) = dim.single_mut() {
-        *bg = BackgroundColor(Color::srgba(0.03, 0.05, 0.09, cin.dim));
+        *bg = BackgroundColor(Color::srgba(0.03, 0.05, 0.09, if is_zone { 0.0 } else { cin.dim }));
+    }
+}
+
+/// Pilote le Globe 3D France : caméra, rotation souris, zoom molette et projection des marqueurs.
+#[allow(clippy::too_many_arguments)]
+fn globe_tick(
+    time: Res<Time>,
+    mut state: ResMut<MenuState>,
+    mut globe: ResMut<crate::globe_3d::GlobeView>,
+    mouse_btn: Res<ButtonInput<MouseButton>>,
+    mut motion: MessageReader<bevy::input::mouse::MouseMotion>,
+    mut wheel: MessageReader<bevy::input::mouse::MouseWheel>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    ui_scale: Res<UiScale>,
+    mut cam_3d: Query<
+        (&mut Camera, &mut Transform, &GlobalTransform),
+        (With<crate::globe_3d::GlobeCamera>, Without<Camera2d>),
+    >,
+    mut cam_2d: Query<&mut Camera, (With<Camera2d>, Without<crate::globe_3d::GlobeCamera>)>,
+    mut cinema_imgs: Query<&mut Visibility, With<CinemaLayer>>,
+    mut markers: Query<(&MapMarker, &mut Node)>,
+) {
+    let in_zone = state.screen == Screen::Zone;
+    for mut vis in &mut cinema_imgs {
+        *vis = if in_zone {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+    }
+    if let Ok(mut c2) = cam_2d.single_mut() {
+        c2.clear_color = if in_zone {
+            ClearColorConfig::None
+        } else {
+            ClearColorConfig::Default
+        };
+    }
+    let Ok((mut c3, mut tf3, gtf3)) = cam_3d.single_mut() else {
+        return;
+    };
+    c3.is_active = in_zone;
+    if !in_zone {
+        globe.dragging = false;
+        motion.clear();
+        wheel.clear();
+        return;
+    }
+
+    // Rafraîchit l'UI si un pack régional est en cours de téléchargement.
+    if state
+        .pack_progress
+        .active
+        .load(std::sync::atomic::Ordering::Relaxed)
+    {
+        state.dirty = true;
+    }
+
+    if let Ok(win) = windows.single() {
+        let on_right = win
+            .cursor_position()
+            .is_some_and(|p| p.x > win.width() * 0.36);
+        if mouse_btn.just_pressed(MouseButton::Left) && on_right {
+            globe.dragging = true;
+        }
+        if mouse_btn.just_released(MouseButton::Left) {
+            globe.dragging = false;
+        }
+        if globe.dragging {
+            for ev in motion.read() {
+                globe.target_yaw = (globe.target_yaw - ev.delta.x * 0.0045).clamp(-0.95, 0.95);
+                globe.target_pitch = (globe.target_pitch - ev.delta.y * 0.0045).clamp(-0.95, 0.55);
+            }
+        } else {
+            motion.clear();
+        }
+        if on_right {
+            for ev in wheel.read() {
+                globe.target_zoom = (globe.target_zoom * (1.0 + ev.y * 0.12)).clamp(0.55, 2.6);
+            }
+        } else {
+            wheel.clear();
+        }
+    }
+
+    let k = (time.delta_secs() * 10.0).min(1.0);
+    globe.yaw += (globe.target_yaw - globe.yaw) * k;
+    globe.pitch += (globe.target_pitch - globe.pitch) * k;
+    globe.zoom += (globe.target_zoom - globe.zoom) * k;
+    *tf3 = crate::globe_3d::globe_camera_transform(&globe);
+    let cam_gtf = GlobalTransform::from(*tf3);
+    let _ = gtf3;
+
+    let sc = ui_scale.0.max(0.1);
+    for (MapMarker(idx), mut node) in &mut markers {
+        if let Some(s) = state.sites.get(*idx) {
+            let elev = crate::globe_3d::france_elevation_m(s.lat, s.lon);
+            let wp = crate::globe_3d::lat_lon_to_globe(s.lat, s.lon, elev + 80.0);
+            if let Ok(vp) = c3.world_to_viewport(&cam_gtf, wp) {
+                node.left = px(vp.x / sc);
+                node.top = px(vp.y / sc);
+            } else {
+                node.left = px(-500);
+                node.top = px(-500);
+            }
+        }
     }
 }
 
@@ -2465,6 +2704,8 @@ mod tests {
             data_present: true,
             sites: menu_map::parse_sites(menu_map::AERODROMES),
             site: 0,
+            region_filter: crate::menu_map::Region::Toutes,
+            pack_progress: std::sync::Arc::new(crate::ign_stream::RegionPackProgress::default()),
             loadout: Loadout::default(),
             climate: None,
             audio: AudioCfg::default(),

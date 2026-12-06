@@ -190,6 +190,53 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
     mnt_dir
 }
 
+/// État partagé du téléchargement d'un pack régional (jusqu'à 80 Go de cache disque autorisés).
+#[derive(Default)]
+pub struct RegionPackProgress {
+    pub active: std::sync::atomic::AtomicBool,
+    pub done: AtomicUsize,
+    pub total: AtomicUsize,
+}
+
+/// Calcule la taille totale occupée par le cache IGN (`data/cache/`) en octets.
+pub fn total_cache_bytes() -> u64 {
+    fn dir_size(p: &Path) -> u64 {
+        let Ok(rd) = std::fs::read_dir(p) else {
+            return 0;
+        };
+        let mut sum = 0u64;
+        for e in rd.flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                sum += dir_size(&path);
+            } else if let Ok(m) = e.metadata() {
+                sum += m.len();
+            }
+        }
+        sum
+    }
+    dir_size(&PathBuf::from("data").join("cache"))
+}
+
+/// Lance en arrière-plan le téléchargement d'un pack régional pour une liste de sites `(ident, lat, lon)`.
+pub fn start_region_pack(
+    sites: Vec<(String, f64, f64)>,
+    progress: Arc<RegionPackProgress>,
+) {
+    if progress.active.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    progress.done.store(0, Ordering::Relaxed);
+    progress.total.store(sites.len(), Ordering::Relaxed);
+    std::thread::spawn(move || {
+        for (ident, lat, lon) in sites {
+            let _ = ensure_site(&ident, lat, lon, &|_, _| {});
+            progress.done.fetch_add(1, Ordering::Relaxed);
+        }
+        progress.active.store(false, Ordering::SeqCst);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

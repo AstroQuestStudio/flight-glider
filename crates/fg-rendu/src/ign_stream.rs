@@ -103,12 +103,20 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
     let mnt_dir = base.join("mnt");
     let mnt5_dir = base.join("mnt-5m");
     let ortho_dir = base.join("ortho");
+    let ortho_detail_dir = base.join("ortho-detail");
     let bati_dir = base.join("bati");
     let veg_dir = base.join("vegetation");
     let eau_dir = base.join("eau");
     let cours_dir = base.join("cours_eau");
     for d in [
-        &mnt_dir, &mnt5_dir, &ortho_dir, &bati_dir, &veg_dir, &eau_dir, &cours_dir,
+        &mnt_dir,
+        &mnt5_dir,
+        &ortho_dir,
+        &ortho_detail_dir,
+        &bati_dir,
+        &veg_dir,
+        &eau_dir,
+        &cours_dir,
     ] {
         let _ = std::fs::create_dir_all(d);
     }
@@ -125,7 +133,9 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
     for d in [&mnt_dir, &ortho_dir, &bati_dir, &veg_dir, &eau_dir, &cours_dir] {
         let _ = std::fs::write(d.join("origine.txt"), &origin_txt);
     }
-    let _ = std::fs::write(mnt5_dir.join("origine.txt"), &origin_5m_txt);
+    for d in [&mnt5_dir, &ortho_detail_dir] {
+        let _ = std::fs::write(d.join("origine.txt"), &origin_5m_txt);
+    }
 
     struct Job {
         url: String,
@@ -188,6 +198,19 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
                 min_bytes: BIL_BYTES,
                 exact_bytes: Some(BIL_BYTES),
             });
+            if (-1..=0).contains(&ix) && (-1..=0).contains(&iy) {
+                let detail_url = format!(
+                    "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX={x0:.1},{y0:.1},{:.1},{:.1}&WIDTH=2560&HEIGHT=2560&FORMAT=image/jpeg",
+                    x0 + ETENDUE_5M,
+                    y0 + ETENDUE_5M,
+                );
+                jobs.push(Job {
+                    url: detail_url,
+                    dest: ortho_detail_dir.join(format!("{ix}_{iy}.jpg")),
+                    min_bytes: 4096,
+                    exact_bytes: None,
+                });
+            }
         }
     }
 
@@ -282,6 +305,7 @@ pub fn prefetch_around(base_mnt_dir: &Path, dx_m: f64, dy_m: f64, origin_l93: (f
     };
     let mnt5_dir = base.join("mnt-5m");
     let ortho_dir = base.join("ortho");
+    let ortho_detail_dir = base.join("ortho-detail");
     if !mnt5_dir.is_dir() || !ortho_dir.is_dir() {
         return;
     }
@@ -321,7 +345,35 @@ pub fn prefetch_around(base_mnt_dir: &Path, dx_m: f64, dy_m: f64, origin_l93: (f
             );
             let _ = download_curl(&url, &dest, 2048, None);
         }
+        if ortho_detail_dir.is_dir() {
+            let det = ortho_detail_dir.join(format!("{cx5}_{cy5}.jpg"));
+            if !det.is_file() {
+                let x0 = ox + cx5 as f64 * ETENDUE_5M;
+                let y0 = oy + cy5 as f64 * ETENDUE_5M;
+                let url = format!(
+                    "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX={x0:.1},{y0:.1},{:.1},{:.1}&WIDTH=2560&HEIGHT=2560&FORMAT=image/jpeg",
+                    x0 + ETENDUE_5M,
+                    y0 + ETENDUE_5M,
+                );
+                let _ = download_curl(&url, &det, 4096, None);
+            }
+        }
     });
+}
+
+/// Télécharge (ou réutilise depuis `data/cache/globe_france_ortho.jpg`) une vue satellite IGN
+/// couvrant la France entière pour texturer le Globe 3D.
+pub fn ensure_france_globe_ortho() -> Option<PathBuf> {
+    let dest = PathBuf::from("data/cache/globe_france_ortho.jpg");
+    if let Some(parent) = dest.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let url = "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:4326&BBOX=41.2,-5.5,51.3,9.8&WIDTH=2048&HEIGHT=1536&FORMAT=image/jpeg";
+    if download_curl(url, &dest, 20_000, None) {
+        Some(dest)
+    } else {
+        None
+    }
 }
 
 /// État partagé du téléchargement d'un pack régional (jusqu'à 80 Go de cache disque autorisés).

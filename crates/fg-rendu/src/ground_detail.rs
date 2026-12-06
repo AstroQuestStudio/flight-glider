@@ -58,6 +58,9 @@ pub struct GroundDetail {
     /// x : 1 si la photo du morceau est une couche du tableau `photos`, 0 sinon ; yzw : réservés.
     #[uniform(100)]
     pub photo: Vec4,
+    /// x : 1 si la texture roche alpine est présente, y : 1 si la texture neige/glacier est présente.
+    #[uniform(100)]
+    pub alpine: Vec4,
     /// Herbe (CC0, ambientCG « Grass 004 »), pour les sols verts.
     #[texture(101)]
     #[sampler(102)]
@@ -80,6 +83,12 @@ pub struct GroundDetail {
     #[texture(108, dimension = "2d_array")]
     #[sampler(109)]
     pub photos: Option<Handle<Image>>,
+    /// Roche alpine calcaire/granit générée (`assets/textures/gen/roche_falaise_alpes.jpg`), projetée en triplanaire sur pentes fortes.
+    #[texture(110)]
+    pub rock: Option<Handle<Image>>,
+    /// Neige soufflée / névé alpin généré (`assets/textures/gen/neige_glacier_alpes.jpg`), au-dessus de 1950 m.
+    #[texture(111)]
+    pub snow: Option<Handle<Image>>,
 }
 
 /// Couleur (sRGB) et normale (linéaire) d'une matière de sol.
@@ -103,6 +112,7 @@ impl GroundDetail {
             sun: Vec4::ZERO,
             extra: Vec4::ZERO,
             photo: Vec4::ZERO,
+            alpine: Vec4::ZERO,
             grass: None,
             soil: None,
             paved: None,
@@ -110,6 +120,8 @@ impl GroundDetail {
             soil_normal: None,
             paved_normal: None,
             photos: None,
+            rock: None,
+            snow: None,
         }
     }
 
@@ -140,6 +152,19 @@ impl GroundDetail {
     /// Force de l'ombrage de relief (0 = coupé).
     pub fn with_relief(mut self, relief: f32) -> Self {
         self.tune.w = relief.clamp(0.0, MAX_RELIEF);
+        self
+    }
+
+    /// Branche les textures PBR générées de roche alpine (triplanaire) et de neige/glacier d'altitude.
+    pub fn with_alpine(mut self, rock: Option<Handle<Image>>, snow: Option<Handle<Image>>) -> Self {
+        self.alpine = Vec4::new(
+            f32::from(u8::from(rock.is_some())),
+            f32::from(u8::from(snow.is_some())),
+            0.0,
+            0.0,
+        );
+        self.rock = rock;
+        self.snow = snow;
         self
     }
 }

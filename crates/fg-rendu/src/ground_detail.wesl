@@ -19,6 +19,8 @@ struct Detail {
     extra: vec4<f32>,
     // x : 1 si la photo du morceau est une couche du tableau `photos` (indice dans `uv_b.x`), 0 si elle est dans la couleur de base.
     photo: vec4<f32>,
+    // x : roche alpine présente, y : neige alpine présente.
+    alpine: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
 
@@ -38,6 +40,8 @@ struct Detail {
 // séparés coûtaient environ 1,8 ms par image).
 @group(constants::MATERIAL_BIND_GROUP) @binding(108) var photos: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(109) var photo_smp: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(110) var rock_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(111) var snow_tex: texture_2d<f32>;
 const RELIEF_TEX_K: f32 = 0.9;
 const GRASS_TEX_M: f32 = 1.5;
 const SOIL_TEX_M: f32 = 2.0;
@@ -211,14 +215,24 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
-    // Détail rocheux sur pentes fortes (falaises alpines / crêtes) : évite l'étirement de la photo aérienne.
+    // Détail rocheux triplanaire sur pentes fortes (falaises alpines / crêtes) : échantillonné en flot uniforme.
+    let p_rock = detail.origin.xy + vec2<f32>(world.x, -world.z);
+    let tri_n = abs(in.world_normal);
+    let tri_p = pow(tri_n, vec3<f32>(4.0));
+    let tri_w = tri_p / max(tri_p.x + tri_p.y + tri_p.z, 1e-4);
+    let r_xy = textureSample(rock_tex, tex_smp, vec2<f32>(p_rock.x, world.y) * 0.038).rgb;
+    let r_zy = textureSample(rock_tex, tex_smp, vec2<f32>(p_rock.y, world.y) * 0.038).rgb;
+    let r_xz = textureSample(rock_tex, tex_smp, p_rock * 0.038).rgb;
+    let rock_tex_col = r_xy * tri_w.z + r_zy * tri_w.x + r_xz * tri_w.y;
+    let snow_tex_col = textureSample(snow_tex, tex_smp, p_rock * 0.025).rgb;
+
     let slope_rock = smoothstep(0.84, 0.56, abs(in.world_normal.y)) * (1.0 - smoothstep(6000.0, 22000.0, dist));
     if slope_rock > 0.01 {
         let strata = vnoise(vec2<f32>(p_t.x * 0.08 + p_t.y * 0.05, world.y * 0.28));
         let crags = vnoise(vec2<f32>(p_t.x * 0.35 - p_t.y * 0.22, world.y * 0.65));
-        let rock_col = mix(vec3<f32>(0.18, 0.19, 0.21), vec3<f32>(0.36, 0.35, 0.33), strata);
-        let rock_mod = rock_col * (0.72 + 0.56 * crags);
-        rgb = mix(rgb, mix(rgb * 0.85, rock_mod, 0.58), slope_rock);
+        let proc_rock = mix(vec3<f32>(0.18, 0.19, 0.21), vec3<f32>(0.36, 0.35, 0.33), strata) * (0.72 + 0.56 * crags);
+        let rock_mod = select(proc_rock, mix(proc_rock, rock_tex_col, 0.72), detail.alpine.x > 0.5);
+        rgb = mix(rgb, mix(rgb * 0.85, rock_mod, 0.65), slope_rock);
     }
 
     // Neige d'altitude & névé alpin (> 1950 m, adouci par le bruit et découvert sur les falaises abruptes).
@@ -226,10 +240,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let snow_noise = vnoise(p_t * 0.0045) * 320.0 - 160.0;
         let alt_snow = smoothstep(1950.0, 2480.0, world.y + snow_noise);
         let slope_keep = smoothstep(0.58, 0.78, abs(in.world_normal.y));
-        let snow_w = alt_snow * slope_keep * 0.86;
+        let snow_w = alt_snow * slope_keep * 0.88;
         if snow_w > 0.01 {
             let sastrugi = 0.94 + 0.08 * vnoise(p_t * 0.12);
-            let snow_col = vec3<f32>(0.85, 0.90, 0.96) * sastrugi;
+            let proc_snow = vec3<f32>(0.85, 0.90, 0.96) * sastrugi;
+            let snow_col = select(proc_snow, mix(proc_snow, snow_tex_col * 1.05, 0.65), detail.alpine.y > 0.5);
             rgb = mix(rgb, snow_col, snow_w);
         }
     }

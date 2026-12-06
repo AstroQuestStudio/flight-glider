@@ -115,8 +115,10 @@ pub struct TreeCell(pub (i64, i64));
 pub fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMaterial>>) {
     let material = materials.add(StandardMaterial {
         base_color: Color::WHITE,
-        perceptual_roughness: 1.0,
-        reflectance: 0.05,
+        perceptual_roughness: 0.86,
+        reflectance: 0.08,
+        diffuse_transmission: 0.32,
+        thickness: 0.55,
         ..default()
     });
     let models =

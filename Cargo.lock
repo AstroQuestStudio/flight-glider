@@ -2692,6 +2692,7 @@ dependencies = [
  "fg-lan",
  "fg-net",
  "fg-sim",
+ "gltf",
  "image",
  "rodio",
 ]

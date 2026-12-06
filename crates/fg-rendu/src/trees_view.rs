@@ -15,6 +15,7 @@ use bevy::{
 use fg_sim::fg_base::{DVec3, Ground, hash_cell, unit};
 use fg_sim::fg_zone::vegetation::{Forest, Tree, forest_grid, scatter_trees};
 
+use crate::arbres_modeles::{TreeModels, TreeTemplate};
 use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
 
 /// Côté d'une cellule (m), rayon d'affichage par défaut (m) et espacement moyen des arbres (m).
@@ -99,6 +100,8 @@ impl TreesData {
 #[derive(Resource, Default)]
 pub struct TreesView {
     material: Handle<StandardMaterial>,
+    /// Modèles d'arbres de `assets/models/arbres` ; absents : formes simples.
+    models: Option<std::sync::Arc<TreeModels>>,
     /// Cellules créées : entité et palier de détail (0 = proche détaillé, 1 = simple).
     live: HashMap<(i64, i64), (Entity, u8)>,
 }
@@ -113,8 +116,11 @@ pub fn setup(mut commands: Commands, mut materials: ResMut<Assets<StandardMateri
         reflectance: 0.05,
         ..default()
     });
+    let models =
+        TreeModels::load(std::path::Path::new("assets/models/arbres")).map(std::sync::Arc::new);
     commands.insert_resource(TreesView {
         material,
+        models,
         live: HashMap::new(),
     });
 }
@@ -232,6 +238,40 @@ fn add_tree(soup: &mut Soup, t: &Tree, foot: [f32; 3]) {
             soup.tri(p[f[0]], p[f[1]], p[f[2]], color);
         }
     }
+}
+
+/// Ajoute un arbre d'après un modèle : mis à l'échelle de la hauteur réelle, tourné d'un angle propre à l'arbre, couleurs
+/// du modèle modulées de ± 12 % (comme `tree_color`). `foot` : pied de l'arbre dans le repère de rendu local de la cellule.
+fn add_tree_model(soup: &mut Soup, tpl: &TreeTemplate, t: &Tree, foot: [f32; 3]) {
+    let h = t.height_m as f32;
+    let yaw = unit(hash_cell(29, (t.x * 0.7) as i64, (t.y * 0.7) as i64, 1)) as f32
+        * std::f32::consts::TAU;
+    let (cs, sn) = (yaw.cos(), yaw.sin());
+    let k = 0.88
+        + 0.24
+            * unit(hash_cell(
+                23,
+                (t.x * 0.5).floor() as i64,
+                (t.y * 0.5).floor() as i64,
+                0,
+            )) as f32;
+    let base = soup.positions.len() as u32;
+    for ((p, n), c) in tpl.positions.iter().zip(&tpl.normals).zip(&tpl.colors) {
+        soup.positions.push([
+            foot[0] + h * (p[0] * cs - p[2] * sn),
+            foot[1] + h * p[1],
+            foot[2] + h * (p[0] * sn + p[2] * cs),
+        ]);
+        soup.normals
+            .push([n[0] * cs - n[2] * sn, n[1], n[0] * sn + n[2] * cs]);
+        soup.colors.push([c[0] * k, c[1] * k, c[2] * k, 1.0]);
+    }
+    soup.indices.extend(tpl.indices.iter().map(|i| base + i));
+}
+
+/// Variante de modèle d'un arbre (hachage de la position : la même partout, jamais de hasard).
+fn model_pick(t: &Tree) -> u64 {
+    hash_cell(53, (t.x * 0.3) as i64, (t.y * 0.3) as i64, t.kind as i64) as u64
 }
 
 /// Icosaèdre subdivisé une fois (42 sommets, 80 faces) de rayon 1, calculé une seule fois.
@@ -369,7 +409,13 @@ fn add_tree_detailed(soup: &mut Soup, t: &Tree, foot: [f32; 3]) {
 }
 
 /// Arbres d'une cellule, dans le repère local de la cellule (centrée sur son centre).
-fn build_cell(data: &TreesData, ground: &dyn Ground, c: (i64, i64), lod: u8) -> Option<Mesh> {
+fn build_cell(
+    data: &TreesData,
+    ground: &dyn Ground,
+    c: (i64, i64),
+    lod: u8,
+    models: Option<&TreeModels>,
+) -> Option<Mesh> {
     let ids = data.cells.get(&c)?;
     let center = cell_center(c);
     let rect = (
@@ -392,10 +438,14 @@ fn build_cell(data: &TreesData, ground: &dyn Ground, c: (i64, i64), lod: u8) -> 
                 height_m: t.height_m + EMBED,
                 ..t
             };
-            if lod == 0 {
-                add_tree_detailed(&mut soup, &t, foot);
-            } else {
-                add_tree(&mut soup, &t, foot);
+            match models {
+                // Palier proche : modèle de 260 triangles environ ; palier lointain : silhouette de 30 à 36 triangles.
+                Some(m) => {
+                    let tpl = m.get(t.kind == 1, model_pick(&t), if lod == 0 { 1 } else { 2 });
+                    add_tree_model(&mut soup, tpl, &t, foot);
+                }
+                None if lod == 0 => add_tree_detailed(&mut soup, &t, foot),
+                None => add_tree(&mut soup, &t, foot),
             }
         }
     }
@@ -468,7 +518,8 @@ pub fn update(
         }
         built += 1;
         // Changement de palier : l'ancien maillage disparaît quand le nouveau est prêt (jamais de trou).
-        let Some(mesh) = build_cell(&data, ts.ground.as_ref(), *c, lod) else {
+        let Some(mesh) = build_cell(&data, ts.ground.as_ref(), *c, lod, view.models.as_deref())
+        else {
             continue;
         };
         if let Some((old, _)) = view.live.remove(c) {
@@ -502,6 +553,67 @@ mod tests {
             height_m: 15.0,
             kind,
         }
+    }
+
+    fn modele_de_test() -> TreeTemplate {
+        // Un tétraèdre de hauteur 1, pied en y = 0, décentré en x pour voir la rotation.
+        TreeTemplate {
+            positions: vec![
+                [0.2, 0.0, 0.0],
+                [-0.1, 0.0, 0.1],
+                [-0.1, 0.0, -0.1],
+                [0.0, 1.0, 0.0],
+            ],
+            normals: vec![[0.0, 1.0, 0.0]; 4],
+            colors: vec![[0.5, 0.5, 0.5, 1.0]; 4],
+            indices: vec![0, 1, 3, 1, 2, 3, 2, 0, 3, 0, 2, 1],
+        }
+    }
+
+    #[test]
+    fn un_arbre_de_modele_a_la_hauteur_demandee_et_le_pied_au_bon_endroit() {
+        let mut s = Soup::default();
+        add_tree_model(&mut s, &modele_de_test(), &arbre(0), [5.0, 7.0, -3.0]);
+        assert_eq!(s.indices.len(), 12);
+        let ymax = s.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+        let ymin = s.positions.iter().map(|p| p[1]).fold(f32::MAX, f32::min);
+        assert!((ymax - (7.0 + 15.0)).abs() < 1e-4 && (ymin - 7.0).abs() < 1e-4);
+        // L'axe du tronc (sommet) reste au-dessus du pied : la rotation est autour de Y.
+        let top = s.positions[3];
+        assert!((top[0] - 5.0).abs() < 1e-4 && (top[2] + 3.0).abs() < 1e-4);
+        // Les normales restent unitaires, les couleurs modulées de 12 % au plus.
+        for n in &s.normals {
+            let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+            assert!((l - 1.0).abs() < 1e-4);
+        }
+        assert!(
+            s.colors
+                .iter()
+                .all(|c| (0.43..=0.57).contains(&c[0]) && c[3] == 1.0)
+        );
+    }
+
+    #[test]
+    fn deux_modeles_ajoutes_gardent_des_indices_valides() {
+        let mut s = Soup::default();
+        let m = modele_de_test();
+        add_tree_model(&mut s, &m, &arbre(0), [0.0; 3]);
+        add_tree_model(&mut s, &m, &arbre(1), [20.0, 0.0, 0.0]);
+        assert_eq!(s.positions.len(), 8);
+        assert!(s.indices.iter().all(|i| (*i as usize) < s.positions.len()));
+        assert!(s.indices[12..].iter().all(|i| *i >= 4));
+    }
+
+    #[test]
+    fn la_variante_depend_de_la_position_pas_du_hasard() {
+        let a = arbre(0);
+        assert_eq!(model_pick(&a), model_pick(&a));
+        let b = Tree {
+            x: 400.0,
+            y: -200.0,
+            ..arbre(0)
+        };
+        assert_ne!(model_pick(&a), model_pick(&b));
     }
 
     #[test]

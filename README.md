@@ -312,7 +312,11 @@ Préréglages (`--qualite leger|moyen|eleve|ultra`) : léger = SMAA moyen, pas d
 ![Ascendances affichées par la touche O](docs/images/36-ascendances-touche-o.jpg)
 
 ### Forêts en 3D
-Dans un rayon de 1,2 km, des **arbres déterministes** (feuillus en icosaèdre aplati, conifères en cône) sont éparpillés dans les zones de végétation de la BD TOPO de l'IGN ; au-delà, la forêt reste visible sur la photo aérienne. Formes et hauteurs sont des **valeurs d'essai, NON VÉRIFIÉES** ; les haies, vignes et vergers ne reçoivent pas d'arbres.
+**06/12/2026 : sept espèces d'arbres (4 feuillus, 3 conifères), 3 niveaux de détail, générées par script Blender (`tools/blender/arbres.py`), sans licence tierce.** Les cellules de forêt fusionnent maintenant des **modèles** (`assets/models/arbres/*.glb`, lus par `arbres_modeles.rs`) : palier proche ≈ 260 triangles par arbre, palier lointain ≈ 30 à 36 ; la variante est choisie par la position (jamais de hasard), hauteur et teinte (± 12 %) par arbre. Image : **avant (haut)** icosaèdres à facettes, **après (bas)** chêne, hêtre, peuplier, érable mélangés (même vue, même instant). **Coût mesuré** (dev, scène complète, 720p, 3 tours) : 8,82 ms contre 8,65 à 8,76 ms : **+0,1 ms, dans le bruit**. **Limites** : formes inventées (proportions NON VÉRIFIÉES), pas de saison ni de balancement, pas d'imposteur au-delà du palier lointain, le tronc du palier lointain n'est pas détaillé ; le palier le plus détaillé des modèles (≈ 1 300 triangles) n'est pas encore utilisé. Si un fichier manque, on retombe sur les anciennes formes. **9 nouveaux tests** (lecture des 21 fichiers et budgets de triangles, fichier corrompu sans panique, hauteur et pied, variantes). Étude des sources libres : [`docs/recherche/24`](docs/recherche/24-arbres-libres-de-droits.md) (Quaternius a changé de licence ; Kenney CC0 en repli).
+
+![Forêt de feuillus près de Corbas : anciennes facettes (haut) et nouveaux arbres (bas)](docs/images/100-foret-avant-apres.jpg)
+
+*Ancienne description :* dans un rayon de 1,2 km, des **arbres déterministes** (feuillus en icosaèdre aplati, conifères en cône) sont éparpillés dans les zones de végétation de la BD TOPO de l'IGN ; au-delà, la forêt reste visible sur la photo aérienne. Formes et hauteurs sont des **valeurs d'essai, NON VÉRIFIÉES** ; les haies, vignes et vergers ne reçoivent pas d'arbres.
 
 ![Forêts de la BD TOPO en 3D près de Corbas](docs/images/27-arbres-3d.jpg)
 
@@ -513,23 +517,7 @@ Les photos donnent **un matériau par morceau** (228) contre un seul sans photos
 | Avant (`main` du 06/12) | **17,46 / 17,60 / 17,51 ms** | **57** | 20,2 à 20,9 ms |
 | Après le correctif | **8,65 / 8,75 / 8,76 ms** | **114 à 116** | 10,0 à 10,1 ms |
 
-**Gain mesuré : × 2,0 (−50 % de temps d'image)**, mêmes options, même machine, même profil. **Dev contre release** (série du 06/12, avant correctif, 3 tours alternés, sans `--heure`) : dev 20,3 / 22,4 / 20,6 ms, release 20,2 / 19,2 / 19,3 ms, soit **le release est de 0 à 14 % plus rapide**, loin de l'écart attendu : la scène est limitée par le travail de rendu, pas par le code du cœur. **Non encore refait après correctif** : le release (compilation de 22 min 36 s en LTO « thin » sur ce portable) et le tableau complet ci-dessous, dont les valeurs du 22 au 30/11 restent celles d'une scène plus simple. **Non expliqué** : l'écart avec les 211 i/s du 30/11 (la scène a gagné depuis des ombres cuites, de l'herbe, des arbres détaillés, une eau animée, des textures et le relief fin ; chacune a été mesurée seule à son entrée) : après correctif, le dev donne 114 i/s, le release n'est pas remesuré. Cause probable du reste : les 228 matériaux (un par morceau photographié) restent un gros coût de rendu (pas de lot commun) : pistes dans le TODO (matériau commun avec tableau de textures).
-
-Ordinateur portable, carte graphique intégrée, **sans** synchronisation verticale, profil de compilation `dev`. Méthode complète et limites : [`docs/mesures/banc-0-portable.md`](docs/mesures/banc-0-portable.md).
-
-| Scène | 1280 × 720 | 1920 × 1080 | Mémoire |
-|---|---|---|---|
-| Terrain d'essai, planeur seul | **184 i/s** (p99 6,9 ms) | **124 i/s** (p99 10,0 ms) | ~0,9 Go |
-| + ciel et 256 cumulus | **156 i/s** (p99 8,0 ms) | **104 i/s** (p99 11,7 ms) | ~0,9 Go |
-| + remorquage (remorqueur et câble) | **167 i/s** (p99 7,5 ms) | **109 i/s** (p99 11,5 ms) | ~0,9 Go |
-| + moto-planeur (mât, hélice) | **152 i/s** (p99 10,3 ms) | — | ~0,9 Go |
-| **Relief réel Lyon–Pilat** (132 tuiles), ciel, planeur | **163 i/s** (p99 8,6 ms) | **95 i/s** (p99 12,3 ms) | non mesurée |
-| + photos aériennes, mipmaps, modèles 3D — **Roblox tournait en parallèle** (non comparable) | 105 i/s (p99 23,1 ms) | — | **1,07 Go** (pic résident) |
-| **Audit du 22/11** — zone dense, éclairage cuit + maillage par niveau, Roblox en parallèle (voir `docs/PLAN-ULTIME.md` §8) | **119 i/s** (p99 12,6 ms) contre 105 i/s (p99 16,5 ms) avant ; passe opaque GPU 7,6 → 4,6 ms | — | 1,29 Go |
-| Zone dense (relief, photos, bâti 4,5 km) : **BC1** contre RGBA8 — Roblox en parallèle, comparaison relative | **115 i/s** (p99 15,8 ms, max 30 ms) contre 103 i/s (p99 16,2 ms, max 86 ms) | — | **1,09 Go** contre 1,36 Go |
-| **Machine libre (30/11/2026, Roblox fermé)** — scène complète : relief réel, photos BC1, bâti 4,5 km, ciel, 228 morceaux, 720p | **211 i/s** (moyenne 4,73 ms, p99 5,74 ms, max 15,7 ms) ; GPU : passe opaque 2,93 ms, somme des passes 3,26 ms | — | non mesurée |
-| Idem en **1080p** | **169 i/s** (5,92 ms, p99 7,68 ms) ; GPU : somme des passes 5,60 ms | — | — |
-| Idem 720p avec **nuages volumétriques** (`--nuages-vol`) | **191 i/s** (5,24 ms, p99 7,28 ms) : **+0,5 ms (+11 %)**, et non +40 % (ce chiffre venait des mesures avec Roblox) | — | — |
+**Gain mesuré : × 2,0 (−50 % de temps d'image)**, mêmes options, même machine, même profil. **Dev contre release** (série du 06/12, avant correctif, 3 tours alternés, sans `--heure`) : dev 20,3 / 22,4 / 20,6 ms, release 20,2 / 19,2 / 19,3 ms, soit **le release est de 0 à 14 % plus rapide**, loin de l'écart attendu : la scène est limitée par le travail de rendu, pas par le code du cœur. **Release après correctif (même série d'options, 3 tours)** : **7,60 / 7,75 / 7,82 ms (131 / 129 / 128 i/s)**, p99 8,8 à 9,0 ms, contre 15,2 ms avant (**× 2,0 aussi en release**) et 8,65 à 8,76 ms en dev après correctif (le release est ≈ 10 % plus rapide que le dev). La compilation release prend **21 min 47 s** (LTO « thin », `-j 1`, ce portable). **Non expliqué** : l'écart avec les **211 i/s** du 30/11 (4,7 ms) : la scène a gagné depuis des ombres cuites, de l'herbe, des arbres détaillés, une eau animée, des textures et le relief fin, chacun mesuré seul à son entrée ; et l'écart avec la scène **sans photos** (4,6 ms) : les photos donnent **un matériau par morceau (228)**, ce qui reste le plus gros coût de rendu (+3 ms) : piste dans le TODO (matériau commun avec tableau de textures). Le tableau ci-dessous n'est **pas** refait : ses valeurs du 22 au 30/11 sont celles de scènes plus simples.
 
 Un pas de simulation (1/240 s) coûte **de 2,8 à 21 µs** selon le modèle, pour une cible de moins de 200 µs : la physique ne pèse pas sur la fluidité.
 **À retenir** : ces chiffres datent des 22 au 30/11 (scène plus simple). Depuis, la scène a reçu des ombres cuites, de l'herbe 3D, des arbres détaillés, des maisons à deux paliers, une eau animée, des tuiles et des textures libres, dont **le coût a été mesuré à chaque fois, séparément**, et jugé non mesurable ou de quelques pour cent (voir chaque section) ; la machine est de plus **bridée** (horloge du processeur à 1 201 MHz sur 2 803 MHz) : les images par seconde varient de ±40 % d'une série à l'autre, et seules les séries alternées en médiane sont fiables. Ce tableau n'a pas été refait en entier : à refaire sur une machine non bridée.
@@ -644,6 +632,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #158 | **Arbres** : 7 espèces × 3 niveaux de détail (modèles Blender) dans les forêts ; README performances (release × 2,0 après correctif) |
 | #157 | **Performances** : le sol réécrivait ses 228 matériaux à chaque image (× 2,0 sur la scène de Lyon, mesuré en dev) ; banc `--attendre-terrain` |
 | #155 | **Réglages** : volume général (menu et pause), liste des commandes ; option `--attendre-terrain` du banc |
 | #154 | **HUD v2** : quatre grands instruments, alerte, fiche d'informations, ligne d'état, Barlow avec accents |

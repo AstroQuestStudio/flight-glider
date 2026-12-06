@@ -66,23 +66,23 @@ pub fn draw(o: Res<AtmoOverlay>, clock: Res<Clock>, origin: Res<RenderOrigin>, m
         let top = ground + th.top_agl;
         // Le sommet du dessin : la base du nuage s'il y en a un, sinon 90 % de la couche.
         let draw_top = ground + th.cloud_base_agl.unwrap_or(0.9 * th.top_agl);
-        let color = thermal_color(th.core_w, 0.9);
+        let color = thermal_color(th.core_w, 0.55);
         let at = |z: f64| to_render(DVec3::new(th.x, th.y, z), origin.0);
         gizmos.line(at(ground), at(draw_top), color);
-        for frac in [0.25, 0.5, 0.75] {
+        for frac in [0.30, 0.60, 0.85] {
             let z = ground + frac * (draw_top - ground);
             gizmos.circle(
                 Isometry3d::new(at(z), flat),
                 th.radius_mid as f32,
-                thermal_color(th.core_w, 0.55),
+                thermal_color(th.core_w, 0.34),
             );
         }
         // Anneau de compensation (l'air descend autour du noyau), à mi-hauteur.
-        let z_mid = ground + 0.5 * (draw_top - ground);
+        let z_mid = ground + 0.55 * (draw_top - ground);
         gizmos.circle(
             Isometry3d::new(at(z_mid), flat),
             2.0 * th.radius_mid as f32,
-            Color::srgba(0.35, 0.65, 1.0, 0.35),
+            Color::srgba(0.35, 0.65, 1.0, 0.18),
         );
         // Sommet de la couche (trait court) : jusqu'où le thermique monte, nuage ou non.
         gizmos.line(

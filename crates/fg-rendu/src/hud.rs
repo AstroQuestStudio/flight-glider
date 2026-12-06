@@ -45,6 +45,7 @@ pub enum Gauge {
     Altitude,
     Vario,
     Heading,
+    Nav,
 }
 
 #[derive(Component)]
@@ -101,12 +102,13 @@ fn gauge_cell(commands: &mut Commands, label: &str, g: Gauge) -> Entity {
 }
 
 pub fn setup(mut commands: Commands) {
-    // Les quatre grands instruments.
+    // Les cinq instruments de bord (dont calculateur LX / retour terrain).
     let cells = [
         gauge_cell(&mut commands, "VITESSE · km/h", Gauge::Speed),
         gauge_cell(&mut commands, "ALTITUDE · m", Gauge::Altitude),
         gauge_cell(&mut commands, "VARIOMÈTRE · m/s", Gauge::Vario),
         gauge_cell(&mut commands, "CAP", Gauge::Heading),
+        gauge_cell(&mut commands, "NAV LX · finesse", Gauge::Nav),
     ];
     commands
         .spawn((
@@ -324,6 +326,10 @@ pub fn update(
         fg_sim::fg_base::geo::isa::density(s.pos.z.max(0.0)) / fg_sim::fg_base::geo::isa::RHO0;
     let ias = s.airspeed * sigma.sqrt();
 
+    let wind = clock.sim.atmo.mean_wind(s.pos.z);
+    let ground_z = s.pos.z - s.agl;
+    let (nav_val, nav_sub, nav_col) = nav_summary(s.pos, s.vel, wind, ground_z);
+
     // Grands instruments.
     for (g, mut t, mut c) in &mut values {
         let (text, color) = match g.0 {
@@ -340,6 +346,7 @@ pub fn update(
                 },
             ),
             Gauge::Heading => (format!("{:03.0}°", compass_deg(s.heading)), Color::WHITE),
+            Gauge::Nav => (nav_val.clone(), nav_col),
         };
         if t.0 != text {
             t.0 = text;
@@ -356,6 +363,7 @@ pub fn update(
                 signed(s.bank.to_degrees(), 0),
                 fr(s.load_factor, 2)
             ),
+            Gauge::Nav => nav_sub.clone(),
         };
     }
 
@@ -544,9 +552,57 @@ pub fn update_help(
     }
 }
 
+/// Calculateur LX / Flarm simplifié : finesse instantanée, retour terrain (distance, QDM, marge d'arrivée à 38:1) et vent.
+pub fn nav_summary(
+    pos: fg_sim::fg_base::DVec3,
+    vel: fg_sim::fg_base::DVec3,
+    wind: (f64, f64),
+    ground_z: f64,
+) -> (String, String, Color) {
+    let vh = vel.truncate().length();
+    let (val, col) = if vh < 8.0 {
+        ("--".to_string(), Color::WHITE)
+    } else if vel.z < -0.15 {
+        let ld = (vh / -vel.z).clamp(1.0, 99.0);
+        (format!("{ld:.0}:1"), Color::WHITE)
+    } else {
+        ("ASC.".to_string(), GREEN)
+    };
+    let dist_m = pos.truncate().length();
+    let dist_km = dist_m / 1000.0;
+    let qdm = if dist_m > 10.0 {
+        (90.0_f64 - (-pos.y).atan2(-pos.x).to_degrees()).rem_euclid(360.0)
+    } else {
+        0.0
+    };
+    let margin_m = (pos.z - ground_z) - dist_m / 38.0;
+    let wind_kmh = (wind.0 * wind.0 + wind.1 * wind.1).sqrt() * 3.6;
+    let sign = if margin_m >= 0.0 { "+" } else { "−" };
+    let sub = format!(
+        "ter. {:.1} km {:03.0}°  {sign}{:.0} m  vent {:.0}",
+        dist_km,
+        qdm,
+        margin_m.abs(),
+        wind_kmh
+    );
+    (val, sub, col)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nav_summary_calcule_finesse_et_retour_terrain() {
+        let (v, sub, _) = nav_summary(
+            fg_sim::fg_base::DVec3::new(10_000.0, 0.0, 1000.0),
+            fg_sim::fg_base::DVec3::new(30.0, 0.0, -1.0),
+            (5.0, 0.0),
+            200.0,
+        );
+        assert_eq!(v, "30:1");
+        assert!(sub.contains("10.0 km 270°"), "{sub}");
+    }
 
     #[test]
     fn nombres_signes_a_la_francaise() {

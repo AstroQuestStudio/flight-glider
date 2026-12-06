@@ -33,10 +33,21 @@ pub struct Release {
     pub alt: f64,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct TrackSample {
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub vario: f64,
+    pub time_s: f64,
+}
+
 #[derive(Resource, Clone, Debug, Default)]
 pub struct FlightStats {
     start: Option<(f64, f64)>,
     last_pos: Option<DVec3>,
+    pub track: Vec<TrackSample>,
+    last_track_s: f64,
     pub duration_s: f64,
     pub max_alt_m: f64,
     pub distance_m: f64,
@@ -74,6 +85,16 @@ impl FlightStats {
             }
         }
         self.last_pos = Some(s.pos);
+        if self.track.is_empty() || (s.time - self.last_track_s) >= 1.0 {
+            self.last_track_s = s.time;
+            self.track.push(TrackSample {
+                x: s.pos.x,
+                y: s.pos.y,
+                z: s.pos.z,
+                vario: s.vario,
+                time_s: s.time,
+            });
+        }
         if self.landed.is_some() {
             return;
         }
@@ -219,9 +240,13 @@ pub fn headline(
 #[derive(Component)]
 struct EndUi;
 
+#[derive(Component)]
+struct IgcStatusText;
+
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum EndButton {
     Replay,
+    ExportIgc,
     Menu,
 }
 
@@ -260,12 +285,123 @@ pub fn restart(
     }
 }
 
+impl FlightStats {
+    pub fn rasterize_track_map(&self) -> Option<Image> {
+        if self.track.len() < 2 {
+            return None;
+        }
+        let (w, h) = (320usize, 140usize);
+        let mut rgba = vec![0u8; w * h * 4];
+        for px in rgba.chunks_exact_mut(4) {
+            px.copy_from_slice(&[14, 22, 36, 235]);
+        }
+        let (mut min_x, mut max_x) = (f64::INFINITY, f64::NEG_INFINITY);
+        let (mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY);
+        for p in &self.track {
+            min_x = min_x.min(p.x);
+            max_x = max_x.max(p.x);
+            min_y = min_y.min(p.y);
+            max_y = max_y.max(p.y);
+        }
+        let span = (max_x - min_x).max(max_y - min_y).max(200.0);
+        let cx = (min_x + max_x) * 0.5;
+        let cy = (min_y + max_y) * 0.5;
+        let scale = (h as f64 - 20.0) / span;
+        let to_px = |x: f64, y: f64| -> (i32, i32) {
+            let px = (w as f64 * 0.5 + (x - cx) * scale).round() as i32;
+            let py = (h as f64 * 0.5 - (y - cy) * scale).round() as i32;
+            (px, py)
+        };
+        let mut plot = |px: i32, py: i32, col: [u8; 4]| {
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    let (ux, uy) = (px + dx, py + dy);
+                    if ux >= 0 && ux < w as i32 && uy >= 0 && uy < h as i32 {
+                        let i = (uy as usize * w + ux as usize) * 4;
+                        rgba[i..i + 4].copy_from_slice(&col);
+                    }
+                }
+            }
+        };
+        for pair in self.track.windows(2) {
+            let (x0, y0) = to_px(pair[0].x, pair[0].y);
+            let (x1, y1) = to_px(pair[1].x, pair[1].y);
+            let col = if pair[1].vario > 0.3 {
+                [115, 230, 140, 255]
+            } else if pair[1].vario < -1.5 {
+                [255, 130, 80, 255]
+            } else {
+                [158, 230, 255, 255]
+            };
+            let steps = (x1 - x0).abs().max((y1 - y0).abs()).max(1);
+            for s in 0..=steps {
+                let t = s as f32 / steps as f32;
+                let px = (x0 as f32 + (x1 - x0) as f32 * t).round() as i32;
+                let py = (y0 as f32 + (y1 - y0) as f32 * t).round() as i32;
+                plot(px, py, col);
+            }
+        }
+        let (sx, sy) = to_px(self.track[0].x, self.track[0].y);
+        plot(sx, sy, [255, 255, 255, 255]);
+        let last = self.track.last().unwrap();
+        let (ex, ey) = to_px(last.x, last.y);
+        plot(ex, ey, [255, 165, 45, 255]);
+
+        let mut img = Image::new(
+            bevy::render::render_resource::Extent3d {
+                width: w as u32,
+                height: h as u32,
+                depth_or_array_layers: 1,
+            },
+            bevy::render::render_resource::TextureDimension::D2,
+            rgba,
+            bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+            bevy::asset::RenderAssetUsages::default(),
+        );
+        img.sampler = bevy::image::ImageSampler::linear();
+        Some(img)
+    }
+
+    pub fn export_igc(&self) -> Result<String, String> {
+        use fg_es::{FeedSample, GeoAnchor, IgcWriter};
+        if self.track.is_empty() {
+            return Err("aucun point enregistré".into());
+        }
+        let anchor = GeoAnchor::corbas();
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let name = format!("traces/vol-{secs}.igc");
+        let _ = std::fs::create_dir_all("traces");
+        let mut w = IgcWriter::new((26, 12, 6), "Pilote Flight Glider", "Planeur 21m", "FG1");
+        for p in &self.track {
+            w.push(fg_es::feed_fix(
+                &anchor,
+                &FeedSample {
+                    time_s: p.time_s,
+                    x: p.x,
+                    y: p.y,
+                    alt_m: p.z,
+                    vx: 0.0,
+                    vy: 0.0,
+                    vario: p.vario,
+                    ias_ms: 28.0,
+                    heading_deg: 0.0,
+                },
+            ));
+        }
+        std::fs::write(&name, w.render()).map_err(|e| format!("erreur d'écriture : {e}"))?;
+        Ok(name)
+    }
+}
+
 fn show(
     mut commands: Commands,
     time: Res<Time>,
     stats: Res<FlightStats>,
     mut timer: ResMut<EndTimer>,
     fonts: Res<UiFonts>,
+    mut images: ResMut<Assets<Image>>,
     existing: Query<Entity, With<EndUi>>,
 ) {
     if !stats.ended() {
@@ -305,6 +441,23 @@ fn show(
         ))
         .id();
     let mut kids = vec![head, subtitle];
+    if let Some(map_img) = stats.rasterize_track_map() {
+        let handle = images.add(map_img);
+        let map_node = commands
+            .spawn((
+                ImageNode::new(handle),
+                Node {
+                    width: px(320),
+                    height: px(140),
+                    margin: UiRect::bottom(px(14)),
+                    border: UiRect::all(px(1)),
+                    ..default()
+                },
+                BorderColor::all(Color::srgba(0.62, 0.90, 1.0, 0.30)),
+            ))
+            .id();
+        kids.push(map_node);
+    }
     for (k, v) in stats.rows() {
         let key = commands
             .spawn((
@@ -334,6 +487,7 @@ fn show(
     let mut buttons = Vec::new();
     for (label, which, main) in [
         ("REJOUER CE VOL", EndButton::Replay, true),
+        ("EXPORTER IGC", EndButton::ExportIgc, false),
         ("Retour au menu", EndButton::Menu, false),
     ] {
         let text = commands
@@ -375,6 +529,19 @@ fn show(
         .add_children(&buttons)
         .id();
     kids.push(row);
+    let igc_note = commands
+        .spawn((
+            IgcStatusText,
+            Text::new(""),
+            fonts.text(&fonts.regular, 14.0),
+            TextColor(GREEN),
+            Node {
+                margin: UiRect::top(px(8)),
+                ..default()
+            },
+        ))
+        .id();
+    kids.push(igc_note);
     let panel = commands
         .spawn((
             Node {
@@ -412,6 +579,7 @@ fn buttons(
     ts: Res<TerrainSeed>,
     mut training: ResMut<crate::TowTraining>,
     mut next: ResMut<NextState<AppState>>,
+    mut igc_status: Query<&mut Text, With<IgcStatusText>>,
 ) {
     let mut stats = stats;
     let mut clock = clock;
@@ -428,6 +596,15 @@ fn buttons(
     match act {
         Some(EndButton::Replay) => {
             restart(&mut clock, ts.ground.clone(), &mut stats, &mut training)
+        }
+        Some(EndButton::ExportIgc) => {
+            let msg = match stats.export_igc() {
+                Ok(path) => format!("Trace IGC enregistrée : {path}"),
+                Err(e) => format!("Export IGC impossible : {e}"),
+            };
+            for mut t in &mut igc_status {
+                t.0 = msg.clone();
+            }
         }
         Some(EndButton::Menu) => next.set(AppState::Menu),
         None => {}

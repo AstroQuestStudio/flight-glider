@@ -39,6 +39,7 @@ mod prof;
 mod scene;
 mod session;
 mod sky;
+mod sky_dome;
 mod terrain;
 mod toits_tuiles;
 mod tow_feel;
@@ -710,6 +711,7 @@ fn main() {
     })
     .add_plugins(vario_audio::plugin)
     .add_plugins(cloud_vol::plugin)
+    .add_plugins(sky_dome::plugin)
     .add_plugins(ground_detail::plugin)
     .add_plugins(eau_surface::plugin)
     .add_plugins(toits_tuiles::plugin)

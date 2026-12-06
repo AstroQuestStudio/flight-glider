@@ -572,7 +572,9 @@ Les photos donnent **un matériau par morceau** (228) contre un seul sans photos
 
 **Gain mesuré : × 2,0 (−50 % de temps d'image)**, mêmes options, même machine, même profil. **Dev contre release** (série du 06/12, avant correctif, 3 tours alternés, sans `--heure`) : dev 20,3 / 22,4 / 20,6 ms, release 20,2 / 19,2 / 19,3 ms, soit **le release est de 0 à 14 % plus rapide**, loin de l'écart attendu : la scène est limitée par le travail de rendu, pas par le code du cœur. **Maille du terrain (`--maille n`, dev, mêmes options)** : 64 (32 m, défaut) **9,06 ms**, 128 (16 m) **9,68 ms (+0,6 ms, p99 13,3 ms)**, 256 (8 m) **22,5 ms (44 i/s, p99 250 ms)** : seule la maille de 16 m reste raisonnable pour mieux montrer le relief de 5 m ; pas adoptée par défaut (gain visuel faible au Pilat, voir plus haut).
 
-**Release avec toutes les nouveautés du 06/12 (arbres modélisés, nuages volumétriques, HUD, bilan ; 720p, 3 tours)** : **7,90 / 8,01 / 7,94 ms (127 / 125 / 126 i/s)**, p99 9,6 à 9,8 ms ; **1080p : 8,76 ms (114 i/s)**, p99 10,7 ms ; **temps de chargement en release** : données 0,7 s + premier anneau de terrain 6,7 s (**≈ 7,4 s**, contre ≈ 17 s en dev).
+**Essai d'endurance (06/12, release, scène complète de Lyon)** : 5 allers-retours menu → chargement → 10 s de vol → menu de suite, 140 s : **mémoire du processus stable autour de 2,6 Go** (2 297 à 2 709 Mo, aucune croissance d'un tour à l'autre), 28 à 37 fils, **1 880 à 1 940 entités retirées à chaque retour au menu**. **Constat honnête** : 2,6 Go est élevé pour une scène de ce type (textures du sol, cache d'images, relief) ; non décomposé. **Cosmétique connu** : un avertissement de Bevy (« Entity despawned ») apparaît dans la console à chaque retour au menu, sans effet visible, origine non localisée.
+
+**Release avec toutes les nouveautés du 06/12 (arbres modélisés, nuages volumétriques, HUD, bilan ; 720p, 3 tours)** : **7,90 / 8,01 / 7,94 ms (127 / 125 / 126 i/s)**, p99 9,6 à 9,8 ms (recompilation finale avec la canopée mesurée et la pause automatique : 9,07 / 7,78 / 7,96 ms, le premier tour étant un démarrage à froid) ; **1080p : 8,76 ms (114 i/s)**, p99 10,7 ms ; **temps de chargement en release** : données 0,7 s + premier anneau de terrain 6,7 s (**≈ 7,4 s**, contre ≈ 17 s en dev).
 
 **Release après correctif (même série d'options, 3 tours)** : **7,60 / 7,75 / 7,82 ms (131 / 129 / 128 i/s)**, p99 8,8 à 9,0 ms, contre 15,2 ms avant (**× 2,0 aussi en release**) et 8,65 à 8,76 ms en dev après correctif (le release est ≈ 10 % plus rapide que le dev). La compilation release prend **21 min 47 s** (LTO « thin », `-j 1`, ce portable). **Non expliqué** : l'écart avec les **211 i/s** du 30/11 (4,7 ms) : la scène a gagné depuis des ombres cuites, de l'herbe, des arbres détaillés, une eau animée, des textures et le relief fin, chacun mesuré seul à son entrée ; et l'écart avec la scène **sans photos** (4,6 ms) : les photos donnent **un matériau par morceau (228)**, ce qui reste le plus gros coût de rendu (+3 ms) : piste dans le TODO (matériau commun avec tableau de textures). Le tableau ci-dessous n'est **pas** refait : ses valeurs du 22 au 30/11 sont celles de scènes plus simples.
 
@@ -584,6 +586,10 @@ Un pas de simulation (1/240 s) coûte **de 2,8 à 21 µs** selon le modèle, pou
 Prérequis : Windows, [Rust](https://rustup.rs/) stable. Compiler Bevy demande **beaucoup de mémoire** : fermer les autres programmes et limiter à une tâche à la fois.
 
 ```powershell
+# Raccourcis sur le Bureau (menu, et vol direct à Lyon) : visent targetelease s'il existe, sinon target\debug
+powershell -ExecutionPolicy Bypass -File toolsaccourcis.ps1
+# Release : chargement ≈ 7 s et ≈ 10 % plus rapide, mais ≈ 22 min de compilation (-j 1) ; debug : ≈ 5 min, chargement ≈ 17 s
+cargo build --release -j 1 -p fg-rendu
 cargo build -j 1 -p fg-rendu
 target\debug\fg-rendu.exe                       # menu principal, puis chargement et vol dans la même fenêtre (Échap : pause)
 target\debug\fg-rendu.exe --sans-menu          # vol libre direct, corps rigide
@@ -689,6 +695,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #169 | **Raccourcis** (`tools/raccourcis.ps1`), essai d'endurance, mesures du release final |
 | #168 | **Pause automatique** à la perte de focus de la fenêtre ; MNH complet (2 912 tuiles, 740 Mo) |
 | #167 | **Toits plats noirs corrigés** (`NaN` du shader), enduits variés par bâtiment |
 | #165 | **Hauteur des arbres mesurée** (MNH LiDAR HD à 5 m) et clairières ; étude BD Forêt, OCS GE, canopée |

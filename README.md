@@ -18,6 +18,22 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 ### Ce qui a changé le 06/12/2026 (tout est dans `main`)
 
+#### Journal d'évolution — France 3D, Streaming HD, Cockpit LX9000 & Circuits FAI (PRs #199 à #206)
+
+| | |
+|---|---|
+| ![Globe 3D France interactif, 55 aérodromes et packs régions](docs/images/113-globe-3d-france.jpg) | ![Saint-Auban LFMX en direct : Alpes du Sud, BD TOPO, rues de cumulus et circuit FAI](docs/images/114-alpes-saint-auban-fai.jpg) |
+| **Globe 3D France, 55 aérodromes & Packs Régions (80 Go)** (PR #200) | **Saint-Auban `LFMX` en streaming HD, BD TOPO, rues de cumulus & circuit FAI** (PRs #201–#205) |
+
+- **PR #199 — Feuille de route « France 3D & Qualité 2026 »** (`TODO.md`) : suivi complet des piliers A à E.
+- **PR #200 — Globe 3D France interactif, 55 aérodromes & Packs Régions** (`globe_3d.rs`, `menu_map.rs`, `menu.rs`, `ign_stream.rs`, `aerodromes.csv`) : relief 3D de la France seule orientable à la souris, filtrage par 8 régions françaises et téléchargement de packs régionaux en cache local (jusqu'à 80 Go).
+- **PR #201 — Streaming IGN HD 5 m, BD TOPO WFS & préchargement en vol** (`ign_stream.rs`, `session.rs`, `main.rs`) : téléchargement parallèle de `RGE ALTI 5 m` + `BD TOPO` (bâtiments, végétation, plans d'eau, cours d'eau) sur toute la France et préchargement continu en vol cross-country.
+- **PR #202 — Textures PBR roche triplanaire, neige alpine & translucidité forêts** (`ground_detail.rs`, `ground_detail.wesl`, `scene.rs`, `trees_view.rs`) : projection triplanaire de `roche_falaise_alpes.jpg` sur pentes fortes, `neige_glacier_alpes.jpg` en altitude et transmission diffuse solaire sur les cimes.
+- **PR #203 — Rues de cumulus, altocumulus & raymarch adaptatif** (`fg-atmo/src/lib.rs`, `cloud_vol.wesl`, `sky_dome.wesl`) : thermiques et cumulus organisés en rues selon le vent, bancs d'altocumulus dans le ciel et pas adaptatifs par distance pour accélérer le GPU.
+- **PR #204 — Écran 3D LX9000/Flarm actif & tableau de bord carbone** (`lx9000.rs`, `cockpit_view.rs`) : carte déroulante orientée cap dans le cockpit 3D avec échos thermiques en direct, vecteur vent, trafic Flarm, finesse et finition carbone `cockpit_carbone_tableau.jpg`.
+- **PR #205 — Circuits FAI chronométrés & briefing pré-vol** (`fai_task.rs`, `menu.rs`, `menu_data.rs`, `hud.rs`) : tâches Aller-Retour 40 km, Triangle FAI 60 km, Triangle Alpin 100 km, validation automatique des cylindres et suivi HUD.
+- **PR #206 — Pack final d'images & vitrine `README.md`** (`foret_feuillus_canopee.jpg`, `scene_corbas_pro.jpg`, `docs/images/113-*`, `114-*`).
+
 #### Journal d'évolution — Graphismes, UI & Optimisations (PRs #175 à #196)
 
 | | | |

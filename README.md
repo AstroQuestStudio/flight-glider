@@ -18,6 +18,19 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 ### Ce qui a changé le 06/12/2026 (tout est dans `main`)
 
+#### Phase 3 — Menu Zéro Latence, Hangar 3D DG-500 22m, Pilote Animé, Aérodromes Réels France & Streaming FS2024 (PRs #215 à #220)
+
+| | |
+|---|---|
+| ![DG-500 / 22m en vol à Saint-Auban LFMX avec piste réelle 3D, guidage débutant et forêts texturées](docs/images/116-dg500-22m-saint-auban-piste-3d.jpg) | ![Phase 2 : forêts texturées sans pop-in, ASH 31 Mi avec wing flex, relief 5 m, ortho 0,5 m/px et guidage débutant](docs/images/115-alpes-phase2-arbres-pcss.jpg) |
+| **DG-500 / 22m, piste réelle 3D & guidage débutant à Saint-Auban `LFMX`** (PRs #216–#220) | **Forêts texturées sans pop-in, ASH 31 Mi & circuit FAI** (PRs #208–#214) |
+
+- **PR #215 — Menu zéro latence souris & Carrousel 17 scènes HD** (`main.rs`, `menu.rs`) : passage en `PresentMode::AutoNoVsync` pour supprimer la latence du pointeur souris dans l'UI, survol instantané sans écritures redondantes et 17 scènes HD dans le carrousel d'accueil (`assets/menu/scene6..15.jpg`).
+- **PR #216 — Hangar 3D interactif, DG-500 / 22m, livrées & ballast eau** (`hangar_3d.rs`, `menu_data.rs`, `menu.rs`, `scene.rs`) : ajout du `DG-500 / 22m` (biplace perf), du sélecteur de livrée (`Compétition Rouge`, `Alpin Bleu`, `École Orange`, `Carbone & Argent`) et de ballast eau (`0 / 80 / 160 L`), avec vue Hangar 3D interactive dans `Screen::Vol`.
+- **PR #217 — Pilote 3D animé en cockpit & double à-coup de largage** (`cockpit_view.rs`) : avant-bras et mains articulés du pilote suivant le manche, les aérofreins et la poignée jaune de largage avec séquence réaliste à deux à-coups de confirmation (`release_tug_curve`).
+- **PR #218 — Pistes réelles OurAirports & Aérodromes 3D France** (`assets/carte/pistes_fr.csv`, `airfield_view.rs`) : extraction de 47 pistes réelles françaises (orientations, dimensions, surface asphalte/herbe) avec piste segmentée suivant le relief, balises, hangar vélivole, tour de contrôle, manche à air et planeurs parqués.
+- **PR #219 — Streaming asynchrone type FS2024** (`ign_stream.rs`, `main.rs`) : pool persistant de 4 workers (`StreamScheduler`) avec file priorisée sur la trajectoire avant du planeur (`prefetch_ahead`) pour `mnt-5m`, `ortho-detail` (0,5 m/px) et `ortho`.
+
 #### Phase 2 — Zéro Pop-in Arbres, Ombres PCSS, Aide Débutant, Multi-Planeurs & Météo Live (PRs #208 à #214)
 
 | | |

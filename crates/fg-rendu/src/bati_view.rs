@@ -346,13 +346,23 @@ fn build_cell(
                 extrude_roofed_at(&taller, gh, center)
             };
             let base = building_color(cx, cy);
+            let ground_vis = (gh + EMBED) as f32;
             colors.extend(m.normals.iter().enumerate().map(|(k, n)| {
-                match m.roles.get(k).copied().unwrap_or(0) {
+                let mut c = match m.roles.get(k).copied().unwrap_or(0) {
                     ROLE_BRICK => [0.55, 0.26, 0.19, 1.0],
                     ROLE_DOOR => [0.28, 0.19, 0.12, 1.0],
                     ROLE_GLASS => [0.14, 0.19, 0.27, 1.0],
                     _ => face_color(base, n[1], cx, cy),
+                };
+                // Occlusion ambiante de contact au pied des murs (0 GPU cost, ancre le bâti au sol).
+                if n[1].abs() < 0.5 {
+                    let h_above = (m.positions[k][1] - ground_vis).max(0.0);
+                    let ao = 0.78 + 0.22 * (h_above / 3.5).min(1.0);
+                    c[0] *= ao;
+                    c[1] *= ao;
+                    c[2] *= ao;
                 }
+                c
             }));
             m
         })

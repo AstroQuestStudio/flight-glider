@@ -17,6 +17,8 @@ struct Detail {
     sun: vec4<f32>,
     // x : force du détail des textures libres (0 = coupé) ; y, z, w : 1 si l'herbe, la terre, le sol imperméable sont présents.
     extra: vec4<f32>,
+    // x : 1 si la photo du morceau est une couche du tableau `photos` (indice dans `uv_b.x`), 0 si elle est dans la couleur de base.
+    photo: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
 
@@ -32,6 +34,10 @@ struct Detail {
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var grass_nrm: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var soil_nrm: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(107) var paved_nrm: texture_2d<f32>;
+// Photos des morceaux lointains : un tableau de textures par taille, un seul matériau pour tous les morceaux d'une taille (228 matériaux
+// séparés coûtaient environ 1,8 ms par image).
+@group(constants::MATERIAL_BIND_GROUP) @binding(108) var photos: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(109) var photo_smp: sampler;
 const RELIEF_TEX_K: f32 = 0.9;
 const GRASS_TEX_M: f32 = 1.5;
 const SOIL_TEX_M: f32 = 2.0;
@@ -78,6 +84,18 @@ fn fbm(p: vec2<f32>, f0: f32, octaves: i32, fw: f32) -> f32 {
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
+    // Photos rangées en tableau : seuls les sommets de ces morceaux portent `uv_b` (indice de couche).
+@if(VERTEX_UVS_B)
+    {
+        // Dérivées hors de tout branchement sur une valeur par pixel ; la branche ne dépend que d'un uniforme.
+        let photo_dx = dpdx(in.uv);
+        let photo_dy = dpdy(in.uv);
+        if detail.photo.x > 0.5 {
+            let layer = i32(round(in.uv_b.x));
+            let photo = textureSampleGrad(photos, photo_smp, in.uv, layer, photo_dx, photo_dy);
+            pbr_input.material.base_color = vec4<f32>(pbr_input.material.base_color.rgb * photo.rgb, pbr_input.material.base_color.a);
+        }
+    }
     pbr_input.material.base_color = alpha_discard(
         pbr_input.material.flags,
         pbr_input.material.alpha_cutoff,

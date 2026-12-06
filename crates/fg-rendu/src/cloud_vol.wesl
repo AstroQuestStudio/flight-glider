@@ -41,8 +41,27 @@ fn noise3(p: vec3<f32>) -> f32 {
     return mix(mix(a, b, u.y), mix(c, d, u.y), u.z);
 }
 
+fn billow(p: vec3<f32>) -> f32 {
+    return 1.0 - abs(noise3(p) * 2.0 - 1.0);
+}
+
 fn fbm(p: vec3<f32>) -> f32 {
-    return 0.55 * noise3(p) + 0.28 * noise3(p * 2.03 + 11.7) + 0.17 * noise3(p * 4.11 + 5.3);
+    let base = 0.52 * noise3(p) + 0.28 * noise3(p * 2.07 + 11.7) + 0.14 * noise3(p * 4.19 + 5.3);
+    let puff = billow(p * 1.65 + vec3(3.1, 7.4, 1.9));
+    return mix(base, puff, 0.34);
+}
+
+fn bayer4(px: vec2<f32>) -> f32 {
+    let x = i32(px.x) & 3;
+    let y = i32(px.y) & 3;
+    let idx = x + y * 4;
+    let m = array<f32, 16>(
+        0.0 / 16.0, 8.0 / 16.0, 2.0 / 16.0, 10.0 / 16.0,
+        12.0 / 16.0, 4.0 / 16.0, 14.0 / 16.0, 6.0 / 16.0,
+        3.0 / 16.0, 11.0 / 16.0, 1.0 / 16.0, 9.0 / 16.0,
+        15.0 / 16.0, 7.0 / 16.0, 13.0 / 16.0, 5.0 / 16.0,
+    );
+    return m[idx];
 }
 
 // Bourgeons d'un nuage : centre (xyz) et rayon (w) de six boules, tirés de la graine STABLE du nuage (donc fixes pendant sa
@@ -135,8 +154,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
 
     var trans = 1.0;
     var col = vec3(0.0);
-    // Décalage aléatoire du premier pas (réduit les stries).
-    var t = t0 + dt * hash13(vec3(in.position.xy, 1.0));
+    // Décalage ordonné 4×4 (Bayer) du premier pas : supprime les stries sans bruit granuleux.
+    var t = t0 + dt * bayer4(in.position.xy);
     for (var i = 0; i < steps; i++) {
         let p = o + d * t;
         let dens = density(p, seed, buds);
@@ -146,25 +165,20 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             for (var k = 1; k <= 3; k++) {
                 occl += density(p + sun_u * (0.22 * f32(k)), seed, buds);
             }
-            // Le style vaut 0 à 3 mais l'éclairage n'a que deux réglages (disque lisse, cumulus) : on borne à 1 (sans cela
-            // `mix` extrapolait pour le style 2 : extinction 4,4 et ambiant trop sombre).
             let lit_style = min(params.tune.w, 1.0);
             let kx = mix(2.4, 3.4, lit_style);
             var sun_light = exp(-occl * kx);
-            // Diffusion multiple approchée (octaves) : la lumière diffusée plusieurs fois traverse mieux le nuage ; chaque octave
-            // a une extinction moitié moindre et un poids moitié moindre, ce qui éclaire le ventre sans effacer les ombres.
             if params.extra.x > 0.0 {
                 let s2 = exp(-occl * kx * 0.5);
                 let s3 = exp(-occl * kx * 0.25);
                 sun_light = mix(sun_light, (sun_light + 0.5 * s2 + 0.25 * s3) / 1.75, params.extra.x);
             }
-            // Éclairage : soleil direct + ciel (le dessous reste clair) ; sommets plus éclatants.
+            // Effet Beer-Powder : les bords fins des cumulus diffusent davantage la lumière.
+            let powder = 1.0 - 0.55 * exp(-dens * 3.2);
             let up = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
-            let amb = mix(mix(vec3(0.50, 0.58, 0.74), vec3(0.40, 0.47, 0.62), lit_style), vec3(0.78, 0.84, 0.95), up);
-            // Phase : on ne renforce que le quart du lobe (le soleil direct n'est pas qu'une diffusion vers l'avant) et on borne
-            // le gain pour éviter les points saturés face au soleil.
-            let phase = 1.0 + params.extra.y * 0.25 * (forward_lobe(cos_sun) - 1.0);
-            let lit = amb * 0.50 + vec3(1.0, 0.96, 0.88) * sun_light * 1.25 * min(phase, 3.0);
+            let amb = mix(mix(vec3(0.48, 0.56, 0.72), vec3(0.38, 0.45, 0.60), lit_style), vec3(0.80, 0.86, 0.96), up);
+            let phase = 1.0 + params.extra.y * 0.28 * (forward_lobe(cos_sun) - 1.0);
+            let lit = amb * 0.52 + vec3(1.0, 0.96, 0.88) * sun_light * powder * 1.28 * min(phase, 3.2);
             let step_ext = dens * sigma * dt;
             let a_step = 1.0 - exp(-step_ext);
             col += trans * a_step * lit;
@@ -179,9 +193,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if alpha < 0.003 {
         discard;
     }
-    // Brume de distance : le nuage lointain se fond dans l'horizon.
+    // Brume de distance : le nuage lointain se fond dans l'horizon du dôme atmosphérique.
     let dist = length(center - ro);
     let haze = 1.0 - exp(-pow(dist / params.tune.z, 2.0));
-    col = mix(col, vec3(0.66, 0.78, 0.92) * alpha, haze);
+    col = mix(col, vec3(0.70, 0.80, 0.92) * alpha, haze);
     return vec4(col, alpha);
 }

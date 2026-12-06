@@ -169,6 +169,11 @@ pub fn setup(
             }),
             Msaa::Off,
             Exposure { ev100: 11.0 },
+            bevy::core_pipeline::tonemapping::Tonemapping::AgX,
+            bevy::post_process::bloom::Bloom {
+                intensity: 0.06,
+                ..bevy::post_process::bloom::Bloom::NATURAL
+            },
             DistanceFog {
                 color: HAZE,
                 // Brume exponentielle au carré : le proche reste net, et l'horizon (au-delà de la zone photographiée,

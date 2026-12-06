@@ -24,6 +24,7 @@ mod herbe_view;
 mod hud;
 mod lan_play;
 mod menu;
+mod menu_data;
 mod menu_map;
 mod models;
 mod ortho;

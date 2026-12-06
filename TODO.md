@@ -65,7 +65,10 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 ## 5 ter. MENU PRO (voulu par Mathis le 30/11 : « digne d'une simulation pro à 5 M€, concurrent de Flight Simulator 24 »)
 **Consigne du 06/12 : interface de A à Z, à la Flight Simulator, dans UNE SEULE fenêtre (lancement direct, écran de chargement soigné, animations de début, bouton « Prêt à voler »).**
 - [x] (IA) **Fenêtre unique** (PR #152) : états `Menu`, `Loading`, `Flight` dans un seul processus ; chargement avec progression réelle (fil à part, puis premier anneau de terrain) ; menu de pause (Échap) avec retour au menu sans relancer ; police Barlow (OFL) avec accents ; essai de 5 allers-retours sans fuite d'entités.
-- [ ] (IA) **Refonte du menu** : accents partout (police Barlow), parcours en étapes (zone, vol, météo avec valeurs ERA5 réelles, briefing) et gros bouton « PRÊT À VOLER » ; animation d'ouverture ; réglages complets (résolution, sons, commandes) ; choix du mode (libre, remorqué, formation) ; mêmes écrans à la manette.
+- [x] (IA) **Refonte du menu** (PR #153) : accents (Barlow), parcours zone, vol, météo (valeurs ERA5 réelles), briefing, « PRÊT À VOLER », ouverture animée, modes remorqué, formation, vol libre, moto-planeur, manette (D-pad, A, B).
+- [ ] (IA) Réglages complets : résolution, sons, commandes (réaffectation des touches), manette ; vérifier à la main le clic des puces d'étapes et la manette (écran verrouillé : seulement testé en logique).
+- [ ] (IA) **HUD v2** : le HUD en vol est du texte monospace sans accents (`hud.rs`) ; le refaire proprement (vitesse, altitude, vario, cap en panneaux lisibles, Barlow, accents).
+- [ ] (IA) Choix du planeur (dépend de plusieurs planeurs jouables), fiches de site (altitude, piste : sources SIA/BD TOPO), météo du jour réelle en ligne (ERA5 récent, METAR).
 - [ ] (IA) Chargement : décor « cover » (sans bandes noires), temps du terrain en release à mesurer, préchargement pendant le menu.
 - [ ] (IA) Le HUD en vol utilise encore la police sans accents (`hud.rs`) : le passer à Barlow.
 Cible : à gauche des boutons animés, à droite des scènes cinématiques, « Jouer » ouvre une carte de France cliquable avec les aérodromes.

@@ -11,6 +11,21 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 *L'ancienne image d'accueil (30/11) reste dans [`docs/images/00-accueil-remorquage-lyon-sud.jpg`](docs/images/00-accueil-remorquage-lyon-sud.jpg).*
 
+## Le parcours « Voler » : zone, vol, météo, briefing, « Prêt à voler » (06/12/2026)
+
+Le menu a été refait : **police Barlow avec tous les accents** (l'ancienne police intégrée n'en avait pas), ouverture animée (fondu depuis le noir, titre, boutons en cascade), et un **parcours en quatre étapes** avec des puces cliquables en haut. Rien n'est inventé : les cartes de droite affichent des valeurs réelles du simulateur.
+
+| | |
+|---|---|
+| ![Accueil du menu](docs/images/89-menu-accueil.jpg) | ![Étape 1 : zone](docs/images/90-menu-zone.jpg) |
+| **Accueil** : Voler, vol rapide, formation, poste de pilotage, réglages, quitter. | **1. Zone** : carte de France et ses aérodromes de vol à voile ; seul Corbas est jouable, les autres disent « données absentes » (jamais « bientôt »). |
+| ![Étape 2 : vol](docs/images/91-menu-vol.jpg) | ![Étape 3 : météo](docs/images/92-menu-meteo.jpg) |
+| **2. Vol** : mode (remorqué, formation remorqueur, vol libre, moto-planeur), remorqueur (8 types, puissance et niveau de confiance de la source), départ en l'air ou au sol, aide au pilotage. La fiche rappelle que le planeur est un **planeur d'essai provisoire**. | **3. Météo** : mois, heure légale, type de journée ; la fiche affiche les **valeurs du climat ERA5 de Lyon** (fréquence de ce type de journée, couche convective, ascendances estimées, cumulus ou ciel bleu, vent). |
+| ![Étape 4 : briefing](docs/images/93-menu-briefing.jpg) | ![Réglages](docs/images/94-menu-reglages.jpg) |
+| **4. Briefing** : récapitulatif, **état des données** (présent en vert, absent en orange), commandes ; gros bouton **PRÊT À VOLER** qui lance le chargement sans quitter la fenêtre. | **Réglages** graphiques (qualité, anticrénelage, netteté, détail du sol, arbres, plein écran), nombres à la française. |
+
+**Souris, clavier, manette** : flèches haut/bas pour choisir, gauche/droite pour changer une valeur (mois et heure dans les deux sens), Entrée ou A pour valider, Échap ou B pour revenir. **Essais** : les quatre modes ont été lancés depuis le menu (`--vol-auto`) et ont tourné jusqu'à la capture ; les parcours d'écrans et les arguments produits sont couverts par **125 tests** (9 pour la logique pure de `menu_data.rs`). **Limites** : un seul aérodrome jouable ; un seul planeur (provisoire) ; pas encore de choix de résolution, de sons ni de commandes dans les réglages ; le HUD en vol garde l'ancienne police sans accents ; le clic sur les puces et la manette n'ont été vérifiés que par les tests de logique, pas à la main (écran verrouillé).
+
 ## Une seule fenêtre, du menu au vol (06/12/2026)
 
 Avant, le menu était un programme à part : il se fermait, puis le simulateur s'ouvrait dans une autre fenêtre. **Maintenant, tout se passe dans la même fenêtre et le même processus** : menu → écran de chargement → vol → pause → retour au menu, sans jamais quitter le programme. Le raccourci du Bureau et un lancement sans argument ouvrent directement le menu.
@@ -18,7 +33,7 @@ Avant, le menu était un programme à part : il se fermait, puis le simulateur s
 | | |
 |---|---|
 | ![Menu principal dans la fenêtre unique](docs/images/88-menu-fenetre-unique.jpg) | ![Écran de chargement : barre continue, étape réelle, conseil](docs/images/86-chargement-fenetre-unique.jpg) |
-| **Menu** (état `Menu`) : l'ancien menu, rebranché sur la fenêtre du simulateur. Sa refonte (police avec accents, étapes zone, vol, météo, briefing, « Prêt à voler ») est la suite. | **Chargement** : barre continue de 0 à 100 %, étape réelle (préparation des données en fil à part, puis premier anneau de terrain), conseil, décor du menu. Fondu final vers le vol. |
+| **Menu** (état `Menu`) : rebranché sur la fenêtre du simulateur ; sa refonte est décrite juste au-dessus. | **Chargement** : barre continue de 0 à 100 %, étape réelle (préparation des données en fil à part, puis premier anneau de terrain), conseil, décor du menu. Fondu final vers le vol. |
 | ![Menu de pause en vol](docs/images/87-pause-en-vol.jpg) | |
 | **Pause** (Échap ou Start de la manette) : reprendre, qualité graphique, anticrénelage, plein écran, **retour au menu principal sans relancer**, quitter. Souris, flèches + Entrée, croix directionnelle + A. | |
 
@@ -588,6 +603,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #153 | **Parcours de préparation** (zone, vol, météo ERA5 réelle, briefing, « Prêt à voler »), accents partout, ouverture animée, manette |
 | #152 | **Fenêtre unique** : menu, chargement (progression réelle), vol, pause et retour au menu dans un seul processus ; police Barlow avec accents |
 | #144 à #148 | Tailles réelles des couches IGN (agent Sonnet), **correction : le relief est de la BD ALTI 25 m**, références de vrille de monoplaces et données de remorqueurs avec volets (agents Sonnet), mise à jour du README |
 

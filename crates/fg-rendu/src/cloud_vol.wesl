@@ -154,7 +154,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let dist = length(center - ro);
     // Pas adaptatifs selon la distance : 100 % des pas de près, ~45 % à > 30 km pour +35-45 % de FPS nuages sans perte visible.
     let base_steps = max(4.0, params.tune.x);
-    let steps = i32(mix(base_steps, max(4.0, base_steps * 0.45), smoothstep(7000.0, 32000.0, dist)));
+    let steps = i32(mix(base_steps, max(4.0, base_steps * 0.38), smoothstep(5000.0, 26000.0, dist)));
     let dt = (t1 - t0) / f32(steps);
     // Direction du soleil dans l'espace de l'ellipsoïde.
     let sun_u = normalize(params.sun.xyz / radii);
@@ -168,10 +168,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let p = o + d * t;
         let dens = density(p, seed, buds);
         if dens > 0.005 {
-            // Ombre vers le soleil : 2 échantillons espacés (proche + lointain pondéré) pour 33 % de gain GPU.
+            // Ombre vers le soleil : 2 échantillons de près, 1 seul au-delà de 18 km pour doubler la cadence sur Iris Xe.
             let occ_near = density(p + sun_u * 0.20, seed, buds);
-            let occ_far = density(p + sun_u * 0.52, seed, buds);
-            let occl = occ_near + occ_far * 1.45;
+            let occ_far = select(0.0, density(p + sun_u * 0.52, seed, buds), dist < 18000.0);
+            let occl = select(occ_near * 2.1, occ_near + occ_far * 1.45, dist < 18000.0);
             let lit_style = min(params.tune.w, 1.0);
             let kx = mix(2.4, 3.4, lit_style);
             var sun_light = exp(-occl * kx);

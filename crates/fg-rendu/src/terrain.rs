@@ -445,15 +445,15 @@ struct Slot {
 
 /// Tailles de photo rangées en tableau (côté en pixels) : lointaines (32 couches) et proches (16 ou 8 couches pour
 /// borner la mémoire et la recréation GPU tout en supprimant les matériaux séparés).
-const ARRAY_SIDES: [usize; 5] = [128, 256, 512, 1024, 2048];
+const ARRAY_SIDES: [usize; 6] = [64, 128, 256, 512, 1024, 2048];
 /// Couches par défaut pour les petites tailles (utilisé dans les bornes de test).
 const ARRAY_LAYERS: usize = 32;
 /// Nombre maximal de tableaux (au-delà, les morceaux gardent leur propre matériau).
-const MAX_ARRAYS: usize = 48;
+const MAX_ARRAYS: usize = 64;
 
 fn layers_for_side(side: usize) -> usize {
     match side {
-        128 | 256 | 512 => 32,
+        64 | 128 | 256 | 512 => 32,
         1024 => 16,
         2048 => 8,
         _ => 0,

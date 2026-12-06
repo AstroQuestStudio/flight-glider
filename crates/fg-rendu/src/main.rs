@@ -839,6 +839,7 @@ fn flight_plugin(app: &mut App) {
                 recenter_origin,
                 ground_detail::update_origin,
                 ground_detail::update_sun,
+                ground_detail::update_cloud_shadows,
                 eau_surface::update,
                 toits_tuiles::update_origin,
             )

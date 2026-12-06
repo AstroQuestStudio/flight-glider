@@ -61,6 +61,9 @@ pub struct GroundDetail {
     /// x : 1 si la texture roche alpine est présente, y : 1 si la texture neige/glacier est présente.
     #[uniform(100)]
     pub alpine: Vec4,
+    /// xy : dérive cumulée des nuages selon le vent réel (m), z : nébulosité (0..1), w : réservé.
+    #[uniform(100)]
+    pub cloud: Vec4,
     /// Herbe (CC0, ambientCG « Grass 004 »), pour les sols verts.
     #[texture(101)]
     #[sampler(102)]
@@ -113,6 +116,7 @@ impl GroundDetail {
             extra: Vec4::ZERO,
             photo: Vec4::ZERO,
             alpine: Vec4::ZERO,
+            cloud: Vec4::new(0.0, 0.0, 0.55, 0.0),
             grass: None,
             soil: None,
             paved: None,
@@ -237,6 +241,31 @@ pub fn update_origin(origin: Res<RenderOrigin>, mut materials: ResMut<Assets<Gro
     for id in ids {
         if let Some(mut m) = materials.get_mut(id) {
             m.extension.origin = v;
+        }
+    }
+}
+
+/// Synchronise la dérive des ombres de nuages au sol avec le vent réel et le temps simulé.
+pub fn update_cloud_shadows(
+    clock: Res<crate::Clock>,
+    mut materials: ResMut<Assets<GroundMaterial>>,
+    mut last_drift: Local<Option<Vec2>>,
+) {
+    let w = clock.sim.atmo.cond.wind;
+    let t = clock.cur.time as f32;
+    let drift = Vec2::new(
+        (w.0 as f32 * t).rem_euclid(8192.0),
+        (w.1 as f32 * t).rem_euclid(8192.0),
+    );
+    if last_drift.is_some_and(|l| (l - drift).length_squared() < 25.0) {
+        return;
+    }
+    *last_drift = Some(drift);
+    let ids: Vec<_> = materials.ids().collect();
+    for id in ids {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.extension.cloud.x = drift.x;
+            m.extension.cloud.y = drift.y;
         }
     }
 }

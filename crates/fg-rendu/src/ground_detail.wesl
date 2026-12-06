@@ -21,6 +21,8 @@ struct Detail {
     photo: vec4<f32>,
     // x : roche alpine présente, y : neige alpine présente.
     alpine: vec4<f32>,
+    // xy : dérive cumulée des nuages selon le vent réel (m), z : nébulosité, w : réservé.
+    cloud: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
 
@@ -256,9 +258,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         rgb = rgb * (1.0 + 0.10 * mid_fade * macro_n);
     }
 
-    // Ombres portées des nuages au sol (couche basse fréquence décalée selon le soleil) :
-    // donne du relief et de la profondeur à toute la vallée même à haute altitude.
-    let cloud_uv = (p_t + detail.sun.xy * 1100.0) * 0.00042;
+    // Ombres portées des nuages au sol synchronisées avec la dérive du vent réel et la direction du soleil :
+    let cloud_uv = (p_t - detail.cloud.xy + detail.sun.xy * 1100.0) * 0.00042;
     let c_n = 0.65 * vnoise(cloud_uv) + 0.35 * vnoise(cloud_uv * 2.13 + vec2<f32>(7.3, 19.1));
     let cloud_shadow = smoothstep(0.54, 0.74, c_n) * (1.0 - smoothstep(18000.0, 48000.0, dist));
     rgb = rgb * mix(1.0, 0.72, cloud_shadow);

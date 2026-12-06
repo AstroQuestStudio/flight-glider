@@ -70,7 +70,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Normales : repère tangent analytique. Mur : T = horizontale le long de la face, « vers le haut de l'image » = vers le bas du
     // monde (v croît avec l'altitude). Toit : T = horizontale en travers du pan, « vers le haut de l'image » = vers le faîtage.
     let wall_t = vec3<f32>(-hn.y, 0.0, -hn.x);
-    let roof_d = normalize(vec3<f32>(n.x, -(n.x * n.x + n.z * n.z) / max(n.y, 0.3), n.z));
+    // Un toit plat a n.x = n.z = 0 : sans le petit terme vertical, ce vecteur est nul, sa normalisation donne NaN, et le NaN
+    // (NaN × 0 = NaN) contaminait la normale de tous les toits plats proches (noirs avant le 06/12/2026).
+    let roof_d = normalize(vec3<f32>(n.x, -(n.x * n.x + n.z * n.z) / max(n.y, 0.3) - 1.0e-4, n.z));
     let wn = textureSampleGrad(wall_nrm, wall_smp, wall_uv, dpdx(wall_uv), dpdy(wall_uv)).xyz * 2.0 - 1.0;
     let rn = textureSampleGrad(roof_nrm, roof_smp, roof_uv, dpdx(roof_uv), dpdy(roof_uv)).xyz * 2.0 - 1.0;
     let n_wall = normalize(wall_t * wn.x - vec3<f32>(0.0, 1.0, 0.0) * wn.y + n * wn.z);

@@ -262,26 +262,55 @@ fn building_color(x: f64, y: f64) -> [f32; 4] {
     [c[0] * k, c[1] * k, c[2] * k, 1.0]
 }
 
-/// Couleur d'un sommet selon la pente de sa face (`ny` = composante verticale de la normale) : murs crème (légèrement teintés
-/// par la couleur du bâtiment), pans de toit en tuiles (terre cuite, brun ou ardoise selon le bâtiment), toit plat inchangé.
-fn face_color(base: [f32; 4], ny: f32, x: f64, y: f64) -> [f32; 4] {
-    const WALL: [f32; 3] = [0.84, 0.80, 0.72];
+/// Murs (enduits courants de la région, teintes d'essai NON VÉRIFIÉES) : crème, blanc cassé, ocre, rose pâle, gris clair,
+/// jaune pâle, beige. Un enduit par bâtiment, choisi par hachage de sa position (jamais de hasard).
+const WALLS: [[f32; 3]; 7] = [
+    [0.84, 0.80, 0.72],
+    [0.88, 0.87, 0.83],
+    [0.80, 0.70, 0.52],
+    [0.82, 0.70, 0.64],
+    [0.74, 0.74, 0.72],
+    [0.86, 0.80, 0.60],
+    [0.78, 0.76, 0.66],
+];
+
+/// Toits plats (gravillons, membranes, bitume, zinc) : surtout des gris clairs, rarement un bitume sombre (teintes d'essai).
+const FLAT_ROOFS: [[f32; 3]; 8] = [
+    [0.62, 0.62, 0.60],
+    [0.56, 0.55, 0.52],
+    [0.66, 0.63, 0.57],
+    [0.50, 0.51, 0.52],
+    [0.70, 0.70, 0.68],
+    [0.60, 0.58, 0.54],
+    [0.46, 0.47, 0.49],
+    [0.34, 0.34, 0.36],
+];
+
+/// Couleur d'un sommet selon la pente de sa face (`ny` = composante verticale de la normale) : murs enduits (une teinte par
+/// bâtiment), pans de toit en tuiles (terre cuite, brun ou ardoise selon le bâtiment), toit plat gris.
+fn face_color(_base: [f32; 4], ny: f32, x: f64, y: f64) -> [f32; 4] {
     const TILES: [[f32; 3]; 3] = [[0.60, 0.31, 0.22], [0.46, 0.34, 0.28], [0.36, 0.38, 0.42]];
+    let cell = ((x * 0.5).floor() as i64, (y * 0.5).floor() as i64);
+    // ± 6 % de luminosité par bâtiment.
+    let bright = |h: u64| 0.94 + 0.12 * fg_sim::fg_base::unit(h >> 8) as f32;
     if ny > 0.99 {
-        // Toit plat (immeubles, entrepôts) : la couleur du bâtiment.
-        base
+        // Toit plat (immeubles, entrepôts, maisons modernes).
+        let h = fg_sim::fg_base::hash_cell(37, cell.0, cell.1, 0);
+        let c = FLAT_ROOFS[(h % FLAT_ROOFS.len() as u64) as usize];
+        let k = bright(h);
+        [c[0] * k, c[1] * k, c[2] * k, 1.0]
     } else if ny > 0.3 {
         // Pan incliné : la tuile dépend du bâtiment (même hachage que sa couleur), jamais du sommet.
-        let h =
-            fg_sim::fg_base::hash_cell(29, (x * 0.5).floor() as i64, (y * 0.5).floor() as i64, 0);
+        let h = fg_sim::fg_base::hash_cell(29, cell.0, cell.1, 0);
         let t = TILES[(h % TILES.len() as u64) as usize];
-        // Légère variation de luminosité par bâtiment (± 6 %), reprise de la couleur de base.
-        let k = 0.94 + 0.12 * (base[0] + base[1] + base[2]).fract();
+        let k = bright(h);
         [t[0] * k, t[1] * k, t[2] * k, 1.0]
     } else {
-        // Mur : crème, avec un quart de la couleur du bâtiment pour varier les façades.
-        let m = |i: usize| WALL[i] * 0.75 + base[i] * 0.25;
-        [m(0), m(1), m(2), 1.0]
+        // Mur : l'enduit du bâtiment.
+        let h = fg_sim::fg_base::hash_cell(31, cell.0, cell.1, 0);
+        let c = WALLS[(h % WALLS.len() as u64) as usize];
+        let k = bright(h);
+        [c[0] * k, c[1] * k, c[2] * k, 1.0]
     }
 }
 

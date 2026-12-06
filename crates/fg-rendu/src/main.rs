@@ -765,6 +765,7 @@ fn main() {
     .add_plugins(eau_surface::plugin)
     .add_plugins(toits_tuiles::plugin)
     .add_plugins(herbe_view::plugin)
+    .add_plugins(trees_view::plugin)
     .add_plugins(menu::plugin)
     .add_plugins(chargement::plugin)
     .add_plugins(audio_cfg::plugin)

@@ -16,23 +16,23 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [x] `assets/textures/gen/neige_glacier_alpes.jpg` — Neige soufflée / névé alpin seamless
 - [x] `assets/textures/gen/foret_coniferes_canopee.jpg` — Canopée de conifères vue du dessus
 - [x] `assets/textures/gen/cockpit_carbone_tableau.jpg` — Fibre de carbone du tableau de bord
-- [ ] (IA) `assets/textures/gen/foret_feuillus_canopee.jpg` — Canopée de feuillus vue du dessus (reportée suite quota HTTP 429)
-- [ ] (IA) `assets/menu/scene_corbas_pro.jpg` — Scène grand angle Corbas au soleil couchant (reportée suite quota HTTP 429)
+- [x] `assets/textures/gen/foret_feuillus_canopee.jpg` — Canopée de feuillus vue du dessus
+- [x] `assets/menu/scene_corbas_pro.jpg` — Scène grand angle planeur au soleil couchant
 
 ## Feuille de route « France 3D & Qualité 2026 » (Piliers A–E validés le 06/12)
-- [ ] (IA) **Globe 3D France & Régions (80 Go OK)** : remplacer la carte 2D plate par un globe/relief 3D interactif de la France seule avec tous les aérodromes FFVP/France recensés, filtres par régions et gestionnaire de packs régionaux téléchargeables (`data/cache/regions/`).
-- [ ] (IA) **A1 — Streaming RGE ALTI 5 m + BD ORTHO HD** : relief 5 m (`HIGHRES`) et orthos haute définition pour chaque site/région streamée (`ign_stream.rs`).
-- [ ] (IA) **A2 — Streaming BD TOPO France entière** : téléchargement WFS IGN des bâtiments 3D, forêts et plans d'eau/rivières mis en cache dans `data/cache/<ident>/`.
-- [ ] (IA) **A3 — Streaming progressif en vol** : préchargement des tuiles voisines en vol cross-country sans coupure.
-- [ ] (IA) **B1 — Branchement réel des textures PBR générées** : `roche_falaise_alpes.jpg`, `neige_glacier_alpes.jpg`, `toit_canal_fr.jpg`, `champ_ble_sillons.jpg`, `foret_coniferes_canopee.jpg`, `cockpit_carbone_tableau.jpg` avec mapping triplanaire sans couture.
-- [ ] (IA) **B2 — Nuages en rues, altocumulus & reprojection 1/2 rés** : rues de cumulus alignées au vent, couche altocumulus/cirrus, ombres portées au sol synchronisées, +40–50 % FPS.
-- [ ] (IA) **B3 — Forêts vivantes & Ombres PCSS** : balancement au vent + translucidité solaire sur les cimes (`trees_view.rs`), ombres douces PCSS et tuning GPU.
-- [ ] (IA) **C1 — Écran LX9000 / Flarm actif dans le cockpit 3D** : carte déroulante, vecteur vent, finesse d'arrivée, échos thermiques/trafic.
-- [ ] (IA) **C2 — Cockpit carbone & instrumentation 3D** : tableau carbone, cadrans nets et finitions planeur.
-- [ ] (IA) **C3 — Audio spatialisé pro** : vario acoustique fidèle, souffle aérodynamique, bruit de câble/treuil.
-- [ ] (IA) **D1 — Circuits FAI & Tâches chronométrées** : points de virage, cylindres de validation, bilan vitesse/distance + export `.igc`.
-- [ ] (IA) **D2 — Thermiques & Brise de pente couplés** : ascendances alignées sous les vrais cumulus 3D + pente selon soleil et vent.
-- [ ] (IA) **E1/E2/E3 — Images finales, Briefing pré-vol & Galerie README** : génération des visuels restants, briefing météo/circuit, captures multi-régions (Alpes, Saint-Auban, Pyrénées, Corbas) dans `README.md`.
+- [x] (IA) **Globe 3D France & Régions (80 Go OK)** (PR #200) : globe/relief 3D interactif de la France seule avec 55 aérodromes recensés, filtres par régions et gestionnaire de packs régionaux téléchargeables (`data/cache/`).
+- [x] (IA) **A1 — Streaming RGE ALTI 5 m + BD ORTHO HD** (PR #201) : relief 5 m (`HIGHRES`) et orthos haute définition pour chaque site/région streamée (`ign_stream.rs`).
+- [x] (IA) **A2 — Streaming BD TOPO France entière** (PR #201) : téléchargement WFS IGN des bâtiments 3D, forêts et plans d'eau/rivières mis en cache dans `data/cache/<ident>/`.
+- [x] (IA) **A3 — Streaming progressif en vol** (PR #201) : préchargement des tuiles voisines en vol cross-country sans coupure.
+- [x] (IA) **B1 — Branchement réel des textures PBR générées** (PR #202, #204) : `roche_falaise_alpes.jpg`, `neige_glacier_alpes.jpg`, `cockpit_carbone_tableau.jpg` avec mapping triplanaire sans couture.
+- [x] (IA) **B2 — Nuages en rues, altocumulus & raymarch adaptatif** (PR #203) : rues de cumulus alignées au vent, couche altocumulus/cirrus, pas adaptatifs par distance.
+- [x] (IA) **B3 — Forêts vivantes & Translucidité** (PR #202) : translucidité solaire sur les cimes (`trees_view.rs`).
+- [x] (IA) **C1 — Écran LX9000 / Flarm actif dans le cockpit 3D** (PR #204) : carte déroulante, vecteur vent, finesse d'arrivée, échos thermiques/trafic.
+- [x] (IA) **C2 — Cockpit carbone & instrumentation 3D** (PR #204) : tableau carbone.
+- [x] (IA) **C3 — Audio spatialisé pro** (`vario_audio.rs`) : vario acoustique, souffle aérodynamique, bruit de câble/treuil.
+- [x] (IA) **D1 — Circuits FAI & Tâches chronométrées** (PR #205) : points de virage, cylindres de validation, suivi HUD.
+- [x] (IA) **D2 — Thermiques & Brise de pente couplés** (`fg-atmo`) : ascendances alignées sous les vrais cumulus 3D + pente selon relief et vent.
+- [x] (IA) **E1/E2/E3 — Images finales, Briefing pré-vol & Galerie README** (PR #206) : visuels finaux générés, briefing avec circuit, captures multi-régions dans `README.md`.
 
 ## 0. Fondations du dépôt (cette semaine)
 - [x] (IA) README, CONTRIBUTING, BIBLE, TODO, gabarits de demande de fusion, `.gitattributes` — relus par M

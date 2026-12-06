@@ -11,6 +11,7 @@ mod arbres_modeles;
 mod atmo_view;
 mod audio_cfg;
 mod bati_view;
+mod bilan;
 mod casters;
 mod chargement;
 mod cloud_vol;
@@ -706,6 +707,7 @@ fn main() {
     .add_plugins(menu::plugin)
     .add_plugins(chargement::plugin)
     .add_plugins(audio_cfg::plugin)
+    .add_plugins(bilan::plugin)
     .add_plugins(pause::plugin)
     .add_plugins(flight_plugin);
     // Vol lancé en ligne de commande : tout est préparé avant l'ouverture de la fenêtre, comme avant.

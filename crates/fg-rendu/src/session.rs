@@ -466,6 +466,7 @@ impl Prepared {
             ..default()
         });
         world.insert_resource(self.clock);
+        world.insert_resource(bilan::FlightStats::default());
         world.insert_resource(self.args);
         world.insert_resource(RenderOrigin::default());
         world.insert_resource(CameraSim::default());

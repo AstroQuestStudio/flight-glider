@@ -26,6 +26,14 @@ Le menu a été refait : **police Barlow avec tous les accents** (l'ancienne pol
 
 **Souris, clavier, manette** : flèches haut/bas pour choisir, gauche/droite pour changer une valeur (mois et heure dans les deux sens), Entrée ou A pour valider, Échap ou B pour revenir. **Essais** : les quatre modes ont été lancés depuis le menu (`--vol-auto`) et ont tourné jusqu'à la capture ; les parcours d'écrans et les arguments produits sont couverts par **125 tests** (9 pour la logique pure de `menu_data.rs`). **Limites** : un seul aérodrome jouable ; un seul planeur (provisoire) ; pas encore de choix de résolution, de sons ni de commandes dans les réglages ; le HUD en vol garde l'ancienne police sans accents ; le clic sur les puces et la manette n'ont été vérifiés que par les tests de logique, pas à la main (écran verrouillé).
 
+## Bilan de vol et « Rejouer » (06/12/2026)
+
+Quand le planeur est posé ou détruit, un **écran de bilan** apparaît après 1,4 s : titre (POSÉ en vert, ACCIDENT en rouge avec la cause : impact, rupture des ailes, flottement), puis les statistiques du vol tirées des instantanés du cœur : **durée, altitude maximale, largage (altitude et instant), gain depuis le largage ou le départ, distance parcourue au sol, variomètre mini et maxi, facteur de charge mini et maxi, vitesse et vitesse verticale au contact**. Deux boutons : **REJOUER CE VOL** (ou Entrée) et **Retour au menu**.
+
+![Écran de bilan après un accident en vol libre](docs/images/101-bilan-de-vol.jpg)
+
+*Capture réelle (vol libre à 25 m sans pilotage : le planeur arrive au sol à 119 km/h, −3,0 m/s, et le simulateur le déclare détruit).* **Corrigé au passage** : la touche **R** relançait le cœur avec le **terrain d'essai** (`Sim::new`) au lieu du sol réel du vol (relief de Lyon), si bien que le planeur rejoué pouvait traverser le relief affiché ou s'arrêter sur un sol invisible ; « Rejouer » et R recréent maintenant le cœur sur le sol réel du vol et remettent la notation de formation à zéro. **Vérifié** : 5 tests (cumul de durée, distance et extrêmes ; saut de position ignoré ; contact gardant la dernière vitesse en vol ; largage noté une fois ; textes), capture réelle. **Limites** : la « distance » est le trajet au sol, pas un circuit FAI ; pas de carte du vol ni de trace IGC affichée (la sortie `--igc` existe à part) ; pas de comparaison à un meilleur vol ; **rejeu non essayé à la main** (écran verrouillé) : seul le calcul du bilan et l'écran sont constatés.
+
 ## Réglages : volume et liste des commandes (06/12/2026)
 
 | | |
@@ -632,6 +640,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #160 | **Bilan de vol** (statistiques, écran de fin, Rejouer) ; R relançait le terrain d'essai au lieu du sol réel : corrigé |
 | #158 | **Arbres** : 7 espèces × 3 niveaux de détail (modèles Blender) dans les forêts ; README performances (release × 2,0 après correctif) |
 | #157 | **Performances** : le sol réécrivait ses 228 matériaux à chaque image (× 2,0 sur la scène de Lyon, mesuré en dev) ; banc `--attendre-terrain` |
 | #155 | **Réglages** : volume général (menu et pause), liste des commandes ; option `--attendre-terrain` du banc |

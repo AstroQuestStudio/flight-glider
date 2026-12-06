@@ -68,9 +68,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let p = vec2<f32>(world.x + water.origin.x, -world.z + water.origin.y);
     let fw = max(length(fwidth(p)), 1.0e-4);
 
-    // Normale perturbée : pente (est, nord) → normale en repère de rendu (x est, y haut, z = −nord), fondue avec la distance.
+    // Normale perturbée : pente (est, nord) + rides capillaires haute fréquence, fondues avec la distance.
     let far = 1.0 - smoothstep(300.0, 1500.0, dist);
-    let g = wave_gradient(p, water.params.x, fw) * water.params.y * far;
+    let capillary = wave(p, water.params.x, 5.4, 0.28, 0.008, 0.35, fw)
+        + wave(p, water.params.x, 0.95, 0.19, 0.006, 0.28, fw);
+    let g = (wave_gradient(p, water.params.x, fw) + capillary) * water.params.y * far;
     let n = normalize(vec3<f32>(-g.x, 1.0, g.y));
 
     var r = reflect(-v, n);
@@ -80,13 +82,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
     let k = clamp(fresnel * water.params.z, 0.0, 1.0);
 
-    // Eau non éclairée par pixel (comme le sol cuit) : un peu plus sombre quand le soleil est bas.
+    // Eau profonde teintée émeraude/bleu alpin + reflet du ciel et scintillement solaire.
     let daylight = 0.35 + 0.65 * clamp(sun.y * 2.0, 0.0, 1.0);
-    var rgb = mix(base.rgb * daylight, sky(r, sun, up), k);
+    let deep_tint = mix(base.rgb, vec3<f32>(0.025, 0.095, 0.135), 0.35);
+    let sun_tint = mix(vec3<f32>(1.0, 0.76, 0.50), vec3<f32>(1.0, 0.97, 0.88), clamp(sun.y * 3.0, 0.0, 1.0));
+    var rgb = mix(deep_tint * daylight, sky(r, sun, up), k);
     let c = max(dot(r, sun), 0.0);
-    let glint = (pow(c, 600.0) * 6.0 + pow(c, 40.0) * 0.25) * up * water.params.z;
-    rgb += vec3<f32>(1.0, 0.96, 0.85) * glint;
-    let alpha = clamp(base.a + k * 0.5 + glint * 0.5, 0.0, 1.0);
+    let glint = (pow(c, 720.0) * 7.5 + pow(c, 48.0) * 0.28) * up * water.params.z;
+    rgb += sun_tint * glint;
+    let alpha = clamp(base.a + k * 0.55 + glint * 0.5, 0.0, 1.0);
 
     out.color = vec4<f32>(rgb, alpha);
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);

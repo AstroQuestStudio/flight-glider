@@ -97,6 +97,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let d_rough = (wall_r - tiles.means.z) * kw + (roof_r - tiles.means.w) * kr;
         pbr_input.material.perceptual_roughness = clamp(rough_base + d_rough, 0.25, 1.0);
     }
+    // Vitres des façades : les pixels sombres et froids sur les murs reçoivent un reflet spéculaire de ciel.
+    let bc = pbr_input.material.base_color.rgb;
+    let bc_lum = dot(bc, vec3<f32>(0.2126, 0.7152, 0.0722));
+    let is_glass = wall_w * (1.0 - smoothstep(0.04, 0.14, bc_lum)) * step(bc.r + 0.01, bc.b);
+    if is_glass > 0.1 {
+        pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.08, is_glass);
+        pbr_input.material.reflectance = mix(pbr_input.material.reflectance, 0.90, is_glass);
+        pbr_input.N = n;
+    }
     pbr_input.material.base_color = vec4<f32>(
         pbr_input.material.base_color.rgb * detail_mul,
         pbr_input.material.base_color.a,

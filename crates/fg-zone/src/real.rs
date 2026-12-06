@@ -26,6 +26,16 @@ impl Ground for FlatGround {
     }
 }
 
+/// « Pas de donnée » : renvoie `NaN` partout. Sert de repli à une couche partielle (canopée) pour que l'appelant sache
+/// qu'il n'y a pas de mesure à cet endroit, au lieu de lire un zéro qui serait pris pour une mesure.
+pub struct NoDataGround;
+
+impl Ground for NoDataGround {
+    fn height(&self, _x: f64, _y: f64) -> f64 {
+        f64::NAN
+    }
+}
+
 /// Ce que contient le dossier chargé.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RealInfo {

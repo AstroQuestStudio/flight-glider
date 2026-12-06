@@ -336,6 +336,9 @@ pub fn input(
     mut mode: ResMut<CamMode>,
     mut hud: ResMut<crate::hud::HudState>,
     args: Res<Args>,
+    ts: Res<TerrainSeed>,
+    mut stats: ResMut<crate::bilan::FlightStats>,
+    mut training: ResMut<crate::TowTraining>,
 ) {
     let _prof = crate::prof::scope("scene::input");
     let axis = |neg: &[KeyCode], pos: &[KeyCode]| {
@@ -470,8 +473,8 @@ pub fn input(
         clock.speed = (clock.speed / 2.0).max(0.125);
     }
     if keys.just_pressed(KeyCode::KeyR) {
-        let sc = clock.scenario;
-        *clock = Clock::new(sc);
+        // Cœur neuf sur le sol réel du vol (et non le terrain d'essai de `Sim::new`).
+        crate::bilan::restart(&mut clock, ts.ground.clone(), &mut stats, &mut training);
     }
     if keys.just_pressed(KeyCode::KeyH) {
         hud.visible = !hud.visible;

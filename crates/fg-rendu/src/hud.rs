@@ -219,6 +219,7 @@ pub fn update(
     audio: Res<crate::vario_audio::VarioAudio>,
     training: Res<crate::TowTraining>,
     lan: Res<crate::lan_play::Lan>,
+    end: Res<crate::bilan::EndTimer>,
     mut hud: ResMut<HudState>,
     mut roots: Query<&mut Visibility, (With<HudRoot>, Without<InfoPanel>, Without<AlertText>)>,
     mut panel: Query<&mut Visibility, (With<InfoPanel>, Without<HudRoot>, Without<AlertText>)>,
@@ -351,7 +352,8 @@ pub fn update(
             t.0 = alert_text.to_string();
         }
         c.0 = alert_color;
-        *v = if alert_text.is_empty() {
+        // L'écran de bilan prend le relais de l'alerte de fin de vol.
+        *v = if alert_text.is_empty() || end.0 >= crate::bilan::SHOW_DELAY {
             Visibility::Hidden
         } else {
             Visibility::Inherited

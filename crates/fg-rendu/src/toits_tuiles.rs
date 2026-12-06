@@ -166,6 +166,9 @@ pub fn mip_chain(width: usize, height: usize, rgba: &[u8], srgb: bool) -> (Vec<u
     (data, levels)
 }
 
+/// Vrai quand `--sans-bc` demande de ne pas compresser (posé par `session::prepare`).
+pub static NO_BC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Charge une image JPG ou PNG de `path` (relatif au dossier de travail) comme texture répétée avec mipmaps et anisotropie ;
 /// `None` si le fichier est absent ou illisible (le détail correspondant est alors simplement omis).
 pub fn load_tiling_image(path: &str, srgb: bool) -> Option<Image> {
@@ -179,23 +182,47 @@ pub fn load_tiling_image_stats(path: &str, srgb: bool) -> Option<(Image, f32, f3
     let (mean, rel_std) = luminance_stats(rgba.as_raw(), srgb);
     let (w, h) = (rgba.width() as usize, rgba.height() as usize);
     let (data, levels) = mip_chain(w, h, rgba.as_raw(), srgb);
-    let mut image = Image::new(
-        Extent3d {
+    // Cartes de couleur carrées en puissance de deux : compressées en BC1 (4 bits par texel au lieu de 32, soit 8 fois moins de
+    // mémoire de carte graphique : 22,4 Mo → 2,8 Mo pour une carte de 2 048 px avec ses mipmaps). Les cartes de normales et de
+    // rugosité (linéaires) restent en RGBA8 : BC1 les abîmerait.
+    let compress = srgb
+        && w == h
+        && w.is_power_of_two()
+        && w >= 4
+        && !NO_BC.load(std::sync::atomic::Ordering::Relaxed);
+    let mut image = if compress {
+        let mut im = Image::default();
+        im.texture_descriptor.size = Extent3d {
             width: w as u32,
             height: h as u32,
             depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data[..w * h * 4].to_vec(),
-        if srgb {
-            TextureFormat::Rgba8UnormSrgb
-        } else {
-            TextureFormat::Rgba8Unorm
-        },
-        RenderAssetUsages::RENDER_WORLD,
-    );
+        };
+        im.texture_descriptor.format = TextureFormat::Bc1RgbaUnormSrgb;
+        im.asset_usage = RenderAssetUsages::RENDER_WORLD;
+        im
+    } else {
+        Image::new(
+            Extent3d {
+                width: w as u32,
+                height: h as u32,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            data[..w * h * 4].to_vec(),
+            if srgb {
+                TextureFormat::Rgba8UnormSrgb
+            } else {
+                TextureFormat::Rgba8Unorm
+            },
+            RenderAssetUsages::RENDER_WORLD,
+        )
+    };
     image.texture_descriptor.mip_level_count = levels;
-    image.data = Some(data);
+    image.data = Some(if compress {
+        crate::ortho::bc1_chain(&data, w)
+    } else {
+        data
+    });
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
@@ -268,6 +295,19 @@ pub fn update_origin(origin: Res<RenderOrigin>, mut materials: ResMut<Assets<Bui
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn la_chaine_bc1_d_une_carte_carree_a_la_taille_attendue() {
+        // 8 × 8 : niveaux 8, 4, 2, 1 → 4 + 1 + 1 + 1 blocs de 8 octets.
+        let rgba: Vec<u8> = (0..8 * 8 * 4).map(|i| (i % 251) as u8).collect();
+        let (chain, levels) = mip_chain(8, 8, &rgba, true);
+        assert_eq!(levels, 4);
+        assert_eq!(crate::ortho::bc1_chain(&chain, 8).len(), 7 * 8);
+        // 2 048 px : 8 fois moins que le RGBA8 (4 bits contre 32 par texel), mipmaps comprises à quelques octets près.
+        let bc = (2048usize / 4).pow(2) * 8;
+        let raw = 2048usize * 2048 * 4;
+        assert_eq!(raw / bc, 8);
+    }
+
     use super::*;
 
     /// Constantes du shader.

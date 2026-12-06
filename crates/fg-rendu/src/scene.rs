@@ -146,7 +146,8 @@ pub fn setup(
     });
     commands.insert_resource(make_terrain(&ts, ground_mat));
 
-    // Soleil : pas d'ombres tant que le banc n°0 n'a pas fixé le budget (iGPU visé).
+    // Soleil : cascades 3D serrées (18 m / 220 m) activées en qualité Élevée et Ultra via `gfx::apply_settings`.
+    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: 2048 });
     commands.spawn((
         DirectionalLight {
             illuminance: lux::AMBIENT_DAYLIGHT * 1.2,
@@ -154,6 +155,14 @@ pub fn setup(
             color: Color::srgb(1.0, 0.96, 0.88),
             ..default()
         },
+        bevy::light::CascadeShadowConfigBuilder {
+            num_cascades: 3,
+            minimum_distance: 0.4,
+            first_cascade_far_bound: 18.0,
+            maximum_distance: 220.0,
+            overlap_proportion: 0.2,
+        }
+        .build(),
         Transform::from_xyz(-0.35, 0.75, 0.55).looking_at(Vec3::ZERO, Vec3::Y),
         crate::sky::SunLight,
     ));

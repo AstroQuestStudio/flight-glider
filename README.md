@@ -494,6 +494,27 @@ La physique ne triche pas : un planeur lâché sans pilote finit par entrer en s
 
 ## Performances mesurées
 
+### Correction du 06/12/2026 : le sol réécrivait ses 228 matériaux à chaque image (×2 sur la scène de Lyon)
+
+**Trouvé en cherchant pourquoi le profil release paraissait plus lent que le dev.** Une première série (`--lyon --bench 8`) comparait en réalité deux scènes différentes : le release avait déjà fabriqué les 228 morceaux de terrain, le dev seulement 35. Option ajoutée : **`--attendre-terrain`** (la mesure ne commence qu'une fois tout le terrain fabriqué, ce qui rend les séries comparables). Avec elle, la scène complète de Lyon tournait à **≈ 50 i/s** (20 ms par image) au lieu des 211 i/s de la mesure du 30/11 ; la bisection a donné :
+
+| Scène (720p, release, `--attendre-terrain`) | Image |
+|---|---|
+| Terrain d'essai, planeur seul | **4,9 ms** (205 i/s) |
+| Relief réel de Lyon seul (sans photos, bâti, forêts ni eau) | **4,6 ms** (217 i/s) |
+| + photos aériennes (le reste désactivé) | **14,1 ms** (71 i/s) |
+| + bâti seul | 5,4 ms (187 i/s) |
+| Scène complète, avant correction | **15,2 ms** (66 i/s) ; indépendant de la résolution (640 × 360 : 15,0 ms, 1 080p : 15,8 ms) et de chaque option (`--sans-bati`, `--sans-arbres`, `--sans-eau`, `--herbe 0`…) |
+
+Les photos donnent **un matériau par morceau** (228) contre un seul sans photos. Le profil GPU ne montrait que **+1,7 ms** (passe opaque 3,2 → 4,8 ms) mais l'allocation d'uniformes passait de 0,03 à 0,53 ms : le reste était du travail côté rendu. **Cause** : `sky::update_sun` réécrit `SunState` à chaque image (`*state = new`), `ground_detail::update_sun` croyait donc à un changement et appelait `get_mut` sur **tous les matériaux du sol à chaque image**, ce qui les fait ré-extraire et ré-uniformiser. **Correctif** : on ne réécrit les matériaux que si la direction du soleil du shader a bougé d'au moins 0,002 (≈ 0,1° de hauteur : une écriture toutes les quelques dizaines de secondes au temps normal, NON VÉRIFIÉ).
+
+| Série alternée, profil **dev**, scène complète de Lyon, 720p, `--heure 14 --attendre-terrain`, 3 tours | Image moyenne | i/s | p99 |
+|---|---|---|---|
+| Avant (`main` du 06/12) | **17,46 / 17,60 / 17,51 ms** | **57** | 20,2 à 20,9 ms |
+| Après le correctif | **8,65 / 8,75 / 8,76 ms** | **114 à 116** | 10,0 à 10,1 ms |
+
+**Gain mesuré : × 2,0 (−50 % de temps d'image)**, mêmes options, même machine, même profil. **Dev contre release** (série du 06/12, avant correctif, 3 tours alternés, sans `--heure`) : dev 20,3 / 22,4 / 20,6 ms, release 20,2 / 19,2 / 19,3 ms, soit **le release est de 0 à 14 % plus rapide**, loin de l'écart attendu : la scène est limitée par le travail de rendu, pas par le code du cœur. **Non encore refait après correctif** : le release (compilation de 22 min 36 s en LTO « thin » sur ce portable) et le tableau complet ci-dessous, dont les valeurs du 22 au 30/11 restent celles d'une scène plus simple. **Non expliqué** : l'écart avec les 211 i/s du 30/11 (la scène a gagné depuis des ombres cuites, de l'herbe, des arbres détaillés, une eau animée, des textures et le relief fin ; chacune a été mesurée seule à son entrée) : après correctif, le dev donne 114 i/s, le release n'est pas remesuré. Cause probable du reste : les 228 matériaux (un par morceau photographié) restent un gros coût de rendu (pas de lot commun) : pistes dans le TODO (matériau commun avec tableau de textures).
+
 Ordinateur portable, carte graphique intégrée, **sans** synchronisation verticale, profil de compilation `dev`. Méthode complète et limites : [`docs/mesures/banc-0-portable.md`](docs/mesures/banc-0-portable.md).
 
 | Scène | 1280 × 720 | 1920 × 1080 | Mémoire |
@@ -623,6 +644,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #157 | **Performances** : le sol réécrivait ses 228 matériaux à chaque image (× 2,0 sur la scène de Lyon, mesuré en dev) ; banc `--attendre-terrain` |
 | #155 | **Réglages** : volume général (menu et pause), liste des commandes ; option `--attendre-terrain` du banc |
 | #154 | **HUD v2** : quatre grands instruments, alerte, fiche d'informations, ligne d'état, Barlow avec accents |
 | #153 | **Parcours de préparation** (zone, vol, météo ERA5 réelle, briefing, « Prêt à voler »), accents partout, ouverture animée, manette |

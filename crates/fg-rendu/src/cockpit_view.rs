@@ -112,6 +112,11 @@ pub struct PilotRoot;
 #[derive(Component)]
 pub struct WoolSegment(pub usize);
 
+#[derive(Component)]
+pub struct PilotArm {
+    pub is_left: bool,
+}
+
 const WOOL_SEGMENTS: usize = 8;
 const WOOL_SEGMENT_LEN: f32 = 0.032;
 
@@ -148,6 +153,43 @@ pub fn setup(
             PilotRoot,
             ChildOf(root),
         ));
+    }
+    // Avant-bras & gants du pilote animés en vue cockpit (suivi du manche, aérofreins et double à-coup de largage).
+    let sleeve_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.14, 0.16, 0.21),
+        perceptual_roughness: 0.85,
+        ..default()
+    });
+    let glove_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.08, 0.08, 0.09),
+        perceptual_roughness: 0.68,
+        ..default()
+    });
+    let arm_mesh = meshes.add(Capsule3d::new(0.032, 0.22));
+    let hand_mesh = meshes.add(Sphere::new(0.038));
+    for is_left in [false, true] {
+        let sx = if is_left { -0.17 } else { 0.07 };
+        commands
+            .spawn((
+                Transform::from_translation(EYE + Vec3::new(sx, -0.26, -0.24))
+                    .with_rotation(Quat::from_rotation_x(1.15)),
+                Visibility::Hidden,
+                PilotRoot,
+                PilotArm { is_left },
+                ChildOf(root),
+            ))
+            .with_children(|p| {
+                p.spawn((
+                    Mesh3d(arm_mesh.clone()),
+                    MeshMaterial3d(sleeve_mat.clone()),
+                    Transform::default(),
+                ));
+                p.spawn((
+                    Mesh3d(hand_mesh.clone()),
+                    MeshMaterial3d(glove_mat.clone()),
+                    Transform::from_xyz(0.0, 0.13, 0.0),
+                ));
+            });
     }
     // Fil de laine : laine rouge, segments fins qui suivent l'écoulement de l'air.
     let wool = materials.add(StandardMaterial {
@@ -356,17 +398,35 @@ pub fn fix_glass(
     }
 }
 
-/// Anime le manche, le palonnier et les leviers d'après les commandes appliquées, et le fil de laine d'après le dérapage.
+pub fn release_tug_curve(timer: f32) -> f32 {
+    if timer <= 0.0 {
+        return 0.0;
+    }
+    if timer > 0.85 {
+        ((1.15 - timer) / 0.30).clamp(0.0, 1.0)
+    } else if timer > 0.65 {
+        1.0 - 0.72 * ((0.85 - timer) / 0.20).clamp(0.0, 1.0)
+    } else if timer > 0.35 {
+        0.28 + 0.72 * ((0.65 - timer) / 0.30).clamp(0.0, 1.0)
+    } else {
+        (timer / 0.35).clamp(0.0, 1.0)
+    }
+}
+
+/// Anime le manche, le palonnier, le pilote et les leviers d'après les commandes appliquées, et le fil de laine d'après le dérapage.
+#[allow(clippy::too_many_arguments)]
 pub fn animate(
     clock: Res<Clock>,
     time: Res<Time>,
     parts: Res<Parts>,
     mode: Res<CamMode>,
-    mut transforms: Query<&mut Transform, Without<WoolSegment>>,
+    mut transforms: Query<&mut Transform, (Without<WoolSegment>, Without<PilotArm>)>,
     anchors: Query<&GlobalTransform>,
     root: Query<&GlobalTransform, With<GliderRoot>>,
-    mut wool: Query<(&WoolSegment, &mut Transform)>,
+    mut wool: Query<(&WoolSegment, &mut Transform), Without<PilotArm>>,
+    mut arms: Query<(&PilotArm, &mut Transform), Without<WoolSegment>>,
     mut side: Local<f32>,
+    mut release_timer: Local<f32>,
 ) {
     if !matches!(*mode, CamMode::Cockpit | CamMode::Wool) {
         return;
@@ -376,7 +436,7 @@ pub fn animate(
     let c = s.controls;
     let rot = |name: &str,
                f: &dyn Fn(Quat) -> Quat,
-               transforms: &mut Query<&mut Transform, Without<WoolSegment>>| {
+               transforms: &mut Query<&mut Transform, (Without<WoolSegment>, Without<PilotArm>)>| {
         if let Some((e, rest, _)) = parts.0.get(name)
             && let Ok(mut t) = transforms.get_mut(*e)
         {
@@ -414,16 +474,43 @@ pub fn animate(
             t.translation = *rest + Vec3::new(0.0, 0.0, 0.05 * sign * rud);
         }
     }
+    if c.release > 0.5 && *release_timer <= 0.15 {
+        *release_timer = 1.15;
+    } else if *release_timer > 0.0 {
+        *release_timer = (*release_timer - time.delta_secs()).max(0.0);
+    }
+    let tug = release_tug_curve(*release_timer).max(c.release as f32);
     if let Some((e, _, rest)) = parts.0.get("release_handle")
         && let Ok(mut t) = transforms.get_mut(*e)
     {
-        t.translation = *rest + Vec3::new(0.0, 0.0, 0.06 * c.release as f32);
+        t.translation = *rest + Vec3::new(0.0, 0.0, 0.075 * tug);
+    }
+
+    // Bras & mains du pilote : main droite sur le manche, main gauche sur les aérofreins ou tirant la poignée de largage.
+    for (arm, mut tr) in &mut arms {
+        if arm.is_left {
+            let reach = if *release_timer > 0.0 { 1.0 } else { 0.0 };
+            let ab = c.airbrake as f32;
+            tr.translation = EYE
+                + Vec3::new(
+                    -0.17 + 0.08 * reach,
+                    -0.25 + 0.04 * reach,
+                    -0.24 - 0.12 * reach + 0.08 * tug + 0.10 * ab,
+                );
+            tr.rotation = Quat::from_euler(EulerRot::YXZ, -0.22 * reach, 1.15 - 0.25 * reach, 0.0);
+        } else {
+            tr.translation = EYE + Vec3::new(0.06 + 0.06 * roll, -0.27, -0.24 + 0.06 * pitch);
+            tr.rotation =
+                Quat::from_euler(EulerRot::YXZ, -0.15 * roll, 1.15 + 0.20 * pitch, -0.25 * roll);
+        }
     }
 
     // Aiguilles des instruments (échelles de `tools/blender/README.md`, NON VÉRIFIÉES, d'un planeur générique) : chaque
     // aiguille tourne autour de son axe local +Z (normale du cadran vers le pilote) ; sens horaire vu du pilote = angle négatif.
     let needle =
-        |name: &str, deg: f32, transforms: &mut Query<&mut Transform, Without<WoolSegment>>| {
+        |name: &str,
+         deg: f32,
+         transforms: &mut Query<&mut Transform, (Without<WoolSegment>, Without<PilotArm>)>| {
             if let Some((e, rest, _)) = parts.0.get(name)
                 && let Ok(mut t) = transforms.get_mut(*e)
             {
@@ -557,5 +644,14 @@ mod tests {
             Head(Vec3::new(0.0, 0.1, 0.0)).eye(),
             EYE + Vec3::new(0.0, 0.1, 0.0)
         );
+    }
+
+    #[test]
+    fn largage_cable_fait_deux_a_coups_de_confirmation() {
+        let p1 = release_tug_curve(0.86);
+        let mid = release_tug_curve(0.65);
+        let p2 = release_tug_curve(0.35);
+        assert!(p1 > 0.90 && mid < 0.35 && p2 > 0.95);
+        assert_eq!(release_tug_curve(0.0), 0.0);
     }
 }

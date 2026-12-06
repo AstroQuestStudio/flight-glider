@@ -148,6 +148,19 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             ),
         }
     }
+    if args.live_weather {
+        let (lat, lon) = args
+            .stream_site
+            .as_ref()
+            .map(|(_, la, lo)| (*la, *lo))
+            .unwrap_or((45.654, 4.909));
+        if let Some(lw) = crate::live_weather::fetch_live_weather(lat, lon) {
+            eprintln!("météo réelle Open-Meteo ({lat:.2}, {lon:.2}) : {}", lw.summary());
+            sc.conditions = lw.to_conditions();
+        } else {
+            eprintln!("météo réelle indisponible (hors ligne) : conditions climatiques conservées.");
+        }
+    }
     progress(0.04, "Relief du terrain (IGN)");
     // Relief : terrain d'essai, ou tuiles IGN de la région de Lyon si `--lyon` (et que les données sont là).
     let mut origin_l93: Option<(f64, f64)> = None;

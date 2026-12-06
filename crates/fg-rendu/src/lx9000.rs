@@ -14,6 +14,7 @@ const SIZE: usize = 256;
 pub struct Lx9000Screen {
     pub image: Handle<Image>,
     pub timer: f32,
+    pub range_km: f64,
 }
 
 #[derive(Component)]
@@ -65,6 +66,7 @@ pub fn setup(
     commands.insert_resource(Lx9000Screen {
         image: handle,
         timer: 0.0,
+        range_km: 5.5,
     });
 }
 
@@ -251,6 +253,7 @@ pub fn rasterize_lx9000(
 
 pub fn update(
     time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
     clock: Res<Clock>,
     mode: Res<CamMode>,
     mut screen: Option<ResMut<Lx9000Screen>>,
@@ -269,6 +272,23 @@ pub fn update(
         return;
     }
     let Some(ref mut scr) = screen else { return };
+    if keys.just_pressed(KeyCode::BracketRight) {
+        scr.range_km = match scr.range_km.round() as u32 {
+            6 => 12.0,
+            12 => 25.0,
+            25 => 50.0,
+            _ => 5.5,
+        };
+        scr.timer = 1.0;
+    } else if keys.just_pressed(KeyCode::BracketLeft) {
+        scr.range_km = match scr.range_km.round() as u32 {
+            50 => 25.0,
+            25 => 12.0,
+            12 => 5.5,
+            _ => 50.0,
+        };
+        scr.timer = 1.0;
+    }
     scr.timer += time.delta_secs();
     if scr.timer < 0.25 {
         return;
@@ -277,7 +297,8 @@ pub fn update(
 
     let s = &clock.cur;
     let atmo = &clock.sim.atmo;
-    let rect = (s.pos.x - 5500.0, s.pos.y - 5500.0, s.pos.x + 5500.0, s.pos.y + 5500.0);
+    let r_m = scr.range_km * 1000.0;
+    let rect = (s.pos.x - r_m, s.pos.y - r_m, s.pos.x + r_m, s.pos.y + r_m);
     let thermals: Vec<(f64, f64, f64)> = atmo
         .thermal_views_in(rect, s.time)
         .into_iter()

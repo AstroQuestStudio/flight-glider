@@ -162,6 +162,8 @@ enum Action {
     CycleDay,
     ToggleAssist,
     CycleTask,
+    CycleGlider,
+    ToggleLiveWeather,
     Takeoff,
     Quit,
     /// Bouton grisé (par exemple décoller depuis un site sans données).
@@ -817,6 +819,12 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
                 _ => {}
             }
             v.push(e(
+                format!("Planeur : {}", l.glider_kind().label()),
+                "Discus-2c, ASH 31 Mi ou ASK 21 biplace",
+                Action::CycleGlider,
+                false,
+            ));
+            v.push(e(
                 format!(
                     "Circuit FAI : {}",
                     crate::fai_task::TaskPreset::ALL
@@ -862,6 +870,12 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
                 format!("Journée : {}", DAYS[l.day % DAYS.len()].1),
                 "Du médiocre à l'excellent, d'après 30 ans d'ERA5",
                 Action::CycleDay,
+                false,
+            ),
+            e(
+                format!("Météo réelle en ligne : {}", yes_no(l.live_weather)),
+                "Vent, nébulosité et plafond en direct (Open-Meteo)",
+                Action::ToggleLiveWeather,
                 false,
             ),
             e(
@@ -2124,6 +2138,13 @@ fn apply(state: &mut MenuState, action: &Action) {
         Action::ToggleAssist => state.loadout.assist = !state.loadout.assist,
         Action::CycleTask => {
             state.loadout.task = (state.loadout.task + 1) % crate::fai_task::TaskPreset::ALL.len();
+        }
+        Action::CycleGlider => {
+            state.loadout.glider =
+                (state.loadout.glider + 1) % crate::menu_data::GliderKind::ALL.len();
+        }
+        Action::ToggleLiveWeather => {
+            state.loadout.live_weather = !state.loadout.live_weather;
         }
         Action::Takeoff => {
             let site = state.site().clone();

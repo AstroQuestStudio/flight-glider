@@ -87,6 +87,58 @@ pub const DAYS: [(&str, &str); 4] = [
 pub const FIRST_HOUR: u32 = 7;
 pub const LAST_HOUR: u32 = 19;
 
+/// Planeurs jouables : (code CLI, nom affiché, envergure m, finesse max, teinte dérive RGB).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GliderKind {
+    Discus2c,
+    Ash31Mi,
+    Ask21,
+}
+
+impl GliderKind {
+    pub const ALL: [GliderKind; 3] = [GliderKind::Discus2c, GliderKind::Ash31Mi, GliderKind::Ask21];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            GliderKind::Discus2c => "discus2c",
+            GliderKind::Ash31Mi => "ash31",
+            GliderKind::Ask21 => "ask21",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "ash31" | "ash31mi" => GliderKind::Ash31Mi,
+            "ask21" => GliderKind::Ask21,
+            _ => GliderKind::Discus2c,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            GliderKind::Discus2c => "Discus-2c (18 m · Finesse 45)",
+            GliderKind::Ash31Mi => "ASH 31 Mi (21 m · Classe Libre)",
+            GliderKind::Ask21 => "ASK 21 (17 m · Biplace école)",
+        }
+    }
+
+    pub fn span_scale(self) -> f32 {
+        match self {
+            GliderKind::Discus2c => 1.00,
+            GliderKind::Ash31Mi => 1.16,
+            GliderKind::Ask21 => 0.94,
+        }
+    }
+
+    pub fn fin_color(self) -> [f32; 3] {
+        match self {
+            GliderKind::Discus2c => [0.85, 0.14, 0.14],
+            GliderKind::Ash31Mi => [0.10, 0.36, 0.82],
+            GliderKind::Ask21 => [0.95, 0.45, 0.08],
+        }
+    }
+}
+
 /// Préparation du vol.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Loadout {
@@ -100,6 +152,8 @@ pub struct Loadout {
     pub day: usize,
     pub assist: bool,
     pub task: usize,
+    pub glider: usize,
+    pub live_weather: bool,
 }
 
 impl Default for Loadout {
@@ -114,6 +168,8 @@ impl Default for Loadout {
             day: 2,
             assist: false,
             task: 0,
+            glider: 0,
+            live_weather: false,
         }
     }
 }
@@ -125,6 +181,10 @@ impl Loadout {
 
     pub fn day_class(&self) -> DayClass {
         DayClass::ALL[self.day % DayClass::ALL.len()]
+    }
+
+    pub fn glider_kind(&self) -> GliderKind {
+        GliderKind::ALL[self.glider % GliderKind::ALL.len()]
     }
 
     /// Arguments du simulateur pour ce vol (`data` : les données IGN sont présentes, on demande `--lyon`).
@@ -169,6 +229,14 @@ impl Loadout {
         if t != crate::fai_task::TaskPreset::Libre {
             v.push("--circuit".into());
             v.push(t.code().into());
+        }
+        let g = self.glider_kind();
+        if g != GliderKind::Discus2c {
+            v.push("--planeur".into());
+            v.push(g.code().into());
+        }
+        if self.live_weather {
+            v.push("--meteo-live".into());
         }
         v
     }

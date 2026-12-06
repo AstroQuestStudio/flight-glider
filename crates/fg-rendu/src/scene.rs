@@ -23,6 +23,20 @@ pub const HAZE: Color = Color::srgb(0.66, 0.78, 0.92);
 #[derive(Component)]
 pub struct GliderRoot;
 
+#[derive(Component)]
+pub struct GliderWing {
+    pub side: f32,
+    pub span_scale: f32,
+}
+
+#[derive(Component)]
+pub struct GliderAirbrake {
+    pub side: f32,
+}
+
+#[derive(Component)]
+pub struct GliderWheel;
+
 /// Caméra du rétroviseur du remorqueur : elle rend vers une image, affichée en interface avec une inversion
 /// gauche-droite (un vrai miroir), active seulement en vue « remorqueur ».
 #[derive(Component)]
@@ -270,7 +284,7 @@ pub fn setup(
         MirrorCamera,
     ));
 
-    spawn_glider(&mut commands, &mut meshes, &mut materials);
+    spawn_glider(&mut commands, &mut meshes, &mut materials, &args);
 
     if let Some(v) = &args.view {
         *mode = match v.as_str() {
@@ -293,7 +307,11 @@ fn spawn_glider(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    args: &crate::Args,
 ) {
+    let kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("discus2c"));
+    let span_scale = kind.span_scale();
+    let fc = kind.fin_color();
     let white = materials.add(StandardMaterial {
         base_color: Color::srgb(0.97, 0.97, 0.95),
         perceptual_roughness: 0.15,
@@ -303,20 +321,25 @@ fn spawn_glider(
         ..default()
     });
     let red = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.80, 0.10, 0.10),
+        base_color: Color::srgb(fc[0], fc[1], fc[2]),
         perceptual_roughness: 0.18,
         reflectance: 0.65,
         clearcoat: 0.80,
         clearcoat_perceptual_roughness: 0.10,
         ..default()
     });
+    let tire_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.08, 0.08, 0.09),
+        perceptual_roughness: 0.88,
+        ..default()
+    });
     let glass = materials.add(StandardMaterial {
         base_color: Color::srgb(0.08, 0.13, 0.20),
-        perceptual_roughness: 0.05,
-        reflectance: 0.95,
-        metallic: 0.12,
+        perceptual_roughness: 0.08,
+        reflectance: 0.92,
+        metallic: 0.10,
         clearcoat: 1.0,
-        clearcoat_perceptual_roughness: 0.04,
+        clearcoat_perceptual_roughness: 0.05,
         ..default()
     });
 
@@ -327,6 +350,8 @@ fn spawn_glider(
     let tailplane = meshes.add(crate::models::glider_tailplane());
     let fin = meshes.add(crate::models::glider_fin());
     let canopy = meshes.add(crate::models::glider_canopy());
+    let airbrake_mesh = meshes.add(Cuboid::new(1.15, 0.04, 0.12));
+    let wheel_mesh = meshes.add(Cylinder::new(0.17, 0.11));
 
     commands
         .spawn((Transform::default(), Visibility::default(), GliderRoot))
@@ -340,12 +365,35 @@ fn spawn_glider(
             p.spawn((
                 Mesh3d(wing_r),
                 MeshMaterial3d(white.clone()),
-                Transform::default(),
+                Transform::from_scale(Vec3::new(span_scale, 1.0, 1.0)),
+                GliderWing { side: 1.0, span_scale },
             ));
             p.spawn((
                 Mesh3d(wing_l),
                 MeshMaterial3d(white.clone()),
-                Transform::default(),
+                Transform::from_scale(Vec3::new(span_scale, 1.0, 1.0)),
+                GliderWing { side: -1.0, span_scale },
+            ));
+            p.spawn((
+                Mesh3d(airbrake_mesh.clone()),
+                MeshMaterial3d(red.clone()),
+                Transform::from_xyz(2.8 * span_scale, 0.04, 0.06),
+                Visibility::Hidden,
+                GliderAirbrake { side: 1.0 },
+            ));
+            p.spawn((
+                Mesh3d(airbrake_mesh),
+                MeshMaterial3d(red.clone()),
+                Transform::from_xyz(-2.8 * span_scale, 0.04, 0.06),
+                Visibility::Hidden,
+                GliderAirbrake { side: -1.0 },
+            ));
+            p.spawn((
+                Mesh3d(wheel_mesh),
+                MeshMaterial3d(tire_mat),
+                Transform::from_xyz(0.0, -0.34, -0.15)
+                    .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                GliderWheel,
             ));
             p.spawn((
                 Mesh3d(tailplane),
@@ -599,13 +647,35 @@ pub fn quat_to_render(q: DQuat) -> Quat {
 pub fn update_glider(
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
-    mut q: Query<&mut Transform, With<GliderRoot>>,
+    mut q: Query<&mut Transform, (With<GliderRoot>, Without<GliderWing>, Without<GliderAirbrake>, Without<GliderWheel>)>,
+    mut wings: Query<(&GliderWing, &mut Transform), (Without<GliderRoot>, Without<GliderAirbrake>, Without<GliderWheel>)>,
+    mut brakes: Query<(&GliderAirbrake, &mut Transform, &mut Visibility), (Without<GliderRoot>, Without<GliderWing>, Without<GliderWheel>)>,
+    mut wheels: Query<&mut Transform, (With<GliderWheel>, Without<GliderRoot>, Without<GliderWing>, Without<GliderAirbrake>)>,
 ) {
     let _prof = crate::prof::scope("scene::update_glider");
     let pose = interpolate(&clock.prev, &clock.cur, clock.alpha());
     for mut t in &mut q {
         t.translation = to_render(pose.pos, origin.0);
         t.rotation = glider_rotation(&pose);
+    }
+    let flex_rad = ((clock.cur.load_factor as f32 - 1.0) * 0.022).clamp(-0.06, 0.11);
+    for (w, mut t) in &mut wings {
+        t.rotation = Quat::from_rotation_z(-w.side * flex_rad);
+        t.scale = Vec3::new(w.span_scale, 1.0, 1.0);
+    }
+    let ab = clock.cur.controls.airbrake as f32;
+    for (b, mut t, mut vis) in &mut brakes {
+        t.translation.y = 0.03 + 0.15 * ab;
+        t.translation.y += b.side.abs() * 0.0;
+        *vis = if ab > 0.02 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+    let gear = clock.cur.gear as f32;
+    for mut t in &mut wheels {
+        t.translation.y = -0.05 - 0.29 * gear;
     }
 }
 

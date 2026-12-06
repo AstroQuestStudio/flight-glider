@@ -56,7 +56,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnEnter(AppState::Flight), reset)
         .add_systems(
             Update,
-            (toggle, navigate, interact, rebuild, auto_return)
+            (toggle, focus_lost, navigate, interact, rebuild, auto_return)
                 .chain()
                 .run_if(in_state(AppState::Flight)),
         );
@@ -80,6 +80,34 @@ fn toggle(
     if keys.just_pressed(KeyCode::Escape) || start {
         close_or_open(&mut pause, &mut clock);
     }
+}
+
+/// La fenêtre perd le focus (Alt+Tab, clic ailleurs) : le vol se met en pause plutôt que de se poursuivre sans pilote. Pas pendant
+/// le chargement, après la fin du vol, ni pour les captures et les bancs (leur fenêtre n'a pas forcément le focus).
+fn focus_lost(
+    mut events: MessageReader<bevy::window::WindowFocused>,
+    mut pause: ResMut<Pause>,
+    mut clock: ResMut<Clock>,
+    intro: Option<Res<FlightIntro>>,
+    stats: Res<crate::bilan::FlightStats>,
+    args: Res<crate::Args>,
+) {
+    let lost = events.read().any(|e| !e.focused);
+    if lost
+        && should_auto_pause(
+            pause.open,
+            intro.is_some(),
+            stats.ended(),
+            args.capture.is_some() || args.bench.is_some(),
+        )
+    {
+        close_or_open(&mut pause, &mut clock);
+    }
+}
+
+/// Décision de la pause automatique à la perte de focus.
+fn should_auto_pause(already_open: bool, loading: bool, ended: bool, automated: bool) -> bool {
+    !already_open && !loading && !ended && !automated
 }
 
 fn close_or_open(pause: &mut Pause, clock: &mut Clock) {
@@ -426,6 +454,24 @@ mod tests {
         assert_eq!(ENTRIES[0], Entry::Resume);
         assert_eq!(*ENTRIES.last().unwrap(), Entry::Quit);
         assert!(ENTRIES.contains(&Entry::ToMenu));
+    }
+
+    #[test]
+    fn la_pause_automatique_ne_s_ouvre_que_pour_un_vol_en_cours_et_interactif() {
+        assert!(should_auto_pause(false, false, false, false));
+        assert!(
+            !should_auto_pause(true, false, false, false),
+            "déjà ouverte"
+        );
+        assert!(
+            !should_auto_pause(false, true, false, false),
+            "pendant le chargement"
+        );
+        assert!(!should_auto_pause(false, false, true, false), "vol terminé");
+        assert!(
+            !should_auto_pause(false, false, false, true),
+            "capture ou banc"
+        );
     }
 
     #[test]

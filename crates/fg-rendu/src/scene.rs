@@ -126,6 +126,14 @@ pub fn setup(
         ground_tex("terre"),
         ground_tex("asphalte"),
     );
+    let rock = (!args.no_free_textures)
+        .then(|| crate::toits_tuiles::load_tiling_image("assets/textures/gen/roche_falaise_alpes.jpg", true))
+        .flatten()
+        .map(|i| images.add(i));
+    let snow = (!args.no_free_textures)
+        .then(|| crate::toits_tuiles::load_tiling_image("assets/textures/gen/neige_glacier_alpes.jpg", true))
+        .flatten()
+        .map(|i| images.add(i));
     let ground_mat = ground_materials.add(crate::ground_detail::GroundMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
@@ -142,7 +150,8 @@ pub fn setup(
         },
         extension: crate::ground_detail::GroundDetail::new(strength, origin.0)
             .with_relief(args.relief.unwrap_or(crate::ground_detail::DEFAULT_RELIEF))
-            .with_textures(grass, soil, paved, 1.0),
+            .with_textures(grass, soil, paved, 1.0)
+            .with_alpine(rock, snow),
     });
     commands.insert_resource(make_terrain(&ts, ground_mat));
 

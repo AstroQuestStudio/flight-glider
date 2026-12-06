@@ -437,6 +437,13 @@ Avec `--lyon`, le sol porte la **vraie photo aérienne** de l'IGN (BD ORTHO, Lic
 ![Le sud-est lyonnais vu de 900 m au-dessus du sol : brume de distance, bâti 3D jusqu'à 3 km](docs/images/17-lyon-vue-haute.jpg)
 
 ### Le bâti en 3D
+
+**Correction du 06/12/2026 : les toits plats proches étaient noirs.** Depuis les textures libres (PR #143), le shader de toits (`toits_tuiles.wesl`) calculait la direction de descente du pan par `normalize` d'un vecteur **nul** pour un toit plat : `NaN`, qui contaminait la normale (`NaN × 0 = NaN`) de tous les toits plats dans la portée du détail ; ils s'affichaient presque noirs (bleu nuit) alors que ceux du lointain restaient clairs. Un terme vertical de 10⁻⁴ règle le cas. **En passant** : les **murs** prennent maintenant un enduit par bâtiment (crème, blanc cassé, ocre, rose pâle, gris clair, jaune pâle, beige) au lieu d'un crème presque unique, et les **toits plats** un gris de gravillon, de membrane ou, rarement, de bitume (teintes d'essai, NON VÉRIFIÉES). Même vue, avant (haut) et après (bas) :
+
+![Toits plats : noirs avant, gris après ; murs d'un seul crème avant, enduits variés après](docs/images/105-toits-plats-avant-apres.jpg)
+
+*Captures réelles (`--cam-fixe -700 1500 70 20 -22`).* **Limite** : le défaut n'a pas de test automatique (c'est un calcul de shader) ; il a été constaté, localisé par une couleur de test (toits rouges : sombres près, clairs au loin) puis corrigé et recapturé.
+
 Avec `--lyon`, les **bâtiments de la BD TOPO de l'IGN** sont extrudés en 3D autour du planeur (rayon de 4,5 km, une cellule de 400 m créée par image) : zones industrielles, lotissements, immeubles. La couleur du toit est tirée par hachage de la position (gris, ardoise, crème, tuile), **ce n'est pas la vraie couleur**. Hauteur lue dans les données, sinon 3 m par étage, sinon 6 m (les deux dernières valeurs sont **NON VÉRIFIÉES**). **Ombrage de relief du sol (micro-relief éclairé)** : le sol est cuit, donc sans éclairage par pixel ; le détail procédural ne faisait que varier la **couleur**. Le shader (`ground_detail.wesl`) estime désormais le **gradient** du bruit de mottes par différences finies (4 évaluations) et éclaircit les pentes tournées vers le soleil, assombrit les autres, ce qui fait sentir mottes et brins à la lumière rasante. L'effet est proportionnel à `1 − sin(hauteur du soleil)` : **nul au zénith, maximal soleil bas** (`sun_vec`, testée : direction est/nord correcte, nulle au zénith et sous l'horizon), et fondu avec la distance comme le reste du détail. `--relief x` règle la force (0,6 par défaut, **valeur d'essai NON VÉRIFIÉE**, 0 = coupé, bornée à 1,6). **Premier essai raté** : à 2,5 le facteur de lumière devenait négatif et laissait des **taches noires** ; la borne à 1,6 (facteur ≥ 0,2) est testée. Image : relief 0 (haut), 0,6 par défaut (milieu), 1,6 (bas), soleil à 19 h, poste fixe au sol. **Coût** : alternance sur 4 tours à 720p, 122 i/s avec relief contre 104 sans : **non mesurable** (la machine dérive, le « sans » est même plus lent). **Honnêtement** : c'est un ombrage de bruit, **pas** une vraie géométrie ni une normale tirée d'une texture mesurée ; il n'y a pas de textures PBR par type de sol, et l'effet est faible à 0,6 sur la photo aérienne (on le voit surtout en le montant).
 
 ![Ombrage de relief du sol : 0 (haut), 0,6 (milieu), 1,6 (bas), soleil bas](docs/images/61-micro-relief-ombrage.jpg)
@@ -680,6 +687,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #167 | **Toits plats noirs corrigés** (`NaN` du shader), enduits variés par bâtiment |
 | #165 | **Hauteur des arbres mesurée** (MNH LiDAR HD à 5 m) et clairières ; étude BD Forêt, OCS GE, canopée |
 | #164 | **Travelling de départ** de la caméra de poursuite après le chargement |
 | #161 | **Nuages volumétriques par défaut** (qualité moyen et plus), réglage « Nuages » |

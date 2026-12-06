@@ -18,6 +18,27 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 ### Ce qui a changé le 06/12/2026 (tout est dans `main`)
 
+#### Journal d'évolution — Graphismes, UI & Optimisations (PRs #175 à #192)
+- **PR #175 — Commandes AZERTY & remappage** (`keybinds.rs`, `menu.rs`, `hud.rs`) : profils AZERTY FR (`Z/S`, `Q/D`, `A/E`), QWERTY et personnalisé (`config/commandes.txt`), zone morte et courbe exponentielle des axes, aide `F1` dynamique.
+- **PR #176 — Menu Réglages & textures** (`window_cfg.rs`, `audio_cfg.rs`, `menu.rs`) : résolution, mode fenêtre, volumes séparés (vario, vent, câble), génération des textures `assets/textures/gen/` (`cirrus_clouds.jpg`, `piste_asphalte_marquage.jpg`, `toit_canal_fr.jpg`, `manche_a_air.jpg`).
+- **PR #177 — Orthos proches en tableaux de textures** (`terrain.rs`) : extension des couches à `[128, 256, 512, 1024, 2048]` pour réduire le nombre de matériaux actifs.
+- **PR #178 — Dôme atmosphérique Rayleigh + Mie + Cirrus** (`sky_dome.rs`, `sky_dome.wesl`) : diffusion atmosphérique, disque solaire, teintes basses du soleil, couche cirrus animée et fondu d'horizon.
+- **PR #179 — Nuages volumétriques v2 & ombres au sol** (`cloud_vol.wesl`, `ground_detail.wesl`, `scene.rs`) : bruit Worley/Billow, dither Bayer 4×4, effet Beer-Powder, ombres portées des nuages au sol, `Tonemapping::AgX` et `Bloom::NATURAL`.
+- **PR #180 — Aérodrome de Corbas 3D & brume** (`airfield_view.rs`, `ground_detail.wesl`) : manche à air animée par le vent réel, balises de piste 18/36, aire de stationnement asphaltée.
+- **PR #181 & #183 — Vitres PBR des bâtiments** (`toits_tuiles.wesl`) : reflets spéculaires sur les vitres des façades (`reflectance` `vec3<f32>`).
+- **PR #182 — Verrière cockpit & vortex d'ailes** (`cockpit_view.rs`, `vortex_view.rs`) : réglages PBR de verrière et traînées de condensation en bout d'aile sous facteur de charge (`> 1,35 g` ou forte inclinaison).
+- **PR #184 — Racine automatique & raccourci unique** (`main.rs`) : détection automatique du dossier racine (`assets/`, `config/`, `data/`) quel que soit le répertoire de lancement.
+- **PR #185 — Emblème officiel & Menu verre** (`assets/menu/logo.png`, `menu.rs`) : logo vectoriel Flight Glider, boutons verre arrondis et carte d'état en haut à droite.
+- **PR #186 — Strates rocheuses alpines & brume Rayleigh/Mie** (`ground_detail.wesl`) : détail rocheux sur pentes fortes, dérivée directionnelle 2 points (2× plus rapide) et perspective aérienne en vallée.
+- **PR #187 — Façades & fenêtres PBR** (`toits_tuiles.wesl`) : lueur intérieure chaude sur certaines vitres et patine d'enduit.
+- **PR #188 — Nuages volumétriques optimisés** (`cloud_vol.wesl`) : sortie rapide hors enveloppe (~40–60 % de coût en moins dans le vide), 2 échantillons d'ombre espacés (-33 %) et diffusion bi-lobe.
+- **PR #189 — Eau alpine & rides capillaires** (`eau_surface.wesl`) : rides haute fréquence, absorption émeraude/alpin et scintillement solaire.
+- **PR #190 — Ombres directionnelles 3D en cascades** (`scene.rs`, `gfx.rs`) : 3 cascades serrées (`18 m / 220 m`) activées en qualité Élevée et Ultra (**67 i/s** mesurés à Corbas en `Ultra` sur Intel Iris Xe).
+- **PR #191 — Arbres 3D lissés (650 m) & AO du bâti** (`trees_view.rs`, `bati_view.rs`) : normales radiales lissées et occlusion ambiante de contact au pied des murs.
+- **PR #192 — Gelcoat `clearcoat`, shadow map 4K & `MipBias(-0.5)`** (`scene.rs`, `gfx.rs`) : vernis composite sur le planeur et la verrière, ombres 4096 px en Ultra et netteté des orthos 0,5 m sous TAA.
+
+#### Socle technique antérieur (06/12/2026)
+
 - **Une seule fenêtre** du menu au vol : menu, chargement à progression réelle, vol, pause, bilan, retour au menu, sans relancer le programme ([section](#une-seule-fenêtre-du-menu-au-vol-06122026)).
 - **Menu en parcours** zone, vol, météo (valeurs du climat ERA5 de Lyon), briefing, avec accents (police Barlow), ouverture animée, manette ([section](#le-parcours--voler--zone-vol-météo-briefing--prêt-à-voler--06122026)).
 - **HUD refait**, **bilan de vol** avec « Rejouer », **volume** et **liste des commandes** ([HUD](#le-hud-en-vol-refait-06122026), [bilan](#bilan-de-vol-et--rejouer--06122026), [réglages](#réglages--volume-et-liste-des-commandes-06122026)).

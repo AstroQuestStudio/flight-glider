@@ -36,6 +36,10 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **PR #190 — Ombres directionnelles 3D en cascades** (`scene.rs`, `gfx.rs`) : 3 cascades serrées (`18 m / 220 m`) activées en qualité Élevée et Ultra (**67 i/s** mesurés à Corbas en `Ultra` sur Intel Iris Xe).
 - **PR #191 — Arbres 3D lissés (650 m) & AO du bâti** (`trees_view.rs`, `bati_view.rs`) : normales radiales lissées et occlusion ambiante de contact au pied des murs.
 - **PR #192 — Gelcoat `clearcoat`, shadow map 4K & `MipBias(-0.5)`** (`scene.rs`, `gfx.rs`) : vernis composite sur le planeur et la verrière, ombres 4096 px en Ultra et netteté des orthos 0,5 m sous TAA.
+- **PR #193 — Journal d'évolution dans `README.md`** : suivi complet des PRs #175 à #192.
+- **PR #194 — Streaming IGN France entière** (`ign_stream.rs`, `menu_map.rs`, `menu.rs`, `session.rs`) : projection Lambert-93, téléchargement parallèle BD ALTI 25 m + BD ORTHO en cache `data/cache/<ident>/` (32×32 km par aérodrome), tous les aérodromes de France débloqués, plus `assets/menu/scene_alpes.jpg` et 4 textures PBR générées (`roche_falaise_alpes.jpg`, `neige_glacier_alpes.jpg`, `foret_coniferes_canopee.jpg`, `cockpit_carbone_tableau.jpg`).
+- **PR #195 — Avionique LX & Bilan 2D / Export IGC** (`hud.rs`, `bilan.rs`) : calculateur `NAV LX · finesse` temps réel (finesse, distance/QDM/marge d'arrivée terrain, vent), carte 2D du vol colorée par variomètre et bouton `EXPORTER IGC` en 1 clic.
+- **PR #196 — Biomes alpins & neige d'altitude** (`ground_detail.wesl`) : neige et névés alpins automatiques au-dessus de 1950 m (selon pente et bruit organique) et détail rocheux des falaises étendu à 22 km.
 
 #### Socle technique antérieur (06/12/2026)
 

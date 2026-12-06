@@ -21,8 +21,9 @@ use bevy::{
 };
 
 use crate::AppState;
+use crate::audio_cfg::AudioCfg;
 use crate::gfx::{GfxSettings, Quality};
-use crate::menu_data::{self, DAYS, Loadout, MODES, MONTHS, Mode, TRAININGS, TUGS};
+use crate::menu_data::{self, CONTROLS, DAYS, Loadout, MODES, MONTHS, Mode, TRAININGS, TUGS};
 use crate::menu_map::{self, MapView, Site};
 use crate::ui::{ACCENT, BG, GREEN, GREY, ICE, face};
 use crate::window_cfg::WindowCfg;
@@ -68,6 +69,8 @@ const TREE_STEPS: [f64; 5] = [0.0, 600.0, 1_000.0, 2_000.0, 4_000.0];
 enum Screen {
     Main,
     Settings,
+    /// Liste des commandes (depuis les réglages).
+    Controls,
     /// Étape 1 : la zone (carte de France).
     Zone,
     /// Étape 2 : le vol (mode, remorqueur, départ, aide).
@@ -100,6 +103,7 @@ impl Screen {
             Screen::Vol => Screen::Zone,
             Screen::Meteo => Screen::Vol,
             Screen::Briefing => Screen::Meteo,
+            Screen::Controls => Screen::Settings,
             _ => Screen::Main,
         }
     }
@@ -136,6 +140,7 @@ enum Action {
     ToggleSharpen,
     CycleMicro,
     CycleTrees,
+    CycleVolume,
     ToggleFullscreen,
     SelectSite(usize),
     CycleTug,
@@ -171,6 +176,8 @@ struct MenuState {
     intro_delay: f32,
     /// Dernière étape du parcours atteinte (les puces des étapes suivantes restent grisées).
     reached: usize,
+    /// Volume général (écrit dans `config/audio.txt` à chaque changement).
+    audio: AudioCfg,
     /// Vol demandé (arguments du simulateur) : repris par `start_flight`, qui passe à l'écran de chargement.
     launch: Option<Vec<String>>,
     /// Quitter demandé : `quit_if_asked` envoie la sortie de l'application.
@@ -275,6 +282,7 @@ pub fn plugin(app: &mut App) {
         Some("meteo") => Screen::Meteo,
         Some("briefing") => Screen::Briefing,
         Some("reglages") => Screen::Settings,
+        Some("commandes") => Screen::Controls,
         _ if args.iter().any(|a| a == "--reglages") => Screen::Settings,
         _ if args.iter().any(|a| a == "--carte") => Screen::Zone,
         _ => Screen::Main,
@@ -289,6 +297,7 @@ pub fn plugin(app: &mut App) {
                 interact,
                 keyboard,
                 start_flight,
+                sync_volume,
                 quit_if_asked,
                 animate_buttons,
                 animate_markers,
@@ -347,6 +356,13 @@ fn auto_flight() -> Option<Vec<String>> {
     Some(args[i + 1..].to_vec())
 }
 
+/// Le volume choisi dans les réglages devient le volume général des sons lancés ensuite.
+fn sync_volume(state: Res<MenuState>, mut global: ResMut<bevy::audio::GlobalVolume>) {
+    if state.is_changed() {
+        global.volume = state.audio.volume();
+    }
+}
+
 fn quit_if_asked(state: Res<MenuState>, mut exit: MessageWriter<AppExit>) {
     if state.quit {
         exit.write(AppExit::Success);
@@ -380,6 +396,7 @@ fn setup(
             "data/climat/era5-lyon.csv",
         ))
         .ok(),
+        audio: AudioCfg::load(),
         reached: start.0.step().unwrap_or(0),
         launch: None,
         quit: false,
@@ -591,7 +608,11 @@ fn next_in<T: PartialEq + Copy>(steps: &[T], current: T) -> T {
 }
 
 /// (libellé, indication, action) des réglages graphiques.
-fn settings_entries(s: &GfxSettings, window: &WindowCfg) -> Vec<(String, &'static str, Action)> {
+fn settings_entries(
+    s: &GfxSettings,
+    window: &WindowCfg,
+    audio: AudioCfg,
+) -> Vec<(String, &'static str, Action)> {
     vec![
         (
             format!("Qualité : {}", s.quality.display()),
@@ -628,12 +649,22 @@ fn settings_entries(s: &GfxSettings, window: &WindowCfg) -> Vec<(String, &'stati
             Action::CycleTrees,
         ),
         (
+            format!("Volume général : {}", audio.label()),
+            "Variomètre, vent, câble ; enregistré dans config/audio.txt",
+            Action::CycleVolume,
+        ),
+        (
             format!(
                 "Plein écran : {}",
                 if window.fullscreen { "oui" } else { "non" }
             ),
             "Sans bordure ; F11 en vol ; config/fenetre.txt",
             Action::ToggleFullscreen,
+        ),
+        (
+            "Commandes".into(),
+            "Touches du clavier et de la manette",
+            Action::Goto(Screen::Controls),
         ),
         ("RETOUR".into(), "", Action::Back),
     ]
@@ -988,6 +1019,62 @@ fn spawn_card(commands: &mut Commands, title: &str, rows: &[Row]) {
         .add_children(&[panel]);
 }
 
+/// Fiche des commandes : trois sections, une ligne par touche (touche en blanc, action en gris clair).
+fn spawn_controls_card(commands: &mut Commands) {
+    let mut kids = Vec::new();
+    for (section, rows) in CONTROLS {
+        let head = text(commands, section, 14.0, ACCENT);
+        commands.entity(head).insert(Node {
+            margin: UiRect::new(px(0), px(0), px(10), px(6)),
+            ..default()
+        });
+        kids.push(head);
+        for (key, action) in rows {
+            let k = text(commands, *key, 17.0, Color::WHITE);
+            commands.entity(k).insert(Node {
+                width: px(270),
+                ..default()
+            });
+            let a = text(commands, *action, 17.0, SOFT);
+            let row = commands
+                .spawn(Node {
+                    margin: UiRect::bottom(px(3)),
+                    ..default()
+                })
+                .add_children(&[k, a])
+                .id();
+            kids.push(row);
+        }
+    }
+    let panel = commands
+        .spawn((
+            Node {
+                width: px(720),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::axes(px(34), px(22)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.78)),
+        ))
+        .add_children(&kids)
+        .id();
+    commands
+        .spawn((
+            MenuContent,
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(72),
+                top: px(0),
+                bottom: px(0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            GlobalZIndex(0),
+        ))
+        .add_children(&[panel]);
+}
+
 /// Puces des étapes (haut de l'écran) : l'étape courante en accent, les atteintes cliquables, les autres grisées.
 fn spawn_step_bar(commands: &mut Commands, current: usize, reached: usize) {
     let mut chips = Vec::new();
@@ -1230,9 +1317,10 @@ fn rebuild(
                 ..default()
             });
             kids.push(title);
-            for (i, (label, hint, action)) in settings_entries(&state.settings, &state.window)
-                .into_iter()
-                .enumerate()
+            for (i, (label, hint, action)) in
+                settings_entries(&state.settings, &state.window, state.audio)
+                    .into_iter()
+                    .enumerate()
             {
                 kids.push(spawn_button(
                     &mut commands,
@@ -1254,6 +1342,37 @@ fn rebuild(
             );
             commands.entity(note).insert(Node {
                 margin: UiRect::top(px(10)),
+                ..default()
+            });
+            kids.push(note);
+        }
+        Screen::Controls => {
+            let title = text(&mut commands, "COMMANDES", 20.0, ACCENT);
+            commands.entity(title).insert(Node {
+                margin: UiRect::bottom(px(10)),
+                ..default()
+            });
+            kids.push(title);
+            kids.push(spawn_button(
+                &mut commands,
+                0,
+                "RETOUR",
+                "",
+                Action::Back,
+                intro + 0.05,
+                cascade,
+                false,
+                60.0,
+            ));
+            let note = text(
+                &mut commands,
+                "Réaffectation des touches et des axes : pas encore disponible.",
+                14.0,
+                GREY,
+            );
+            commands.entity(note).insert(Node {
+                margin: UiRect::top(px(10)),
+                max_width: px(460),
                 ..default()
             });
             kids.push(note);
@@ -1360,6 +1479,9 @@ fn rebuild(
     // Puces des étapes en haut, fiche à droite pour le vol, la météo et le briefing.
     if let Some(step) = state.screen.step() {
         spawn_step_bar(&mut commands, step, state.reached);
+    }
+    if state.screen == Screen::Controls {
+        spawn_controls_card(&mut commands);
     }
     match state.screen {
         Screen::Vol => spawn_card(
@@ -1535,6 +1657,10 @@ fn apply(state: &mut MenuState, action: &Action) {
             state.window.fullscreen = !state.window.fullscreen;
             state.window.save();
         }
+        Action::CycleVolume => {
+            state.audio = state.audio.next();
+            state.audio.save();
+        }
         Action::SelectSite(i) => state.site = (*i).min(state.sites.len() - 1),
         Action::CycleTug => state.loadout.tug = (state.loadout.tug + 1) % TUGS.len(),
         Action::CycleMonth => state.loadout.month = state.loadout.month % 12 + 1,
@@ -1581,10 +1707,11 @@ fn interact(
 fn current_actions(state: &MenuState) -> Vec<Action> {
     match state.screen {
         Screen::Main => main_entries().into_iter().map(|e| e.2).collect(),
-        Screen::Settings => settings_entries(&state.settings, &state.window)
+        Screen::Settings => settings_entries(&state.settings, &state.window, state.audio)
             .into_iter()
             .map(|e| e.2)
             .collect(),
+        Screen::Controls => vec![Action::Back],
         _ => step_entries(state).into_iter().map(|e| e.2).collect(),
     }
 }
@@ -1631,6 +1758,7 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut state: R
                 | Action::ToggleSharpen
                 | Action::CycleMicro
                 | Action::CycleTrees
+                | Action::CycleVolume
                 | Action::ToggleFullscreen
         );
         if is_setting && (left || right) {
@@ -1929,6 +2057,7 @@ fn cinema_tick(
     let target = match state.screen {
         Screen::Main => 0.0,
         Screen::Settings => 0.22,
+        Screen::Controls => 0.62,
         Screen::Zone => 0.74,
         Screen::Vol | Screen::Meteo | Screen::Briefing => 0.62,
     };
@@ -1956,6 +2085,7 @@ mod tests {
             site: 0,
             loadout: Loadout::default(),
             climate: None,
+            audio: AudioCfg::default(),
             reached: 0,
             intro_delay: 0.0,
             launch: None,
@@ -2057,6 +2187,24 @@ mod tests {
         }
         // Les puces des étapes atteintes restent cliquables après un retour.
         assert_eq!(st.reached, 3);
+    }
+
+    #[test]
+    fn l_ecran_des_commandes_s_ouvre_des_reglages_et_y_retourne() {
+        let mut st = state();
+        st.screen = Screen::Settings;
+        assert!(
+            settings_entries(&st.settings, &st.window, st.audio)
+                .iter()
+                .any(|e| e.2 == Action::Goto(Screen::Controls))
+        );
+        apply(&mut st, &Action::Goto(Screen::Controls));
+        assert_eq!(st.screen, Screen::Controls);
+        assert_eq!(current_actions(&st), vec![Action::Back]);
+        apply(&mut st, &Action::Back);
+        assert_eq!(st.screen, Screen::Settings);
+        // Un écran hors parcours ne change pas la progression des étapes.
+        assert_eq!(st.reached, 0);
     }
 
     #[test]

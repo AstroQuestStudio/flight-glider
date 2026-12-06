@@ -26,6 +26,15 @@ Le menu a été refait : **police Barlow avec tous les accents** (l'ancienne pol
 
 **Souris, clavier, manette** : flèches haut/bas pour choisir, gauche/droite pour changer une valeur (mois et heure dans les deux sens), Entrée ou A pour valider, Échap ou B pour revenir. **Essais** : les quatre modes ont été lancés depuis le menu (`--vol-auto`) et ont tourné jusqu'à la capture ; les parcours d'écrans et les arguments produits sont couverts par **125 tests** (9 pour la logique pure de `menu_data.rs`). **Limites** : un seul aérodrome jouable ; un seul planeur (provisoire) ; pas encore de choix de résolution, de sons ni de commandes dans les réglages ; le HUD en vol garde l'ancienne police sans accents ; le clic sur les puces et la manette n'ont été vérifiés que par les tests de logique, pas à la main (écran verrouillé).
 
+## Réglages : volume et liste des commandes (06/12/2026)
+
+| | |
+|---|---|
+| ![Réglages avec le volume général](docs/images/98-menu-reglages.jpg) | ![Liste des commandes du clavier et de la manette](docs/images/97-menu-commandes.jpg) |
+| **Réglages** : le **volume général** (coupé, 25, 50, 75, 100 %) s'ajoute aux réglages graphiques ; enregistré dans `config/audio.txt`, appliqué au menu et aux sons déjà lancés (le menu de pause a la même entrée, car Bevy ne change pas le volume des sons en cours). | **Commandes** : les touches que le code lit réellement (clavier : vol, vue, moteur de jeu ; manette). **Honnêteté** : la manette ne gère que le stick gauche (inclinaison, tangage) et la gâchette droite (aérofreins) ; palonnier, gaz et volets n'y sont **pas** pris en charge, et les touches ne sont pas réaffectables (écrit sur l'écran). |
+
+**Essais** : 133 tests dont 4 pour la lecture et l'écriture du volume (plafond à 100, valeur illisible, boucle des crans) et 2 pour la liste des commandes (aucune touche en double). **Non vérifié** : l'effet audible du volume (écoute impossible ici) ; seul le réglage et la propagation à `GlobalVolume` et aux `AudioSink` sont testés.
+
 ## Le HUD en vol, refait (06/12/2026)
 
 L'ancien affichage était cinq lignes de texte monospace sans accents (« arrete », « mat sort… »). Le nouveau : **quatre grands instruments** (vitesse indiquée, altitude avec hauteur sol, variomètre vert en montée et orange au-delà de −2 m/s avec énergie totale et air, cap avec inclinaison et facteur de charge), un **bandeau d'alerte** sur fond sombre (décrochage, rupture des ailes, flottement, accident, posé), une **fiche d'informations** à droite (remorquage et tension du câble, moteur, formation avec note et remarques, réseau) qui n'apparaît que si elle a quelque chose à dire, et une **ligne d'état** avec l'aide des touches en bas. Barlow, accents, virgule décimale, vrai signe moins ; `H` masque tout.
@@ -614,6 +623,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #155 | **Réglages** : volume général (menu et pause), liste des commandes ; option `--attendre-terrain` du banc |
 | #154 | **HUD v2** : quatre grands instruments, alerte, fiche d'informations, ligne d'état, Barlow avec accents |
 | #153 | **Parcours de préparation** (zone, vol, météo ERA5 réelle, briefing, « Prêt à voler »), accents partout, ouverture animée, manette |
 | #152 | **Fenêtre unique** : menu, chargement (progression réelle), vol, pause et retour au menu dans un seul processus ; police Barlow avec accents |

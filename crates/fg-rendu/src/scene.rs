@@ -763,9 +763,25 @@ pub fn bench(
     mut samples: Local<Vec<f64>>,
     mut elapsed: Local<f64>,
     mut reset_done: Local<bool>,
+    mut waited: Local<f64>,
+    mut quiet_frames: Local<u32>,
+    mut terrain_ready: Local<bool>,
 ) {
     let Some(duration) = args.bench else { return };
     let dt = time.delta_secs_f64();
+    // `--attendre-terrain` : l'échauffement de 3 s ne commence qu'une fois tout le terrain fabriqué (au plus 300 s d'attente).
+    if args.wait_terrain && !*terrain_ready {
+        *waited += dt;
+        let done = terrain
+            .as_ref()
+            .is_some_and(|t| t.pending() == 0 && t.ready() > 0);
+        *quiet_frames = if done { *quiet_frames + 1 } else { 0 };
+        if *quiet_frames >= 60 || *waited > 300.0 {
+            *terrain_ready = true;
+            eprintln!("banc : terrain prêt après {:.1} s d'attente", *waited);
+        }
+        return;
+    }
     *elapsed += dt;
     if *elapsed < 3.0 {
         return;

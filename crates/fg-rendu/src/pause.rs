@@ -5,8 +5,11 @@
 
 #![allow(deprecated)] // `Interaction` : voir menu.rs
 
+use bevy::audio::{AudioSink, GlobalVolume};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use crate::audio_cfg::{self, AudioCfg};
 use crate::chargement::FlightIntro;
 use crate::gfx::GfxSettings;
 use crate::ui::{ACCENT, ICE, UiFonts};
@@ -32,15 +35,17 @@ enum Entry {
     Resume,
     Quality,
     Antialiasing,
+    Volume,
     Fullscreen,
     ToMenu,
     Quit,
 }
 
-const ENTRIES: [Entry; 6] = [
+const ENTRIES: [Entry; 7] = [
     Entry::Resume,
     Entry::Quality,
     Entry::Antialiasing,
+    Entry::Volume,
     Entry::Fullscreen,
     Entry::ToMenu,
     Entry::Quit,
@@ -90,7 +95,7 @@ fn close_or_open(pause: &mut Pause, clock: &mut Clock) {
 }
 
 /// Étiquette et indication de chaque entrée, d'après les réglages courants.
-fn label(e: Entry, gfx: &GfxSettings, fullscreen: bool) -> (String, String) {
+fn label(e: Entry, gfx: &GfxSettings, fullscreen: bool, audio: AudioCfg) -> (String, String) {
     match e {
         Entry::Resume => ("Reprendre le vol".into(), "Échap".into()),
         Entry::Quality => (
@@ -100,6 +105,10 @@ fn label(e: Entry, gfx: &GfxSettings, fullscreen: bool) -> (String, String) {
         Entry::Antialiasing => (
             format!("Anticrénelage : {}", gfx.aa.display()),
             "Lissage des arêtes".into(),
+        ),
+        Entry::Volume => (
+            format!("Volume général : {}", audio.label()),
+            "Variomètre, vent, câble".into(),
         ),
         Entry::Fullscreen => (
             format!(
@@ -120,19 +129,41 @@ fn label(e: Entry, gfx: &GfxSettings, fullscreen: bool) -> (String, String) {
     }
 }
 
-fn run(
-    entry: Entry,
-    pause: &mut Pause,
-    clock: &mut Clock,
-    gfx: &mut GfxSettings,
-    windows: &mut Query<&mut Window, With<bevy::window::PrimaryWindow>>,
-    next: &mut NextState<AppState>,
-    exit: &mut MessageWriter<AppExit>,
-) {
+/// Ce que les actions du menu de pause peuvent modifier.
+#[derive(SystemParam)]
+struct Ctx<'w, 's> {
+    clock: ResMut<'w, Clock>,
+    gfx: ResMut<'w, GfxSettings>,
+    audio: ResMut<'w, AudioCfg>,
+    global: ResMut<'w, GlobalVolume>,
+    sinks: Query<'w, 's, &'static mut AudioSink>,
+    windows: Query<'w, 's, &'static mut Window, With<bevy::window::PrimaryWindow>>,
+    next: ResMut<'w, NextState<AppState>>,
+    exit: MessageWriter<'w, AppExit>,
+}
+
+fn run(entry: Entry, pause: &mut Pause, c: &mut Ctx) {
+    let Ctx {
+        clock,
+        gfx,
+        audio,
+        global,
+        sinks,
+        windows,
+        next,
+        exit,
+    } = c;
     match entry {
         Entry::Resume => close_or_open(pause, clock),
+        Entry::Volume => {
+            **audio = audio.next();
+            audio.save();
+            global.volume = audio.volume();
+            audio_cfg::apply_to_sinks(**audio, sinks);
+            pause.dirty = true;
+        }
         Entry::Quality => {
-            *gfx = GfxSettings::preset(gfx.quality.next());
+            **gfx = GfxSettings::preset(gfx.quality.next());
             gfx.save();
             pause.dirty = true;
         }
@@ -170,11 +201,7 @@ fn navigate(
     keys: Res<ButtonInput<KeyCode>>,
     pads: Query<&Gamepad>,
     mut pause: ResMut<Pause>,
-    mut clock: ResMut<Clock>,
-    mut gfx: ResMut<GfxSettings>,
-    mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
-    mut next: ResMut<NextState<AppState>>,
-    mut exit: MessageWriter<AppExit>,
+    mut ctx: Ctx,
 ) {
     if !pause.open {
         return;
@@ -196,26 +223,14 @@ fn navigate(
     }
     if enter {
         let e = ENTRIES[pause.selected];
-        run(
-            e,
-            &mut pause,
-            &mut clock,
-            &mut gfx,
-            &mut windows,
-            &mut next,
-            &mut exit,
-        );
+        run(e, &mut pause, &mut ctx);
     }
 }
 
 fn interact(
     buttons: Query<(&Interaction, &Entry), Changed<Interaction>>,
     mut pause: ResMut<Pause>,
-    mut clock: ResMut<Clock>,
-    mut gfx: ResMut<GfxSettings>,
-    mut windows: Query<&mut Window, With<bevy::window::PrimaryWindow>>,
-    mut next: ResMut<NextState<AppState>>,
-    mut exit: MessageWriter<AppExit>,
+    mut ctx: Ctx,
 ) {
     for (i, e) in &buttons {
         match i {
@@ -228,15 +243,7 @@ fn interact(
                 }
             }
             Interaction::Pressed => {
-                run(
-                    *e,
-                    &mut pause,
-                    &mut clock,
-                    &mut gfx,
-                    &mut windows,
-                    &mut next,
-                    &mut exit,
-                );
+                run(*e, &mut pause, &mut ctx);
             }
             Interaction::None => {}
         }
@@ -249,6 +256,7 @@ fn rebuild(
     old: Query<Entity, With<PauseUi>>,
     fonts: Res<UiFonts>,
     gfx: Res<GfxSettings>,
+    audio: Res<AudioCfg>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
 ) {
     if !pause.dirty {
@@ -284,7 +292,7 @@ fn rebuild(
         .id();
     let mut kids = vec![title, sub];
     for (k, e) in ENTRIES.iter().enumerate() {
-        let (main, hint) = label(*e, &gfx, fullscreen);
+        let (main, hint) = label(*e, &gfx, fullscreen, *audio);
         let selected = k == pause.selected;
         let name = commands
             .spawn((
@@ -423,9 +431,9 @@ mod tests {
     #[test]
     fn les_etiquettes_ont_leurs_accents() {
         let g = GfxSettings::preset(Quality::Medium);
-        let (a, _) = label(Entry::Quality, &g, false);
+        let (a, _) = label(Entry::Quality, &g, false, AudioCfg::default());
         assert!(a.contains("Qualité"));
-        let (b, _) = label(Entry::Fullscreen, &g, true);
+        let (b, _) = label(Entry::Fullscreen, &g, true, AudioCfg::default());
         assert!(b.contains("plein écran"));
     }
 }

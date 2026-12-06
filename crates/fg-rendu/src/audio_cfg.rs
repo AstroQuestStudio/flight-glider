@@ -14,23 +14,59 @@ pub const STEPS: [u32; 5] = [0, 25, 50, 75, 100];
 pub struct AudioCfg {
     /// Volume général en pour cent (0 à 100).
     pub percent: u32,
+    /// Volume du variomètre sonore (0 à 100).
+    pub vario: u32,
+    /// Volume du vent relatif (0 à 100).
+    pub wind: u32,
+    /// Volume du câble de remorquage (0 à 100).
+    pub cable: u32,
 }
 
 impl Default for AudioCfg {
     fn default() -> Self {
-        Self { percent: 100 }
+        Self {
+            percent: 100,
+            vario: 100,
+            wind: 100,
+            cable: 100,
+        }
+    }
+}
+
+fn next_step(cur: u32) -> u32 {
+    STEPS.iter().copied().find(|s| *s > cur).unwrap_or(STEPS[0])
+}
+
+fn pct_label(p: u32) -> String {
+    if p == 0 {
+        "coupé".to_string()
+    } else {
+        format!("{p} %")
     }
 }
 
 impl AudioCfg {
-    /// Lit `volume=NN` ; toute autre ligne est ignorée, une valeur absente ou illisible donne le défaut, plafonnée à 100.
+    /// Lit `volume=NN`, `vario=NN`, `wind=NN`, `cable=NN`.
     pub fn parse(text: &str) -> Self {
         let mut c = Self::default();
         for line in text.lines() {
-            if let Some(v) = line.trim().strip_prefix("volume=")
+            let line = line.trim();
+            if let Some(v) = line.strip_prefix("volume=")
                 && let Ok(n) = v.trim().parse::<u32>()
             {
                 c.percent = n.min(100);
+            } else if let Some(v) = line.strip_prefix("vario=")
+                && let Ok(n) = v.trim().parse::<u32>()
+            {
+                c.vario = n.min(100);
+            } else if let Some(v) = line.strip_prefix("wind=")
+                && let Ok(n) = v.trim().parse::<u32>()
+            {
+                c.wind = n.min(100);
+            } else if let Some(v) = line.strip_prefix("cable=")
+                && let Ok(n) = v.trim().parse::<u32>()
+            {
+                c.cable = n.min(100);
             }
         }
         c
@@ -38,8 +74,8 @@ impl AudioCfg {
 
     pub fn to_text(self) -> String {
         format!(
-            "# Volume général (écrit par le menu) : pour cent, de 0 à 100.\nvolume={}\n",
-            self.percent
+            "# Volumes audio (écrit par le menu) : pour cent, de 0 à 100.\nvolume={}\nvario={}\nwind={}\ncable={}\n",
+            self.percent, self.vario, self.wind, self.cable
         )
     }
 
@@ -58,12 +94,31 @@ impl AudioCfg {
 
     /// Cran suivant, en revenant à 0 après 100 ; une valeur hors des crans passe au cran supérieur le plus proche.
     pub fn next(self) -> Self {
-        let percent = STEPS
-            .iter()
-            .copied()
-            .find(|s| *s > self.percent)
-            .unwrap_or(STEPS[0]);
-        Self { percent }
+        Self {
+            percent: next_step(self.percent),
+            ..self
+        }
+    }
+
+    pub fn next_vario(self) -> Self {
+        Self {
+            vario: next_step(self.vario),
+            ..self
+        }
+    }
+
+    pub fn next_wind(self) -> Self {
+        Self {
+            wind: next_step(self.wind),
+            ..self
+        }
+    }
+
+    pub fn next_cable(self) -> Self {
+        Self {
+            cable: next_step(self.cable),
+            ..self
+        }
     }
 
     pub fn volume(self) -> Volume {
@@ -71,11 +126,19 @@ impl AudioCfg {
     }
 
     pub fn label(self) -> String {
-        if self.percent == 0 {
-            "coupé".to_string()
-        } else {
-            format!("{} %", self.percent)
-        }
+        pct_label(self.percent)
+    }
+
+    pub fn vario_label(self) -> String {
+        pct_label(self.vario)
+    }
+
+    pub fn wind_label(self) -> String {
+        pct_label(self.wind)
+    }
+
+    pub fn cable_label(self) -> String {
+        pct_label(self.cable)
     }
 }
 
@@ -116,14 +179,22 @@ mod tests {
     #[test]
     fn ecriture_puis_lecture_redonnent_la_meme_valeur() {
         for p in STEPS {
-            let c = AudioCfg { percent: p };
+            let c = AudioCfg {
+                percent: p,
+                vario: p,
+                wind: p,
+                cable: p,
+            };
             assert_eq!(AudioCfg::parse(&c.to_text()), c);
         }
     }
 
     #[test]
     fn les_crans_se_suivent_et_bouclent() {
-        let mut c = AudioCfg { percent: 0 };
+        let mut c = AudioCfg {
+            percent: 0,
+            ..AudioCfg::default()
+        };
         let mut seen = vec![c.percent];
         for _ in 0..STEPS.len() {
             c = c.next();
@@ -131,13 +202,43 @@ mod tests {
         }
         assert_eq!(seen, vec![0, 25, 50, 75, 100, 0]);
         // Valeur hors des crans : cran supérieur le plus proche.
-        assert_eq!(AudioCfg { percent: 30 }.next().percent, 50);
-        assert_eq!(AudioCfg { percent: 90 }.next().percent, 100);
+        assert_eq!(
+            AudioCfg {
+                percent: 30,
+                ..AudioCfg::default()
+            }
+            .next()
+            .percent,
+            50
+        );
+        assert_eq!(
+            AudioCfg {
+                percent: 90,
+                ..AudioCfg::default()
+            }
+            .next()
+            .percent,
+            100
+        );
     }
 
     #[test]
     fn libelles() {
-        assert_eq!(AudioCfg { percent: 0 }.label(), "coupé");
-        assert_eq!(AudioCfg { percent: 75 }.label(), "75 %");
+        assert_eq!(
+            AudioCfg {
+                percent: 0,
+                ..AudioCfg::default()
+            }
+            .label(),
+            "coupé"
+        );
+        assert_eq!(
+            AudioCfg {
+                percent: 75,
+                ..AudioCfg::default()
+            }
+            .label(),
+            "75 %"
+        );
     }
 }

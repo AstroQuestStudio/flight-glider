@@ -141,6 +141,10 @@ enum Action {
     CycleMicro,
     CycleTrees,
     CycleVolume,
+    CycleVarioVol,
+    CycleWindVol,
+    CycleCableVol,
+    CycleResolution,
     CycleKeyPreset,
     CycleDeadzone,
     CycleExpo,
@@ -676,16 +680,33 @@ fn settings_entries(
         ),
         (
             format!("Volume général : {}", audio.label()),
-            "Variomètre, vent, câble ; enregistré dans config/audio.txt",
+            "Niveau maître ; config/audio.txt",
             Action::CycleVolume,
         ),
         (
-            format!(
-                "Plein écran : {}",
-                if window.fullscreen { "oui" } else { "non" }
-            ),
-            "Sans bordure ; F11 en vol ; config/fenetre.txt",
+            format!("Volume variomètre : {}", audio.vario_label()),
+            "Bips d'ascendance et vitesse à adopter",
+            Action::CycleVarioVol,
+        ),
+        (
+            format!("Volume vent : {}", audio.wind_label()),
+            "Écoulement d'air sur la verrière",
+            Action::CycleWindVol,
+        ),
+        (
+            format!("Volume câble : {}", audio.cable_label()),
+            "Tension et claquement au remorquage",
+            Action::CycleCableVol,
+        ),
+        (
+            format!("Mode fenêtre : {}", window.mode_label()),
+            "Fenêtré, sans bordure ou plein écran ; F11 en vol",
             Action::ToggleFullscreen,
+        ),
+        (
+            format!("Résolution : {}", window.resolution_label()),
+            "Taille de fenêtre (mode fenêtré / sans bordure)",
+            Action::CycleResolution,
         ),
         (
             "Commandes".into(),
@@ -1783,7 +1804,11 @@ fn apply(state: &mut MenuState, action: &Action) {
             state.settings.tree_radius = next_in(&TREE_STEPS, state.settings.tree_radius)
         }
         Action::ToggleFullscreen => {
-            state.window.fullscreen = !state.window.fullscreen;
+            state.window = state.window.cycle_mode();
+            state.window.save();
+        }
+        Action::CycleResolution => {
+            state.window = state.window.next_resolution();
             state.window.save();
         }
         Action::ToggleClouds => {
@@ -1791,6 +1816,18 @@ fn apply(state: &mut MenuState, action: &Action) {
         }
         Action::CycleVolume => {
             state.audio = state.audio.next();
+            state.audio.save();
+        }
+        Action::CycleVarioVol => {
+            state.audio = state.audio.next_vario();
+            state.audio.save();
+        }
+        Action::CycleWindVol => {
+            state.audio = state.audio.next_wind();
+            state.audio.save();
+        }
+        Action::CycleCableVol => {
+            state.audio = state.audio.next_cable();
             state.audio.save();
         }
         Action::CycleKeyPreset => {
@@ -1991,6 +2028,10 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut state: R
                 | Action::CycleMicro
                 | Action::CycleTrees
                 | Action::CycleVolume
+                | Action::CycleVarioVol
+                | Action::CycleWindVol
+                | Action::CycleCableVol
+                | Action::CycleResolution
                 | Action::CycleKeyPreset
                 | Action::CycleDeadzone
                 | Action::CycleExpo
@@ -2201,6 +2242,12 @@ fn sync_window_mode(state: Res<MenuState>, mut windows: Query<&mut Window, With<
         };
         if w.mode != want {
             w.mode = want;
+        }
+        w.decorations = !state.window.borderless;
+        if !state.window.fullscreen
+            && let Some((rw, rh)) = state.window.resolution
+        {
+            w.resolution.set(rw as f32, rh as f32);
         }
     }
 }

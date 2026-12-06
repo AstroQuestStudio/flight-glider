@@ -17,7 +17,16 @@ pub struct WindowCfg {
     pub fullscreen: bool,
     pub borderless: bool,
     pub position: Option<(i32, i32)>,
+    pub resolution: Option<(u32, u32)>,
 }
+
+pub const RESOLUTIONS: [Option<(u32, u32)>; 5] = [
+    None,
+    Some((1280, 720)),
+    Some((1920, 1080)),
+    Some((2560, 1440)),
+    Some((3840, 2160)),
+];
 
 fn yes(v: &str) -> bool {
     matches!(v, "oui" | "1" | "vrai" | "true")
@@ -45,6 +54,15 @@ impl WindowCfg {
                         }
                     }
                 }
+                "resolution" => {
+                    if let Some((w, h)) = v.split_once('x')
+                        && let (Ok(w), Ok(h)) = (w.trim().parse::<u32>(), h.trim().parse::<u32>())
+                        && (640..=7680).contains(&w)
+                        && (480..=4320).contains(&h)
+                    {
+                        c.resolution = Some((w, h));
+                    }
+                }
                 _ => {}
             }
         }
@@ -60,7 +78,58 @@ impl WindowCfg {
         if let Some((x, y)) = self.position {
             s.push_str(&format!("position={x},{y}\n"));
         }
+        if let Some((w, h)) = self.resolution {
+            s.push_str(&format!("resolution={w}x{h}\n"));
+        }
         s
+    }
+
+    pub fn next_resolution(self) -> Self {
+        let i = RESOLUTIONS
+            .iter()
+            .position(|r| *r == self.resolution)
+            .unwrap_or(0);
+        Self {
+            resolution: RESOLUTIONS[(i + 1) % RESOLUTIONS.len()],
+            ..self
+        }
+    }
+
+    pub fn resolution_label(self) -> String {
+        match self.resolution {
+            None => "Auto".to_string(),
+            Some((w, h)) => format!("{w} × {h}"),
+        }
+    }
+
+    pub fn cycle_mode(self) -> Self {
+        match (self.fullscreen, self.borderless) {
+            (false, false) => Self {
+                fullscreen: false,
+                borderless: true,
+                ..self
+            },
+            (false, true) => Self {
+                fullscreen: true,
+                borderless: false,
+                ..self
+            },
+            (true, _) => Self {
+                fullscreen: false,
+                borderless: false,
+                ..self
+            },
+        }
+    }
+
+    pub fn mode_label(self) -> &'static str {
+        if self.fullscreen {
+            "Plein écran"
+        } else if self.borderless {
+            "Sans bordure"
+        } else {
+            "Fenêtré"
+        }
     }
 
     pub fn load() -> Self {
@@ -123,8 +192,12 @@ mod tests {
                 fullscreen: true,
                 borderless: false,
                 position: Some((-1920, 0)),
+                resolution: None,
             }
         );
+        let r = WindowCfg::from_text("resolution=1920x1080\n");
+        assert_eq!(r.resolution, Some((1920, 1080)));
+        assert_eq!(WindowCfg::from_text(&r.to_text()), r);
         assert_eq!(WindowCfg::from_text(&c.to_text()), c);
         // Position absurde ou illisible : ignorée.
         assert_eq!(WindowCfg::from_text("position=99999,0").position, None);

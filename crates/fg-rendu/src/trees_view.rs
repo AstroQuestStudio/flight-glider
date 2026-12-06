@@ -22,7 +22,7 @@ use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
 const CELL: f64 = 400.0;
 pub const DEFAULT_RADIUS: f64 = 1_200.0;
 /// Rayon (m) du palier de détail proche (mesuré au centre de la cellule de 400 m).
-pub const DETAIL_RADIUS: f64 = 300.0;
+pub const DETAIL_RADIUS: f64 = 650.0;
 const SPACING: f64 = 14.0;
 /// Cellules fabriquées par image (le reste attend l'image suivante).
 const BUILD_PER_FRAME: usize = 1;
@@ -216,7 +216,8 @@ fn add_tree(soup: &mut Soup, t: &Tree, foot: [f32; 3]) {
         // hachage de la position pour que deux arbres ne se ressemblent pas.
         let centre = [foot[0], foot[1] + 0.62 * h, foot[2]];
         let verts = ico_vertices();
-        let p: Vec<[f32; 3]> = verts
+        let (c, s) = (phase.cos(), phase.sin());
+        let p: Vec<([f32; 3], [f32; 3], [f32; 4])> = verts
             .iter()
             .enumerate()
             .map(|(i, v)| {
@@ -228,17 +229,20 @@ fn add_tree(soup: &mut Soup, t: &Tree, foot: [f32; 3]) {
                             (t.y * 0.9) as i64,
                             i as i64,
                         )) as f32;
-                let (c, s) = (phase.cos(), phase.sin());
                 let (x, z) = (v[0] * c - v[2] * s, v[0] * s + v[2] * c);
-                [
+                let pos = [
                     centre[0] + 0.36 * h * j * x,
                     centre[1] + 0.42 * h * j * v[1],
                     centre[2] + 0.36 * h * j * z,
-                ]
+                ];
+                let n = [x, v[1], z];
+                let shade = 0.74 + 0.36 * ((v[1] + 1.0) * 0.5).clamp(0.0, 1.0);
+                let col = [color[0] * shade, color[1] * shade, color[2] * shade, 1.0];
+                (pos, n, col)
             })
             .collect();
         for f in ICO_FACES {
-            soup.tri(p[f[0]], p[f[1]], p[f[2]], color);
+            soup.smooth_tri([p[f[0]], p[f[1]], p[f[2]]]);
         }
     }
 }

@@ -50,6 +50,9 @@ struct LoadingEntity;
 /// Racine de l'écran du second temps (état `Flight`).
 #[derive(Component)]
 struct IntroEntity;
+/// Image de fond rognée pour couvrir la fenêtre sans déformation ni bandes (`cover`).
+#[derive(Component)]
+struct Cover;
 #[derive(Component)]
 struct Bar;
 #[derive(Component)]
@@ -96,6 +99,7 @@ pub fn plugin(app: &mut App) {
                 .run_if(in_state(AppState::Loading)),
         )
         .add_systems(OnExit(AppState::Loading), cleanup)
+        .add_systems(Update, cover)
         .add_systems(
             Update,
             intro
@@ -151,6 +155,7 @@ fn spawn_screen(
     // Décor : une scène du menu, assombrie par un voile.
     let image = commands
         .spawn((
+            Cover,
             ImageNode::new(assets.load(scene.to_string())),
             Node {
                 position_type: PositionType::Absolute,
@@ -256,6 +261,32 @@ fn spawn_screen(
         .entity(root)
         .add_children(&[image, dim, title, panel, tip]);
     root
+}
+
+/// Rogne l'image de fond pour qu'elle remplisse la fenêtre sans déformation (même méthode que le menu).
+fn cover(
+    images: Res<Assets<Image>>,
+    window: Query<&Window, With<bevy::window::PrimaryWindow>>,
+    mut q: Query<&mut ImageNode, With<Cover>>,
+) {
+    let Ok(w) = window.single() else { return };
+    let aspect = w.width() / w.height().max(1.0);
+    for mut img in &mut q {
+        if let Some(im) = images.get(&img.image) {
+            img.rect = Some(cover_rect(im.width() as f32, im.height() as f32, aspect));
+        }
+    }
+}
+
+/// Rectangle de l'image (pixels) qui, étiré sur une fenêtre de rapport `aspect`, la couvre sans déformer.
+fn cover_rect(iw: f32, ih: f32, aspect: f32) -> Rect {
+    if iw / ih > aspect {
+        let w = ih * aspect;
+        Rect::new((iw - w) * 0.5, 0.0, (iw + w) * 0.5, ih)
+    } else {
+        let h = iw / aspect;
+        Rect::new(0.0, (ih - h) * 0.5, iw, (ih + h) * 0.5)
+    }
 }
 
 fn start(
@@ -501,5 +532,26 @@ fn intro(
             }
             commands.remove_resource::<FlightIntro>();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_rognage_couvre_sans_deformer() {
+        // Image 16:9 dans une fenêtre 16:10 : on garde toute la hauteur et on rogne les côtés.
+        let r = cover_rect(1920.0, 1080.0, 16.0 / 10.0);
+        assert!((r.height() - 1080.0).abs() < 1e-3);
+        assert!((r.width() / r.height() - 1.6).abs() < 1e-4);
+        assert!((r.center().x - 960.0).abs() < 1e-3);
+        // Même rapport : l'image entière.
+        let r = cover_rect(1920.0, 1080.0, 16.0 / 9.0);
+        assert!((r.width() - 1920.0).abs() < 1e-2 && (r.height() - 1080.0).abs() < 1e-2);
+        // Fenêtre plus large que l'image : on garde toute la largeur.
+        let r = cover_rect(1920.0, 1080.0, 21.0 / 9.0);
+        assert!((r.width() - 1920.0).abs() < 1e-3);
+        assert!((r.width() / r.height() - 21.0 / 9.0).abs() < 1e-4);
     }
 }

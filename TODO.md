@@ -70,7 +70,9 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [ ] (IA) **Commandes** : réaffectation des touches et des axes, joystick et palonnier (axes de manette : seuls le stick gauche et la gâchette droite sont lus), gaz et volets à la manette, volumes séparés (variomètre, vent, câble), résolution ; vérifier à la main le clic des puces d'étapes et la manette (écran verrouillé : seulement testé en logique).
 - [x] (IA) **HUD v2** (PR #154) : quatre grands instruments, bandeau d'alerte, fiche d'informations, ligne d'état, Barlow avec accents. **Reste** : échelle 4K, réglage de taille et de position, cadrans à aiguilles optionnels.
 - [ ] (IA) Choix du planeur (dépend de plusieurs planeurs jouables), fiches de site (altitude, piste : sources SIA/BD TOPO), météo du jour réelle en ligne (ERA5 récent, METAR).
-- [ ] (IA) Chargement : décor « cover » (sans bandes noires), temps du terrain en release à mesurer, préchargement pendant le menu.
+- [x] (IA) Chargement : décor « cover » sans bandes noires (fait, PR #157).
+- [ ] (IA) Chargement : temps du terrain en release à mesurer, préchargement pendant le menu.
+- [ ] (IA) **Perf (chantier 4)** : un matériau par morceau photographié (228) reste le gros coût de rendu (avec photos 14 ms contre 4,6 ms sans) : un matériau commun avec tableau de textures (ou atlas virtuel, chantier 5) ; refaire le tableau des performances en release après correctif ; garder `--attendre-terrain` pour tous les bancs.
 - [ ] (IA) Le HUD en vol utilise encore la police sans accents (`hud.rs`) : le passer à Barlow.
 Cible : à gauche des boutons animés, à droite des scènes cinématiques, « Jouer » ouvre une carte de France cliquable avec les aérodromes.
 - [x] (IA) Menu v2 (fait, PR menu pro) : colonne de boutons à gauche (entrée en cascade, survol animé, barre d'accent), logo, version, touches affichées.

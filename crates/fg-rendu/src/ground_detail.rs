@@ -160,17 +160,36 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Met à jour la direction du soleil dans tous les matériaux du sol quand le soleil change.
-pub fn update_sun(sun: Res<crate::sky::SunState>, mut materials: ResMut<Assets<GroundMaterial>>) {
+pub fn update_sun(
+    sun: Res<crate::sky::SunState>,
+    mut materials: ResMut<Assets<GroundMaterial>>,
+    mut last: Local<Option<Vec4>>,
+) {
     if !sun.is_changed() {
         return;
     }
     let v = sun_vec(sun.dir);
+    // Réécrire un matériau le fait ré-extraire et ré-uniformiser côté rendu, et chaque morceau photographié a le sien (228 en
+    // tout) : `SunState` est réécrit à chaque image, mais le soleil ne bouge que de 0,25° par minute. On ne touche aux
+    // matériaux que si la direction a vraiment changé (mesuré : 14 ms par image avec les photos, contre 5 ms sans).
+    if !sun_moved(*last, v) {
+        return;
+    }
+    *last = Some(v);
     let ids: Vec<_> = materials.ids().collect();
     for id in ids {
         if let Some(mut m) = materials.get_mut(id) {
             m.extension.sun = v;
         }
     }
+}
+
+/// Écart au-dessous duquel la direction du soleil du shader est jugée inchangée (≈ 0,1° de hauteur).
+const SUN_EPSILON: f32 = 0.002;
+
+/// Vrai si le soleil a assez bougé (ou n'a jamais été posé) pour réécrire les matériaux.
+fn sun_moved(last: Option<Vec4>, new: Vec4) -> bool {
+    last.is_none_or(|l| (l - new).abs().max_element() >= SUN_EPSILON)
 }
 
 /// Met à jour l'origine de tous les matériaux du sol quand le rendu est recentré (rare : tous les 6 km).
@@ -206,6 +225,24 @@ mod tests {
         // Au zénith, sous l'horizon : rien.
         assert_eq!(sun_vec(Vec3::Y), Vec4::ZERO);
         assert_eq!(sun_vec(Vec3::new(0.6, -0.2, 0.7)), Vec4::ZERO);
+    }
+
+    #[test]
+    fn les_materiaux_ne_sont_reecrits_que_si_le_soleil_a_bouge() {
+        let a = sun_vec(Vec3::new(0.5, 0.6, -0.62).normalize());
+        // Jamais posé : on écrit.
+        assert!(sun_moved(None, a));
+        // Même direction : on n'écrit pas.
+        assert!(!sun_moved(Some(a), a));
+        // Mouvement d'une image (0,25° par minute à la vitesse normale) : on n'écrit pas.
+        let b = sun_vec(Vec3::new(0.5, 0.6 + 1e-6, -0.62).normalize());
+        assert!(!sun_moved(Some(a), b));
+        // Un demi-degré de hauteur : on écrit.
+        let h = 0.6f32.asin() + 0.5f32.to_radians();
+        let c = sun_vec(Vec3::new(h.cos() * 0.6, h.sin(), -h.cos() * 0.8));
+        assert!(sun_moved(Some(a), c));
+        // Le soleil passe sous l'horizon : le vecteur devient nul, on écrit.
+        assert!(sun_moved(Some(a), Vec4::ZERO));
     }
 
     #[test]

@@ -913,12 +913,13 @@ fn inflight_stream_tick(clock: Res<Clock>, mut ctx: ResMut<session::StreamContex
         return;
     };
     let pos = clock.cur.pos;
+    let vel = clock.cur.vel;
     let tile = ((pos.x / 1280.0).floor() as i32, (pos.y / 1280.0).floor() as i32);
     if ctx.last_tile == Some(tile) {
         return;
     }
     ctx.last_tile = Some(tile);
-    ign_stream::prefetch_around(&dir, pos.x, pos.y, orig);
+    ign_stream::prefetch_ahead(&dir, pos.x, pos.y, vel.x, vel.y, orig);
 }
 
 /// Événements scriptés du scénario de formation choisi (largage prématuré du planeur, baisse de gaz du remorqueur).

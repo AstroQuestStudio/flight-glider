@@ -1,0 +1,213 @@
+//! Hangar 3D interactif du menu (`Screen::Vol`) : présente le planeur sélectionné (DG-500 22m,
+//! Discus-2c, ASH 31 Mi, ASK 21) avec sa livrée et ses proportions réelles sous éclairage de hangar.
+
+use bevy::prelude::*;
+
+use crate::menu_data::{GliderKind, GliderLivery};
+
+#[derive(Component)]
+pub struct HangarCamera;
+
+#[derive(Component)]
+pub struct HangarEntity;
+
+#[derive(Component)]
+pub struct HangarGliderRoot;
+
+#[derive(Component)]
+pub struct HangarWing;
+
+#[derive(Resource)]
+pub struct HangarView {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub body_mat: Handle<StandardMaterial>,
+    pub trim_mat: Handle<StandardMaterial>,
+}
+
+pub fn spawn_hangar_scene(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    commands.spawn((
+        HangarCamera,
+        HangarEntity,
+        Camera3d::default(),
+        Camera {
+            order: -1,
+            is_active: false,
+            clear_color: ClearColorConfig::Custom(Color::srgb(0.032, 0.044, 0.068)),
+            ..default()
+        },
+        Transform::from_xyz(-8.5, 4.2, 13.5).looking_at(Vec3::new(-2.8, 0.4, 0.0), Vec3::Y),
+    ));
+
+    // Sol béton ciré du hangar + marquage de baie.
+    let floor_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.14, 0.16, 0.19),
+        perceptual_roughness: 0.48,
+        reflectance: 0.35,
+        ..default()
+    });
+    commands.spawn((
+        HangarEntity,
+        Mesh3d(meshes.add(Plane3d::default().mesh().size(48.0, 48.0))),
+        MeshMaterial3d(floor_mat),
+        Transform::from_xyz(0.0, -0.55, 0.0),
+    ));
+
+    let strip_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.88, 0.68, 0.18),
+        perceptual_roughness: 0.65,
+        ..default()
+    });
+    commands.spawn((
+        HangarEntity,
+        Mesh3d(meshes.add(Cuboid::new(18.0, 0.01, 0.16))),
+        MeshMaterial3d(strip_mat),
+        Transform::from_xyz(0.0, -0.54, 4.6),
+    ));
+
+    let body_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.97, 0.97, 0.95),
+        perceptual_roughness: 0.14,
+        reflectance: 0.78,
+        clearcoat: 0.9,
+        clearcoat_perceptual_roughness: 0.06,
+        ..default()
+    });
+    let trim_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.10, 0.42, 0.88),
+        perceptual_roughness: 0.16,
+        reflectance: 0.70,
+        clearcoat: 0.85,
+        clearcoat_perceptual_roughness: 0.08,
+        ..default()
+    });
+    let glass_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.08, 0.14, 0.22),
+        perceptual_roughness: 0.06,
+        reflectance: 0.94,
+        metallic: 0.12,
+        clearcoat: 1.0,
+        clearcoat_perceptual_roughness: 0.04,
+        ..default()
+    });
+
+    let fuselage = meshes.add(crate::models::glider_fuselage());
+    let wing_r = meshes.add(crate::models::glider_half_wing());
+    let wing_l = meshes.add(crate::models::glider_half_wing_mirrored());
+    let tailplane = meshes.add(crate::models::glider_tailplane());
+    let fin = meshes.add(crate::models::glider_fin());
+    let canopy = meshes.add(crate::models::glider_canopy());
+
+    commands
+        .spawn((
+            HangarEntity,
+            HangarGliderRoot,
+            Transform::from_xyz(0.0, 0.0, 0.0),
+            Visibility::default(),
+        ))
+        .with_children(|p| {
+            p.spawn((
+                Mesh3d(fuselage),
+                MeshMaterial3d(body_mat.clone()),
+                Transform::default(),
+            ));
+            p.spawn((
+                HangarWing,
+                Mesh3d(wing_r),
+                MeshMaterial3d(body_mat.clone()),
+                Transform::default(),
+            ));
+            p.spawn((
+                HangarWing,
+                Mesh3d(wing_l),
+                MeshMaterial3d(body_mat.clone()),
+                Transform::default(),
+            ));
+            p.spawn((
+                Mesh3d(tailplane),
+                MeshMaterial3d(body_mat.clone()),
+                Transform::default(),
+            ));
+            p.spawn((
+                Mesh3d(fin),
+                MeshMaterial3d(trim_mat.clone()),
+                Transform::default(),
+            ));
+            p.spawn((
+                Mesh3d(canopy),
+                MeshMaterial3d(glass_mat),
+                Transform::default(),
+            ));
+        });
+
+    // Éclairage zénithal chaud du hangar + contre-jour bleuté.
+    commands.spawn((
+        HangarEntity,
+        DirectionalLight {
+            illuminance: 16_000.0,
+            color: Color::srgb(1.0, 0.96, 0.90),
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_rotation(Quat::from_euler(EulerRot::YXZ, 0.65, -0.78, 0.0)),
+    ));
+    commands.spawn((
+        HangarEntity,
+        PointLight {
+            intensity: 280_000.0,
+            range: 36.0,
+            color: Color::srgb(0.75, 0.88, 1.0),
+            ..default()
+        },
+        Transform::from_xyz(7.0, 6.5, -8.0),
+    ));
+
+    commands.insert_resource(HangarView {
+        yaw: 0.45,
+        pitch: 0.24,
+        body_mat,
+        trim_mat,
+    });
+}
+
+pub fn hangar_tick(
+    time: Res<Time>,
+    active: bool,
+    kind: GliderKind,
+    livery: GliderLivery,
+    view: &mut HangarView,
+    materials: &mut Assets<StandardMaterial>,
+    cam_q: &mut Query<(&mut Camera, &mut Transform), With<HangarCamera>>,
+    root_q: &mut Query<&mut Transform, (With<HangarGliderRoot>, Without<HangarCamera>)>,
+    wing_q: &mut Query<&mut Transform, (With<HangarWing>, Without<HangarGliderRoot>, Without<HangarCamera>)>,
+) {
+    let Ok((mut cam, mut cam_tf)) = cam_q.single_mut() else {
+        return;
+    };
+    cam.is_active = active;
+    if !active {
+        return;
+    }
+    view.yaw += time.delta_secs() * 0.24;
+    let span = kind.span_scale();
+    for mut wt in wing_q.iter_mut() {
+        wt.scale = Vec3::new(span, 1.0, 1.0);
+    }
+    if let Some(mut bm) = materials.get_mut(&view.body_mat) {
+        let b = livery.body_color();
+        bm.base_color = Color::srgb(b[0], b[1], b[2]);
+    }
+    if let Some(mut tm) = materials.get_mut(&view.trim_mat) {
+        let t = livery.trim_color();
+        tm.base_color = Color::srgb(t[0], t[1], t[2]);
+    }
+    for mut rt in root_q.iter_mut() {
+        rt.rotation = Quat::from_rotation_y(view.yaw);
+    }
+    let look_target = Vec3::new(-3.2, 0.2, 0.0);
+    *cam_tf = Transform::from_xyz(-1.5, 4.4, 15.8).looking_at(look_target, Vec3::Y);
+}

@@ -218,6 +218,8 @@ enum Action {
     ToggleAssist,
     CycleTask,
     CycleGlider,
+    CycleLivery,
+    CycleBallast,
     ToggleLiveWeather,
     Takeoff,
     Quit,
@@ -386,6 +388,7 @@ pub fn plugin(app: &mut App) {
                 curtain_tick,
                 cinema_tick,
                 globe_tick,
+                hangar_system,
                 crate::globe_3d::globe_ortho_tick,
                 fit_ui_scale,
                 sync_window_mode,
@@ -401,7 +404,12 @@ fn teardown(
     entities: Query<
         Entity,
         (
-            Or<(With<MenuEntity>, With<MenuContent>, With<crate::globe_3d::GlobeEntity>)>,
+            Or<(
+                With<MenuEntity>,
+                With<MenuContent>,
+                With<crate::globe_3d::GlobeEntity>,
+                With<crate::hangar_3d::HangarEntity>,
+            )>,
             Without<ChildOf>,
         ),
     >,
@@ -504,6 +512,7 @@ fn setup(
     commands.spawn((Camera2d, MenuEntity));
     commands.insert_resource(crate::globe_3d::GlobeView::default());
     crate::globe_3d::spawn_globe_scene(&mut commands, &mut meshes, &mut materials);
+    crate::hangar_3d::spawn_hangar_scene(&mut commands, &mut meshes, &mut materials);
     if seen.is_none() {
         // Première ouverture : on part du noir (le titre et les boutons arrivent ensuite en cascade).
         commands.insert_resource(MenuSeen);
@@ -875,8 +884,20 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
             }
             v.push(e(
                 format!("Planeur : {}", l.glider_kind().label()),
-                "Discus-2c, ASH 31 Mi ou ASK 21 biplace",
+                "DG-500 22m, Discus-2c, ASH 31 Mi ou ASK 21",
                 Action::CycleGlider,
+                false,
+            ));
+            v.push(e(
+                format!("Livrée hangar : {}", l.livery_kind().label()),
+                "Peinture fuselage & dérive",
+                Action::CycleLivery,
+                false,
+            ));
+            v.push(e(
+                format!("Ballast eau : {} L", l.ballast_kg()),
+                "Charge alaire pour optimiser la vitesse de croisière",
+                Action::CycleBallast,
                 false,
             ));
             v.push(e(
@@ -2198,6 +2219,14 @@ fn apply(state: &mut MenuState, action: &Action) {
             state.loadout.glider =
                 (state.loadout.glider + 1) % crate::menu_data::GliderKind::ALL.len();
         }
+        Action::CycleLivery => {
+            state.loadout.livery =
+                (state.loadout.livery + 1) % crate::menu_data::GliderLivery::ALL.len();
+        }
+        Action::CycleBallast => {
+            state.loadout.ballast_idx =
+                (state.loadout.ballast_idx + 1) % crate::menu_data::BALLAST_OPTIONS_KG.len();
+        }
         Action::ToggleLiveWeather => {
             state.loadout.live_weather = !state.loadout.live_weather;
         }
@@ -2431,7 +2460,7 @@ fn animate_buttons(
     mut texts: Query<&mut TextColor>,
     mut bars: Query<(&mut Node, &mut BackgroundColor), With<AccentBar>>,
 ) {
-    if state.screen == Screen::Zone {
+    if matches!(state.screen, Screen::Zone | Screen::Vol) {
         return;
     }
     let dt = time.delta_secs();
@@ -2621,7 +2650,7 @@ fn cinema_tick(
     mut title: Query<(&mut Text, &mut TextColor), (With<CaptionTitle>, Without<CaptionSub>)>,
     mut sub: Query<(&mut Text, &mut TextColor), (With<CaptionSub>, Without<CaptionTitle>)>,
 ) {
-    if state.screen == Screen::Zone {
+    if matches!(state.screen, Screen::Zone | Screen::Vol) {
         return;
     }
     let dt = time.delta_secs();
@@ -2693,18 +2722,59 @@ fn cinema_tick(
     }
 
     // Assombrissement : fort sur les fiches, transparent sur la carte 3D (Camera3d dessous).
-    let is_zone = state.screen == Screen::Zone;
+    let is_3d_stage = matches!(state.screen, Screen::Zone | Screen::Vol);
     let target = match state.screen {
         Screen::Main => 0.0,
         Screen::Settings => 0.22,
         Screen::Controls => 0.62,
-        Screen::Zone => 0.0,
-        Screen::Vol | Screen::Meteo | Screen::Briefing => 0.62,
+        Screen::Zone | Screen::Vol => 0.0,
+        Screen::Meteo | Screen::Briefing => 0.62,
     };
     cin.dim += (target - cin.dim) * (dt * 4.0).min(1.0);
     if let Ok(mut bg) = dim.single_mut() {
-        *bg = BackgroundColor(Color::srgba(0.03, 0.05, 0.09, if is_zone { 0.0 } else { cin.dim }));
+        *bg = BackgroundColor(Color::srgba(
+            0.03,
+            0.05,
+            0.09,
+            if is_3d_stage { 0.0 } else { cin.dim },
+        ));
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn hangar_system(
+    time: Res<Time>,
+    state: Res<MenuState>,
+    mut view: ResMut<crate::hangar_3d::HangarView>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut cam_q: Query<(&mut Camera, &mut Transform), With<crate::hangar_3d::HangarCamera>>,
+    mut root_q: Query<
+        &mut Transform,
+        (
+            With<crate::hangar_3d::HangarGliderRoot>,
+            Without<crate::hangar_3d::HangarCamera>,
+        ),
+    >,
+    mut wing_q: Query<
+        &mut Transform,
+        (
+            With<crate::hangar_3d::HangarWing>,
+            Without<crate::hangar_3d::HangarGliderRoot>,
+            Without<crate::hangar_3d::HangarCamera>,
+        ),
+    >,
+) {
+    crate::hangar_3d::hangar_tick(
+        time,
+        state.screen == Screen::Vol,
+        state.loadout.glider_kind(),
+        state.loadout.livery_kind(),
+        &mut view,
+        &mut materials,
+        &mut cam_q,
+        &mut root_q,
+        &mut wing_q,
+    );
 }
 
 /// Pilote le Globe 3D France : caméra, rotation souris, zoom molette et projection des marqueurs.
@@ -2727,15 +2797,16 @@ fn globe_tick(
     mut markers: Query<(&MapMarker, &mut Node)>,
 ) {
     let in_zone = state.screen == Screen::Zone;
+    let in_3d = matches!(state.screen, Screen::Zone | Screen::Vol);
     for mut vis in &mut cinema_imgs {
-        *vis = if in_zone {
+        *vis = if in_3d {
             Visibility::Hidden
         } else {
             Visibility::Inherited
         };
     }
     if let Ok(mut c2) = cam_2d.single_mut() {
-        c2.clear_color = if in_zone {
+        c2.clear_color = if in_3d {
             ClearColorConfig::None
         } else {
             ClearColorConfig::Default

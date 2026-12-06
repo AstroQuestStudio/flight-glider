@@ -25,6 +25,7 @@ mod fai_task;
 mod gfx;
 mod globe_3d;
 mod ground_detail;
+mod hangar_3d;
 mod head_track;
 mod herbe_view;
 mod hud;
@@ -273,8 +274,10 @@ pub struct Args {
     pub stream_site: Option<(String, f64, f64)>,
     /// `--circuit <libre|ar40|tri60|tri100>` : circuit FAI chronométré.
     pub circuit: Option<String>,
-    /// `--planeur <discus2c|ash31|ask21>` : modèle de planeur.
+    /// `--planeur <dg500|discus2c|ash31|ask21>` : modèle de planeur.
     pub glider: Option<String>,
+    /// `--livree <rouge|bleu|orange|carbone>` : livrée du planeur.
+    pub livery: Option<String>,
     /// `--meteo-live` : charge la météo réelle en ligne (Open-Meteo) sur la zone.
     pub live_weather: bool,
     /// `--sans-bati` : ne charge pas les bâtiments 3D.
@@ -404,6 +407,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         stream_site: None,
         circuit: None,
         glider: None,
+        livery: None,
         live_weather: false,
     };
     let mut it = argv.into_iter().peekable();
@@ -516,6 +520,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             }
             "--circuit" => a.circuit = it.next(),
             "--planeur" => a.glider = it.next(),
+            "--livree" => a.livery = it.next(),
             "--meteo-live" => a.live_weather = true,
             "--heberger" => {
                 a.lan_host = Some(

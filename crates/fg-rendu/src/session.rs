@@ -560,6 +560,7 @@ pub fn teardown(world: &mut World) {
         }
     }
     world.remove_resource::<Clock>();
+    world.remove_resource::<fai_task::FaiTask>();
     world.remove_resource::<lx9000::Lx9000Screen>();
     world.remove_resource::<StreamContext>();
     world.remove_resource::<TerrainSeed>();

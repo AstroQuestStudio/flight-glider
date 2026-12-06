@@ -21,6 +21,7 @@ mod crew_view;
 mod data_out;
 mod eau_surface;
 mod eau_view;
+mod fai_task;
 mod gfx;
 mod globe_3d;
 mod ground_detail;
@@ -269,6 +270,8 @@ pub struct Args {
     pub tree_radius: Option<f64>,
     /// `--zone-ign <ident> <lat> <lon>` : télécharge/met en cache BD ALTI + BD ORTHO pour n'importe quel aérodrome.
     pub stream_site: Option<(String, f64, f64)>,
+    /// `--circuit <libre|ar40|tri60|tri100>` : circuit FAI chronométré.
+    pub circuit: Option<String>,
     /// `--sans-bati` : ne charge pas les bâtiments 3D.
     pub no_buildings: bool,
     /// `--rayon-bati m` : rayon d'affichage des bâtiments (3 000 m par défaut).
@@ -394,6 +397,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         no_detail: false,
         tree_radius: None,
         stream_site: None,
+        circuit: None,
     };
     let mut it = argv.into_iter().peekable();
     while let Some(k) = it.next() {
@@ -503,6 +507,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
                     a.stream_site = Some((id, lat, lon));
                 }
             }
+            "--circuit" => a.circuit = it.next(),
             "--heberger" => {
                 a.lan_host = Some(
                     it.next_if(|v| v.parse::<u16>().is_ok())
@@ -777,6 +782,7 @@ fn flight_plugin(app: &mut App) {
                 session::stamp("entrée en vol"),
                 scene::setup,
                 lx9000::setup,
+                fai_task::setup,
                 session::stamp("après scene::setup"),
                 hud::setup,
                 session::stamp("après hud::setup"),
@@ -872,7 +878,7 @@ fn flight_plugin(app: &mut App) {
                 views::spawn_blend,
             )
                 .chain(),
-            (hud::update, hud::update_help, inflight_stream_tick).chain(),
+            (hud::update, hud::update_help, fai_task::update, inflight_stream_tick).chain(),
             scene::capture,
             scene::bench,
         )

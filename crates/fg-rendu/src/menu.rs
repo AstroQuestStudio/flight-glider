@@ -1,7 +1,7 @@
 //! Menu principal : des scènes du simulateur en fondu enchaîné avec lent travelling occupent tout l'écran, une colonne de
 //! boutons animés se tient à gauche. « JOUER » ouvre la carte de France : on clique un aérodrome, on prépare le vol
-//! (remorqueur, mois, heure, journée, aide), puis « DECOLLER » démarre le simulateur dans un nouveau processus avec les bonnes
-//! options. Lancé **sans argument** (ou `--menu`) ; `--reglages` ouvre directement les réglages graphiques, `--carte` la
+//! (remorqueur, mois, heure, journée, aide), puis « DECOLLER » passe à l'écran de chargement et au vol, dans la même fenêtre,
+//! avec les bonnes options. Lancé **sans argument** (ou `--menu`) ; `--reglages` ouvre directement les réglages graphiques, `--carte` la
 //! carte ; `--sans-menu` force le simulateur seul. Souris, ou flèches + Entrée + Échap (gauche/droite : aérodrome suivant).
 //!
 //! La police de l'interface n'a pas les lettres accentuées : les libellés sont écrits sans accents.
@@ -13,8 +13,6 @@
 // doit être insérée à la main (le composant `Button` a disparu).
 #![allow(deprecated)]
 
-use std::process::Command;
-
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,
@@ -22,12 +20,13 @@ use bevy::{
     window::PrimaryWindow,
 };
 
+use crate::AppState;
 use crate::gfx::{GfxSettings, Quality};
 use crate::hud::ascii;
 use crate::menu_map::{self, MapView, Site};
+use crate::ui::BG;
 use crate::window_cfg::WindowCfg;
 
-const BG: Color = Color::srgb(0.03, 0.05, 0.09);
 const ACCENT: Color = Color::srgb(1.0, 0.62, 0.15);
 const ICE: Color = Color::srgb(0.62, 0.90, 1.0);
 const TEXT_DIM: [f32; 3] = [0.78, 0.85, 0.93];
@@ -179,7 +178,23 @@ struct MenuState {
     sites: Vec<Site>,
     site: usize,
     loadout: Loadout,
+    /// Vol demandé (arguments du simulateur) : repris par `start_flight`, qui passe à l'écran de chargement.
+    launch: Option<Vec<String>>,
+    /// Quitter demandé : `quit_if_asked` envoie la sortie de l'application.
+    quit: bool,
 }
+
+/// Arguments du vol choisi dans le menu, lus par l'écran de chargement.
+#[derive(Resource, Clone, Debug)]
+pub struct PendingFlight(pub Vec<String>);
+
+/// Écran du menu à l'ouverture (`--reglages`, `--carte`, sinon l'accueil).
+#[derive(Resource, Clone, Copy)]
+struct StartScreen(Screen);
+
+/// Entités du menu : détruites en quittant l'état `Menu`.
+#[derive(Component)]
+struct MenuEntity;
 
 impl MenuState {
     fn site(&self) -> &Site {
@@ -237,14 +252,11 @@ pub fn wanted() -> bool {
         && (args.is_empty()
             || args
                 .iter()
-                .any(|a| a == "--menu" || a == "--reglages" || a == "--carte"))
+                .any(|a| a == "--menu" || a == "--reglages" || a == "--carte" || a == "--vol-auto"))
 }
 
-pub fn run() {
-    let settings = GfxSettings::load(GfxSettings::preset(Quality::Medium));
-    let data_present = std::path::Path::new("data/mnt").exists();
-    let sites = menu_map::parse_sites(menu_map::AERODROMES);
-    let corbas = sites.iter().position(|s| s.playable()).unwrap_or(0);
+/// Branche le menu sur l'application : il vit dans l'état `Menu`, dans la fenêtre unique du simulateur.
+pub fn plugin(app: &mut App) {
     let screen = if std::env::args().any(|a| a == "--reglages") {
         Screen::Settings
     } else if std::env::args().any(|a| a == "--carte") {
@@ -252,59 +264,104 @@ pub fn run() {
     } else {
         Screen::Main
     };
-    App::new()
-        .add_plugins(
-            DefaultPlugins
-                .set(AssetPlugin {
-                    // `assets/` du dossier de lancement, comme le simulateur (pas celui de l'exécutable).
-                    file_path: std::env::current_dir()
-                        .map(|d| d.join("assets").to_string_lossy().into_owned())
-                        .unwrap_or_else(|_| "assets".into()),
-                    ..default()
-                })
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        title: "flight-glider".into(),
-                        resolution: (1280u32, 720u32).into(),
-                        ..default()
-                    }),
-                    ..default()
-                }),
-        )
-        .insert_resource(ClearColor(BG))
-        .insert_resource(MenuState {
-            screen,
-            settings,
-            window: WindowCfg::load(),
-            selected: 0,
-            dirty: true,
-            cascade: true,
-            status: String::new(),
-            data_present,
-            sites,
-            site: corbas,
-            loadout: Loadout::default(),
-        })
-        .add_systems(Startup, setup)
+    app.insert_resource(StartScreen(screen))
+        .add_systems(OnEnter(AppState::Menu), setup)
+        .add_systems(OnExit(AppState::Menu), teardown)
         .add_systems(
             Update,
             (
                 rebuild,
                 interact,
                 keyboard,
+                start_flight,
+                quit_if_asked,
                 animate_buttons,
                 animate_markers,
                 cinema_tick,
                 fit_ui_scale,
                 sync_window_mode,
             )
-                .chain(),
-        )
-        .run();
+                .chain()
+                .run_if(in_state(AppState::Menu)),
+        );
 }
 
-fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>) {
-    commands.spawn(Camera2d);
+/// Quitte le menu : retire toute l'interface et rend l'échelle d'interface au simulateur.
+fn teardown(
+    mut commands: Commands,
+    entities: Query<Entity, (Or<(With<MenuEntity>, With<MenuContent>)>, Without<ChildOf>)>,
+    mut scale: ResMut<UiScale>,
+) {
+    for e in &entities {
+        commands.entity(e).despawn();
+    }
+    commands.remove_resource::<MenuState>();
+    commands.remove_resource::<Cinema>();
+    commands.remove_resource::<MapImage>();
+    scale.0 = 1.0;
+}
+
+/// Passe à l'écran de chargement quand un vol a été demandé.
+fn start_flight(
+    mut commands: Commands,
+    mut state: ResMut<MenuState>,
+    mut next: ResMut<NextState<AppState>>,
+    time: Res<Time>,
+) {
+    // `--vol-auto <options du simulateur>` : lance ce vol seul après 1,5 s (essais de la chaîne menu, chargement, vol).
+    if state.launch.is_none()
+        && time.elapsed_secs() > 1.5
+        && let Some(args) = auto_flight()
+    {
+        state.launch = Some(args);
+    }
+    if let Some(args) = state.launch.take() {
+        state.settings.save();
+        eprintln!("menu : chargement du vol avec {args:?}");
+        commands.insert_resource(PendingFlight(args));
+        next.set(AppState::Loading);
+    }
+}
+
+/// Options qui suivent `--vol-auto` sur la ligne de commande.
+fn auto_flight() -> Option<Vec<String>> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let i = args.iter().position(|a| a == "--vol-auto")?;
+    Some(args[i + 1..].to_vec())
+}
+
+fn quit_if_asked(state: Res<MenuState>, mut exit: MessageWriter<AppExit>) {
+    if state.quit {
+        exit.write(AppExit::Success);
+    }
+}
+
+fn setup(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    mut images: ResMut<Assets<Image>>,
+    start: Res<StartScreen>,
+) {
+    commands.insert_resource(MenuState {
+        screen: start.0,
+        settings: GfxSettings::load(GfxSettings::preset(Quality::Medium)),
+        window: WindowCfg::load(),
+        selected: 0,
+        dirty: true,
+        cascade: true,
+        status: String::new(),
+        data_present: std::path::Path::new("data/mnt").exists(),
+        sites: menu_map::parse_sites(menu_map::AERODROMES),
+        site: {
+            let sites = menu_map::parse_sites(menu_map::AERODROMES);
+            sites.iter().position(|s| s.playable()).unwrap_or(0)
+        },
+        loadout: Loadout::default(),
+        launch: None,
+        quit: false,
+    });
+    commands.insert_resource(ClearColor(BG));
+    commands.spawn((Camera2d, MenuEntity));
     let scenes: Vec<Handle<Image>> = SCENES.iter().map(|s| assets.load(s.0)).collect();
 
     // Carte de France rastérisée une fois pour toutes (contour IGN simplifié, voir `menu_map`).
@@ -335,6 +392,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<As
     // Couche des scènes (rognée) : deux images superposées pour le fondu enchaîné.
     let cinema = commands
         .spawn((
+            MenuEntity,
             Node {
                 position_type: PositionType::Absolute,
                 width: percent(100),
@@ -364,6 +422,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<As
     // Voiles de lisibilité : dégradé à gauche et en bas, puis assombrissement piloté par l'écran.
     let bg = |a: f32| Color::srgba(0.03, 0.05, 0.09, a);
     commands.spawn((
+        MenuEntity,
         Node {
             position_type: PositionType::Absolute,
             width: percent(62),
@@ -378,6 +437,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<As
         GlobalZIndex(-8),
     ));
     commands.spawn((
+        MenuEntity,
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
@@ -392,6 +452,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<As
         GlobalZIndex(-8),
     ));
     commands.spawn((
+        MenuEntity,
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
@@ -428,6 +489,7 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<As
         .id();
     let caption = commands
         .spawn((
+            MenuEntity,
             Node {
                 position_type: PositionType::Absolute,
                 right: px(56),
@@ -723,7 +785,7 @@ fn spawn_button(
 fn rebuild(
     mut commands: Commands,
     mut state: ResMut<MenuState>,
-    old: Query<Entity, With<MenuContent>>,
+    old: Query<Entity, (With<MenuContent>, Without<ChildOf>)>,
     map: Res<MapImage>,
 ) {
     if !state.dirty {
@@ -1027,23 +1089,9 @@ fn rebuild(
 // Actions et clavier
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// Enregistre les réglages puis démarre le simulateur dans un nouveau processus et ferme le menu.
+/// Demande le vol : `start_flight` enregistre les réglages et passe à l'écran de chargement (même fenêtre, même processus).
 fn launch(state: &mut MenuState, args: Vec<String>) {
-    state.settings.save();
-    match std::env::current_exe().and_then(|exe| {
-        Command::new(exe)
-            .args(args.iter().map(String::as_str).chain(["--sans-menu"]))
-            .spawn()
-    }) {
-        Ok(_) => {
-            eprintln!("menu : lancement du simulateur avec {args:?}");
-            std::process::exit(0);
-        }
-        Err(e) => {
-            state.status = format!("Lancement impossible : {e}");
-            state.dirty = true;
-        }
-    }
+    state.launch = Some(args);
 }
 
 /// Applique une action ; met à jour `dirty` et `cascade` de l'état.
@@ -1098,7 +1146,7 @@ fn apply(state: &mut MenuState, action: &Action) {
             let args = takeoff_args(&state.loadout, state.data_present);
             launch(state, args);
         }
-        Action::Quit => std::process::exit(0),
+        Action::Quit => state.quit = true,
         Action::Disabled => changed = false,
     }
     if changed {
@@ -1163,7 +1211,8 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, mut state: ResMut<MenuState>) {
     }
     if keys.just_pressed(KeyCode::Escape) {
         if state.screen == Screen::Main {
-            std::process::exit(0);
+            state.quit = true;
+            return;
         }
         apply(&mut state, &Action::Back);
     }
@@ -1432,6 +1481,8 @@ mod tests {
             sites: menu_map::parse_sites(menu_map::AERODROMES),
             site: 0,
             loadout: Loadout::default(),
+            launch: None,
+            quit: false,
         }
     }
 

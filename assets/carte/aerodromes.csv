@@ -1,22 +1,58 @@
 nom,ident,lat,lon,source_ligne
-Lyon Corbas Airfield,LFHJ,45.654202,4.91361,44090
+Chambéry Challes-les-Eaux Airfield,LFLE,45.5611,5.97576,44156
 Château-Arnoux-Saint-Auban Airfield,LFMX,44.060001,5.99139,44196
 Vinon Airfield,LFNF,43.737801,5.78417,44203
-Chambéry Challes-les-Eaux Airfield,LFLE,45.5611,5.97576,44156
-Mont-Dauphin Saint-Crépin Airfield,LFNC,44.701698,6.60028,44201
-Gap-Tallard Airfield,LFNA,44.455002,6.03778,44199
 Fayence-Tourrettes Airfield,LFMF,43.609576,6.697369,44180
-Pont-Saint-Vincent Airfield,LFSV,48.600127,6.056514,44329
+Gap-Tallard Airfield,LFNA,44.455002,6.03778,44199
+Mont-Dauphin Saint-Crépin Airfield,LFNC,44.701698,6.60028,44201
+Sisteron-Vaumeilh Airfield,LFNS,44.2897,5.9258,44202
+Barcelonnette-Saint-Pons Airfield,LFMR,44.3875,6.6097,44190
+Puimoisson Airfield,LFTP,43.8736,6.1656,44204
+Aspres-sur-Buëch Airfield,LFNJ,44.517458,5.735743,44206
+Serres-La Bâtie-Montsaléon Airfield,LFTM,44.4606,5.7317,44207
+Albertville Airfield,LFKA,45.6500,6.3289,44150
+Sollières-Sardières Airfield,LFKD,45.2650,6.8017,44151
+Grenoble-Le Versoud Airfield,LFLG,45.2192,5.8494,44152
+Saint-Rémy-de-Maurienne Airfield,LFKR,45.3783,6.2658,44153
+Sallanches Mont-Blanc Airfield,LFHZ,45.9325,6.6431,44154
+Aérodrome de Saint-Girons - Antichan,LFCG,43.007801,1.10315,43969
+Bagnères-de-Luchon Airfield,LFCB,42.8014,0.5986,43970
+Oloron-Herrère Airfield,LFCO,43.1731,-0.5419,43971
+Aérodrome de la Montagne Noire,LFMG,43.407501,1.99028,44181
+Nogaro Airfield,LFCN,43.7764,-0.0258,43972
+Arcachon-La Teste-de-Buch Airfield,LFCH,44.5964,-1.1108,43973
 Issoire-Le Broc Airfield,LFHA,45.514999,3.2675,44082
+Ambert-Le Poyet Airfield,LFHT,45.5342,3.7483,44083
+Saint-Flour-Coltines Airfield,LFHQ,45.0764,2.9936,44084
 Saint-Yan Airport,LFLN,46.414019,4.014177,44163
 Montluçon-Guéret Airport,LFBK,46.222599,2.36396,43950
+Lyon Corbas Airfield,LFHJ,45.654202,4.91361,44090
+Romans-Saint-Paul Airfield,LFHE,45.0600,5.1011,44091
+Aubenas-Ardèche Méridionale Airfield,LFHO,44.5406,4.3722,44092
+Roanne-Renaison Airfield,LFLO,46.0583,4.0014,44164
+Pontarlier Airfield,LFSP,46.9044,6.3261,44320
+Bellegarde-Vouvray Airfield,LFHN,46.1036,5.8392,44321
+Bourg-Ceyzériat Airfield,LFHS,46.2008,5.2922,44322
+Besançon-La Vèze Airfield,LFQM,47.2083,6.0836,44323
+Colmar-Houssen Airfield,LFGA,48.1097,7.3592,44324
+Haguenau Airfield,LFSH,48.7939,7.8172,44325
+Pont-Saint-Vincent Airfield,LFSV,48.600127,6.056514,44329
+Sedan-Douzy Airfield,LFSJ,49.6531,5.0414,44330
 Buno-Bonnevaux Airfield,LFFB,48.350074,2.424431,44036
 Beynes Thiverval Airfield,LFPF,48.843165,1.906279,44249
-Aérodrome d'Angers Avrillé,FR-1254,47.499199,-0.572778,28086
+Mantes-Chérence Airfield,LFFC,49.0869,1.6761,44037
 Les Mureaux Airfield,LFXU,48.998299,1.94278,44347
-Romorantin Pruniers Airbase,LFYR,47.317543,1.691036,44349
+Chartres-Champhol Airfield,LFOR,48.4586,1.5197,44038
+Orléans-Saint-Denis Airfield,LFOZ,47.8969,2.1633,44039
+Issoudun-Le Fay Airfield,LFEK,46.8858,2.0378,44040
+Le Blanc Airfield,LFEL,46.6175,1.0844,44041
 Fontenay Le Comte Airfield,LFFK,46.441399,-0.792778,44044
-Aspres-sur-Buëch Airfield,LFNJ,44.517458,5.735743,44206
-Aérodrome de la Montagne Noire,LFMG,43.407501,1.99028,44181
-Aérodrome de Saint-Girons - Antichan,LFCG,43.007801,1.10315,43969
+Ploërmel-Loyat Airfield,LFRP,47.9497,-2.3936,44045
 Aérodrome de Vauville,LFAU,49.622775,-1.830688,43936
+Abbeville Airfield,LFOI,50.1436,1.8319,44046
+Cambrai-Niergnies Airfield,LFYG,50.1417,3.2642,44047
+Soissons-Cuffies Airfield,LFJS,49.4036,3.3125,44048
+Ghisonaccia-Alzitone Airfield,LFKG,42.0086,9.4022,44360
+Corte Airfield,LFKT,42.2933,9.1931,44361
+Aérodrome d'Angers Avrillé,FR-1254,47.499199,-0.572778,28086
+Romorantin Pruniers Airbase,LFYR,47.317543,1.691036,44349

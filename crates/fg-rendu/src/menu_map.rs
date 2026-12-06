@@ -16,6 +16,80 @@ pub struct Ring {
     pub pts: Vec<(f64, f64)>,
 }
 
+/// Région vélivole française pour le filtrage et les packs de cache locaux (jusqu'à 80 Go).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Region {
+    Toutes,
+    AlpesNord,
+    AlpesSud,
+    Pyrenees,
+    MassifCentral,
+    JuraVosges,
+    OuestNord,
+    Corse,
+}
+
+impl Region {
+    pub const FILTERS: [Region; 8] = [
+        Region::Toutes,
+        Region::AlpesNord,
+        Region::AlpesSud,
+        Region::Pyrenees,
+        Region::MassifCentral,
+        Region::JuraVosges,
+        Region::OuestNord,
+        Region::Corse,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Region::Toutes => "Toute la France",
+            Region::AlpesNord => "Alpes du Nord",
+            Region::AlpesSud => "Alpes du Sud",
+            Region::Pyrenees => "Pyrénées & S-O",
+            Region::MassifCentral => "Massif Central",
+            Region::JuraVosges => "Jura & Vosges",
+            Region::OuestNord => "Ouest & Nord",
+            Region::Corse => "Corse",
+        }
+    }
+
+    pub fn short(self) -> &'static str {
+        match self {
+            Region::Toutes => "Toutes",
+            Region::AlpesNord => "Alpes N",
+            Region::AlpesSud => "Alpes S",
+            Region::Pyrenees => "Pyrénées",
+            Region::MassifCentral => "M. Central",
+            Region::JuraVosges => "Jura/Vosges",
+            Region::OuestNord => "Ouest/Nord",
+            Region::Corse => "Corse",
+        }
+    }
+
+    pub fn from_lat_lon(lat: f64, lon: f64) -> Self {
+        if lon > 8.2 && lat < 43.2 {
+            return Region::Corse;
+        }
+        if lat < 44.8 && lon < 2.8 {
+            return Region::Pyrenees;
+        }
+        if lon >= 5.2 && lat >= 45.0 && lat < 46.15 {
+            return Region::AlpesNord;
+        }
+        if lon >= 5.2 && lat < 45.0 {
+            return Region::AlpesSud;
+        }
+        if lon >= 5.1 && lat >= 46.15 {
+            return Region::JuraVosges;
+        }
+        if (2.2..5.2).contains(&lon) && (44.3..46.8).contains(&lat) {
+            return Region::MassifCentral;
+        }
+        Region::OuestNord
+    }
+}
+
 /// Un aérodrome de la carte.
 #[derive(Clone, Debug)]
 pub struct Site {
@@ -26,6 +100,10 @@ pub struct Site {
 }
 
 impl Site {
+    pub fn region(&self) -> Region {
+        Region::from_lat_lon(self.lat, self.lon)
+    }
+
     /// Nom court, sans les mots anglais de la source (« Airfield »…).
     pub fn short_name(&self) -> String {
         let mut n = self.name.as_str();

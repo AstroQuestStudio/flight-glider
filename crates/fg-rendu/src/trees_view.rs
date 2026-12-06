@@ -13,7 +13,7 @@ use bevy::{
     asset::RenderAssetUsages, mesh::Indices, prelude::*, render::render_resource::PrimitiveTopology,
 };
 use fg_sim::fg_base::{DVec3, Ground, hash_cell, unit};
-use fg_sim::fg_zone::vegetation::{Forest, Tree, forest_grid, scatter_trees};
+use fg_sim::fg_zone::vegetation::{Forest, Tree, apply_canopy, forest_grid, scatter_trees};
 
 use crate::arbres_modeles::{TreeModels, TreeTemplate};
 use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
@@ -83,6 +83,8 @@ pub struct TreesData {
     pub radius: f64,
     /// Rayon (m) du palier de détail proche (arbres à couronne organique et tronc) : `--rayon-detail-arbres`, 0 pour le couper.
     pub detail_radius: f64,
+    /// Canopée mesurée (MNH LiDAR HD de l'IGN, `data/mnh-5m`) : hauteur réelle des arbres et clairières ; absente : hauteurs d'essai.
+    pub canopy: Option<Arc<dyn Ground>>,
 }
 
 impl TreesData {
@@ -93,6 +95,7 @@ impl TreesData {
             cells,
             radius,
             detail_radius: DETAIL_RADIUS,
+            canopy: None,
         }
     }
 }
@@ -426,7 +429,11 @@ fn build_cell(
     );
     let mut soup = Soup::default();
     for &i in ids {
-        for t in scatter_trees(&data.forests[i], rect, SPACING, 1_234) {
+        let mut cell_trees = scatter_trees(&data.forests[i], rect, SPACING, 1_234);
+        if let Some(c) = &data.canopy {
+            cell_trees = apply_canopy(cell_trees, c.as_ref());
+        }
+        for t in cell_trees {
             let gh = ground.height(t.x, t.y) - EMBED;
             // Repère de rendu : x est, y haut, z = −nord (voir `to_render`).
             let foot = [

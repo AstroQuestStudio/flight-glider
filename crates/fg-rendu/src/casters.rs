@@ -9,9 +9,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use fg_sim::fg_base::Ground;
 use fg_sim::fg_zone::bati::Building;
 use fg_sim::fg_zone::shadow::{Occluder, Sun, shadow_mask, shadow_reach};
-use fg_sim::fg_zone::vegetation::{Forest, Tree, scatter_trees};
+use fg_sim::fg_zone::vegetation::{Forest, Tree, apply_canopy, scatter_trees};
 
 /// Côté (m) des cellules de l'index (le même que celui des vues du bâti et des arbres).
 pub const CELL: f64 = 400.0;
@@ -30,6 +31,8 @@ pub struct Casters {
     pub building_cells: HashMap<(i64, i64), Vec<usize>>,
     pub forests: Arc<Vec<Forest>>,
     pub forest_cells: HashMap<(i64, i64), Vec<usize>>,
+    /// Canopée mesurée : mêmes hauteurs d'arbres que `trees_view` pour que les ombres correspondent aux arbres dessinés.
+    pub canopy: Option<Arc<dyn Ground>>,
 }
 
 impl Casters {
@@ -45,7 +48,13 @@ impl Casters {
             building_cells,
             forests,
             forest_cells,
+            canopy: None,
         })
+    }
+
+    pub fn with_canopy(mut self, canopy: Option<Arc<dyn Ground>>) -> Self {
+        self.canopy = canopy;
+        self
     }
 
     /// Masque d'ombre (`n × n`, 255 = soleil) du carré de côté `size` (coin sud-ouest `(x0, y0)`), pour un soleil donné en
@@ -90,12 +99,12 @@ impl Casters {
                         (j + 1) as f64 * CELL,
                     );
                     for &k in ids {
-                        trees.extend(scatter_trees(
-                            &self.forests[k],
-                            rect,
-                            TREE_SPACING,
-                            TREE_SEED,
-                        ));
+                        let mut cell_trees =
+                            scatter_trees(&self.forests[k], rect, TREE_SPACING, TREE_SEED);
+                        if let Some(c) = &self.canopy {
+                            cell_trees = apply_canopy(cell_trees, c.as_ref());
+                        }
+                        trees.extend(cell_trees);
                     }
                 }
             }

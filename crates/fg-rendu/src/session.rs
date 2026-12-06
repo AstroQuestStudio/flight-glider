@@ -230,6 +230,8 @@ pub fn prepare(args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             }
         });
     progress(0.58, "Forêts et végétation");
+    // Canopée mesurée (hauteur des arbres) : `data/mnh-5m`, lue à la demande ; `--sans-canopee` la coupe.
+    let canopy = load_canopy(&args, origin_l93);
     // Arbres (zones de végétation de la BD TOPO) : avec `--lyon`, si `data/vegetation` est là. `--sans-arbres` les coupe.
     let trees = args
         .lyon
@@ -249,6 +251,7 @@ pub fn prepare(args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
                     );
                     data.detail_radius =
                         args.tree_detail_radius.unwrap_or(trees_view::DETAIL_RADIUS);
+                    data.canopy = canopy.clone();
                     Some(data)
                 }
                 Err(e) => {
@@ -408,7 +411,7 @@ pub fn prepare(args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
                 .as_ref()
                 .map_or_else(Default::default, |t| t.cells.clone()),
         )
-        .map(Arc::new)
+        .map(|c| Arc::new(c.with_canopy(canopy.clone())))
     };
     progress(0.97, "Position du soleil");
     // Soleil initial : mois et heure de la partie (heure de départ du scénario).
@@ -543,6 +546,40 @@ pub fn teardown(world: &mut World) {
     world.remove_resource::<eau_view::WaterData>();
     world.remove_resource::<chargement::FlightIntro>();
     eprintln!("vol : {n} entités retirées, retour au menu");
+}
+
+/// Canopée mesurée de l'IGN (MNH LiDAR HD à 5 m, `tools/telecharger-mnt.ps1 -Couche IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93
+/// -Maille 5 -Dossier data/mnh-5m`) lue à la demande ; hors des tuiles présentes, « pas de donnée » (NaN) : les arbres gardent
+/// leur hauteur d'essai. `None` sans le dossier, avec `--sans-canopee` ou si l'origine ne correspond pas au relief.
+fn load_canopy(
+    args: &Args,
+    origin: Option<(f64, f64)>,
+) -> Option<Arc<dyn fg_sim::fg_base::Ground>> {
+    const DIR: &str = "data/mnh-5m";
+    if args.no_canopy || !std::path::Path::new(DIR).is_dir() {
+        return None;
+    }
+    match fg_sim::fg_zone::real::load_mosaic_lazy(
+        std::path::Path::new(DIR),
+        Arc::new(fg_sim::fg_zone::real::NoDataGround),
+        256,
+    ) {
+        Ok((m, info)) if Some(info.origin_l93) == origin => {
+            eprintln!(
+                "canopée : {} tuiles de {} m (MNH LiDAR HD), hauteur des arbres mesurée — source : IGN",
+                info.tiles, info.cell
+            );
+            Some(Arc::new(m))
+        }
+        Ok(_) => {
+            eprintln!("canopée ignorée : origine Lambert-93 différente du relief.");
+            None
+        }
+        Err(e) => {
+            eprintln!("canopée indisponible ({e}) : hauteurs d'arbres d'essai.");
+            None
+        }
+    }
 }
 
 /// Jalon chronométré de la construction de la scène : avec `FG_CHRONO=1`, écrit le temps écoulé depuis l'entrée en vol.

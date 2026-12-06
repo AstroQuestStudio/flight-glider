@@ -354,6 +354,12 @@ Préréglages (`--qualite leger|moyen|eleve|ultra`) : léger = SMAA moyen, pas d
 
 ![Forêt de feuillus près de Corbas : anciennes facettes (haut) et nouveaux arbres (bas)](docs/images/100-foret-avant-apres.jpg)
 
+**Hauteur des arbres mesurée (06/12/2026)** : la BD TOPO ne donne que le type de végétation ; les hauteurs étaient tirées au hasard (feuillus de 12 à 20 m par exemple). Le **modèle numérique de hauteur de végétation (MNH LiDAR HD de l'IGN, 5 m, Licence Ouverte à confirmer par couche)** est maintenant lu à la demande (`fg_zone::real::LazyMosaic`, dossier `data/mnh-5m`, hors dépôt) : chaque arbre prend la hauteur de la canopée à sa position (bornée de 3 à 45 m) et **disparaît là où la canopée est sous 2 m** (clairières, chemins) ; sans donnée à cet endroit (hors des tuiles), l'arbre garde sa hauteur d'essai. Les **ombres cuites** du sol utilisent les mêmes arbres. Téléchargement : `powershell -ExecutionPolicy Bypass -File tools	elecharger-mnt.ps1 -Couche IGNF_LIDAR-HD_MNH_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93 -Maille 5 -Dossier data\mnh-5m` (≈ 2 912 tuiles de 1,28 km ; **le téléchargement est plus lent que le relief**, environ 20 à 50 tuiles par minute). Option `--sans-canopee` pour comparer. Étude des couches : [`docs/recherche/26`](docs/recherche/26-bd-foret-ocs-ge-canopee.md) (BD Forêt V2 pour l'essence, OCS GE pour la classe de sol : **non intégrés**).
+
+![Même forêt sans canopée mesurée (haut) et avec (bas) : clairières et hauteurs réelles](docs/images/104-canopee-mesuree.jpg)
+
+*Captures réelles (`--cam-fixe 88 520 22 0 -5`).* **Vérifié** : 4 tests du cœur (clairière retirée, hauteur posée et bornée, plancher de 3 m, « pas de donnée » inchangé, déterminisme), capture. **Limites** : la canopée mesurée est à 5 m (une zone d'arbres isolés peut paraître éclaircie à tort), la date du relevé LiDAR n'est pas celle des photos (un arbre abattu depuis peut manquer ou subsister), l'essence (feuillu ou conifère) vient toujours de la BD TOPO seule, la définition exacte du MNH (bâti inclus ou non) est **NON VÉRIFIÉE** ; **non mesuré** : le coût en mémoire et en temps d'image de la canopée (le cache garde 256 tuiles, ≈ 34 Mo).
+
 *Ancienne description :* dans un rayon de 1,2 km, des **arbres déterministes** (feuillus en icosaèdre aplati, conifères en cône) sont éparpillés dans les zones de végétation de la BD TOPO de l'IGN ; au-delà, la forêt reste visible sur la photo aérienne. Formes et hauteurs sont des **valeurs d'essai, NON VÉRIFIÉES** ; les haies, vignes et vergers ne reçoivent pas d'arbres.
 
 ![Forêts de la BD TOPO en 3D près de Corbas](docs/images/27-arbres-3d.jpg)
@@ -670,6 +676,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #165 | **Hauteur des arbres mesurée** (MNH LiDAR HD à 5 m) et clairières ; étude BD Forêt, OCS GE, canopée |
 | #164 | **Travelling de départ** de la caméra de poursuite après le chargement |
 | #161 | **Nuages volumétriques par défaut** (qualité moyen et plus), réglage « Nuages » |
 | #160 | **Bilan de vol** (statistiques, écran de fin, Rejouer) ; R relançait le terrain d'essai au lieu du sol réel : corrigé |

@@ -354,6 +354,34 @@ pub fn scatter_trees(
     trees
 }
 
+/// Canopée mesurée (m) au-dessous de laquelle un emplacement d'arbre est une clairière : pas d'arbre.
+pub const CANOPY_MIN_M: f64 = 2.0;
+/// Hauteur maximale (m) retenue pour un arbre, et minimale pour un arbre gardé.
+pub const CANOPY_MAX_M: f64 = 45.0;
+pub const CANOPY_FLOOR_M: f64 = 3.0;
+
+/// Ajuste des arbres répartis par [`scatter_trees`] d'après une **canopée mesurée** (modèle numérique de hauteur de
+/// végétation, MNH LiDAR HD de l'IGN) : un emplacement où la canopée est au-dessous de [`CANOPY_MIN_M`] est une clairière
+/// (l'arbre disparaît), sinon la hauteur de l'arbre devient celle de la canopée (bornée à
+/// [[`CANOPY_FLOOR_M`], [`CANOPY_MAX_M`]]). Une valeur non finie (pas de donnée à cet endroit) laisse l'arbre inchangé.
+/// Déterministe : même entrée, même sortie.
+pub fn apply_canopy(trees: Vec<Tree>, canopy: &dyn fg_base::Ground) -> Vec<Tree> {
+    trees
+        .into_iter()
+        .filter_map(|mut t| {
+            let h = canopy.height(t.x, t.y);
+            if !h.is_finite() {
+                return Some(t);
+            }
+            if h < CANOPY_MIN_M {
+                return None;
+            }
+            t.height_m = h.clamp(CANOPY_FLOOR_M, CANOPY_MAX_M);
+            Some(t)
+        })
+        .collect()
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Cours d'eau : largeur
 // ---------------------------------------------------------------------------------------------------------------
@@ -651,6 +679,78 @@ pub fn load_rivers(dir: &Path) -> Result<(Vec<River>, SolInfo), String> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    /// Canopée d'essai : une fonction de la position.
+    struct Canopy<F: Fn(f64, f64) -> f64 + Send + Sync>(F);
+    impl<F: Fn(f64, f64) -> f64 + Send + Sync> fg_base::Ground for Canopy<F> {
+        fn height(&self, x: f64, y: f64) -> f64 {
+            (self.0)(x, y)
+        }
+    }
+
+    fn arbre(x: f64, y: f64, h: f64) -> Tree {
+        Tree {
+            x,
+            y,
+            height_m: h,
+            kind: 0,
+        }
+    }
+
+    #[test]
+    fn la_canopee_mesuree_pose_la_hauteur_et_vide_les_clairieres() {
+        // Clairière à x < 0 (0,5 m), arbres de 12 m ailleurs, un géant de 80 m (artefact) à y > 100.
+        let c = Canopy(|x, y| {
+            if x < 0.0 {
+                0.5
+            } else if y > 100.0 {
+                80.0
+            } else {
+                12.0
+            }
+        });
+        let trees = vec![
+            arbre(-5.0, 0.0, 20.0),
+            arbre(5.0, 0.0, 20.0),
+            arbre(5.0, 200.0, 20.0),
+        ];
+        let out = apply_canopy(trees, &c);
+        assert_eq!(out.len(), 2, "la clairière retire un arbre");
+        assert_eq!(
+            out[0].height_m, 12.0,
+            "la hauteur mesurée remplace la hauteur d'essai"
+        );
+        assert_eq!(out[1].height_m, CANOPY_MAX_M, "bornée à 45 m");
+    }
+
+    #[test]
+    fn une_canopee_basse_mais_non_nulle_donne_au_moins_trois_metres() {
+        let c = Canopy(|_, _| 2.2);
+        let out = apply_canopy(vec![arbre(0.0, 0.0, 20.0)], &c);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].height_m, CANOPY_FLOOR_M);
+    }
+
+    #[test]
+    fn sans_donnee_les_arbres_restent_inchanges() {
+        let c = Canopy(|_, _| f64::NAN);
+        let trees = vec![arbre(1.0, 2.0, 14.0), arbre(3.0, 4.0, 9.0)];
+        assert_eq!(apply_canopy(trees.clone(), &c), trees);
+        // Infini : pas une mesure non plus.
+        let c = Canopy(|_, _| f64::INFINITY);
+        assert_eq!(apply_canopy(trees.clone(), &c), trees);
+        // Liste vide.
+        assert!(apply_canopy(Vec::new(), &c).is_empty());
+    }
+
+    #[test]
+    fn la_canopee_est_deterministe() {
+        let c = Canopy(|x, y| 5.0 + (x * 0.1).sin() * 3.0 + (y * 0.07).cos() * 2.0);
+        let trees: Vec<Tree> = (0..50)
+            .map(|i| arbre(i as f64 * 7.0, i as f64 * 3.0, 15.0))
+            .collect();
+        assert_eq!(apply_canopy(trees.clone(), &c), apply_canopy(trees, &c));
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("fg-zone-veg-{name}-{}", std::process::id()));

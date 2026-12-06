@@ -267,6 +267,8 @@ pub struct Args {
     pub no_bc: bool,
     /// `--nuages-vol` : nuages volumétriques (lancer de rayons) au lieu des amas de sphères.
     pub vol_clouds: bool,
+    /// `--sans-canopee` : arbres de hauteur d'essai même si la canopée mesurée (`data/mnh-5m`) est présente.
+    pub no_canopy: bool,
     /// `--nuages-boules` : nuages simples (boules) même si le réglage graphique demande les nuages volumétriques.
     pub no_vol_clouds: bool,
     /// `--nuages-simple` : nuages volumétriques en disques lisses (ancien rendu, pour comparer).
@@ -328,6 +330,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         vol_clouds: false,
         vol_clouds_plain: false,
         no_vol_clouds: false,
+        no_canopy: false,
         no_buds: false,
         no_multi_scatter: false,
         no_phase: false,
@@ -500,6 +503,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--nuages-vol" => a.vol_clouds = true,
             "--nuages-simple" => a.vol_clouds_plain = true,
             "--nuages-boules" => a.no_vol_clouds = true,
+            "--sans-canopee" => a.no_canopy = true,
             "--sans-bourgeons" => a.no_buds = true,
             "--sans-diffusion" => a.no_multi_scatter = true,
             "--sans-phase" => a.no_phase = true,

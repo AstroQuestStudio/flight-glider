@@ -18,7 +18,13 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 ### Ce qui a changé le 06/12/2026 (tout est dans `main`)
 
-#### Journal d'évolution — Graphismes, UI & Optimisations (PRs #175 à #192)
+#### Journal d'évolution — Graphismes, UI & Optimisations (PRs #175 à #196)
+
+| | | |
+|---|---|---|
+| ![Menu principal avec emblème et carte d'état](docs/images/110-menu-logo-verre.jpg) | ![Corbas en remorqué avec ombres 3D et arbres lissés](docs/images/111-corbas-ombres-arbres.jpg) | ![Lyon-Est, calculateur NAV LX et cumulus volumétriques](docs/images/112-lyon-nav-lx-nuages.jpg) |
+| **Menu verre & logo** (PR #185) | **Ombres 3D, arbres 650 m & AO bâti** (PRs #190–#191) | **NAV LX, clearcoat & nuages/haze** (PRs #188, #192, #195) |
+
 - **PR #175 — Commandes AZERTY & remappage** (`keybinds.rs`, `menu.rs`, `hud.rs`) : profils AZERTY FR (`Z/S`, `Q/D`, `A/E`), QWERTY et personnalisé (`config/commandes.txt`), zone morte et courbe exponentielle des axes, aide `F1` dynamique.
 - **PR #176 — Menu Réglages & textures** (`window_cfg.rs`, `audio_cfg.rs`, `menu.rs`) : résolution, mode fenêtre, volumes séparés (vario, vent, câble), génération des textures `assets/textures/gen/` (`cirrus_clouds.jpg`, `piste_asphalte_marquage.jpg`, `toit_canal_fr.jpg`, `manche_a_air.jpg`).
 - **PR #177 — Orthos proches en tableaux de textures** (`terrain.rs`) : extension des couches à `[128, 256, 512, 1024, 2048]` pour réduire le nombre de matériaux actifs.

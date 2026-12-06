@@ -12,6 +12,10 @@ const ETENDUE_M: f64 = MAILLE_M * CELLULES as f64;
 const BIL_BYTES: u64 = ((CELLULES + 1) * (CELLULES + 1) * 4) as u64;
 const RADIUS_TILES: i32 = 2; // 5x5 tuiles = 32 x 32 km autour de l'aérodrome
 
+const MAILLE_5M: f64 = 5.0;
+const ETENDUE_5M: f64 = MAILLE_5M * CELLULES as f64; // 1280 m
+const RADIUS_5M: i32 = 2; // 5x5 tuiles = 6,4 x 6,4 km en RGE ALTI 5 m autour du terrain
+
 /// Projection WGS84 (degrés) -> Lambert-93 (`EPSG:2154`, mètres) selon les paramètres officiels IGN / GRS80.
 pub fn wgs84_to_lambert93(lat_deg: f64, lon_deg: f64) -> (f64, f64) {
     let _a = 6_378_137.0_f64;
@@ -91,14 +95,23 @@ fn download_curl(url: &str, dest: &Path, min_bytes: u64, exact_bytes: Option<u64
     false
 }
 
-/// Télécharge (ou réutilise depuis `data/cache/<ident>/`) les tuiles BD ALTI 25 m et BD ORTHO autour de l'aérodrome.
+/// Télécharge (ou réutilise depuis `data/cache/<ident>/`) les tuiles BD ALTI 25 m, RGE ALTI 5 m,
+/// BD ORTHO et BD TOPO (bâtiments, forêts, eau) autour de l'aérodrome.
 /// Retourne le chemin vers le dossier `mnt/` prêt pour `fg_zone::real::load_mosaic`.
 pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)) -> PathBuf {
     let base = cache_dir(ident);
     let mnt_dir = base.join("mnt");
+    let mnt5_dir = base.join("mnt-5m");
     let ortho_dir = base.join("ortho");
-    let _ = std::fs::create_dir_all(&mnt_dir);
-    let _ = std::fs::create_dir_all(&ortho_dir);
+    let bati_dir = base.join("bati");
+    let veg_dir = base.join("vegetation");
+    let eau_dir = base.join("eau");
+    let cours_dir = base.join("cours_eau");
+    for d in [
+        &mnt_dir, &mnt5_dir, &ortho_dir, &bati_dir, &veg_dir, &eau_dir, &cours_dir,
+    ] {
+        let _ = std::fs::create_dir_all(d);
+    }
 
     let (ox_raw, oy_raw) = wgs84_to_lambert93(lat, lon);
     let ox = ox_raw.round();
@@ -106,8 +119,13 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
     let origin_txt = format!(
         "origine_x={ox:.0}\norigine_y={oy:.0}\nmaille={MAILLE_M:.0}\ncellules={CELLULES}\n"
     );
-    let _ = std::fs::write(mnt_dir.join("origine.txt"), &origin_txt);
-    let _ = std::fs::write(ortho_dir.join("origine.txt"), &origin_txt);
+    let origin_5m_txt = format!(
+        "origine_x={ox:.0}\norigine_y={oy:.0}\nmaille={MAILLE_5M:.0}\ncellules={CELLULES}\n"
+    );
+    for d in [&mnt_dir, &ortho_dir, &bati_dir, &veg_dir, &eau_dir, &cours_dir] {
+        let _ = std::fs::write(d.join("origine.txt"), &origin_txt);
+    }
+    let _ = std::fs::write(mnt5_dir.join("origine.txt"), &origin_5m_txt);
 
     struct Job {
         url: String,
@@ -152,13 +170,80 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
         }
     }
 
+    // RGE ALTI 5 m autour de l'aérodrome.
+    for iy in -RADIUS_5M..=RADIUS_5M {
+        for ix in -RADIUS_5M..=RADIUS_5M {
+            let x0 = ox + ix as f64 * ETENDUE_5M;
+            let y0 = oy + iy as f64 * ETENDUE_5M;
+            let mnt5_url = format!(
+                "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES&STYLES=&CRS=EPSG:2154&BBOX={:.1},{:.1},{:.1},{:.1}&WIDTH={n}&HEIGHT={n}&FORMAT=image/x-bil;bits=32",
+                x0 - MAILLE_5M * 0.5,
+                y0 - MAILLE_5M * 0.5,
+                x0 + ETENDUE_5M + MAILLE_5M * 0.5,
+                y0 + ETENDUE_5M + MAILLE_5M * 0.5,
+            );
+            jobs.push(Job {
+                url: mnt5_url,
+                dest: mnt5_dir.join(format!("{ix}_{iy}.bil")),
+                min_bytes: BIL_BYTES,
+                exact_bytes: Some(BIL_BYTES),
+            });
+        }
+    }
+
+    // BD TOPO WFS (bâtiments, forêts, plans d'eau, cours d'eau) sur les 4 tuiles centrales (12,8 × 12,8 km).
+    let wfs_layers = [
+        (
+            &bati_dir,
+            "BDTOPO_V3:batiment",
+            "cleabs,hauteur,nombre_d_etages,altitude_minimale_sol,geometrie",
+        ),
+        (
+            &veg_dir,
+            "BDTOPO_V3:zone_de_vegetation",
+            "cleabs,nature,geometrie",
+        ),
+        (
+            &eau_dir,
+            "BDTOPO_V3:surface_hydrographique",
+            "cleabs,nature,persistance,position_par_rapport_au_sol,geometrie",
+        ),
+        (
+            &cours_dir,
+            "BDTOPO_V3:troncon_hydrographique",
+            "cleabs,nature,persistance,position_par_rapport_au_sol,classe_de_largeur,geometrie",
+        ),
+    ];
+    for iy in -1..=0 {
+        for ix in -1..=0 {
+            let x0 = ox + ix as f64 * ETENDUE_M;
+            let y0 = oy + iy as f64 * ETENDUE_M;
+            let bbox = format!(
+                "{x0:.0},{y0:.0},{:.0},{:.0},EPSG:2154",
+                x0 + ETENDUE_M,
+                y0 + ETENDUE_M
+            );
+            for (dir, layer, props) in wfs_layers {
+                let url = format!(
+                    "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES={layer}&SRSNAME=EPSG:2154&outputFormat=application/json&count=5000&sortBy=cleabs&PROPERTYNAME={props}&BBOX={bbox}"
+                );
+                jobs.push(Job {
+                    url,
+                    dest: dir.join(format!("{ix}_{iy}.geojson")),
+                    min_bytes: 32,
+                    exact_bytes: None,
+                });
+            }
+        }
+    }
+
     let total = jobs.len();
     let done = Arc::new(AtomicUsize::new(0));
     let next = Arc::new(AtomicUsize::new(0));
     let jobs = Arc::new(jobs);
 
-    progress(0.03, &format!("Streaming IGN {ident} (0/{total})…"));
-    let workers = 6.min(total);
+    progress(0.03, &format!("Streaming IGN HD {ident} (0/{total})…"));
+    let workers = 8.min(total);
     std::thread::scope(|s| {
         for _ in 0..workers {
             let jobs = Arc::clone(&jobs);
@@ -179,7 +264,7 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
         loop {
             let d = done.load(Ordering::Relaxed);
             let p = 0.03 + 0.14 * (d as f32 / total.max(1) as f32);
-            progress(p, &format!("Streaming IGN {ident} ({d}/{total})…"));
+            progress(p, &format!("Streaming IGN HD {ident} ({d}/{total})…"));
             if d >= total {
                 break;
             }
@@ -188,6 +273,55 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
     });
 
     mnt_dir
+}
+
+/// Précharge en tâche de fond la couronne de tuiles RGE ALTI 5 m / BD ORTHO autour de la position courante en vol.
+pub fn prefetch_around(base_mnt_dir: &Path, dx_m: f64, dy_m: f64, origin_l93: (f64, f64)) {
+    let Some(base) = base_mnt_dir.parent() else {
+        return;
+    };
+    let mnt5_dir = base.join("mnt-5m");
+    let ortho_dir = base.join("ortho");
+    if !mnt5_dir.is_dir() || !ortho_dir.is_dir() {
+        return;
+    }
+    let (ox, oy) = origin_l93;
+    let cx5 = (dx_m / ETENDUE_5M).floor() as i32;
+    let cy5 = (dy_m / ETENDUE_5M).floor() as i32;
+    let cx25 = (dx_m / ETENDUE_M).floor() as i32;
+    let cy25 = (dy_m / ETENDUE_M).floor() as i32;
+    let n = CELLULES + 1;
+    std::thread::spawn(move || {
+        for iy in (cy5 - 1)..=(cy5 + 1) {
+            for ix in (cx5 - 1)..=(cx5 + 1) {
+                let dest = mnt5_dir.join(format!("{ix}_{iy}.bil"));
+                if dest.is_file() {
+                    continue;
+                }
+                let x0 = ox + ix as f64 * ETENDUE_5M;
+                let y0 = oy + iy as f64 * ETENDUE_5M;
+                let url = format!(
+                    "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES&STYLES=&CRS=EPSG:2154&BBOX={:.1},{:.1},{:.1},{:.1}&WIDTH={n}&HEIGHT={n}&FORMAT=image/x-bil;bits=32",
+                    x0 - MAILLE_5M * 0.5,
+                    y0 - MAILLE_5M * 0.5,
+                    x0 + ETENDUE_5M + MAILLE_5M * 0.5,
+                    y0 + ETENDUE_5M + MAILLE_5M * 0.5,
+                );
+                let _ = download_curl(&url, &dest, BIL_BYTES, Some(BIL_BYTES));
+            }
+        }
+        let dest = ortho_dir.join(format!("{cx25}_{cy25}.jpg"));
+        if !dest.is_file() {
+            let x0 = ox + cx25 as f64 * ETENDUE_M;
+            let y0 = oy + cy25 as f64 * ETENDUE_M;
+            let url = format!(
+                "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX={x0:.1},{y0:.1},{:.1},{:.1}&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+                x0 + ETENDUE_M,
+                y0 + ETENDUE_M,
+            );
+            let _ = download_curl(&url, &dest, 2048, None);
+        }
+    });
 }
 
 /// État partagé du téléchargement d'un pack régional (jusqu'à 80 Go de cache disque autorisés).

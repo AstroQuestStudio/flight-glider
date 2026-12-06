@@ -4,6 +4,14 @@
 
 use super::*;
 
+/// Contexte de streaming progressif en vol (tuiles IGN 5 m & ortho).
+#[derive(Resource, Default)]
+pub struct StreamContext {
+    pub mnt_dir: Option<std::path::PathBuf>,
+    pub origin_l93: Option<(f64, f64)>,
+    pub last_tile: Option<(i32, i32)>,
+}
+
 /// Un vol prêt à être installé : le résultat de `prepare`.
 pub struct Prepared {
     args: Args,
@@ -25,6 +33,7 @@ pub struct Prepared {
     grass: herbe_view::GrassData,
     track_input: Option<head_track::TrackInput>,
     data_out: Option<data_out::DataOut>,
+    stream: StreamContext,
 }
 
 /// Charge tout ce qu'il faut au vol décrit par `args`. `progress(part, texte)` signale l'avancement (0 à 1).
@@ -427,6 +436,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     if gfx_settings.volumetric_clouds && !args.no_vol_clouds {
         args.vol_clouds = true;
     }
+    let stream_mnt = args.lyon.as_ref().map(std::path::PathBuf::from);
     Prepared {
         args,
         clock,
@@ -460,6 +470,11 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         },
         track_input,
         data_out,
+        stream: StreamContext {
+            mnt_dir: stream_mnt,
+            origin_l93,
+            last_tile: None,
+        },
     }
 }
 
@@ -501,6 +516,7 @@ impl Prepared {
             on: self.show_thermals,
         });
         world.insert_resource(self.sun);
+        world.insert_resource(self.stream);
         world.insert_resource(TrainingEvents(self.training_events));
         world.insert_resource(self.grass);
         world.insert_resource(self.water);
@@ -544,6 +560,7 @@ pub fn teardown(world: &mut World) {
         }
     }
     world.remove_resource::<Clock>();
+    world.remove_resource::<StreamContext>();
     world.remove_resource::<TerrainSeed>();
     world.remove_resource::<terrain::Terrain>();
     world.remove_resource::<bati_view::BatiData>();

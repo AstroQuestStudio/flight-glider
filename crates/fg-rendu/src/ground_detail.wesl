@@ -212,13 +212,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
 
     // Détail rocheux sur pentes fortes (falaises alpines / crêtes) : évite l'étirement de la photo aérienne.
-    let slope_rock = smoothstep(0.84, 0.56, abs(in.world_normal.y)) * (1.0 - smoothstep(3500.0, 14000.0, dist));
+    let slope_rock = smoothstep(0.84, 0.56, abs(in.world_normal.y)) * (1.0 - smoothstep(6000.0, 22000.0, dist));
     if slope_rock > 0.01 {
         let strata = vnoise(vec2<f32>(p_t.x * 0.08 + p_t.y * 0.05, world.y * 0.28));
         let crags = vnoise(vec2<f32>(p_t.x * 0.35 - p_t.y * 0.22, world.y * 0.65));
         let rock_col = mix(vec3<f32>(0.18, 0.19, 0.21), vec3<f32>(0.36, 0.35, 0.33), strata);
         let rock_mod = rock_col * (0.72 + 0.56 * crags);
-        rgb = mix(rgb, mix(rgb * 0.85, rock_mod, 0.55), slope_rock);
+        rgb = mix(rgb, mix(rgb * 0.85, rock_mod, 0.58), slope_rock);
+    }
+
+    // Neige d'altitude & névé alpin (> 1950 m, adouci par le bruit et découvert sur les falaises abruptes).
+    if world.y > 1800.0 {
+        let snow_noise = vnoise(p_t * 0.0045) * 320.0 - 160.0;
+        let alt_snow = smoothstep(1950.0, 2480.0, world.y + snow_noise);
+        let slope_keep = smoothstep(0.58, 0.78, abs(in.world_normal.y));
+        let snow_w = alt_snow * slope_keep * 0.86;
+        if snow_w > 0.01 {
+            let sastrugi = 0.94 + 0.08 * vnoise(p_t * 0.12);
+            let snow_col = vec3<f32>(0.85, 0.90, 0.96) * sastrugi;
+            rgb = mix(rgb, snow_col, snow_w);
+        }
     }
 
     // Contraste organique moyenne altitude (300 m - 4 km) : évite les aplats dans les plaines et forêts.

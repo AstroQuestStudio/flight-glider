@@ -22,8 +22,11 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
-| ![DG-500 / 22m en vol à Saint-Auban LFMX avec piste réelle 3D, guidage débutant et forêts texturées](docs/images/116-dg500-22m-saint-auban-piste-3d.jpg) | ![Phase 2 : forêts texturées sans pop-in, ASH 31 Mi avec wing flex, relief 5 m, ortho 0,5 m/px et guidage débutant](docs/images/115-alpes-phase2-arbres-pcss.jpg) |
-| **DG-500 / 22m, piste réelle 3D & guidage débutant à Saint-Auban `LFMX`** (PRs #216–#220) | **Forêts texturées sans pop-in, ASH 31 Mi & circuit FAI** (PRs #208–#214) |
+| ![DG-500 / 22m (modèle 3D réel FlightGear AC3D) en vol avec arbres corrigés](docs/images/117-vrais-planeurs-3d-github.jpg) | ![DG-500 / 22m en vol à Saint-Auban LFMX avec piste réelle 3D, guidage débutant et forêts texturées](docs/images/116-dg500-22m-saint-auban-piste-3d.jpg) |
+| **Vrais planeurs 3D GitHub (`dg101g.ac`, `asw20.ac`, `ask21.ac`) & arbres corrigés** (PRs #221–#222) | **DG-500 / 22m, piste réelle 3D & guidage débutant à Saint-Auban `LFMX`** (PRs #216–#220) |
+
+- **PR #221 — Arbres verts au premier plan** (`trees.wesl`, `trees_view.rs`) : normalisation de la teinte de sommet et UVs planaires de canopée pour supprimer l'assombrissement des houppiers proches.
+- **PR #222 — Vrais planeurs 3D open-source (parseur AC3D pur Rust)** (`ac3d.rs`, `assets/models/planeurs/`, `scene.rs`, `hangar_3d.rs`) : chargement de vrais maillages FlightGear GPLv2+ (`FGMEMBERS/DG-101G`, `FGMEMBERS/asw20`, `viktorradnai/flightgear-ask21`) avec séparation fuselage/livrée/cockpit/verrière en vol et dans le Hangar 3D.
 
 - **PR #215 — Menu zéro latence souris & Carrousel 17 scènes HD** (`main.rs`, `menu.rs`) : passage en `PresentMode::AutoNoVsync` pour supprimer la latence du pointeur souris dans l'UI, survol instantané sans écritures redondantes et 17 scènes HD dans le carrousel d'accueil (`assets/menu/scene6..15.jpg`).
 - **PR #216 — Hangar 3D interactif, DG-500 / 22m, livrées & ballast eau** (`hangar_3d.rs`, `menu_data.rs`, `menu.rs`, `scene.rs`) : ajout du `DG-500 / 22m` (biplace perf), du sélecteur de livrée (`Compétition Rouge`, `Alpin Bleu`, `École Orange`, `Carbone & Argent`) et de ballast eau (`0 / 80 / 160 L`), avec vue Hangar 3D interactive dans `Screen::Vol`.

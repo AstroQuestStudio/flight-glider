@@ -17,6 +17,9 @@ pub struct HangarGliderRoot;
 #[derive(Component)]
 pub struct HangarWing;
 
+#[derive(Component)]
+pub struct HangarAcSlot(pub GliderKind);
+
 #[derive(Resource)]
 pub struct HangarView {
     pub yaw: f32,
@@ -95,12 +98,12 @@ pub fn spawn_hangar_scene(
         ..default()
     });
 
-    let fuselage = meshes.add(crate::models::glider_fuselage());
-    let wing_r = meshes.add(crate::models::glider_half_wing());
-    let wing_l = meshes.add(crate::models::glider_half_wing_mirrored());
-    let tailplane = meshes.add(crate::models::glider_tailplane());
-    let fin = meshes.add(crate::models::glider_fin());
-    let canopy = meshes.add(crate::models::glider_canopy());
+    let dark_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.14, 0.15, 0.17),
+        perceptual_roughness: 0.72,
+        metallic: 0.25,
+        ..default()
+    });
 
     commands
         .spawn((
@@ -110,38 +113,92 @@ pub fn spawn_hangar_scene(
             Visibility::default(),
         ))
         .with_children(|p| {
-            p.spawn((
-                Mesh3d(fuselage),
-                MeshMaterial3d(body_mat.clone()),
-                Transform::default(),
-            ));
-            p.spawn((
-                HangarWing,
-                Mesh3d(wing_r),
-                MeshMaterial3d(body_mat.clone()),
-                Transform::default(),
-            ));
-            p.spawn((
-                HangarWing,
-                Mesh3d(wing_l),
-                MeshMaterial3d(body_mat.clone()),
-                Transform::default(),
-            ));
-            p.spawn((
-                Mesh3d(tailplane),
-                MeshMaterial3d(body_mat.clone()),
-                Transform::default(),
-            ));
-            p.spawn((
-                Mesh3d(fin),
-                MeshMaterial3d(trim_mat.clone()),
-                Transform::default(),
-            ));
-            p.spawn((
-                Mesh3d(canopy),
-                MeshMaterial3d(glass_mat),
-                Transform::default(),
-            ));
+            let kinds = [
+                GliderKind::Dg500,
+                GliderKind::Discus2c,
+                GliderKind::Ash31Mi,
+                GliderKind::Ask21,
+            ];
+            let mut any_ac = false;
+            for kind in kinds {
+                if let Some(ac) = crate::ac3d::load_glider_ac(kind) {
+                    any_ac = true;
+                    let vis = if kind == GliderKind::Dg500 {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    };
+                    p.spawn((HangarAcSlot(kind), Transform::default(), vis))
+                        .with_children(|slot| {
+                            slot.spawn((
+                                Mesh3d(meshes.add(ac.body)),
+                                MeshMaterial3d(body_mat.clone()),
+                                Transform::default(),
+                            ));
+                            if let Some(trim_m) = ac.trim {
+                                slot.spawn((
+                                    Mesh3d(meshes.add(trim_m)),
+                                    MeshMaterial3d(trim_mat.clone()),
+                                    Transform::default(),
+                                ));
+                            }
+                            if let Some(dark_m) = ac.dark {
+                                slot.spawn((
+                                    Mesh3d(meshes.add(dark_m)),
+                                    MeshMaterial3d(dark_mat.clone()),
+                                    Transform::default(),
+                                ));
+                            }
+                            if let Some(canopy_m) = ac.canopy {
+                                slot.spawn((
+                                    Mesh3d(meshes.add(canopy_m)),
+                                    MeshMaterial3d(glass_mat.clone()),
+                                    Transform::default(),
+                                ));
+                            }
+                        });
+                }
+            }
+            if !any_ac {
+                let fuselage = meshes.add(crate::models::glider_fuselage());
+                let wing_r = meshes.add(crate::models::glider_half_wing());
+                let wing_l = meshes.add(crate::models::glider_half_wing_mirrored());
+                let tailplane = meshes.add(crate::models::glider_tailplane());
+                let fin = meshes.add(crate::models::glider_fin());
+                let canopy = meshes.add(crate::models::glider_canopy());
+                p.spawn((
+                    Mesh3d(fuselage),
+                    MeshMaterial3d(body_mat.clone()),
+                    Transform::default(),
+                ));
+                p.spawn((
+                    HangarWing,
+                    Mesh3d(wing_r),
+                    MeshMaterial3d(body_mat.clone()),
+                    Transform::default(),
+                ));
+                p.spawn((
+                    HangarWing,
+                    Mesh3d(wing_l),
+                    MeshMaterial3d(body_mat.clone()),
+                    Transform::default(),
+                ));
+                p.spawn((
+                    Mesh3d(tailplane),
+                    MeshMaterial3d(body_mat.clone()),
+                    Transform::default(),
+                ));
+                p.spawn((
+                    Mesh3d(fin),
+                    MeshMaterial3d(trim_mat.clone()),
+                    Transform::default(),
+                ));
+                p.spawn((
+                    Mesh3d(canopy),
+                    MeshMaterial3d(glass_mat),
+                    Transform::default(),
+                ));
+            }
         });
 
     // Éclairage zénithal chaud du hangar + contre-jour bleuté.
@@ -184,6 +241,7 @@ pub fn hangar_tick(
     cam_q: &mut Query<(&mut Camera, &mut Transform), With<HangarCamera>>,
     root_q: &mut Query<&mut Transform, (With<HangarGliderRoot>, Without<HangarCamera>)>,
     wing_q: &mut Query<&mut Transform, (With<HangarWing>, Without<HangarGliderRoot>, Without<HangarCamera>)>,
+    slot_q: &mut Query<(&HangarAcSlot, &mut Visibility)>,
 ) {
     let Ok((mut cam, mut cam_tf)) = cam_q.single_mut() else {
         return;
@@ -196,6 +254,13 @@ pub fn hangar_tick(
     let span = kind.span_scale();
     for mut wt in wing_q.iter_mut() {
         wt.scale = Vec3::new(span, 1.0, 1.0);
+    }
+    for (slot, mut vis) in slot_q.iter_mut() {
+        *vis = if slot.0 == kind {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
     }
     if let Some(mut bm) = materials.get_mut(&view.body_mat) {
         let b = livery.body_color();

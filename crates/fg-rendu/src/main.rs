@@ -7,6 +7,7 @@
 // ces deux lints, systématiques avec Bevy, sont écartés pour tout le client.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+mod ac3d;
 mod airfield_view;
 mod arbres_modeles;
 mod atmo_view;

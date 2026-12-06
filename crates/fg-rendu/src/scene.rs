@@ -348,37 +348,89 @@ fn spawn_glider(
         ..default()
     });
 
-    // Maillages procéduraux (voir `models.rs`) : déjà dans le repère du planeur, origine au centre de gravité.
-    let fuselage = meshes.add(crate::models::glider_fuselage());
-    let wing_r = meshes.add(crate::models::glider_half_wing());
-    let wing_l = meshes.add(crate::models::glider_half_wing_mirrored());
-    let tailplane = meshes.add(crate::models::glider_tailplane());
-    let fin = meshes.add(crate::models::glider_fin());
-    let canopy = meshes.add(crate::models::glider_canopy());
+    let ac_meshes = crate::ac3d::load_glider_ac(kind);
+    let dark_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.14, 0.15, 0.17),
+        perceptual_roughness: 0.72,
+        metallic: 0.25,
+        ..default()
+    });
     let airbrake_mesh = meshes.add(Cuboid::new(1.15, 0.04, 0.12));
     let wheel_mesh = meshes.add(Cylinder::new(0.17, 0.11));
 
     commands
         .spawn((Transform::default(), Visibility::default(), GliderRoot))
         .with_children(|p| {
-            p.spawn((
-                Mesh3d(fuselage),
-                MeshMaterial3d(white.clone()),
-                Transform::default(),
-                crate::cockpit_view::ExteriorBody,
-            ));
-            p.spawn((
-                Mesh3d(wing_r),
-                MeshMaterial3d(white.clone()),
-                Transform::from_scale(Vec3::new(span_scale, 1.0, 1.0)),
-                GliderWing { side: 1.0, span_scale },
-            ));
-            p.spawn((
-                Mesh3d(wing_l),
-                MeshMaterial3d(white.clone()),
-                Transform::from_scale(Vec3::new(span_scale, 1.0, 1.0)),
-                GliderWing { side: -1.0, span_scale },
-            ));
+            if let Some(ac) = ac_meshes {
+                p.spawn((
+                    Mesh3d(meshes.add(ac.body)),
+                    MeshMaterial3d(white.clone()),
+                    Transform::default(),
+                    crate::cockpit_view::ExteriorBody,
+                ));
+                if let Some(trim_m) = ac.trim {
+                    p.spawn((
+                        Mesh3d(meshes.add(trim_m)),
+                        MeshMaterial3d(red.clone()),
+                        Transform::default(),
+                        crate::cockpit_view::ExteriorBody,
+                    ));
+                }
+                if let Some(dark_m) = ac.dark {
+                    p.spawn((
+                        Mesh3d(meshes.add(dark_m)),
+                        MeshMaterial3d(dark_mat),
+                        Transform::default(),
+                        crate::cockpit_view::ExteriorBody,
+                    ));
+                }
+                if let Some(canopy_m) = ac.canopy {
+                    p.spawn((
+                        Mesh3d(meshes.add(canopy_m)),
+                        MeshMaterial3d(glass.clone()),
+                        Transform::default(),
+                        crate::cockpit_view::ExteriorBody,
+                    ));
+                }
+            } else {
+                // Repli procédural si le fichier `.ac` est absent du disque.
+                let fuselage = meshes.add(crate::models::glider_fuselage());
+                let wing_r = meshes.add(crate::models::glider_half_wing());
+                let wing_l = meshes.add(crate::models::glider_half_wing_mirrored());
+                let tailplane = meshes.add(crate::models::glider_tailplane());
+                let fin = meshes.add(crate::models::glider_fin());
+                let canopy = meshes.add(crate::models::glider_canopy());
+                p.spawn((
+                    Mesh3d(fuselage),
+                    MeshMaterial3d(white.clone()),
+                    Transform::default(),
+                    crate::cockpit_view::ExteriorBody,
+                ));
+                p.spawn((
+                    Mesh3d(wing_r),
+                    MeshMaterial3d(white.clone()),
+                    Transform::from_scale(Vec3::new(span_scale, 1.0, 1.0)),
+                    GliderWing { side: 1.0, span_scale },
+                ));
+                p.spawn((
+                    Mesh3d(wing_l),
+                    MeshMaterial3d(white.clone()),
+                    Transform::from_scale(Vec3::new(span_scale, 1.0, 1.0)),
+                    GliderWing { side: -1.0, span_scale },
+                ));
+                p.spawn((
+                    Mesh3d(tailplane),
+                    MeshMaterial3d(white),
+                    Transform::default(),
+                ));
+                p.spawn((Mesh3d(fin), MeshMaterial3d(red.clone()), Transform::default()));
+                p.spawn((
+                    Mesh3d(canopy),
+                    MeshMaterial3d(glass),
+                    Transform::default(),
+                    crate::cockpit_view::ExteriorBody,
+                ));
+            }
             p.spawn((
                 Mesh3d(airbrake_mesh.clone()),
                 MeshMaterial3d(red.clone()),
@@ -388,7 +440,7 @@ fn spawn_glider(
             ));
             p.spawn((
                 Mesh3d(airbrake_mesh),
-                MeshMaterial3d(red.clone()),
+                MeshMaterial3d(red),
                 Transform::from_xyz(-2.8 * span_scale, 0.04, 0.06),
                 Visibility::Hidden,
                 GliderAirbrake { side: -1.0 },
@@ -399,18 +451,6 @@ fn spawn_glider(
                 Transform::from_xyz(0.0, -0.34, -0.15)
                     .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                 GliderWheel,
-            ));
-            p.spawn((
-                Mesh3d(tailplane),
-                MeshMaterial3d(white),
-                Transform::default(),
-            ));
-            p.spawn((Mesh3d(fin), MeshMaterial3d(red), Transform::default()));
-            p.spawn((
-                Mesh3d(canopy),
-                MeshMaterial3d(glass),
-                Transform::default(),
-                crate::cockpit_view::ExteriorBody,
             ));
         });
 }

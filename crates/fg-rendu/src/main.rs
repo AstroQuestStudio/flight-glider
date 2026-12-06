@@ -8,6 +8,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
 mod atmo_view;
+mod audio_cfg;
 mod bati_view;
 mod casters;
 mod chargement;
@@ -274,6 +275,9 @@ pub struct Args {
     pub no_phase: bool,
     /// `--profil` : avec `--bench`, affiche en fin de mesure le temps CPU par système et le temps GPU par passe.
     pub profile: bool,
+    /// `--attendre-terrain` : avec `--bench`, la mesure ne commence qu'une fois le terrain complètement fabriqué (sinon la scène
+    /// mesurée dépend de la vitesse de fabrication : un profil plus rapide dessine plus de terrain et paraît plus lent).
+    pub wait_terrain: bool,
     /// `--sol-pbr` : éclairage PBR par pixel sur le terrain (par défaut : éclairage cuit dans les sommets, sans coût par pixel).
     pub pbr_ground: bool,
     /// `--prepass` : active la passe de profondeur préalable (mesurée : plus lente sur l'iGPU visé tant que le terrain a
@@ -323,6 +327,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         no_multi_scatter: false,
         no_phase: false,
         profile: false,
+        wait_terrain: false,
         pbr_ground: false,
         prepass: false,
         vario: None,
@@ -493,6 +498,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--sans-diffusion" => a.no_multi_scatter = true,
             "--sans-phase" => a.no_phase = true,
             "--profil" => a.profile = true,
+            "--attendre-terrain" => a.wait_terrain = true,
             "--sol-pbr" => a.pbr_ground = true,
             "--prepass" => a.prepass = true,
             "--vario" => a.vario = it.next(),
@@ -698,6 +704,7 @@ fn main() {
     .add_plugins(herbe_view::plugin)
     .add_plugins(menu::plugin)
     .add_plugins(chargement::plugin)
+    .add_plugins(audio_cfg::plugin)
     .add_plugins(pause::plugin)
     .add_plugins(flight_plugin);
     // Vol lancé en ligne de commande : tout est préparé avant l'ouverture de la fenêtre, comme avant.

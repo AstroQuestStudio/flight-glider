@@ -291,6 +291,53 @@ pub fn weather_rows(
     ]
 }
 
+/// Commandes du simulateur (touche, action), par section : ce que le code lit réellement (`scene::input` et voisins).
+pub const CONTROLS: [(&str, &[(&str, &str)]); 3] = [
+    (
+        "CLAVIER : VOL",
+        &[
+            ("A / D ou flèches gauche, droite", "inclinaison (ailerons)"),
+            ("W / S ou flèches haut, bas", "piquer, cabrer"),
+            ("Q / E", "palonnier"),
+            ("Espace", "aérofreins"),
+            ("L (maintenir)", "larguer le câble de remorquage"),
+            ("F / G", "volets vers l'atterrissage, vers la vitesse"),
+            ("T", "rentrer ou sortir le train"),
+            ("Y", "ouvrir ou fermer la vidange du ballast"),
+            ("M  ·  I  ·  U / J", "moto-planeur : mât, contact, gaz"),
+        ],
+    ),
+    (
+        "CLAVIER : VUE ET MOTEUR DE JEU",
+        &[
+            ("C", "changer de caméra"),
+            ("Souris", "regarder autour (cockpit)"),
+            ("P", "pause"),
+            ("+ / −", "vitesse du temps"),
+            ("R", "recommencer"),
+            ("H", "masquer l'affichage"),
+            ("O", "afficher les ascendances"),
+            ("V  ·  K", "son du variomètre : profil, mode"),
+            ("F5 / F6 / F7", "qualité, anticrénelage, netteté"),
+            ("F11", "plein écran"),
+            ("Échap", "menu de pause"),
+        ],
+    ),
+    (
+        "MANETTE",
+        &[
+            ("Stick gauche", "inclinaison et tangage"),
+            ("Gâchette droite", "aérofreins"),
+            ("Start", "menu de pause"),
+            ("Croix, A, B", "navigation dans les menus"),
+            (
+                "Palonnier, gaz, volets",
+                "pas encore pris en charge à la manette",
+            ),
+        ],
+    ),
+];
+
 /// Une donnée du simulateur : (nom, présente, détail).
 pub fn data_rows(root: &Path) -> Vec<(String, bool, String)> {
     let check = |name: &str, rel: &str, detail: &str| -> (String, bool, String) {
@@ -429,6 +476,18 @@ mod tests {
         // Les arguments de la ligne de commande restent sans accent.
         for (arg, _) in DAYS {
             assert!(arg.is_ascii());
+        }
+    }
+
+    #[test]
+    fn la_liste_des_commandes_est_remplie_et_sans_doublon() {
+        let mut keys = std::collections::HashSet::new();
+        for (section, rows) in CONTROLS {
+            assert!(!section.is_empty() && !rows.is_empty());
+            for (k, action) in rows {
+                assert!(!k.is_empty() && !action.is_empty());
+                assert!(keys.insert(*k), "touche en double : {k}");
+            }
         }
     }
 

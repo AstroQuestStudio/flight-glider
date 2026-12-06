@@ -4,6 +4,21 @@ Une ligne = une tâche = une branche = une demande de fusion. Format : `- [ ] (q
 Qui : `M` Mathis · `IA` agent IA (sur sa branche) · `Phys` groupe physique · `?` à attribuer. Mathis tient ce fichier à jour ; tout membre peut proposer une ligne par PR.
 La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-confrontation-chatgpt.md` §5.
 
+## Images & Textures à générer (`image-generator`, suivi des quotas)
+- [x] `assets/menu/logo.png` — Emblème vectoriel Flight Glider (256×256 RGBA)
+- [x] `assets/menu/scene_alpes.jpg` — Scène grand angle planeur dans les Alpes
+- [x] `assets/textures/gen/cirrus_clouds.jpg` — Voile de cirrus seamless
+- [x] `assets/textures/gen/piste_asphalte_marquage.jpg` — Asphalte de piste avec marquages
+- [x] `assets/textures/gen/toit_canal_fr.jpg` — Tuiles canal françaises
+- [x] `assets/textures/gen/manche_a_air.jpg` — Manche à air rouge/blanche
+- [x] `assets/textures/gen/champ_ble_sillons.jpg` — Sillons agricoles
+- [x] `assets/textures/gen/roche_falaise_alpes.jpg` — Roche calcaire/granit alpine seamless
+- [x] `assets/textures/gen/neige_glacier_alpes.jpg` — Neige soufflée / névé alpin seamless
+- [x] `assets/textures/gen/foret_coniferes_canopee.jpg` — Canopée de conifères vue du dessus
+- [x] `assets/textures/gen/cockpit_carbone_tableau.jpg` — Fibre de carbone du tableau de bord
+- [ ] (IA) `assets/textures/gen/foret_feuillus_canopee.jpg` — Canopée de feuillus vue du dessus (reportée suite quota HTTP 429)
+- [ ] (IA) `assets/menu/scene_corbas_pro.jpg` — Scène grand angle Corbas au soleil couchant (reportée suite quota HTTP 429)
+
 ## 0. Fondations du dépôt (cette semaine)
 - [x] (IA) README, CONTRIBUTING, BIBLE, TODO, gabarits de demande de fusion, `.gitattributes` — relus par M
 - [ ] (M) Relire BIBLE.md et corriger ce qui est faux

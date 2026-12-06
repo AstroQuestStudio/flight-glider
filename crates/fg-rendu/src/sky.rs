@@ -111,6 +111,7 @@ impl SunState {
 pub struct SunLight;
 
 /// Maillage du dôme du ciel, refait quand le soleil a assez bougé (le halo est cuit dans les couleurs de sommet).
+#[allow(dead_code)]
 #[derive(Resource)]
 pub struct DomeMesh(pub Handle<Mesh>);
 
@@ -225,23 +226,34 @@ fn build_dome(sun: Vec3) -> Mesh {
 #[derive(Resource)]
 pub struct VolClouds(pub Handle<crate::cloud_vol::CloudMaterial>);
 
+/// Matériau du dôme atmosphérique (Rayleigh + Mie + cirrus).
+#[derive(Resource)]
+pub struct DomeMat(pub Handle<crate::sky_dome::SkyDomeMaterial>);
+
+fn horizon_fog_color() -> Color {
+    Color::srgb(0.70, 0.80, 0.92)
+}
+
 pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut sky_materials: ResMut<Assets<crate::sky_dome::SkyDomeMaterial>>,
     mut vol_materials: ResMut<Assets<crate::cloud_vol::CloudMaterial>>,
     args: Res<crate::Args>,
     sun: Res<SunState>,
 ) {
-    // Dôme : sans éclairage, sans brouillard, visible des deux côtés.
-    let dome_mat = materials.add(StandardMaterial {
-        base_color: Color::WHITE,
-        unlit: true,
-        fog_enabled: false,
-        cull_mode: None,
-        double_sided: true,
-        ..default()
+    let cirrus_tex = crate::sky_dome::load_cirrus_texture(&mut images);
+    let h_fog = horizon_fog_color();
+    let fog_lin = h_fog.to_linear();
+    let dome_mat = sky_materials.add(crate::sky_dome::SkyDomeMaterial {
+        sun: sun.dir.extend(0.0),
+        fog_color: Vec4::new(fog_lin.red, fog_lin.green, fog_lin.blue, sun.dir.y),
+        cirrus: Vec4::new(0.65, 0.16, 0.45, 1.0),
+        cirrus_tex,
     });
+    commands.insert_resource(DomeMat(dome_mat.clone()));
     let dome = meshes.add(build_dome(sun.dir));
     commands.insert_resource(DomeMesh(dome.clone()));
     commands.spawn((
@@ -331,18 +343,20 @@ pub fn update_sun(
     clock: Res<Clock>,
     args: Res<crate::Args>,
     mut state: ResMut<SunState>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    dome: Res<DomeMesh>,
+    dome_mat: Option<Res<DomeMat>>,
+    mut sky_materials: ResMut<Assets<crate::sky_dome::SkyDomeMaterial>>,
     mut light: Query<(&mut Transform, &mut DirectionalLight), With<SunLight>>,
     vol: Option<Res<VolClouds>>,
     mut vol_materials: ResMut<Assets<crate::cloud_vol::CloudMaterial>>,
 ) {
     let _prof = crate::prof::scope("sky::update_sun");
     let new = SunState::at(args.month.unwrap_or(7), clock.cur.time / 3600.0);
-    if new.bucket != state.bucket
-        && let Some(mut m) = meshes.get_mut(&dome.0)
+    if let Some(dm) = dome_mat
+        && let Some(mut sm) = sky_materials.get_mut(&dm.0)
     {
-        *m = build_dome(new.dir);
+        let fog_lin = horizon_fog_color().to_linear();
+        sm.sun = new.dir.extend(sm.sun.w);
+        sm.fog_color = Vec4::new(fog_lin.red, fog_lin.green, fog_lin.blue, new.dir.y);
     }
     *state = new;
     // Éclairage : plus faible et plus chaud quand le soleil est bas.
@@ -365,6 +379,8 @@ pub fn update(
     time: Res<Time>,
     vol: Option<Res<VolClouds>>,
     mut vol_materials: ResMut<Assets<crate::cloud_vol::CloudMaterial>>,
+    dome_mat: Option<Res<DomeMat>>,
+    mut sky_materials: ResMut<Assets<crate::sky_dome::SkyDomeMaterial>>,
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
     mut pool: ResMut<CloudPool>,
@@ -376,6 +392,11 @@ pub fn update(
     >,
 ) {
     let _prof = crate::prof::scope("sky::update (nuages)");
+    if let Some(dm) = dome_mat
+        && let Some(mut sm) = sky_materials.get_mut(&dm.0)
+    {
+        sm.sun.w = time.elapsed_secs();
+    }
     if let Some(v) = vol
         && let Some(mut m) = vol_materials.get_mut(&v.0)
     {

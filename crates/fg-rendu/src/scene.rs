@@ -310,10 +310,15 @@ fn spawn_glider(
     args: &crate::Args,
 ) {
     let kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("discus2c"));
+    let livery = args
+        .livery
+        .as_deref()
+        .map(crate::menu_data::GliderLivery::parse);
     let span_scale = kind.span_scale();
-    let fc = kind.fin_color();
+    let fc = livery.map_or_else(|| kind.fin_color(), |l| l.trim_color());
+    let bc = livery.map_or([0.97, 0.97, 0.95], |l| l.body_color());
     let white = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.97, 0.97, 0.95),
+        base_color: Color::srgb(bc[0], bc[1], bc[2]),
         perceptual_roughness: 0.15,
         reflectance: 0.72,
         clearcoat: 0.85,

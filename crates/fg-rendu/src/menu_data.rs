@@ -90,16 +90,23 @@ pub const LAST_HOUR: u32 = 19;
 /// Planeurs jouables : (code CLI, nom affiché, envergure m, finesse max, teinte dérive RGB).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GliderKind {
+    Dg500,
     Discus2c,
     Ash31Mi,
     Ask21,
 }
 
 impl GliderKind {
-    pub const ALL: [GliderKind; 3] = [GliderKind::Discus2c, GliderKind::Ash31Mi, GliderKind::Ask21];
+    pub const ALL: [GliderKind; 4] = [
+        GliderKind::Dg500,
+        GliderKind::Discus2c,
+        GliderKind::Ash31Mi,
+        GliderKind::Ask21,
+    ];
 
     pub fn code(self) -> &'static str {
         match self {
+            GliderKind::Dg500 => "dg500",
             GliderKind::Discus2c => "discus2c",
             GliderKind::Ash31Mi => "ash31",
             GliderKind::Ask21 => "ask21",
@@ -108,6 +115,7 @@ impl GliderKind {
 
     pub fn parse(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
+            "dg500" | "dg-500" => GliderKind::Dg500,
             "ash31" | "ash31mi" => GliderKind::Ash31Mi,
             "ask21" => GliderKind::Ask21,
             _ => GliderKind::Discus2c,
@@ -116,6 +124,7 @@ impl GliderKind {
 
     pub fn label(self) -> &'static str {
         match self {
+            GliderKind::Dg500 => "DG-500 / 22m (Biplace perf · Finesse 47)",
             GliderKind::Discus2c => "Discus-2c (18 m · Finesse 45)",
             GliderKind::Ash31Mi => "ASH 31 Mi (21 m · Classe Libre)",
             GliderKind::Ask21 => "ASK 21 (17 m · Biplace école)",
@@ -124,6 +133,7 @@ impl GliderKind {
 
     pub fn span_scale(self) -> f32 {
         match self {
+            GliderKind::Dg500 => 1.20,
             GliderKind::Discus2c => 1.00,
             GliderKind::Ash31Mi => 1.16,
             GliderKind::Ask21 => 0.94,
@@ -132,12 +142,76 @@ impl GliderKind {
 
     pub fn fin_color(self) -> [f32; 3] {
         match self {
+            GliderKind::Dg500 => [0.12, 0.44, 0.85],
             GliderKind::Discus2c => [0.85, 0.14, 0.14],
             GliderKind::Ash31Mi => [0.10, 0.36, 0.82],
             GliderKind::Ask21 => [0.95, 0.45, 0.08],
         }
     }
 }
+
+/// Livrées du hangar 3D.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GliderLivery {
+    CompetitionRed,
+    AlpineBlue,
+    SchoolOrange,
+    CarbonSilver,
+}
+
+impl GliderLivery {
+    pub const ALL: [GliderLivery; 4] = [
+        GliderLivery::CompetitionRed,
+        GliderLivery::AlpineBlue,
+        GliderLivery::SchoolOrange,
+        GliderLivery::CarbonSilver,
+    ];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            GliderLivery::CompetitionRed => "rouge",
+            GliderLivery::AlpineBlue => "bleu",
+            GliderLivery::SchoolOrange => "orange",
+            GliderLivery::CarbonSilver => "carbone",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "bleu" | "blue" => GliderLivery::AlpineBlue,
+            "orange" | "ecole" => GliderLivery::SchoolOrange,
+            "carbone" | "silver" => GliderLivery::CarbonSilver,
+            _ => GliderLivery::CompetitionRed,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            GliderLivery::CompetitionRed => "Compétition Rouge",
+            GliderLivery::AlpineBlue => "Alpin Bleu",
+            GliderLivery::SchoolOrange => "École Orange",
+            GliderLivery::CarbonSilver => "Carbone & Argent",
+        }
+    }
+
+    pub fn trim_color(self) -> [f32; 3] {
+        match self {
+            GliderLivery::CompetitionRed => [0.86, 0.12, 0.14],
+            GliderLivery::AlpineBlue => [0.10, 0.42, 0.88],
+            GliderLivery::SchoolOrange => [0.95, 0.44, 0.06],
+            GliderLivery::CarbonSilver => [0.18, 0.22, 0.28],
+        }
+    }
+
+    pub fn body_color(self) -> [f32; 3] {
+        match self {
+            GliderLivery::CarbonSilver => [0.84, 0.86, 0.89],
+            _ => [0.97, 0.97, 0.95],
+        }
+    }
+}
+
+pub const BALLAST_OPTIONS_KG: [u32; 3] = [0, 80, 160];
 
 /// Préparation du vol.
 #[derive(Clone, Debug, PartialEq)]
@@ -153,6 +227,8 @@ pub struct Loadout {
     pub assist: bool,
     pub task: usize,
     pub glider: usize,
+    pub livery: usize,
+    pub ballast_idx: usize,
     pub live_weather: bool,
 }
 
@@ -169,6 +245,8 @@ impl Default for Loadout {
             assist: false,
             task: 0,
             glider: 0,
+            livery: 1,
+            ballast_idx: 0,
             live_weather: false,
         }
     }
@@ -185,6 +263,14 @@ impl Loadout {
 
     pub fn glider_kind(&self) -> GliderKind {
         GliderKind::ALL[self.glider % GliderKind::ALL.len()]
+    }
+
+    pub fn livery_kind(&self) -> GliderLivery {
+        GliderLivery::ALL[self.livery % GliderLivery::ALL.len()]
+    }
+
+    pub fn ballast_kg(&self) -> u32 {
+        BALLAST_OPTIONS_KG[self.ballast_idx % BALLAST_OPTIONS_KG.len()]
     }
 
     /// Arguments du simulateur pour ce vol (`data` : les données IGN sont présentes, on demande `--lyon`).
@@ -231,9 +317,19 @@ impl Loadout {
             v.push(t.code().into());
         }
         let g = self.glider_kind();
-        if g != GliderKind::Discus2c {
+        if g != GliderKind::Dg500 {
             v.push("--planeur".into());
             v.push(g.code().into());
+        }
+        let liv = self.livery_kind();
+        if liv != GliderLivery::AlpineBlue {
+            v.push("--livree".into());
+            v.push(liv.code().into());
+        }
+        let water = self.ballast_kg();
+        if water > 0 {
+            v.push("--eau".into());
+            v.push(water.to_string());
         }
         if self.live_weather {
             v.push("--meteo-live".into());

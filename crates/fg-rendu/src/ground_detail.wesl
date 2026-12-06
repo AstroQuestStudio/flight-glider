@@ -211,6 +211,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
+    // Ombres portées des nuages au sol (couche basse fréquence décalée selon le soleil) :
+    // donne du relief et de la profondeur à toute la vallée même à haute altitude.
+    let cloud_uv = (p_t + detail.sun.xy * 1100.0) * 0.00042;
+    let c_n = 0.65 * vnoise(cloud_uv) + 0.35 * vnoise(cloud_uv * 2.13 + vec2<f32>(7.3, 19.1));
+    let cloud_shadow = smoothstep(0.54, 0.74, c_n) * (1.0 - smoothstep(18000.0, 48000.0, dist));
+    rgb = rgb * mix(1.0, 0.72, cloud_shadow);
+
     pbr_input.material.base_color = vec4<f32>(rgb, pbr_input.material.base_color.a);
     var out: FragmentOutput;
     // Sol cuit (par défaut) : sans éclairage par pixel ; avec `--sol-pbr`, éclairage complet.

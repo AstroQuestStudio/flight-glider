@@ -334,6 +334,7 @@ pub fn apply_settings(
     mut commands: Commands,
     settings: Res<GfxSettings>,
     cam: Query<Entity, Or<(With<MainCamera>, With<crate::views::ViewCamera>)>>,
+    mut suns: Query<&mut DirectionalLight, With<crate::sky::SunLight>>,
     mut trees: ResMut<TreesData>,
     mut bati: ResMut<BatiData>,
     mut materials: ResMut<Assets<GroundMaterial>>,
@@ -342,6 +343,10 @@ pub fn apply_settings(
         return;
     }
     let _prof = crate::prof::scope("gfx::apply_settings");
+    let shadows_on = matches!(settings.quality, Quality::High | Quality::Ultra);
+    for mut sun in &mut suns {
+        sun.shadow_maps_enabled = shadows_on;
+    }
     trees.radius = settings.tree_radius;
     bati.radius = settings.building_radius;
     let ids: Vec<_> = materials.ids().collect();

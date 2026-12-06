@@ -26,6 +26,7 @@ mod ground_detail;
 mod head_track;
 mod herbe_view;
 mod hud;
+mod ign_stream;
 mod keybinds;
 mod lan_play;
 mod manette;
@@ -264,6 +265,8 @@ pub struct Args {
     /// `--sans-detail` : ignore la couche de photos détaillées (`data/ortho-detail`).
     pub no_detail: bool,
     pub tree_radius: Option<f64>,
+    /// `--zone-ign <ident> <lat> <lon>` : télécharge/met en cache BD ALTI + BD ORTHO pour n'importe quel aérodrome.
+    pub stream_site: Option<(String, f64, f64)>,
     /// `--sans-bati` : ne charge pas les bâtiments 3D.
     pub no_buildings: bool,
     /// `--rayon-bati m` : rayon d'affichage des bâtiments (3 000 m par défaut).
@@ -388,6 +391,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         training: None,
         no_detail: false,
         tree_radius: None,
+        stream_site: None,
     };
     let mut it = argv.into_iter().peekable();
     while let Some(k) = it.next() {
@@ -488,6 +492,15 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--sans-micro" => a.no_micro = true,
             "--micro" => a.micro = it.next().and_then(|v| v.parse().ok()),
             "--sans-ombres" => a.no_shadows = true,
+            "--zone-ign" => {
+                if let (Some(id), Some(lat), Some(lon)) = (
+                    it.next(),
+                    it.next().and_then(|v| v.parse::<f64>().ok()),
+                    it.next().and_then(|v| v.parse::<f64>().ok()),
+                ) {
+                    a.stream_site = Some((id, lat, lon));
+                }
+            }
             "--heberger" => {
                 a.lan_host = Some(
                     it.next_if(|v| v.parse::<u16>().is_ok())

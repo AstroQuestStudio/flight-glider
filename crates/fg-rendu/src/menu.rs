@@ -31,7 +31,12 @@ use crate::window_cfg::WindowCfg;
 const TEXT_DIM: [f32; 3] = [0.78, 0.85, 0.93];
 
 /// Scènes : (image, titre, légende). Captures réelles du simulateur (`--capture`, HUD masqué par `--sans-hud`).
-const SCENES: [(&str, &str, &str); 5] = [
+const SCENES: [(&str, &str, &str); 6] = [
+    (
+        "menu/scene_alpes.jpg",
+        "Alpes françaises en vol",
+        "Streaming IGN France entière : relief ALTI et photos aériennes",
+    ),
     (
         "menu/scene1.jpg",
         "Remorquage à Corbas",
@@ -1617,18 +1622,21 @@ fn rebuild(
                     16.0,
                     ICE,
                 );
-                let (msg, color) = if site.playable() && state.data_present {
+                let (msg, color) = if site.ident == "LFHJ" && state.data_present {
                     (
                         "Données IGN présentes : relief, photos à 0,5 m, bâtiments, arbres",
                         GREEN,
                     )
-                } else if site.playable() {
+                } else if crate::ign_stream::is_cached(&site.ident) {
                     (
-                        "Données IGN absentes : terrain d'essai (tools/telecharger-*.ps1)",
-                        ACCENT,
+                        "Cache IGN local prêt : relief 25 m + photos aériennes (32×32 km)",
+                        GREEN,
                     )
                 } else {
-                    ("Aucune donnée : site non simulé pour l'instant", GREY)
+                    (
+                        "Streaming IGN en direct : téléchargement BD ALTI + BD ORTHO au décollage",
+                        ICE,
+                    )
                 };
                 let status = text(&mut commands, msg, 15.0, color);
                 commands.entity(status).insert(Node {
@@ -1956,7 +1964,17 @@ fn apply(state: &mut MenuState, action: &Action) {
         Action::CycleDay => state.loadout.day = (state.loadout.day + 1) % DAYS.len(),
         Action::ToggleAssist => state.loadout.assist = !state.loadout.assist,
         Action::Takeoff => {
-            let args = state.loadout.args(state.data_present);
+            let site = state.site().clone();
+            let use_lyon = site.ident == "LFHJ" && state.data_present;
+            let mut args = state.loadout.args(use_lyon);
+            if !use_lyon {
+                args.extend([
+                    "--zone-ign".into(),
+                    site.ident.clone(),
+                    format!("{:.5}", site.lat),
+                    format!("{:.5}", site.lon),
+                ]);
+            }
             launch(state, args);
         }
         Action::Quit => state.quit = true,
@@ -2576,11 +2594,11 @@ mod tests {
     }
 
     #[test]
-    fn on_ne_decolle_que_de_corbas_et_le_choix_de_site_reste_dans_la_liste() {
+    fn tous_les_aerodromes_de_france_sont_jouables_et_selectionnables() {
         let mut st = state();
         st.screen = Screen::Zone;
-        let corbas = st.sites.iter().position(|s| s.playable()).unwrap();
-        let other = st.sites.iter().position(|s| !s.playable()).unwrap();
+        let corbas = st.sites.iter().position(|s| s.ident == "LFHJ").unwrap();
+        let other = st.sites.iter().position(|s| s.ident != "LFHJ").unwrap();
         st.site = corbas;
         assert!(
             step_entries(&st)
@@ -2591,9 +2609,8 @@ mod tests {
         assert!(
             step_entries(&st)
                 .iter()
-                .all(|e| e.2 != Action::Goto(Screen::Vol))
+                .any(|e| e.2 == Action::Goto(Screen::Vol))
         );
-        assert!(step_entries(&st).iter().any(|e| e.2 == Action::Disabled));
         apply(&mut st, &Action::SelectSite(10_000));
         assert_eq!(st.site, st.sites.len() - 1);
         st.dirty = false;
@@ -2604,12 +2621,18 @@ mod tests {
     #[test]
     fn pret_a_voler_demande_le_vol_avec_les_bons_arguments() {
         let mut st = state();
-        playable(&mut st);
+        st.site = st.sites.iter().position(|s| s.ident == "LFHJ").unwrap();
         st.screen = Screen::Briefing;
         st.loadout.tug = 2;
         apply(&mut st, &Action::Takeoff);
         let args = st.launch.clone().expect("vol demandé");
         assert!(args.join(" ").starts_with("--lyon --remorque dr400"));
+
+        let other = st.sites.iter().position(|s| s.ident != "LFHJ").unwrap();
+        st.site = other;
+        apply(&mut st, &Action::Takeoff);
+        let args_other = st.launch.clone().expect("vol streaming demandé");
+        assert!(args_other.contains(&"--zone-ign".to_string()));
     }
 
     #[test]

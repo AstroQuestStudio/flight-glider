@@ -298,8 +298,76 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
     mnt_dir
 }
 
-/// Précharge en tâche de fond la couronne de tuiles RGE ALTI 5 m / BD ORTHO autour de la position courante en vol.
-pub fn prefetch_around(base_mnt_dir: &Path, dx_m: f64, dy_m: f64, origin_l93: (f64, f64)) {
+/// Plafond de cache disque (80 Go autorisés).
+pub const MAX_CACHE_BYTES: u64 = 80 * 1024 * 1024 * 1024;
+
+#[derive(Clone, Debug)]
+struct StreamJob {
+    priority: u64,
+    url: String,
+    dest: PathBuf,
+    min_bytes: u64,
+    exact_bytes: Option<u64>,
+}
+
+struct StreamScheduler {
+    queue: std::sync::Mutex<Vec<StreamJob>>,
+    in_flight: std::sync::Mutex<std::collections::HashSet<PathBuf>>,
+    cond: std::sync::Condvar,
+}
+
+fn scheduler() -> &'static StreamScheduler {
+    static SCHED: std::sync::OnceLock<StreamScheduler> = std::sync::OnceLock::new();
+    SCHED.get_or_init(|| {
+        let sched = StreamScheduler {
+            queue: std::sync::Mutex::new(Vec::new()),
+            in_flight: std::sync::Mutex::new(std::collections::HashSet::new()),
+            cond: std::sync::Condvar::new(),
+        };
+        for _ in 0..4 {
+            std::thread::spawn(|| {
+                let s = scheduler();
+                loop {
+                    let job = {
+                        let mut q = s.queue.lock().unwrap();
+                        while q.is_empty() {
+                            q = s.cond.wait(q).unwrap();
+                        }
+                        q.pop()
+                    };
+                    if let Some(j) = job {
+                        let _ = download_curl(&j.url, &j.dest, j.min_bytes, j.exact_bytes);
+                        if let Ok(mut set) = s.in_flight.lock() {
+                            set.remove(&j.dest);
+                        }
+                    }
+                }
+            });
+        }
+        sched
+    })
+}
+
+/// Score de priorité (plus grand = téléchargé en premier) : favorise la trajectoire avant du planeur.
+pub fn tile_priority(dx_m: f64, dy_m: f64, vx: f64, vy: f64, tx_m: f64, ty_m: f64) -> u64 {
+    let sp = vx.hypot(vy).max(1.0);
+    let (ax, ay) = (dx_m + vx / sp * 2800.0, dy_m + vy / sp * 2800.0);
+    let d_cur = (tx_m - dx_m).hypot(ty_m - dy_m);
+    let d_ahead = (tx_m - ax).hypot(ty_m - ay);
+    let best = d_cur.min(d_ahead);
+    (1_000_000.0 / (best + 100.0)) as u64
+}
+
+/// Précharge en tâche de fond (architecture FS2024 : pool persistant de 4 workers + file priorisée vers l'avant du vol)
+/// les tuiles RGE ALTI 5 m, BD ORTHO et ortho-detail 0,5 m/px autour du planeur.
+pub fn prefetch_ahead(
+    base_mnt_dir: &Path,
+    dx_m: f64,
+    dy_m: f64,
+    vx: f64,
+    vy: f64,
+    origin_l93: (f64, f64),
+) {
     let Some(base) = base_mnt_dir.parent() else {
         return;
     };
@@ -310,20 +378,24 @@ pub fn prefetch_around(base_mnt_dir: &Path, dx_m: f64, dy_m: f64, origin_l93: (f
         return;
     }
     let (ox, oy) = origin_l93;
-    let cx5 = (dx_m / ETENDUE_5M).floor() as i32;
-    let cy5 = (dy_m / ETENDUE_5M).floor() as i32;
-    let cx25 = (dx_m / ETENDUE_M).floor() as i32;
-    let cy25 = (dy_m / ETENDUE_M).floor() as i32;
+    let sp = vx.hypot(vy).max(1.0);
+    let look_x = dx_m + vx / sp * 2500.0;
+    let look_y = dy_m + vy / sp * 2500.0;
+    let cx5 = (look_x / ETENDUE_5M).floor() as i32;
+    let cy5 = (look_y / ETENDUE_5M).floor() as i32;
+    let cx25 = (look_x / ETENDUE_M).floor() as i32;
+    let cy25 = (look_y / ETENDUE_M).floor() as i32;
     let n = CELLULES + 1;
-    std::thread::spawn(move || {
-        for iy in (cy5 - 1)..=(cy5 + 1) {
-            for ix in (cx5 - 1)..=(cx5 + 1) {
-                let dest = mnt5_dir.join(format!("{ix}_{iy}.bil"));
-                if dest.is_file() {
-                    continue;
-                }
+
+    let mut new_jobs: Vec<StreamJob> = Vec::new();
+    for iy in (cy5 - 1)..=(cy5 + 1) {
+        for ix in (cx5 - 1)..=(cx5 + 1) {
+            let dest = mnt5_dir.join(format!("{ix}_{iy}.bil"));
+            if !dest.is_file() {
                 let x0 = ox + ix as f64 * ETENDUE_5M;
                 let y0 = oy + iy as f64 * ETENDUE_5M;
+                let tx_m = (ix as f64 + 0.5) * ETENDUE_5M;
+                let ty_m = (iy as f64 + 0.5) * ETENDUE_5M;
                 let url = format!(
                     "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES&STYLES=&CRS=EPSG:2154&BBOX={:.1},{:.1},{:.1},{:.1}&WIDTH={n}&HEIGHT={n}&FORMAT=image/x-bil;bits=32",
                     x0 - MAILLE_5M * 0.5,
@@ -331,34 +403,83 @@ pub fn prefetch_around(base_mnt_dir: &Path, dx_m: f64, dy_m: f64, origin_l93: (f
                     x0 + ETENDUE_5M + MAILLE_5M * 0.5,
                     y0 + ETENDUE_5M + MAILLE_5M * 0.5,
                 );
-                let _ = download_curl(&url, &dest, BIL_BYTES, Some(BIL_BYTES));
+                new_jobs.push(StreamJob {
+                    priority: tile_priority(dx_m, dy_m, vx, vy, tx_m, ty_m) + 500,
+                    url,
+                    dest,
+                    min_bytes: BIL_BYTES,
+                    exact_bytes: Some(BIL_BYTES),
+                });
+            }
+            if ortho_detail_dir.is_dir() && ix == cx5 && iy == cy5 {
+                let det = ortho_detail_dir.join(format!("{ix}_{iy}.jpg"));
+                if !det.is_file() {
+                    let x0 = ox + ix as f64 * ETENDUE_5M;
+                    let y0 = oy + iy as f64 * ETENDUE_5M;
+                    let tx_m = (ix as f64 + 0.5) * ETENDUE_5M;
+                    let ty_m = (iy as f64 + 0.5) * ETENDUE_5M;
+                    let url = format!(
+                        "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX={x0:.1},{y0:.1},{:.1},{:.1}&WIDTH=2560&HEIGHT=2560&FORMAT=image/jpeg",
+                        x0 + ETENDUE_5M,
+                        y0 + ETENDUE_5M,
+                    );
+                    new_jobs.push(StreamJob {
+                        priority: tile_priority(dx_m, dy_m, vx, vy, tx_m, ty_m) + 250,
+                        url,
+                        dest: det,
+                        min_bytes: 4096,
+                        exact_bytes: None,
+                    });
+                }
             }
         }
-        let dest = ortho_dir.join(format!("{cx25}_{cy25}.jpg"));
-        if !dest.is_file() {
-            let x0 = ox + cx25 as f64 * ETENDUE_M;
-            let y0 = oy + cy25 as f64 * ETENDUE_M;
-            let url = format!(
-                "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX={x0:.1},{y0:.1},{:.1},{:.1}&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
-                x0 + ETENDUE_M,
-                y0 + ETENDUE_M,
-            );
-            let _ = download_curl(&url, &dest, 2048, None);
-        }
-        if ortho_detail_dir.is_dir() {
-            let det = ortho_detail_dir.join(format!("{cx5}_{cy5}.jpg"));
-            if !det.is_file() {
-                let x0 = ox + cx5 as f64 * ETENDUE_5M;
-                let y0 = oy + cy5 as f64 * ETENDUE_5M;
-                let url = format!(
-                    "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX={x0:.1},{y0:.1},{:.1},{:.1}&WIDTH=2560&HEIGHT=2560&FORMAT=image/jpeg",
-                    x0 + ETENDUE_5M,
-                    y0 + ETENDUE_5M,
-                );
-                let _ = download_curl(&url, &det, 4096, None);
+    }
+    let dest = ortho_dir.join(format!("{cx25}_{cy25}.jpg"));
+    if !dest.is_file() {
+        let x0 = ox + cx25 as f64 * ETENDUE_M;
+        let y0 = oy + cy25 as f64 * ETENDUE_M;
+        let tx_m = (cx25 as f64 + 0.5) * ETENDUE_M;
+        let ty_m = (cy25 as f64 + 0.5) * ETENDUE_M;
+        let url = format!(
+            "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX={x0:.1},{y0:.1},{:.1},{:.1}&WIDTH=1024&HEIGHT=1024&FORMAT=image/jpeg",
+            x0 + ETENDUE_M,
+            y0 + ETENDUE_M,
+        );
+        new_jobs.push(StreamJob {
+            priority: tile_priority(dx_m, dy_m, vx, vy, tx_m, ty_m),
+            url,
+            dest,
+            min_bytes: 2048,
+            exact_bytes: None,
+        });
+    }
+    if new_jobs.is_empty() {
+        return;
+    }
+    let s = scheduler();
+    let mut added = false;
+    if let (Ok(mut set), Ok(mut q)) = (s.in_flight.lock(), s.queue.lock()) {
+        for j in new_jobs {
+            if set.insert(j.dest.clone()) {
+                q.push(j);
+                added = true;
             }
         }
-    });
+        if added {
+            q.sort_by_key(|j| j.priority);
+            if q.len() > 48 {
+                let drop = q.len() - 48;
+                q.drain(0..drop);
+            }
+        }
+    }
+    if added {
+        s.cond.notify_all();
+    }
+}
+
+pub fn prefetch_around(base_mnt_dir: &Path, dx_m: f64, dy_m: f64, origin_l93: (f64, f64)) {
+    prefetch_ahead(base_mnt_dir, dx_m, dy_m, 1.0, 0.0, origin_l93);
 }
 
 /// Télécharge (ou réutilise depuis `data/cache/globe_france_ortho.jpg`) une vue satellite IGN

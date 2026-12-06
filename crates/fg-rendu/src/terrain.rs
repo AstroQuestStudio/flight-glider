@@ -443,14 +443,22 @@ struct Slot {
     layer: usize,
 }
 
-/// Tailles de photo rangées en tableau (côté en pixels, nombre de couches) : les morceaux lointains, les plus nombreux (les photos
-/// de 2 048 px des morceaux proches gardent leur propre matériau). Un tableau plein : le morceau garde son propre matériau.
-const ARRAY_SIDES: [usize; 3] = [128, 256, 512];
-/// Couches par tableau : créer ou envoyer un tableau coûte une écriture par couche et par niveau de mipmap (256 couches × 8 niveaux
-/// donnaient 40 à 50 ms par envoi) ; 32 couches coûtent quelques millisecondes et restent peu de matériaux (une douzaine).
+/// Tailles de photo rangées en tableau (côté en pixels) : lointaines (32 couches) et proches (16 ou 8 couches pour
+/// borner la mémoire et la recréation GPU tout en supprimant les matériaux séparés).
+const ARRAY_SIDES: [usize; 5] = [128, 256, 512, 1024, 2048];
+/// Couches par défaut pour les petites tailles (utilisé dans les bornes de test).
 const ARRAY_LAYERS: usize = 32;
 /// Nombre maximal de tableaux (au-delà, les morceaux gardent leur propre matériau).
 const MAX_ARRAYS: usize = 48;
+
+fn layers_for_side(side: usize) -> usize {
+    match side {
+        128 | 256 | 512 => 32,
+        1024 => 16,
+        2048 => 8,
+        _ => 0,
+    }
+}
 
 /// Images minimales entre deux recréations de l'image d'un même tableau.
 const FLUSH_EVERY: u32 = 4;
@@ -537,9 +545,10 @@ impl Arrays {
                 if self.0.len() >= MAX_ARRAYS {
                     return None;
                 }
+                let layers = layers_for_side(side);
                 let bytes = layer_bytes(side);
-                let cpu = vec![0u8; bytes * ARRAY_LAYERS];
-                let image = images.add(array_image(side, ARRAY_LAYERS, cpu.clone()));
+                let cpu = vec![0u8; bytes * layers];
+                let image = images.add(array_image(side, layers, cpu.clone()));
                 let mut m = materials.get(base).cloned().unwrap_or_default();
                 m.base.base_color = Color::WHITE;
                 m.base.base_color_texture = None;
@@ -555,7 +564,7 @@ impl Arrays {
                         cpu,
                         dirty: false,
                         idle_frames: u32::MAX / 2,
-                        free: (0..ARRAY_LAYERS).rev().collect(),
+                        free: (0..layers).rev().collect(),
                     },
                 });
                 self.0.len() - 1
@@ -581,7 +590,7 @@ impl Arrays {
             let a = &mut e.array;
             a.dirty = false;
             a.idle_frames = 0;
-            a.image = images.add(array_image(e.side, ARRAY_LAYERS, a.cpu.clone()));
+            a.image = images.add(array_image(e.side, layers_for_side(e.side), a.cpu.clone()));
             if let Some(mut m) = materials.get_mut(&a.material) {
                 m.extension.photos = Some(a.image.clone());
             }
@@ -959,7 +968,8 @@ mod tests {
         let mut a = super::Arrays::default();
         // Un tableau sans entrée : libérer une couche inexistante ne plante pas.
         a.release(super::Slot { array: 3, layer: 5 });
-        assert!(super::ARRAY_SIDES.contains(&128) && !super::ARRAY_SIDES.contains(&2048));
+        assert!(super::ARRAY_SIDES.contains(&128) && super::ARRAY_SIDES.contains(&2048));
+        assert_eq!(super::layers_for_side(2048), 8);
         const { assert!(super::ARRAY_LAYERS * super::MAX_ARRAYS >= 1_000) };
     }
 

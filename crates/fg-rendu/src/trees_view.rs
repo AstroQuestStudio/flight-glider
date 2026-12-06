@@ -343,7 +343,10 @@ fn add_tree_model(soup: &mut Soup, tpl: &TreeTemplate, t: &Tree, foot: [f32; 3])
         ]);
         soup.normals
             .push([n[0] * cs - n[2] * sn, n[1], n[0] * sn + n[2] * cs]);
-        soup.uvs.push([u_off + 0.5, (p[1]).clamp(0.0, 1.0)]);
+        soup.uvs.push([
+            u_off + (0.5 + 0.42 * p[0]).clamp(0.02, 0.98),
+            (0.5 + 0.42 * p[2]).clamp(0.02, 0.98),
+        ]);
         soup.colors.push([c[0] * k, c[1] * k, c[2] * k, 1.0]);
     }
     soup.indices.extend(tpl.indices.iter().map(|i| base + i));

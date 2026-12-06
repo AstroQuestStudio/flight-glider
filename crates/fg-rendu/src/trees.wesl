@@ -60,16 +60,23 @@ fn fragment(
         let is_conif = (in.uv.x >= 1.5 && in.uv.x < 3.5) || (in.uv.x >= 5.5);
         let tex_col = select(feuillus_s.rgb, coniferes_s.rgb, is_conif);
         let has_tex = select(tree_uni.flags.x, tree_uni.flags.y, is_conif);
-        // Albédo physique des feuilles (strictement multiplicatif, sans composante blanche) pour rester vert profond sous 132 000 lux.
-        let tinted_tex = clamp(tex_col * in.color.rgb * 1.85, vec3<f32>(0.01), vec3<f32>(0.22, 0.32, 0.16));
-        let modulated = select(
-            in.color.rgb * 0.65,
-            tinted_tex,
+        // Normalise la teinte des sommets (évite de multiplier deux valeurs sombres -> arbres noirs).
+        let max_c = max(max(in.color.r, in.color.g), max(in.color.b, 0.05));
+        let tint = in.color.rgb / max_c;
+        let base_green = select(
+            max(in.color.rgb * 0.85, vec3<f32>(0.05, 0.10, 0.03)),
+            clamp(tex_col * mix(vec3<f32>(0.65), tint, 0.55) * 1.45, vec3<f32>(0.03, 0.06, 0.02), vec3<f32>(0.20, 0.30, 0.14)),
             has_tex > 0.5,
         );
-        pbr_input.material.base_color = vec4<f32>(modulated, 1.0);
+        pbr_input.material.base_color = vec4<f32>(base_green, 1.0);
         pbr_input.material.perceptual_roughness = 0.90;
         pbr_input.material.reflectance = vec3<f32>(0.03);
+        // Diffusion douce du feuillage sous le ciel pour éviter les silhouettes noires de près.
+        let sky_bounce = 0.14 + 0.12 * max(in.world_normal.y, 0.0);
+        pbr_input.material.emissive = vec4<f32>(
+            pbr_input.material.emissive.rgb + base_green * sky_bounce,
+            pbr_input.material.emissive.a,
+        );
     }
 
     pbr_input.material.base_color = alpha_discard(

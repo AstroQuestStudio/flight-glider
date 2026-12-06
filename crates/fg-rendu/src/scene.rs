@@ -532,6 +532,21 @@ pub fn update_glider(
     }
 }
 
+/// Travelling de départ : après le fondu du chargement, la caméra de poursuite part d'un point de vue large, de côté et plus
+/// haut, et vient se placer derrière le planeur en `CINE_SECS` secondes. Seulement pour un vol lancé depuis le menu.
+#[derive(Resource, Default)]
+pub struct CineStart(pub f32);
+
+pub const CINE_SECS: f32 = 5.0;
+
+/// Écarts de la caméra de poursuite à l'instant `t` du travelling : (angle autour du planeur en rad, distance en plus en m,
+/// hauteur en plus en m). Nuls à la fin ; décroissance douce (lissage cubique).
+pub fn cine_offset(t: f32) -> (f32, f32, f32) {
+    let u = (t / CINE_SECS).clamp(0.0, 1.0);
+    let k = 1.0 - u * u * (3.0 - 2.0 * u);
+    (1.2 * k, 34.0 * k, 6.0 * k)
+}
+
 pub fn update_camera(
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
@@ -543,6 +558,8 @@ pub fn update_camera(
     look: Res<crate::cockpit_view::HeadLook>,
     track: Res<crate::head_track::HeadTrack>,
     args: Res<crate::Args>,
+    mut commands: Commands,
+    mut cine: Option<ResMut<CineStart>>,
     mut yaw: Local<Option<f64>>,
     mut q: Query<&mut Transform, With<MainCamera>>,
 ) {
@@ -551,6 +568,12 @@ pub fn update_camera(
     let target = to_render(pose.pos, origin.0);
     let rot = glider_rotation(&pose);
     let Ok(mut t) = q.single_mut() else { return };
+    if let Some(c) = cine.as_deref_mut() {
+        c.0 += time.delta_secs();
+        if c.0 >= CINE_SECS {
+            commands.remove_resource::<CineStart>();
+        }
+    }
 
     // Cap de la caméra de poursuite : suit le cap du planeur avec une constante de temps de 0,7 s.
     let cy = yaw.get_or_insert(pose.heading);
@@ -559,10 +582,16 @@ pub fn update_camera(
     let behind = Vec3::new(-(*cy).cos() as f32, 0.0, ((*cy).sin()) as f32);
 
     let (mut pos, mut look_at) = match *mode {
-        CamMode::Chase => (
-            target + behind * 26.0 + Vec3::Y * 7.0,
-            target + Vec3::Y * 1.5,
-        ),
+        CamMode::Chase => {
+            let (angle, extra, up) = cine
+                .as_deref()
+                .map_or((0.0, 0.0, 0.0), |c| cine_offset(c.0));
+            let b = Quat::from_rotation_y(angle) * behind;
+            (
+                target + b * (26.0 + extra) + Vec3::Y * (7.0 + up),
+                target + Vec3::Y * 1.5,
+            )
+        }
         CamMode::Far => (target + behind * 90.0 + Vec3::Y * 28.0, target),
         CamMode::Tug => match clock.cur.tow {
             Some(tow) => {
@@ -878,6 +907,26 @@ pub fn bench(
 #[cfg(test)]
 mod cam_fixe_tests {
     use super::*;
+
+    #[test]
+    fn le_travelling_de_depart_part_large_et_finit_derriere_le_planeur() {
+        let (a0, d0, h0) = cine_offset(0.0);
+        assert!(a0 > 1.0 && d0 > 30.0 && h0 > 5.0);
+        let (a, d, h) = cine_offset(CINE_SECS);
+        assert!(a.abs() < 1e-6 && d.abs() < 1e-6 && h.abs() < 1e-6);
+        // Au-delà de la durée, ou avant zéro : bornes.
+        assert_eq!(cine_offset(CINE_SECS * 3.0), cine_offset(CINE_SECS));
+        assert_eq!(cine_offset(-2.0), cine_offset(0.0));
+        // Décroissance monotone, sans à-coup (moins de 20 % de l'amplitude entre deux images à 60 i/s).
+        let mut prev = cine_offset(0.0).1;
+        let mut t = 0.0;
+        while t < CINE_SECS {
+            t += 1.0 / 60.0;
+            let d = cine_offset(t).1;
+            assert!(d <= prev + 1e-6 && prev - d < 0.2 * 34.0);
+            prev = d;
+        }
+    }
 
     #[test]
     fn la_camera_fixe_regarde_dans_la_bonne_direction_du_repere_de_rendu() {

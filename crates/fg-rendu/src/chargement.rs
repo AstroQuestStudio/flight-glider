@@ -531,6 +531,7 @@ fn intro(
                 commands.entity(e).despawn();
             }
             commands.remove_resource::<FlightIntro>();
+            commands.insert_resource(crate::scene::CineStart::default());
         }
     }
 }

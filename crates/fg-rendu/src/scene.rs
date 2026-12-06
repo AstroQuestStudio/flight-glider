@@ -283,19 +283,28 @@ fn spawn_glider(
     materials: &mut Assets<StandardMaterial>,
 ) {
     let white = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.96, 0.96, 0.94),
-        perceptual_roughness: 0.35,
+        base_color: Color::srgb(0.97, 0.97, 0.95),
+        perceptual_roughness: 0.15,
+        reflectance: 0.72,
+        clearcoat: 0.85,
+        clearcoat_perceptual_roughness: 0.08,
         ..default()
     });
     let red = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.78, 0.10, 0.10),
-        perceptual_roughness: 0.4,
+        base_color: Color::srgb(0.80, 0.10, 0.10),
+        perceptual_roughness: 0.18,
+        reflectance: 0.65,
+        clearcoat: 0.80,
+        clearcoat_perceptual_roughness: 0.10,
         ..default()
     });
     let glass = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.10, 0.14, 0.20),
-        perceptual_roughness: 0.1,
-        metallic: 0.3,
+        base_color: Color::srgb(0.08, 0.13, 0.20),
+        perceptual_roughness: 0.05,
+        reflectance: 0.95,
+        metallic: 0.12,
+        clearcoat: 1.0,
+        clearcoat_perceptual_roughness: 0.04,
         ..default()
     });
 

@@ -228,6 +228,9 @@ struct Cinema {
 #[derive(Resource)]
 struct MapImage(Handle<Image>, MapView);
 
+#[derive(Resource)]
+struct MenuLogo(Handle<Image>);
+
 /// Racine de l'interface reconstruite à chaque changement d'écran.
 #[derive(Component)]
 struct MenuContent;
@@ -438,6 +441,7 @@ fn setup(
         ));
     }
     let scenes: Vec<Handle<Image>> = SCENES.iter().map(|s| assets.load(s.0)).collect();
+    commands.insert_resource(MenuLogo(assets.load("menu/logo.png")));
 
     // Carte de France rastérisée une fois pour toutes (contour IGN simplifié, voir `menu_map`).
     let rings = menu_map::parse_rings(menu_map::CONTOUR);
@@ -1352,9 +1356,12 @@ fn spawn_button(
                 align_items: AlignItems::Center,
                 padding: UiRect::left(px(26)),
                 margin: UiRect::bottom(px(6)),
+                border: UiRect::all(px(1)),
+                border_radius: BorderRadius::all(px(6)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.0)),
+            BorderColor::all(Color::srgba(0.62, 0.90, 1.0, 0.08)),
+            BackgroundColor(Color::srgba(0.06, 0.10, 0.17, 0.35)),
         ))
         .id();
     commands.entity(btn).add_children(&[bar, column]);
@@ -1367,6 +1374,7 @@ fn rebuild(
     mut state: ResMut<MenuState>,
     old: Query<Entity, (With<MenuContent>, Without<ChildOf>)>,
     map: Res<MapImage>,
+    logo_img: Res<MenuLogo>,
 ) {
     if !state.dirty {
         return;
@@ -1397,9 +1405,21 @@ fn rebuild(
         .id();
     let mut kids: Vec<Entity> = Vec::new();
 
-    // Logo : empilé et grand à l'accueil, sur une ligne ailleurs.
+    // Logo + emblème : grand à l'accueil, compact ailleurs.
     let big = state.screen == Screen::Main;
-    let size = if big { 74.0 } else { 42.0 };
+    let size = if big { 62.0 } else { 38.0 };
+    let badge_px = if big { 86 } else { 44 };
+    let badge = commands
+        .spawn((
+            ImageNode::new(logo_img.0.clone()),
+            Node {
+                width: px(badge_px),
+                height: px(badge_px),
+                margin: UiRect::right(px(if big { 18 } else { 12 })),
+                ..default()
+            },
+        ))
+        .id();
     let flight = text(
         &mut commands,
         if big { "FLIGHT" } else { "FLIGHT " },
@@ -1407,30 +1427,89 @@ fn rebuild(
         Color::WHITE,
     );
     let glider = text(&mut commands, "GLIDER", size, ACCENT);
-    let logo = commands
+    let title_stack = commands
         .spawn(Node {
             flex_direction: if big {
                 FlexDirection::Column
             } else {
                 FlexDirection::Row
             },
-            margin: UiRect::bottom(px(2)),
+            justify_content: JustifyContent::Center,
             ..default()
         })
         .id();
-    commands.entity(logo).add_children(&[flight, glider]);
+    commands.entity(title_stack).add_children(&[flight, glider]);
+    let logo = commands
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            margin: UiRect::bottom(px(6)),
+            ..default()
+        })
+        .id();
+    commands.entity(logo).add_children(&[badge, title_stack]);
     kids.push(logo);
     let tagline = text(
         &mut commands,
-        "SIMULATEUR DE VOL À VOILE  ·  IPSA FLIGHT, LYON",
-        15.0,
+        "SIMULATEUR DE VOL À VOILE  ·  FRANCE & ALPES",
+        14.5,
         ICE,
     );
     commands.entity(tagline).insert(Node {
-        margin: UiRect::bottom(px(if big { 34 } else { 22 })),
+        margin: UiRect::bottom(px(if big { 28 } else { 20 })),
         ..default()
     });
     kids.push(tagline);
+
+    if big {
+        // Carte d'état en haut à droite : qualité active, commandes et raccourcis.
+        let card = commands
+            .spawn((
+                MenuContent,
+                Node {
+                    position_type: PositionType::Absolute,
+                    right: px(56),
+                    top: px(42),
+                    width: px(320),
+                    padding: UiRect::all(px(16)),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(6),
+                    border: UiRect::all(px(1)),
+                    border_radius: BorderRadius::all(px(8)),
+                    ..default()
+                },
+                BorderColor::all(Color::srgba(0.62, 0.90, 1.0, 0.22)),
+                BackgroundColor(Color::srgba(0.03, 0.06, 0.11, 0.78)),
+                GlobalZIndex(0),
+            ))
+            .id();
+        let h = text(&mut commands, "ÉTAT DU SIMULATEUR", 13.5, ACCENT);
+        let q_line = text(
+            &mut commands,
+            format!(
+                "Graphismes : {} · AA {}",
+                state.settings.quality.name(),
+                state.settings.aa.name()
+            ),
+            14.5,
+            Color::WHITE,
+        );
+        let c_line = text(
+            &mut commands,
+            format!("Commandes : {}", state.keybinds.preset.display()),
+            14.5,
+            ICE,
+        );
+        let k_line = text(
+            &mut commands,
+            "En vol : F1 Aide · 1-5 Vues · M Carte",
+            13.0,
+            GREY,
+        );
+        commands
+            .entity(card)
+            .add_children(&[h, q_line, c_line, k_line]);
+    }
 
     match state.screen {
         Screen::Main => {

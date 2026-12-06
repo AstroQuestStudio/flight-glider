@@ -7,6 +7,7 @@
 // ces deux lints, systématiques avec Bevy, sont écartés pour tout le client.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 
+mod airfield_view;
 mod arbres_modeles;
 mod atmo_view;
 mod audio_cfg;
@@ -759,6 +760,7 @@ fn flight_plugin(app: &mut App) {
                 eau_view::setup,
                 session::stamp("après eau_view::setup"),
                 herbe_view::setup,
+                airfield_view::setup,
                 session::stamp("après herbe_view::setup"),
                 crew_view::setup,
                 session::stamp("après crew_view::setup"),
@@ -809,6 +811,7 @@ fn flight_plugin(app: &mut App) {
                 bati_view::update,
                 trees_view::update,
                 eau_view::update,
+                airfield_view::update,
                 herbe_view::update,
                 herbe_view::wind_tick,
             )

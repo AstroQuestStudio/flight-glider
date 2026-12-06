@@ -97,14 +97,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let d_rough = (wall_r - tiles.means.z) * kw + (roof_r - tiles.means.w) * kr;
         pbr_input.material.perceptual_roughness = clamp(rough_base + d_rough, 0.25, 1.0);
     }
-    // Vitres des façades : les pixels sombres et froids sur les murs reçoivent un reflet spéculaire de ciel.
+    // Vitres des façades : reflet spéculaire de ciel + légère profondeur intérieure chaude sur certaines fenêtres.
     let bc = pbr_input.material.base_color.rgb;
     let bc_lum = dot(bc, vec3<f32>(0.2126, 0.7152, 0.0722));
     let is_glass = wall_w * (1.0 - smoothstep(0.04, 0.14, bc_lum)) * step(bc.r + 0.01, bc.b);
     if is_glass > 0.1 {
-        pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.08, is_glass);
-        pbr_input.material.reflectance = mix(pbr_input.material.reflectance, vec3<f32>(0.90), is_glass);
+        pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.06, is_glass);
+        pbr_input.material.reflectance = mix(pbr_input.material.reflectance, vec3<f32>(0.92), is_glass);
         pbr_input.N = n;
+        let win_cell = floor(vec2<f32>((world.x + tiles.origin.x) * 0.45, world.y * 0.35));
+        let warm_win = step(0.68, hash12(win_cell)) * is_glass;
+        pbr_input.material.emissive = vec4<f32>(
+            pbr_input.material.emissive.rgb + vec3<f32>(0.22, 0.14, 0.05) * warm_win,
+            pbr_input.material.emissive.a,
+        );
+    }
+    // Micro-patine des façades (légère variation d'enduit et assombrissement vertical).
+    if wall_w > 0.05 && fade > 0.0 {
+        let p_wall = vec2<f32>(world.x + tiles.origin.x - world.z + tiles.origin.y, world.y);
+        let grain = 0.94 + 0.12 * hash12(floor(p_wall * 1.4));
+        detail_mul *= mix(1.0, grain, wall_w * fade * 0.45);
     }
     pbr_input.material.base_color = vec4<f32>(
         pbr_input.material.base_color.rgb * detail_mul,

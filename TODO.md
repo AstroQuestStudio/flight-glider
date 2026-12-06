@@ -67,7 +67,7 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [x] (IA) **Fenêtre unique** (PR #152) : états `Menu`, `Loading`, `Flight` dans un seul processus ; chargement avec progression réelle (fil à part, puis premier anneau de terrain) ; menu de pause (Échap) avec retour au menu sans relancer ; police Barlow (OFL) avec accents ; essai de 5 allers-retours sans fuite d'entités.
 - [x] (IA) **Refonte du menu** (PR #153) : accents (Barlow), parcours zone, vol, météo (valeurs ERA5 réelles), briefing, « PRÊT À VOLER », ouverture animée, modes remorqué, formation, vol libre, moto-planeur, manette (D-pad, A, B).
 - [ ] (IA) Réglages complets : résolution, sons, commandes (réaffectation des touches), manette ; vérifier à la main le clic des puces d'étapes et la manette (écran verrouillé : seulement testé en logique).
-- [ ] (IA) **HUD v2** : le HUD en vol est du texte monospace sans accents (`hud.rs`) ; le refaire proprement (vitesse, altitude, vario, cap en panneaux lisibles, Barlow, accents).
+- [x] (IA) **HUD v2** (PR #154) : quatre grands instruments, bandeau d'alerte, fiche d'informations, ligne d'état, Barlow avec accents. **Reste** : échelle 4K, réglage de taille et de position, cadrans à aiguilles optionnels.
 - [ ] (IA) Choix du planeur (dépend de plusieurs planeurs jouables), fiches de site (altitude, piste : sources SIA/BD TOPO), météo du jour réelle en ligne (ERA5 récent, METAR).
 - [ ] (IA) Chargement : décor « cover » (sans bandes noires), temps du terrain en release à mesurer, préchargement pendant le menu.
 - [ ] (IA) Le HUD en vol utilise encore la police sans accents (`hud.rs`) : le passer à Barlow.

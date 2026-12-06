@@ -1,9 +1,13 @@
-//! Affichage tête haute : instruments en texte pour l'instant.
+//! Affichage tête haute : quatre grands instruments (vitesse, altitude, variomètre, cap), un bandeau d'alerte, une fiche pour
+//! le remorquage, le moteur, la formation et le réseau, une ligne d'état et l'aide des touches.
+//!
+//! Police Barlow (accents) sur des panneaux sombres translucides : lisible sur le ciel comme sur le sol. `H` masque tout.
 
 use bevy::prelude::*;
 
+use crate::menu_data::fr;
+use crate::ui::{ACCENT, GREEN, ICE, face};
 use crate::{Clock, scene::CamMode};
-use fg_sim::fg_base::DT;
 
 #[derive(Resource)]
 pub struct HudState {
@@ -29,65 +33,182 @@ impl Default for HudState {
     }
 }
 
+/// Tout ce que `H` masque.
 #[derive(Component)]
-pub struct HudMain;
-#[derive(Component)]
-pub struct HudHelp;
+pub struct HudRoot;
 
-pub fn setup(mut commands: Commands) {
-    commands.spawn((
-        Text::new(""),
-        TextFont {
-            font_size: FontSize::Px(20.0),
-            ..default()
-        },
-        TextColor(Color::srgb(0.05, 0.08, 0.12)),
-        Node {
-            position_type: PositionType::Absolute,
-            top: px(12),
-            left: px(14),
-            ..default()
-        },
-        HudMain,
-    ));
-    commands.spawn((
-        Text::new(
-            "A/D : inclinaison   W/S : piquer/cabrer   Q/E : palonnier   Espace : aerofreins\n\
-             C : camera   P : pause   +/- : vitesse du temps   R : recommencer   H : masquer   O : ascendances   F5/F6/F7 : qualite/anticrenelage/nettete",
-        ),
-        TextFont {
-            font_size: FontSize::Px(15.0),
-            ..default()
-        },
-        TextColor(Color::srgb(0.05, 0.08, 0.12)),
-        Node {
-            position_type: PositionType::Absolute,
-            bottom: px(10),
-            left: px(14),
-            ..default()
-        },
-        HudHelp,
-    ));
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum Gauge {
+    Speed,
+    Altitude,
+    Vario,
+    Heading,
 }
 
-/// La police du HUD n'a pas les lettres accentuées : on les remplace par leur lettre de base.
-pub(crate) fn ascii(s: &str) -> String {
-    s.replace('°', " deg")
-        .chars()
-        .map(|c| match c {
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'à' | 'â' | 'ä' => 'a',
-            'î' | 'ï' => 'i',
-            'ô' | 'ö' => 'o',
-            'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            'É' | 'È' | 'Ê' => 'E',
-            'À' => 'A',
-            '’' | '«' | '»' => '\'',
-            '–' | '—' => '-',
-            c => c,
-        })
-        .collect()
+#[derive(Component)]
+pub struct GaugeValue(pub Gauge);
+#[derive(Component)]
+pub struct GaugeSub(pub Gauge);
+#[derive(Component)]
+pub struct AlertText;
+#[derive(Component)]
+pub struct InfoPanel;
+#[derive(Component)]
+pub struct InfoText;
+#[derive(Component)]
+pub struct StatusText;
+
+const PANEL: Color = Color::srgba(0.03, 0.05, 0.09, 0.62);
+const SOFT: Color = Color::srgb(0.78, 0.85, 0.93);
+const RED: Color = Color::srgb(1.0, 0.36, 0.30);
+
+/// Aide des touches (bas de l'écran).
+const HELP: &str = "A/D inclinaison   ·   W/S piquer, cabrer   ·   Q/E palonnier   ·   Espace aérofreins   ·   L larguer   ·   C caméra   ·   P pause   ·   +/− vitesse du temps   ·   R recommencer   ·   H masquer   ·   O ascendances   ·   F/G volets   ·   T train   ·   Y vidange   ·   V son   ·   K mode du variomètre   ·   F5/F6/F7 image   ·   Échap menu";
+
+fn gauge_cell(commands: &mut Commands, label: &str, g: Gauge) -> Entity {
+    let name = commands
+        .spawn((Text::new(label), face(13.0), TextColor(ICE)))
+        .id();
+    let value = commands
+        .spawn((
+            GaugeValue(g),
+            Text::new("--"),
+            face(46.0),
+            TextColor(Color::WHITE),
+        ))
+        .id();
+    let sub = commands
+        .spawn((GaugeSub(g), Text::new(""), face(15.0), TextColor(SOFT)))
+        .id();
+    commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                min_width: px(150),
+                padding: UiRect::axes(px(16), px(9)),
+                ..default()
+            },
+            BackgroundColor(PANEL),
+        ))
+        .add_children(&[name, value, sub])
+        .id()
+}
+
+pub fn setup(mut commands: Commands) {
+    // Les quatre grands instruments.
+    let cells = [
+        gauge_cell(&mut commands, "VITESSE · km/h", Gauge::Speed),
+        gauge_cell(&mut commands, "ALTITUDE · m", Gauge::Altitude),
+        gauge_cell(&mut commands, "VARIOMÈTRE · m/s", Gauge::Vario),
+        gauge_cell(&mut commands, "CAP", Gauge::Heading),
+    ];
+    commands
+        .spawn((
+            HudRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(14),
+                left: px(14),
+                column_gap: px(4),
+                ..default()
+            },
+        ))
+        .add_children(&cells);
+
+    // Bandeau d'alerte, au centre en haut.
+    let alert = commands
+        .spawn((
+            AlertText,
+            Text::new(""),
+            face(34.0),
+            TextColor(RED),
+            Node {
+                padding: UiRect::axes(px(22), px(8)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.78)),
+            Visibility::Hidden,
+        ))
+        .id();
+    commands
+        .spawn((
+            HudRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(170),
+                width: percent(100),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
+        .add_children(&[alert]);
+
+    // Fiche d'informations (remorquage, moteur, formation, réseau), en haut à droite ; masquée quand elle est vide.
+    let info = commands
+        .spawn((InfoText, Text::new(""), face(17.0), TextColor(Color::WHITE)))
+        .id();
+    commands
+        .spawn((
+            InfoPanel,
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(14),
+                right: px(14),
+                max_width: px(560),
+                padding: UiRect::axes(px(18), px(12)),
+                ..default()
+            },
+            BackgroundColor(PANEL),
+            Visibility::Hidden,
+        ))
+        .add_children(&[info]);
+
+    // Ligne d'état et aide, en bas.
+    let status = commands
+        .spawn((
+            StatusText,
+            Text::new(""),
+            face(16.0),
+            TextColor(Color::WHITE),
+        ))
+        .id();
+    let help = commands
+        .spawn((Text::new(HELP), face(14.0), TextColor(SOFT)))
+        .id();
+    commands
+        .spawn((
+            HudRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: px(0),
+                left: px(0),
+                width: percent(100),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(3),
+                padding: UiRect::axes(px(18), px(8)),
+                ..default()
+            },
+            BackgroundColor(PANEL),
+        ))
+        .add_children(&[status, help]);
+}
+
+/// Réel signé à la française (`+1,5`, `−0,3` avec le vrai signe moins).
+fn signed(x: f64, decimals: usize) -> String {
+    let s = fr(x.abs(), decimals);
+    // Un zéro affiché (`0,0`) ne porte pas de signe.
+    if s.chars().all(|c| c == '0' || c == ',') {
+        format!("+{s}")
+    } else if x < 0.0 {
+        format!("−{s}")
+    } else {
+        format!("+{s}")
+    }
+}
+
+/// Cap boussole (0 = nord, sens horaire) d'après le cap du cœur (0 = est, sens trigonométrique).
+fn compass_deg(heading_rad: f64) -> f64 {
+    (90.0 - heading_rad.to_degrees()).rem_euclid(360.0)
 }
 
 pub fn update(
@@ -99,8 +220,58 @@ pub fn update(
     training: Res<crate::TowTraining>,
     lan: Res<crate::lan_play::Lan>,
     mut hud: ResMut<HudState>,
-    mut main: Query<(&mut Text, &mut Visibility), (With<HudMain>, Without<HudHelp>)>,
-    mut help: Query<&mut Visibility, (With<HudHelp>, Without<HudMain>)>,
+    mut roots: Query<&mut Visibility, (With<HudRoot>, Without<InfoPanel>, Without<AlertText>)>,
+    mut panel: Query<&mut Visibility, (With<InfoPanel>, Without<HudRoot>, Without<AlertText>)>,
+    mut values: Query<
+        (&GaugeValue, &mut Text, &mut TextColor),
+        (
+            Without<GaugeSub>,
+            Without<AlertText>,
+            Without<InfoText>,
+            Without<StatusText>,
+        ),
+    >,
+    mut subs: Query<
+        (&GaugeSub, &mut Text),
+        (
+            Without<GaugeValue>,
+            Without<AlertText>,
+            Without<InfoText>,
+            Without<StatusText>,
+        ),
+    >,
+    mut alert: Query<
+        (&mut Text, &mut TextColor, &mut Visibility),
+        (
+            With<AlertText>,
+            Without<GaugeValue>,
+            Without<GaugeSub>,
+            Without<InfoText>,
+            Without<StatusText>,
+            Without<HudRoot>,
+            Without<InfoPanel>,
+        ),
+    >,
+    mut info: Query<
+        &mut Text,
+        (
+            With<InfoText>,
+            Without<GaugeValue>,
+            Without<GaugeSub>,
+            Without<AlertText>,
+            Without<StatusText>,
+        ),
+    >,
+    mut status: Query<
+        &mut Text,
+        (
+            With<StatusText>,
+            Without<GaugeValue>,
+            Without<GaugeSub>,
+            Without<AlertText>,
+            Without<InfoText>,
+        ),
+    >,
 ) {
     let _prof = crate::prof::scope("hud::update");
     let d = time.delta_secs_f64();
@@ -112,152 +283,211 @@ pub fn update(
     } else {
         Visibility::Hidden
     };
-    for mut v in &mut help {
+    for mut v in &mut roots {
         *v = vis;
     }
     let s = &clock.cur;
-    for (mut text, mut v) in &mut main {
-        *v = vis;
-        let compass = (90.0 - s.heading.to_degrees()).rem_euclid(360.0);
-        let secs = s.time as u64;
-        // Vitesse indiquée : celle que lit le pilote et à laquelle le planeur décroche, quelle que soit l'altitude.
-        let sigma =
-            fg_sim::fg_base::geo::isa::density(s.pos.z.max(0.0)) / fg_sim::fg_base::geo::isa::RHO0;
-        let ias = s.airspeed * sigma.sqrt();
-        let etat = match s.status {
-            fg_sim::fg_vol::Status::Landed => "   POSE",
-            fg_sim::fg_vol::Status::Crashed => match s.failure {
+    // Vitesse indiquée : celle que lit le pilote et à laquelle le planeur décroche, quelle que soit l'altitude.
+    let sigma =
+        fg_sim::fg_base::geo::isa::density(s.pos.z.max(0.0)) / fg_sim::fg_base::geo::isa::RHO0;
+    let ias = s.airspeed * sigma.sqrt();
+
+    // Grands instruments.
+    for (g, mut t, mut c) in &mut values {
+        let (text, color) = match g.0 {
+            Gauge::Speed => (format!("{:.0}", ias * 3.6), Color::WHITE),
+            Gauge::Altitude => (format!("{:.0}", s.pos.z), Color::WHITE),
+            Gauge::Vario => (
+                signed(s.vario, 1),
+                if s.vario > 0.2 {
+                    GREEN
+                } else if s.vario < -2.0 {
+                    ACCENT
+                } else {
+                    Color::WHITE
+                },
+            ),
+            Gauge::Heading => (format!("{:03.0}°", compass_deg(s.heading)), Color::WHITE),
+        };
+        if t.0 != text {
+            t.0 = text;
+        }
+        c.0 = color;
+    }
+    for (g, mut t) in &mut subs {
+        t.0 = match g.0 {
+            Gauge::Speed => format!("incidence {}°", signed(s.alpha.to_degrees(), 1)),
+            Gauge::Altitude => format!("sol {:.0} m", s.agl),
+            Gauge::Vario => format!("TE {}   air {}", signed(s.te_vario, 1), signed(s.air_w, 1)),
+            Gauge::Heading => format!(
+                "inclinaison {}°   {} g",
+                signed(s.bank.to_degrees(), 0),
+                fr(s.load_factor, 2)
+            ),
+        };
+    }
+
+    // Alerte (la plus grave d'abord).
+    let (alert_text, alert_color) = match s.status {
+        fg_sim::fg_vol::Status::Landed => ("POSÉ", GREEN),
+        fg_sim::fg_vol::Status::Crashed => (
+            match s.failure {
                 Some(fg_sim::fg_vol::rigid::Failure::Overload) => {
-                    "   RUPTURE DES AILES (surcharge) - R pour recommencer"
+                    "RUPTURE DES AILES (surcharge) · R pour recommencer"
                 }
                 Some(fg_sim::fg_vol::rigid::Failure::Flutter) => {
-                    "   FLOTTEMENT (survitesse) - R pour recommencer"
+                    "FLOTTEMENT (survitesse) · R pour recommencer"
                 }
-                _ => "   ACCIDENT - R pour recommencer",
+                _ => "ACCIDENT · R pour recommencer",
             },
-            fg_sim::fg_vol::Status::Flying if s.attached < 0.5 => "   DECROCHAGE !",
-            fg_sim::fg_vol::Status::Flying if s.attached < 0.9 => "   ALERTE DECROCHAGE",
-            fg_sim::fg_vol::Status::Flying => "",
-        };
-        // Ligne de remorquage : remorqueur, tension du câble, état.
-        let remorque = match s.tow {
-            Some(tow) => {
-                let etat = match tow.status {
-                    fg_sim::TowStatus::Attached if tow.tension < 30.0 => "mou",
-                    fg_sim::TowStatus::Attached => "tendu",
-                    fg_sim::TowStatus::Released => "LARGUE",
-                    fg_sim::TowStatus::Broken => "ROMPU",
-                };
-                format!(
-                    "\nREMORQUAGE {}   TENSION {:>4.0} N ({} % du faible maillon)   cable {}   L : larguer",
-                    tow.tug_kind.name(),
-                    tow.tension,
-                    (tow.tension / 60.0).round(),
-                    etat
-                )
-            }
-            None => String::new(),
-        };
-        // Ligne du moto-planeur : mât, régime, gaz, carburant, température, alertes.
-        let moteur = match s.power {
-            Some(p) => {
-                use fg_sim::fg_vol::powerplant::{EngineState, MastState};
-                let mat = match p.mast_state {
-                    MastState::Retracted => "rentre",
-                    MastState::Extending => "sort...",
-                    MastState::Extended => "sorti",
-                    MastState::Retracting => "rentre...",
-                    MastState::Jammed => "COINCE",
-                };
-                let etat = match p.engine {
-                    EngineState::Off => "arrete",
-                    EngineState::Starting(_) => "demarre...",
-                    EngineState::Running => "marche",
-                    EngineState::Seized => "GRIPPE",
-                };
-                let mut alertes = String::new();
-                if p.alerts.overheat {
-                    alertes.push_str("  SURCHAUFFE");
-                }
-                if p.alerts.fuel_out {
-                    alertes.push_str("  PLUS DE CARBURANT");
-                }
-                format!(
-                    "\nMOTEUR {} / mat {} ({:.0} %)   {:>4.0} tr/min   gaz {:>3.0} %   carburant {:>4.1} L   temp {:>3.0} C{}   M mat  I contact  U/J gaz",
-                    etat,
-                    mat,
-                    p.mast * 100.0,
-                    p.rpm,
-                    p.throttle * 100.0,
-                    p.fuel_l,
-                    p.temp_c,
-                    alertes
-                )
-            }
-            None => String::new(),
-        };
-        text.0 = format!(
-            "VI {:>4.0} km/h    ALT {:>5.0} m    SOL {:>5.0} m{}\n\
-             VARIO {:>+5.1} m/s    TE {:>+5.1}    AIR {:>+5.1}    G {:>4.2}    INCIDENCE {:>+4.1}\n\
-             INCL {:>+4.0}   CAP {:>3.0}   {:02}:{:02}:{:02}   x{}{}   {:.0} i/s   cam {}",
-            ias * 3.6,
-            s.pos.z,
-            s.agl,
-            etat,
-            s.vario,
-            s.te_vario,
-            s.air_w,
-            s.load_factor,
-            s.alpha.to_degrees(),
-            s.bank.to_degrees(),
-            compass,
-            secs / 3600 % 24,
-            secs / 60 % 60,
-            secs % 60,
-            clock.speed,
-            if clock.paused { " PAUSE" } else { "" },
-            hud.fps,
-            mode.label(),
-        );
-        text.0.push_str(&format!(
-            "\nVOLETS {:>+4.1}   TRAIN {}   MASSE {:>4.0} kg{}   F/G volets  T train  Y vidange  V son  K mode : {}",
-            s.flap,
-            if s.gear > 0.5 { "sorti" } else { "RENTRE" },
-            s.mass_kg,
-            if s.mass_kg > 540.0 { " (eau)" } else { "" },
-            audio.label(),
-        ));
-        if args.tug_pilot {
-            text.0.push_str(
-                "\nVOUS PILOTEZ LE REMORQUEUR : A/D virage, W/S tangage, U/J gaz, L largage ; instructeur : 1 largage du planeur, 2 baisse de gaz",
-            );
+            RED,
+        ),
+        fg_sim::fg_vol::Status::Flying if s.attached < 0.5 => ("DÉCROCHAGE !", RED),
+        fg_sim::fg_vol::Status::Flying if s.attached < 0.9 => ("ALERTE DÉCROCHAGE", ACCENT),
+        fg_sim::fg_vol::Status::Flying => ("", RED),
+    };
+    for (mut t, mut c, mut v) in &mut alert {
+        if t.0 != alert_text {
+            t.0 = alert_text.to_string();
         }
-        if let Some(l) = lan.label() {
-            text.0.push_str(&format!(
-                "
-{l}"
-            ));
-        }
-        if let Some(tr) = &training.0 {
-            let r = tr.rapport();
-            text.0.push_str(&format!(
-                "
-FORMATION : note {:.0}/100",
-                r.note
-            ));
-            // Séance terminée (largage, rupture) : les trois remarques les plus graves, sans accents (police du HUD).
-            if tr.metriques().largage != fg_sim::training::Largage::EnCours {
-                for x in r.remarques.iter().take(3) {
-                    text.0.push_str(&format!(
-                        "
-  - {}",
-                        ascii(&x.texte)
-                    ));
-                }
-            }
-        }
-        text.0.push_str(&remorque);
-        text.0.push_str(&moteur);
+        c.0 = alert_color;
+        *v = if alert_text.is_empty() {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
     }
-    let _ = DT;
+
+    // Fiche d'informations : une ligne par sujet actif.
+    let mut lines: Vec<String> = Vec::new();
+    if let Some(tow) = s.tow {
+        let etat = match tow.status {
+            fg_sim::TowStatus::Attached if tow.tension < 30.0 => "mou",
+            fg_sim::TowStatus::Attached => "tendu",
+            fg_sim::TowStatus::Released => "LARGUÉ",
+            fg_sim::TowStatus::Broken => "ROMPU",
+        };
+        lines.push(format!(
+            "REMORQUAGE {} · tension {:.0} N ({:.0} % du faible maillon) · câble {etat} · L larguer",
+            tow.tug_kind.name(),
+            tow.tension,
+            (tow.tension / 60.0).round()
+        ));
+    }
+    if let Some(p) = s.power {
+        use fg_sim::fg_vol::powerplant::{EngineState, MastState};
+        let mat = match p.mast_state {
+            MastState::Retracted => "rentré",
+            MastState::Extending => "sort…",
+            MastState::Extended => "sorti",
+            MastState::Retracting => "rentre…",
+            MastState::Jammed => "COINCÉ",
+        };
+        let etat = match p.engine {
+            EngineState::Off => "arrêté",
+            EngineState::Starting(_) => "démarre…",
+            EngineState::Running => "en marche",
+            EngineState::Seized => "GRIPPÉ",
+        };
+        let mut alertes = String::new();
+        if p.alerts.overheat {
+            alertes.push_str(" · SURCHAUFFE");
+        }
+        if p.alerts.fuel_out {
+            alertes.push_str(" · PLUS DE CARBURANT");
+        }
+        lines.push(format!(
+            "MOTEUR {etat} · mât {mat} ({:.0} %) · {:.0} tr/min · gaz {:.0} % · carburant {} L · {:.0} °C{alertes} · M mât, I contact, U/J gaz",
+            p.mast * 100.0,
+            p.rpm,
+            p.throttle * 100.0,
+            fr(p.fuel_l, 1),
+            p.temp_c
+        ));
+    }
+    if args.tug_pilot {
+        lines.push(
+            "VOUS PILOTEZ LE REMORQUEUR : A/D virage, W/S tangage, U/J gaz, L largage · instructeur : 1 largage du planeur, 2 baisse de gaz"
+                .to_string(),
+        );
+    }
+    if let Some(l) = lan.label() {
+        lines.push(l);
+    }
+    if let Some(tr) = &training.0 {
+        let r = tr.rapport();
+        lines.push(format!("FORMATION : note {:.0} / 100", r.note));
+        // Séance terminée (largage, rupture) : les trois remarques les plus graves.
+        if tr.metriques().largage != fg_sim::training::Largage::EnCours {
+            for x in r.remarques.iter().take(3) {
+                lines.push(format!("  – {}", x.texte));
+            }
+        }
+    }
+    for mut v in &mut panel {
+        *v = if hud.visible && !lines.is_empty() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+    for mut t in &mut info {
+        let text = lines.join("\n");
+        if t.0 != text {
+            t.0 = text;
+        }
+    }
+
+    // Ligne d'état.
+    let secs = s.time as u64;
+    let line = format!(
+        "{:02}:{:02}:{:02}   ·   ×{}{}   ·   {:.0} i/s   ·   caméra {}   ·   volets {}   ·   train {}   ·   masse {:.0} kg{}   ·   variomètre sonore : {}",
+        secs / 3600 % 24,
+        secs / 60 % 60,
+        secs % 60,
+        clock.speed,
+        if clock.paused { " · PAUSE" } else { "" },
+        hud.fps,
+        mode.label(),
+        signed(s.flap, 1),
+        if s.gear > 0.5 { "sorti" } else { "RENTRÉ" },
+        s.mass_kg,
+        if s.mass_kg > 540.0 { " (eau)" } else { "" },
+        audio.label(),
+    );
+    for mut t in &mut status {
+        if t.0 != line {
+            t.0 = line.clone();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nombres_signes_a_la_francaise() {
+        assert_eq!(signed(1.5, 1), "+1,5");
+        assert_eq!(signed(-0.34, 1), "−0,3");
+        assert_eq!(
+            signed(-0.04, 1),
+            "+0,0",
+            "un zéro affiché n'a pas de signe moins"
+        );
+        assert_eq!(signed(0.0, 0), "+0");
+        assert_eq!(signed(-12.0, 0), "−12");
+    }
+
+    #[test]
+    fn cap_boussole() {
+        // Cap du cœur 0 = est → boussole 090 ; π/2 (nord) → 000.
+        assert!((compass_deg(0.0) - 90.0).abs() < 1e-9);
+        assert!(compass_deg(std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+        // Toujours dans [0, 360).
+        for k in -20..20 {
+            let c = compass_deg(f64::from(k) * 0.7);
+            assert!((0.0..360.0).contains(&c));
+        }
+    }
 }

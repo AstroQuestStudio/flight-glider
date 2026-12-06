@@ -34,6 +34,14 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [x] (IA) **D2 — Thermiques & Brise de pente couplés** (`fg-atmo`) : ascendances alignées sous les vrais cumulus 3D + pente selon relief et vent.
 - [x] (IA) **E1/E2/E3 — Images finales, Briefing pré-vol & Galerie README** (PR #206) : visuels finaux générés, briefing avec circuit, captures multi-régions dans `README.md`.
 
+## Phase 2 — Priorités Critiques & Innovation Ultime (retour visuel du 06/12)
+- [ ] (IA) **Pop-in des arbres & rendu végétation** : supprimer l'apparition brutale par cellule de 400 m (fondu doux alpha/échelle + imposteurs lointains) et remplacer les boules vertes uniformes par des cimes texturées (`foret_coniferes_canopee.jpg`, `foret_feuillus_canopee.jpg`) + balancement au vent.
+- [ ] (IA) **Ombres propres au rapprochement (`vendor/bevy` PCSS + cascades)** : corriger les coupures nettes/escaliers d'ombres sur les toits et hangars proches (ombres douces PCSS #22272, fondu inter-cascades, biais optimisé) et texturer les toits plats/industriels pour éviter les aplats noirs.
+- [ ] (IA) **Aide à la navigation & Français irréprochable pour débutants** : corriger les libellés HUD/remorquage (`câble LARGUÉ · L larguer`, abréviations opaques) avec une conjugaison/orthographe française soignée et un vrai assistant débutant (guidage cap/ascendance/train/atterrissage, flèche de direction vers la prochaine pompe ou le point de virage).
+- [ ] (IA) **Relief 5 m & Ortho 0,5 m/px partout en France** : corriger `fine_relief_over` pour lire `data/cache/<ident>/mnt-5m` + `ortho-detail` sur les 55 terrains de France, et texturer le Globe 3D France en satellite HD.
+- [ ] (IA) **Boost FPS massif (`vendor/bevy` + matériau terrain unifié)** : passer de ~39–52 i/s en Ultra à 60–100+ i/s (matériau terrain unifié / texture array sans les 228 matériaux, reprojection nuages 1/2 rés, correctif fuite GPU #26588).
+- [ ] (IA) **Multi-planeurs HD, Météo Live & Onde Alpine** : vrais modèles 3D (ASH 31 Mi, Discus-2c, ASK 21) avec *wing flex*, météo Open-Meteo/METAR en direct, onde & nuages lenticulaires.
+
 ## 0. Fondations du dépôt (cette semaine)
 - [x] (IA) README, CONTRIBUTING, BIBLE, TODO, gabarits de demande de fusion, `.gitattributes` — relus par M
 - [ ] (M) Relire BIBLE.md et corriger ce qui est faux

@@ -70,7 +70,7 @@ pub fn parse_glb(bytes: &[u8]) -> Result<TreeTemplate, String> {
     if normals.len() != positions.len() || colors.len() != positions.len() {
         return Err("attributs de tailles différentes".into());
     }
-    if indices.len() % 3 != 0 || indices.iter().any(|i| *i as usize >= positions.len()) {
+    if !indices.len().is_multiple_of(3) || indices.iter().any(|i| *i as usize >= positions.len()) {
         return Err("indices invalides".into());
     }
     Ok(TreeTemplate {

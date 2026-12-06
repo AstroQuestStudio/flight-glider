@@ -218,6 +218,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let cloud_shadow = smoothstep(0.54, 0.74, c_n) * (1.0 - smoothstep(18000.0, 48000.0, dist));
     rgb = rgb * mix(1.0, 0.72, cloud_shadow);
 
+    // Perspective aérienne lointaine (teinte atmosphérique bleutée sur les reliefs > 12 km).
+    let aerial = smoothstep(12000.0, 52000.0, dist) * 0.22;
+    rgb = mix(rgb, vec3<f32>(0.42, 0.56, 0.78), aerial);
+
     pbr_input.material.base_color = vec4<f32>(rgb, pbr_input.material.base_color.a);
     var out: FragmentOutput;
     // Sol cuit (par défaut) : sans éclairage par pixel ; avec `--sol-pbr`, éclairage complet.

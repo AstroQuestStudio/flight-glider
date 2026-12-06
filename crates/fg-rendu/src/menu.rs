@@ -2763,6 +2763,7 @@ fn hangar_system(
             Without<crate::hangar_3d::HangarCamera>,
         ),
     >,
+    mut slot_q: Query<(&crate::hangar_3d::HangarAcSlot, &mut Visibility)>,
 ) {
     crate::hangar_3d::hangar_tick(
         time,
@@ -2774,6 +2775,7 @@ fn hangar_system(
         &mut cam_q,
         &mut root_q,
         &mut wing_q,
+        &mut slot_q,
     );
 }
 

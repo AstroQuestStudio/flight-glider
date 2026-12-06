@@ -2885,6 +2885,24 @@ mod tests {
         );
     }
 
+    /// (a5) Perte de hauteur par tour dans l'**enveloppe ramenée à 21 m** (`docs/recherche/23` § 6) : les six valeurs publiées
+    /// (Blanik solo et double, ASK 21, Standard Astir III, Twin Astir, Puchatek), de 15 à 17,5 m d'envergure, ramenées à 21 m
+    /// par une loi d'échelle **supposée** (perte ∝ envergure, r = 0,22 sur six points : extrapolation indicative, non
+    /// démontrée) donnent **74 à 154 m** (médiane 111 m). Ce test est **actif** : le modèle (≈ 122 m) doit rester dans cette
+    /// enveloppe. Il ne prouve pas que la vrille est juste (aucune mesure d'un planeur de 21 m n'a été lue), il empêche
+    /// seulement une dérive hors de l'ordre de grandeur publié. La cible stricte de 79 m (test ignoré ci-dessus) compare un
+    /// 21 m à des 16 m : elle n'est pas justifiée.
+    #[test]
+    fn vrille_a_cinquieme_perte_par_tour_dans_l_enveloppe_ramenee_a_21_m() {
+        let (m, _) = mesure_vrille(Airframe::ash31_21m_estimate(), 1.0, 1.0, 0.0, 10.0, 20.0);
+        let perte = m.chute * std::f64::consts::TAU / m.omega.max(1e-9);
+        assert!(!m.nan);
+        assert!(
+            (74.0..=154.0).contains(&perte),
+            "perte par tour {perte:.0} m hors de l'enveloppe ramenée à 21 m (74 à 154 m)"
+        );
+    }
+
     /// Diagnostic : Ω, chute et perte de hauteur par tour selon `plate_cd90`, à comparer aux manuels (voir
     /// `docs/recherche/14-vrille.md` § 8 ter) : `cargo test -p fg-vol diag_cd90_vrille -- --ignored --nocapture`.
     #[test]

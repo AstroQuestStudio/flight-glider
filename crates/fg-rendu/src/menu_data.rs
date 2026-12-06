@@ -327,13 +327,17 @@ pub const CONTROLS: [(&str, &[(&str, &str)]); 3] = [
         "MANETTE",
         &[
             ("Stick gauche", "inclinaison et tangage"),
-            ("Gâchette droite", "aérofreins"),
-            ("Start", "menu de pause"),
-            ("Croix, A, B", "navigation dans les menus"),
+            ("Gâchette basse droite", "aérofreins"),
+            ("Gâchettes hautes", "palonnier (gauche, droite)"),
+            ("B (maintenir)", "larguer le câble"),
             (
-                "Palonnier, gaz, volets",
-                "pas encore pris en charge à la manette",
+                "Croix haut, bas",
+                "volets : vers l'atterrissage, vers la vitesse",
             ),
+            ("Croix gauche, droite", "gaz moins, gaz plus"),
+            ("Y  ·  X  ·  Select", "train, vidange du ballast, caméra"),
+            ("Start", "menu de pause"),
+            ("Menus : croix, A, B", "choisir, valider, revenir"),
         ],
     ),
 ];

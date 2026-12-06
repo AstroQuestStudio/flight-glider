@@ -26,6 +26,7 @@ mod head_track;
 mod herbe_view;
 mod hud;
 mod lan_play;
+mod manette;
 mod menu;
 mod menu_data;
 mod menu_map;

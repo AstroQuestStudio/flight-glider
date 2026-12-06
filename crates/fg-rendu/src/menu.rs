@@ -23,7 +23,7 @@ use bevy::{
 use crate::AppState;
 use crate::audio_cfg::AudioCfg;
 use crate::gfx::{GfxSettings, Quality};
-use crate::menu_data::{self, CONTROLS, DAYS, Loadout, MODES, MONTHS, Mode, TRAININGS, TUGS};
+use crate::menu_data::{self, DAYS, Loadout, MODES, MONTHS, Mode, TRAININGS, TUGS};
 use crate::menu_map::{self, MapView, Site};
 use crate::ui::{ACCENT, BG, GREEN, GREY, ICE, face};
 use crate::window_cfg::WindowCfg;
@@ -141,6 +141,12 @@ enum Action {
     CycleMicro,
     CycleTrees,
     CycleVolume,
+    CycleKeyPreset,
+    CycleDeadzone,
+    CycleExpo,
+    ToggleInvertPitch,
+    ToggleInvertRudder,
+    RemapKey(crate::keybinds::BindAction),
     ToggleClouds,
     ToggleFullscreen,
     SelectSite(usize),
@@ -179,6 +185,10 @@ struct MenuState {
     reached: usize,
     /// Volume général (écrit dans `config/audio.txt` à chaque changement).
     audio: AudioCfg,
+    /// Commandes clavier et axes analogiques (`config/commandes.txt`).
+    keybinds: crate::keybinds::Keybinds,
+    /// Action en attente d'une nouvelle touche dans l'écran Commandes.
+    remap_target: Option<crate::keybinds::BindAction>,
     /// Vol demandé (arguments du simulateur) : repris par `start_flight`, qui passe à l'écran de chargement.
     launch: Option<Vec<String>>,
     /// Quitter demandé : `quit_if_asked` envoie la sortie de l'application.
@@ -297,6 +307,7 @@ pub fn plugin(app: &mut App) {
                 rebuild,
                 interact,
                 keyboard,
+                sync_keybinds,
                 start_flight,
                 sync_volume,
                 quit_if_asked,
@@ -398,6 +409,8 @@ fn setup(
         ))
         .ok(),
         audio: AudioCfg::load(),
+        keybinds: crate::keybinds::Keybinds::load(),
+        remap_target: None,
         reached: start.0.step().unwrap_or(0),
         launch: None,
         quit: false,
@@ -1032,42 +1045,133 @@ fn spawn_card(commands: &mut Commands, title: &str, rows: &[Row]) {
         .add_children(&[panel]);
 }
 
-/// Fiche des commandes : trois sections, une ligne par touche (touche en blanc, action en gris clair).
-fn spawn_controls_card(commands: &mut Commands) {
+/// Fiche des commandes : cliquer sur une ligne pour réaffecter la touche correspondante.
+fn spawn_controls_card(
+    commands: &mut Commands,
+    kb: &crate::keybinds::Keybinds,
+    remap_target: Option<crate::keybinds::BindAction>,
+) {
+    use crate::keybinds::{BindAction, key_label};
+
     let mut kids = Vec::new();
-    for (section, rows) in CONTROLS {
-        let head = text(commands, section, 14.0, ACCENT);
-        commands.entity(head).insert(Node {
-            margin: UiRect::new(px(0), px(0), px(10), px(6)),
+    let head = text(
+        commands,
+        "CLAVIER (CLIQUER UNE LIGNE POUR RÉAFFECTER)",
+        14.0,
+        ACCENT,
+    );
+    commands.entity(head).insert(Node {
+        margin: UiRect::new(px(0), px(0), px(4), px(6)),
+        ..default()
+    });
+    kids.push(head);
+
+    let shown_actions: [BindAction; 18] = [
+        BindAction::RollLeft,
+        BindAction::RollRight,
+        BindAction::PitchDown,
+        BindAction::PitchUp,
+        BindAction::RudderLeft,
+        BindAction::RudderRight,
+        BindAction::Airbrakes,
+        BindAction::Release,
+        BindAction::FlapsLanding,
+        BindAction::FlapsSpeed,
+        BindAction::Gear,
+        BindAction::Dump,
+        BindAction::Mast,
+        BindAction::Ignition,
+        BindAction::ThrottleUp,
+        BindAction::ThrottleDown,
+        BindAction::Camera,
+        BindAction::QuickHelp,
+    ];
+
+    for a in shown_actions {
+        let listening = remap_target == Some(a);
+        let key_str = if listening {
+            "Appuyez sur une touche…".to_string()
+        } else {
+            key_label(kb.key(a)).to_string()
+        };
+        let k_color = if listening { ACCENT } else { Color::WHITE };
+        let k = text(commands, key_str, 15.0, k_color);
+        commands.entity(k).insert(Node {
+            width: px(230),
             ..default()
         });
-        kids.push(head);
-        for (key, action) in rows {
-            let k = text(commands, *key, 17.0, Color::WHITE);
-            commands.entity(k).insert(Node {
-                width: px(270),
-                ..default()
-            });
-            let a = text(commands, *action, 17.0, SOFT);
-            let row = commands
-                .spawn(Node {
-                    margin: UiRect::bottom(px(3)),
+        let act = text(commands, a.label(), 15.0, SOFT);
+        let row_bg = if listening {
+            Color::srgba(0.95, 0.62, 0.14, 0.16)
+        } else {
+            Color::srgba(1.0, 1.0, 1.0, 0.03)
+        };
+        let row = commands
+            .spawn((
+                Interaction::None,
+                Action::RemapKey(a),
+                Node {
+                    padding: UiRect::axes(px(8), px(3)),
+                    margin: UiRect::bottom(px(2)),
                     ..default()
-                })
-                .add_children(&[k, a])
-                .id();
-            kids.push(row);
-        }
+                },
+                BackgroundColor(row_bg),
+            ))
+            .add_children(&[k, act])
+            .id();
+        kids.push(row);
     }
+
+    let pad_head = text(
+        commands,
+        "MANETTE / JOYSTICK (AXES ANALOGIQUES)",
+        14.0,
+        ACCENT,
+    );
+    commands.entity(pad_head).insert(Node {
+        margin: UiRect::new(px(0), px(0), px(10), px(4)),
+        ..default()
+    });
+    kids.push(pad_head);
+    for (k_txt, a_txt) in [
+        (
+            "Stick gauche",
+            "inclinaison & tangage (zone morte + courbe expo)",
+        ),
+        (
+            "Gâchette droite / LB·RB",
+            "aérofreins progressifs / palonnier",
+        ),
+        (
+            "B / Croix / Y·X·Select",
+            "larguer / volets & gaz / train, ballast, caméra",
+        ),
+    ] {
+        let k = text(commands, k_txt, 14.0, Color::WHITE);
+        commands.entity(k).insert(Node {
+            width: px(230),
+            ..default()
+        });
+        let a = text(commands, a_txt, 14.0, SOFT);
+        let row = commands
+            .spawn(Node {
+                margin: UiRect::bottom(px(2)),
+                ..default()
+            })
+            .add_children(&[k, a])
+            .id();
+        kids.push(row);
+    }
+
     let panel = commands
         .spawn((
             Node {
-                width: px(720),
+                width: px(740),
                 flex_direction: FlexDirection::Column,
-                padding: UiRect::axes(px(34), px(22)),
+                padding: UiRect::axes(px(28), px(18)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.78)),
+            BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.82)),
         ))
         .add_children(&kids)
         .id();
@@ -1360,28 +1464,40 @@ fn rebuild(
             kids.push(note);
         }
         Screen::Controls => {
-            let title = text(&mut commands, "COMMANDES", 20.0, ACCENT);
+            let title = text(&mut commands, "COMMANDES & AXES", 20.0, ACCENT);
             commands.entity(title).insert(Node {
                 margin: UiRect::bottom(px(10)),
                 ..default()
             });
             kids.push(title);
-            kids.push(spawn_button(
-                &mut commands,
-                0,
-                "RETOUR",
-                "",
-                Action::Back,
-                intro + 0.05,
-                cascade,
-                false,
-                60.0,
-            ));
+            for (idx, (label, sub, act)) in
+                controls_entries(&state.keybinds).into_iter().enumerate()
+            {
+                kids.push(spawn_button(
+                    &mut commands,
+                    idx,
+                    &label,
+                    &sub,
+                    act,
+                    intro + 0.04 * idx as f32,
+                    cascade,
+                    false,
+                    56.0,
+                ));
+            }
             let note = text(
                 &mut commands,
-                "Réaffectation des touches et axes de joystick : pas encore disponible.",
-                14.0,
-                GREY,
+                if state.remap_target.is_some() {
+                    "Appuyez sur une touche pour réaffecter (Échap pour annuler)."
+                } else {
+                    "Profil sauvegardé automatiquement dans config/commandes.txt."
+                },
+                13.5,
+                if state.remap_target.is_some() {
+                    ACCENT
+                } else {
+                    GREY
+                },
             );
             commands.entity(note).insert(Node {
                 margin: UiRect::top(px(10)),
@@ -1494,7 +1610,7 @@ fn rebuild(
         spawn_step_bar(&mut commands, step, state.reached);
     }
     if state.screen == Screen::Controls {
-        spawn_controls_card(&mut commands);
+        spawn_controls_card(&mut commands, &state.keybinds, state.remap_target);
     }
     match state.screen {
         Screen::Vol => spawn_card(
@@ -1677,6 +1793,44 @@ fn apply(state: &mut MenuState, action: &Action) {
             state.audio = state.audio.next();
             state.audio.save();
         }
+        Action::CycleKeyPreset => {
+            let next = state.keybinds.preset.next_standard();
+            state.keybinds.set_preset(next);
+            state.remap_target = None;
+        }
+        Action::CycleDeadzone => {
+            let steps = [0.00_f32, 0.06, 0.12, 0.18];
+            let i = steps
+                .iter()
+                .position(|&x| (x - state.keybinds.axis.deadzone).abs() < 0.02)
+                .unwrap_or(1);
+            state.keybinds.axis.deadzone = steps[(i + 1) % steps.len()];
+            state.keybinds.save();
+        }
+        Action::CycleExpo => {
+            let steps = [0.00_f32, 0.35, 0.60];
+            let i = steps
+                .iter()
+                .position(|&x| (x - state.keybinds.axis.expo).abs() < 0.05)
+                .unwrap_or(1);
+            state.keybinds.axis.expo = steps[(i + 1) % steps.len()];
+            state.keybinds.save();
+        }
+        Action::ToggleInvertPitch => {
+            state.keybinds.axis.invert_pitch = !state.keybinds.axis.invert_pitch;
+            state.keybinds.save();
+        }
+        Action::ToggleInvertRudder => {
+            state.keybinds.axis.invert_rudder = !state.keybinds.axis.invert_rudder;
+            state.keybinds.save();
+        }
+        Action::RemapKey(a) => {
+            state.remap_target = if state.remap_target == Some(*a) {
+                None
+            } else {
+                Some(*a)
+            };
+        }
         Action::SelectSite(i) => state.site = (*i).min(state.sites.len() - 1),
         Action::CycleTug => state.loadout.tug = (state.loadout.tug + 1) % TUGS.len(),
         Action::CycleMonth => state.loadout.month = state.loadout.month % 12 + 1,
@@ -1719,6 +1873,49 @@ fn interact(
     }
 }
 
+fn controls_entries(kb: &crate::keybinds::Keybinds) -> Vec<(String, String, Action)> {
+    vec![
+        (
+            format!("Disposition : {}", kb.preset.display()),
+            "Clavier français AZERTY ou QWERTY".into(),
+            Action::CycleKeyPreset,
+        ),
+        (
+            format!("Zone morte stick : {:.0} %", kb.axis.deadzone * 100.0),
+            "Filtre le jeu au centre du stick".into(),
+            Action::CycleDeadzone,
+        ),
+        (
+            format!("Courbe expo : {:.0} %", kb.axis.expo * 100.0),
+            "Douceur au neutre, plein débattement aux bouts".into(),
+            Action::CycleExpo,
+        ),
+        (
+            format!(
+                "Inverser tangage : {}",
+                if kb.axis.invert_pitch { "Oui" } else { "Non" }
+            ),
+            "Pour manche ou manette inversée".into(),
+            Action::ToggleInvertPitch,
+        ),
+        (
+            format!(
+                "Inverser palonnier : {}",
+                if kb.axis.invert_rudder { "Oui" } else { "Non" }
+            ),
+            "".into(),
+            Action::ToggleInvertRudder,
+        ),
+        ("RETOUR".into(), "".into(), Action::Back),
+    ]
+}
+
+fn sync_keybinds(state: Res<MenuState>, mut kb: ResMut<crate::keybinds::Keybinds>) {
+    if state.is_changed() && *kb != state.keybinds {
+        *kb = state.keybinds.clone();
+    }
+}
+
 /// Actions de la colonne de gauche de l'écran courant, dans l'ordre d'affichage.
 fn current_actions(state: &MenuState) -> Vec<Action> {
     match state.screen {
@@ -1727,12 +1924,31 @@ fn current_actions(state: &MenuState) -> Vec<Action> {
             .into_iter()
             .map(|e| e.2)
             .collect(),
-        Screen::Controls => vec![Action::Back],
+        Screen::Controls => controls_entries(&state.keybinds)
+            .into_iter()
+            .map(|e| e.2)
+            .collect(),
         _ => step_entries(state).into_iter().map(|e| e.2).collect(),
     }
 }
 
 fn keyboard(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut state: ResMut<MenuState>) {
+    if let Some(target) = state.remap_target {
+        if keys.just_pressed(KeyCode::Escape) {
+            state.remap_target = None;
+            state.dirty = true;
+            return;
+        }
+        if let Some(&k) = keys
+            .get_just_pressed()
+            .find(|&&k| crate::keybinds::serialize_key(k).is_some())
+        {
+            state.keybinds.set_key(target, k);
+            state.remap_target = None;
+            state.dirty = true;
+        }
+        return;
+    }
     let actions = current_actions(&state);
     let n = actions.len();
     let pad = |b: GamepadButton| pads.iter().any(|g| g.just_pressed(b));
@@ -1775,6 +1991,11 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut state: R
                 | Action::CycleMicro
                 | Action::CycleTrees
                 | Action::CycleVolume
+                | Action::CycleKeyPreset
+                | Action::CycleDeadzone
+                | Action::CycleExpo
+                | Action::ToggleInvertPitch
+                | Action::ToggleInvertRudder
                 | Action::ToggleClouds
                 | Action::ToggleFullscreen
         );
@@ -2103,6 +2324,8 @@ mod tests {
             loadout: Loadout::default(),
             climate: None,
             audio: AudioCfg::default(),
+            keybinds: crate::keybinds::Keybinds::default(),
+            remap_target: None,
             reached: 0,
             intro_delay: 0.0,
             launch: None,
@@ -2217,7 +2440,9 @@ mod tests {
         );
         apply(&mut st, &Action::Goto(Screen::Controls));
         assert_eq!(st.screen, Screen::Controls);
-        assert_eq!(current_actions(&st), vec![Action::Back]);
+        assert!(current_actions(&st).contains(&Action::Back));
+        apply(&mut st, &Action::CycleKeyPreset);
+        assert_eq!(st.keybinds.preset, crate::keybinds::Preset::Qwerty);
         apply(&mut st, &Action::Back);
         assert_eq!(st.screen, Screen::Settings);
         // Un écran hors parcours ne change pas la progression des étapes.

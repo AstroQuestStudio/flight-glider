@@ -24,8 +24,12 @@ pub struct AtmoOverlay {
     pub on: bool,
 }
 
-pub fn toggle(keys: Res<ButtonInput<KeyCode>>, mut o: ResMut<AtmoOverlay>) {
-    if keys.just_pressed(KeyCode::KeyO) {
+pub fn toggle(
+    keys: Res<ButtonInput<KeyCode>>,
+    keybinds: Res<crate::keybinds::Keybinds>,
+    mut o: ResMut<AtmoOverlay>,
+) {
+    if keys.just_pressed(keybinds.key(crate::keybinds::BindAction::Thermals)) {
         o.on = !o.on;
         eprintln!(
             "ascendances : {}",

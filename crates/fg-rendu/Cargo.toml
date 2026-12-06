@@ -14,3 +14,4 @@ bevy.workspace = true
 fg-avionique.workspace = true
 rodio.workspace = true
 image.workspace = true
+gltf = { version = "1.4.1", default-features = false, features = ["utils"] }

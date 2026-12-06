@@ -72,6 +72,7 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [ ] (IA) Choix du planeur (dépend de plusieurs planeurs jouables), fiches de site (altitude, piste : sources SIA/BD TOPO), météo du jour réelle en ligne (ERA5 récent, METAR).
 - [x] (IA) Chargement : décor « cover » sans bandes noires (fait, PR #157).
 - [ ] (IA) Chargement : temps du terrain en release à mesurer, préchargement pendant le menu.
+- [x] (IA) **Forêts** : modèles d'arbres (7 espèces, 3 LOD) dans les cellules de forêt (PR #158) ; **reste** : palier très proche avec le modèle de 1 300 triangles, imposteurs lointains, balancement dans le vent, saisons, conifères en forêts de montagne (Pilat), vérifier les proportions contre de vrais arbres.
 - [ ] (IA) **Perf (chantier 4)** : un matériau par morceau photographié (228) reste le gros coût de rendu (avec photos 14 ms contre 4,6 ms sans) : un matériau commun avec tableau de textures (ou atlas virtuel, chantier 5) ; refaire le tableau des performances en release après correctif ; garder `--attendre-terrain` pour tous les bancs.
 - [ ] (IA) Le HUD en vol utilise encore la police sans accents (`hud.rs`) : le passer à Barlow.
 Cible : à gauche des boutons animés, à droite des scènes cinématiques, « Jouer » ouvre une carte de France cliquable avec les aérodromes.

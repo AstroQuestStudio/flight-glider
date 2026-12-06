@@ -31,6 +31,7 @@ mod hud;
 mod ign_stream;
 mod keybinds;
 mod lan_play;
+mod live_weather;
 mod lx9000;
 mod manette;
 mod menu;
@@ -272,6 +273,10 @@ pub struct Args {
     pub stream_site: Option<(String, f64, f64)>,
     /// `--circuit <libre|ar40|tri60|tri100>` : circuit FAI chronométré.
     pub circuit: Option<String>,
+    /// `--planeur <discus2c|ash31|ask21>` : modèle de planeur.
+    pub glider: Option<String>,
+    /// `--meteo-live` : charge la météo réelle en ligne (Open-Meteo) sur la zone.
+    pub live_weather: bool,
     /// `--sans-bati` : ne charge pas les bâtiments 3D.
     pub no_buildings: bool,
     /// `--rayon-bati m` : rayon d'affichage des bâtiments (3 000 m par défaut).
@@ -398,6 +403,8 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         tree_radius: None,
         stream_site: None,
         circuit: None,
+        glider: None,
+        live_weather: false,
     };
     let mut it = argv.into_iter().peekable();
     while let Some(k) = it.next() {
@@ -508,6 +515,8 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
                 }
             }
             "--circuit" => a.circuit = it.next(),
+            "--planeur" => a.glider = it.next(),
+            "--meteo-live" => a.live_weather = true,
             "--heberger" => {
                 a.lan_host = Some(
                     it.next_if(|v| v.parse::<u16>().is_ok())

@@ -90,3 +90,57 @@ Les rotations de repos des commandes sont l'identité (axes locaux = axes monde)
 - Le fuselage extérieur, les ailes et l'empennage ne font pas partie de ce modèle.
 - Les textures de normale et de rugosité sont partagées (une image, plusieurs matériaux) ; la rugosité est livrée en trois variantes (`scratches_roughness*.png`) car le format glTF ne permet pas de multiplier une texture de rugosité par un facteur.
 - Champ de vue : depuis l'œil, le cône ±35 ° en horizontal × [−10 °, +25 °] en vertical est entièrement libre (vitre exceptée, elle est transparente). Seuls la planche (jusqu'à −14 °), la visière (−12 °), la cuve (−13 °), le becquet et le cadre avant de verrière (−11 °) dépassent dans la bande [−15 °, −10 °], en bas du champ.
+
+# Arbres (Blender, script, sans interface)
+
+**Arbres procéduraux provisoires, aux formes inventées.** 7 espèces x 3 niveaux de détail, générés par script (`tools/blender/arbres.py`), sans licence tierce, sans texture, sans téléchargement (aucun pack d'arbres n'est utilisable sans risque de licence : voir `docs/recherche/24-arbres-libres-de-droits.md`). Déterministe (graines fixes, la même commande redonne les mêmes fichiers).
+
+## Relancer
+
+```
+# modèles -> assets/models/arbres/<espece>_lod<0|1|2>.glb
+"C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" --background --factory-startup --python tools/blender/arbres.py
+
+# contrôle (échoue si un LOD dépasse son budget, si le pied n'est pas à y = 0, si la hauteur n'est pas 1,0 +- 2 %,
+# si l'étalement sort de [0,15 ; 0,9] de la hauteur, s'il manque COLOR_0)
+"C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" --background --factory-startup --python tools/blender/verifier_arbres.py
+
+# planche d'aperçu -> docs/images/99-arbres-procedureaux.jpg
+"C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" --background --factory-startup --python tools/blender/apercus_arbres.py
+```
+
+## Contenu et triangles mesurés
+
+Mesures de `verifier_arbres.py` (budgets : LOD0 <= 1500, LOD1 <= 300, LOD2 <= 40). Taille totale des 21 fichiers : 341 Ko.
+
+| Espèce (fichier) | LOD0 | LOD1 | LOD2 | Largeur / hauteur (LOD0) | Forme |
+|---|---|---|---|---|---|
+| chêne (`chene`) | 1276 | 260 | 36 | 0,86 | couronne large et aplatie, gros tronc, branches visibles |
+| hêtre (`hetre`) | 1328 | 260 | 36 | 0,56 | ovale dense, tronc gris et lisse |
+| peuplier (`peuplier`) | 1148 | 260 | 36 | 0,33 | colonne élancée |
+| érable (`erable`) | 1228 | 260 | 36 | 0,72 | dôme irrégulier à base aplatie |
+| épicéa (`epicea`) | 912 | 276 | 30 | 0,35 | étages coniques serrés et dentelés, sombre |
+| pin sylvestre (`pin_sylvestre`) | 1172 | 270 | 36 | 0,58 | tronc nu et orangé, couronne en plateaux en haut |
+| sapin (`sapin`) | 720 | 244 | 30 | 0,43 | cône régulier, plus clair |
+
+- **LOD0** : tronc effilé à empattement (6 ou 7 côtés), quelques branches, couronne en 10 à 11 amas de feuillage dont la surface est perturbée par du bruit ; conifères en 12 à 18 étages. **LOD1** : 4 à 5 amas (feuillus) ou 7 à 8 étages (conifères), tronc à 5 côtés. **LOD2** : silhouette seule (un ellipsoïde ou deux cônes, tronc à 3 côtés).
+- Les silhouettes de LOD0, LOD1 et LOD2 d'une même espèce se ressemblent mais ne sont pas identiques (les amas de LOD1 ne sont pas un sous-ensemble de ceux de LOD0) : un changement de LOD fait un léger saut visuel.
+
+## Repère et convention de hauteur nominale
+
+Dans le `.glb` : **haut +Y, pied de l'arbre en y = 0, tronc en x = z = 0**, mètres sans unité réelle : **hauteur nominale 1,0** (vérifié : 1,000 +- 2 %). Le code multiplie le modèle entier par la hauteur réelle voulue (échelle uniforme, par exemple `Transform::from_scale(Vec3::splat(hauteur_m))`) ; les proportions largeur / hauteur ci-dessus sont celles à échelle uniforme. Un seul nœud sans transformation, un seul maillage, un seul matériau (rugosité 0,9, métal 0). Le nœud porte en `extras` glTF `hauteur_nominale = 1` et `teintes_clair_moyen_sombre_lineaire` (9 flottants : trois couleurs RVB linéaires, clair / moyen / sombre, du feuillage de l'espèce).
+
+## Couleurs et normales
+
+Couleurs par sommets (`COLOR_0`, linéaire), sans texture : tronc brun (gris pour le hêtre, orangé en haut pour le pin), feuillage dont la couleur varie doucement d'un amas à l'autre, plus clair en haut de la couronne, plus sombre dessous (occlusion simulée) et à l'intérieur. La couleur cuite est la teinte « moyen » ; les teintes « clair » et « sombre » ne sont pas exportées en maillage, seulement en `extras` : le code peut multiplier `COLOR_0` par un facteur d'instance (le matériau glTF multiplie déjà sa couleur de base blanche par `COLOR_0`) pour obtenir une variation. Normales lisses sur le feuillage, arêtes franches sur le tronc et les branches, dessous des étages de conifères séparé (arête franche).
+
+Teintes de base (linéaires, clair / moyen / sombre) : chêne (0,24 0,38 0,09) / (0,16 0,30 0,07) / (0,10 0,21 0,06) ; hêtre (0,30 0,45 0,10) / (0,20 0,36 0,08) / (0,13 0,25 0,06) ; peuplier (0,32 0,46 0,12) / (0,22 0,36 0,09) / (0,14 0,25 0,07) ; érable (0,30 0,42 0,07) / (0,18 0,33 0,06) / (0,12 0,22 0,05) ; épicéa (0,10 0,23 0,11) / (0,07 0,17 0,09) / (0,04 0,11 0,06) ; pin (0,17 0,28 0,13) / (0,11 0,21 0,11) / (0,07 0,14 0,08) ; sapin (0,15 0,31 0,18) / (0,10 0,24 0,14) / (0,06 0,16 0,10).
+
+## Limites honnêtes
+
+- **Formes inventées** : silhouettes inspirées de la forme générale de ces espèces, jamais construites d'après des mesures ni des photos d'arbres réels.
+- **Hauteurs et proportions NON VÉRIFIÉES** contre des arbres réels (largeur / hauteur, hauteur du fût, rapport tronc / couronne, couleurs). Le tronc du chêne est plus massif et la couronne plus plate que la moyenne parce que c'est ce qui le distingue visuellement, pas parce que c'est mesuré.
+- Style « polygones lissés » : les amas de feuillage restent des bosses arrondies (aucune feuille ni aiguille individuelle, aucune transparence), les conifères ressemblent plus à des jupes empilées qu'à de vraies branches.
+- Pas de saison (un seul vert par espèce), pas de balancement dans le vent, pas d'ombre propre cuite autre que le dégradé de couleur, pas de billboard ni d'impostor pour les très longues distances (au-delà du LOD2).
+- Le pin sylvestre a une couronne un peu flottante au bout d'un tronc fin ; l'épicéa et le sapin sont bien plus réguliers que de vrais arbres.
+- L'aperçu `docs/images/99-arbres-procedureaux.jpg` ajoute un ciel, un soleil et des disques de terre pour le rendu ; ils ne font pas partie des modèles.

@@ -267,6 +267,8 @@ pub struct Args {
     pub no_bc: bool,
     /// `--nuages-vol` : nuages volumétriques (lancer de rayons) au lieu des amas de sphères.
     pub vol_clouds: bool,
+    /// `--nuages-boules` : nuages simples (boules) même si le réglage graphique demande les nuages volumétriques.
+    pub no_vol_clouds: bool,
     /// `--nuages-simple` : nuages volumétriques en disques lisses (ancien rendu, pour comparer).
     pub vol_clouds_plain: bool,
     /// `--sans-bourgeons` : cumulus à ellipsoïde lisse (style 1) au lieu des bourgeons (style 2, par défaut).
@@ -325,6 +327,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         no_bc: false,
         vol_clouds: false,
         vol_clouds_plain: false,
+        no_vol_clouds: false,
         no_buds: false,
         no_multi_scatter: false,
         no_phase: false,
@@ -496,6 +499,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--sans-bc" => a.no_bc = true,
             "--nuages-vol" => a.vol_clouds = true,
             "--nuages-simple" => a.vol_clouds_plain = true,
+            "--nuages-boules" => a.no_vol_clouds = true,
             "--sans-bourgeons" => a.no_buds = true,
             "--sans-diffusion" => a.no_multi_scatter = true,
             "--sans-phase" => a.no_phase = true,

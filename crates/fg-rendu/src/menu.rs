@@ -141,6 +141,7 @@ enum Action {
     CycleMicro,
     CycleTrees,
     CycleVolume,
+    ToggleClouds,
     ToggleFullscreen,
     SelectSite(usize),
     CycleTug,
@@ -639,6 +640,18 @@ fn settings_entries(
             ),
             "Herbe, sillons, mottes (0 = coupé)",
             Action::CycleMicro,
+        ),
+        (
+            format!(
+                "Nuages : {}",
+                if s.volumetric_clouds {
+                    "volumétriques"
+                } else {
+                    "simples"
+                }
+            ),
+            "Cumulus à bourgeons et lumière diffusée (+ 0,1 ms) ; au prochain vol",
+            Action::ToggleClouds,
         ),
         (
             format!(
@@ -1657,6 +1670,9 @@ fn apply(state: &mut MenuState, action: &Action) {
             state.window.fullscreen = !state.window.fullscreen;
             state.window.save();
         }
+        Action::ToggleClouds => {
+            state.settings.volumetric_clouds = !state.settings.volumetric_clouds
+        }
         Action::CycleVolume => {
             state.audio = state.audio.next();
             state.audio.save();
@@ -1759,6 +1775,7 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut state: R
                 | Action::CycleMicro
                 | Action::CycleTrees
                 | Action::CycleVolume
+                | Action::ToggleClouds
                 | Action::ToggleFullscreen
         );
         if is_setting && (left || right) {

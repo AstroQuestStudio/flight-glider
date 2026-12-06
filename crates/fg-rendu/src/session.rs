@@ -414,6 +414,11 @@ pub fn prepare(args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     // Soleil initial : mois et heure de la partie (heure de départ du scénario).
     let sun = sky::SunState::at(args.month.unwrap_or(7), clock.cur.time / 3600.0);
     progress(1.0, "Prêt");
+    // Nuages volumétriques selon le réglage graphique (sauf `--nuages-boules`) : lus une fois, à la construction de la scène.
+    let mut args = args;
+    if gfx_settings.volumetric_clouds && !args.no_vol_clouds {
+        args.vol_clouds = true;
+    }
     Prepared {
         args,
         clock,

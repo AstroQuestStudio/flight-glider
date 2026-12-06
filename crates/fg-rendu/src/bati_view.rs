@@ -283,7 +283,7 @@ const FLAT_ROOFS: [[f32; 3]; 8] = [
     [0.70, 0.70, 0.68],
     [0.60, 0.58, 0.54],
     [0.46, 0.47, 0.49],
-    [0.34, 0.34, 0.36],
+    [0.48, 0.49, 0.52],
 ];
 
 /// Couleur d'un sommet selon la pente de sa face (`ny` = composante verticale de la normale) : murs enduits (une teinte par

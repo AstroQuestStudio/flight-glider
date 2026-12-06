@@ -118,6 +118,23 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let grain = 0.94 + 0.12 * hash12(floor(p_wall * 1.4));
         detail_mul *= mix(1.0, grain, wall_w * fade * 0.45);
     }
+    // Toits plats industriels et hangars : gravillons PBR, joints de membrane/bac acier (4 × 8 m) et lanterneaux discrets.
+    let flat_w = smoothstep(0.955, 0.985, n.y);
+    if flat_w > 0.01 && fade > 0.0 {
+        let gravel = 0.88 + 0.24 * hash12(floor(p_all * 5.5));
+        let seam_u = fract(p_all.x / 4.0);
+        let seam_v = fract(p_all.y / 8.0);
+        let seam = mix(0.84, 1.0, smoothstep(0.0, 0.035, min(min(seam_u, 1.0 - seam_u), min(seam_v, 1.0 - seam_v))));
+        let panel_var = 0.95 + 0.10 * hash12(floor(vec2<f32>(p_all.x / 4.0, p_all.y / 8.0)));
+        let flat_detail = gravel * seam * panel_var;
+        let flat_k = flat_w * fade * clamp(1.0 - smoothstep(0.35, 1.0, pixel_m), 0.25, 1.0);
+        detail_mul *= mix(1.0, flat_detail, flat_k * 0.85);
+        pbr_input.material.perceptual_roughness = mix(
+            pbr_input.material.perceptual_roughness,
+            0.84 + 0.08 * hash12(floor(p_all * 2.0)),
+            flat_w,
+        );
+    }
     pbr_input.material.base_color = vec4<f32>(
         pbr_input.material.base_color.rgb * detail_mul,
         pbr_input.material.base_color.a,

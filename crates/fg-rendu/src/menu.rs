@@ -26,11 +26,66 @@ use crate::window_cfg::WindowCfg;
 const TEXT_DIM: [f32; 3] = [0.78, 0.85, 0.93];
 
 /// Scènes : (image, titre, légende). Captures réelles du simulateur (`--capture`, HUD masqué par `--sans-hud`).
-const SCENES: [(&str, &str, &str); 6] = [
+const SCENES: [(&str, &str, &str); 17] = [
     (
         "menu/scene_alpes.jpg",
         "Alpes françaises en vol",
-        "Streaming IGN France entière : relief ALTI et photos aériennes",
+        "Streaming IGN France entière : relief 5 m et orthophotos 0,5 m/px",
+    ),
+    (
+        "menu/scene_corbas_pro.jpg",
+        "Crépuscule sur l'aérodrome",
+        "Atmosphère Rayleigh/Mie, nuages volumétriques et ombres douces PCSS",
+    ),
+    (
+        "menu/scene9.jpg",
+        "Saint-Auban & Alpes du Sud (Phase 2)",
+        "Forêts texturées sans pop-in, ASH 31 Mi avec flexion d'aile et circuit FAI",
+    ),
+    (
+        "menu/scene8.jpg",
+        "Val de Durance & Circuits FAI",
+        "Rues de cumulus alignées au vent et validation de cylindres en direct",
+    ),
+    (
+        "menu/scene7.jpg",
+        "Lyon-Est & Calculateur NAV LX",
+        "Cumulus à bourgeons, brume de vallée et calculateur de finesse",
+    ),
+    (
+        "menu/scene6.jpg",
+        "Corbas en remorqué",
+        "Ombres portées PCSS, bâti 3D texturé et arbres détaillés",
+    ),
+    (
+        "menu/scene10.jpg",
+        "Massif du Pilat en relief réel",
+        "BD ALTI 25 m / RGE ALTI 5 m et textures roche/neige triplanaires",
+    ),
+    (
+        "menu/scene11.jpg",
+        "Cumulus volumétriques & Rues de nuages",
+        "Lancer de rayons adaptatif, diffusion multiple et ombres au sol",
+    ),
+    (
+        "menu/scene12.jpg",
+        "Départ en remorqué",
+        "Câble dynamique, remorqueur Rallye/DR400 et aérodrome 3D",
+    ),
+    (
+        "menu/scene13.jpg",
+        "Journée convective d'été (ERA5)",
+        "Thermiques couplés aux cumulus sur 30 ans de climatologie réelle",
+    ),
+    (
+        "menu/scene14.jpg",
+        "Vue bout d'aile en spirale",
+        "Enroulement d'ascendance et lecture de la dérive au vent",
+    ),
+    (
+        "menu/scene15.jpg",
+        "Vol à l'eau & Ballast",
+        "Gestion de la charge alaire et vidange des ballasts en vol",
     ),
     (
         "menu/scene1.jpg",
@@ -39,23 +94,23 @@ const SCENES: [(&str, &str, &str); 6] = [
     ),
     (
         "menu/scene2.jpg",
-        "Poste de pilotage",
-        "Instruments animés, vue cockpit (modèle provisoire)",
+        "Poste de pilotage & LX9000",
+        "Tableau de bord carbone, carte déroulante et cadrans 3D",
     ),
     (
         "menu/scene3.jpg",
         "Survol de Lyon-Est",
-        "Ville en 3D et ombres du soleil réel de Lyon",
+        "Ville en 3D et ombres du soleil réel de France",
     ),
     (
         "menu/scene4.jpg",
-        "Vue d'aile",
-        "Planeur provisoire : modèle de vol en cours d'étalonnage",
+        "Survol des crêtes",
+        "Ascendances thermiques et brises de pente alpines",
     ),
     (
         "menu/scene5.jpg",
-        "Survol de la plaine",
-        "Terrain réel autour de Lyon (IGN), brume atmosphérique",
+        "Plaine du Rhône",
+        "Terrain réel IGN et perspective aérienne",
     ),
 ];
 /// Durée d'une scène et du fondu (s).
@@ -2376,17 +2431,28 @@ fn animate_buttons(
     mut texts: Query<&mut TextColor>,
     mut bars: Query<(&mut Node, &mut BackgroundColor), With<AccentBar>>,
 ) {
+    if state.screen == Screen::Zone {
+        return;
+    }
     let dt = time.delta_secs();
     let beat = 0.5 + 0.5 * (time.elapsed_secs() * 2.6).sin();
     for (idx, inter, mut a, mut tr, mut bg) in &mut buttons {
         a.age += dt;
         let appear = ease_out((a.age - a.delay) / 0.45);
+        let prev_hover = a.hover;
+        let prev_appear = ease_out((a.age - dt - a.delay) / 0.45);
         let target = if a.enabled && (*inter == Interaction::Hovered || state.selected == idx.0) {
             1.0
         } else {
             0.0
         };
-        a.hover += (target - a.hover) * (dt * 14.0).min(1.0);
+        a.hover += (target - a.hover) * (dt * 28.0).min(1.0);
+        if (target - a.hover).abs() < 0.002 {
+            a.hover = target;
+        }
+        if !a.accent && appear >= 1.0 && prev_appear >= 1.0 && (a.hover - prev_hover).abs() < 1e-4 {
+            continue;
+        }
         let alpha = appear * if a.enabled { 1.0 } else { 0.42 };
         tr.translation = Val2::px(-(1.0 - appear) * 70.0 + a.hover * 12.0, 0.0);
         let h = a.hover;
@@ -2555,6 +2621,9 @@ fn cinema_tick(
     mut title: Query<(&mut Text, &mut TextColor), (With<CaptionTitle>, Without<CaptionSub>)>,
     mut sub: Query<(&mut Text, &mut TextColor), (With<CaptionSub>, Without<CaptionTitle>)>,
 ) {
+    if state.screen == Screen::Zone {
+        return;
+    }
     let dt = time.delta_secs();
     cin.t += dt;
     let n = cin.scenes.len();

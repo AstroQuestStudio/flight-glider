@@ -730,11 +730,7 @@ fn main() {
                     mode: wcfg.mode(),
                     decorations: !wcfg.borderless,
                     position: wcfg.window_position(),
-                    present_mode: if capture_mode {
-                        PresentMode::AutoNoVsync
-                    } else {
-                        PresentMode::AutoVsync
-                    },
+                    present_mode: PresentMode::AutoNoVsync,
                     ..default()
                 }),
                 ..default()

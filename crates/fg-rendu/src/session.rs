@@ -579,12 +579,20 @@ fn load_canopy(
     args: &Args,
     origin: Option<(f64, f64)>,
 ) -> Option<Arc<dyn fg_sim::fg_base::Ground>> {
-    const DIR: &str = "data/mnh-5m";
-    if args.no_canopy || !std::path::Path::new(DIR).is_dir() {
+    if args.no_canopy {
+        return None;
+    }
+    let dir = args
+        .lyon
+        .as_deref()
+        .map(|d| std::path::Path::new(d).with_file_name("mnh-5m"))
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(|| std::path::PathBuf::from("data/mnh-5m"));
+    if !dir.is_dir() {
         return None;
     }
     match fg_sim::fg_zone::real::load_mosaic_lazy(
-        std::path::Path::new(DIR),
+        &dir,
         Arc::new(fg_sim::fg_zone::real::NoDataGround),
         256,
     ) {

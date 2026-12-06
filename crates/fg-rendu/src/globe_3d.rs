@@ -170,13 +170,14 @@ fn hypsometric_color(elev_m: f32) -> [f32; 4] {
 /// Construit le maillage 3D de la France seule sculptée en relief sur le globe.
 pub fn build_france_relief_mesh() -> Mesh {
     let rings = parse_rings(CONTOUR);
-    let nx = 148usize;
-    let ny = 148usize;
+    let nx = 220usize;
+    let ny = 220usize;
     let (lon_min, lon_max) = (-5.5_f64, 9.8_f64);
     let (lat_min, lat_max) = (41.2_f64, 51.3_f64);
 
     let mut positions: Vec<[f32; 3]> = Vec::new();
     let mut normals: Vec<[f32; 3]> = Vec::new();
+    let mut uvs: Vec<[f32; 2]> = Vec::new();
     let mut colors: Vec<[f32; 4]> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
     let mut grid_idx = vec![u32::MAX; (nx + 1) * (ny + 1)];
@@ -235,6 +236,9 @@ pub fn build_france_relief_mesh() -> Mesh {
             grid_idx[k] = positions.len() as u32;
             positions.push(p.into());
             normals.push(n.into());
+            let u = ((lon - lon_min) / (lon_max - lon_min)) as f32;
+            let v = ((lat_max - lat) / (lat_max - lat_min)) as f32;
+            uvs.push([u, v]);
             colors.push(if inside[k] {
                 hypsometric_color(e)
             } else {
@@ -261,6 +265,7 @@ pub fn build_france_relief_mesh() -> Mesh {
     );
     mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
     mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colors);
     mesh.insert_indices(Indices::U32(indices));
     mesh
@@ -308,6 +313,20 @@ pub fn build_france_border_mesh() -> Mesh {
     mesh
 }
 
+/// Marqueur du maillage de la France sur le globe 3D (pour y appliquer la texture satellite IGN HD).
+#[derive(Component)]
+pub struct GlobeFranceMesh;
+
+/// État de chargement asynchrone de la texture satellite IGN du Globe France 3D.
+#[derive(Resource)]
+pub struct GlobeOrthoState {
+    pub mesh: Handle<Mesh>,
+    pub mat: Handle<StandardMaterial>,
+    pub path: std::sync::Arc<std::sync::Mutex<Option<std::path::PathBuf>>>,
+    pub ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub applied: bool,
+}
+
 /// Spawne les entités du globe 3D France (inactif hors `Screen::Zone`).
 pub fn spawn_globe_scene(
     commands: &mut Commands,
@@ -342,17 +361,38 @@ pub fn spawn_globe_scene(
     ));
 
     // Relief 3D de la France seule.
+    let france_mesh = meshes.add(build_france_relief_mesh());
+    let france_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.76,
+        metallic: 0.02,
+        ..default()
+    });
     commands.spawn((
         GlobeEntity,
-        Mesh3d(meshes.add(build_france_relief_mesh())),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::WHITE,
-            perceptual_roughness: 0.72,
-            metallic: 0.02,
-            ..default()
-        })),
+        GlobeFranceMesh,
+        Mesh3d(france_mesh.clone()),
+        MeshMaterial3d(france_mat.clone()),
         Transform::default(),
     ));
+    let shared_path = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let shared_ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let p_clone = std::sync::Arc::clone(&shared_path);
+    let r_clone = std::sync::Arc::clone(&shared_ready);
+    std::thread::spawn(move || {
+        let res = crate::ign_stream::ensure_france_globe_ortho();
+        if let Ok(mut guard) = p_clone.lock() {
+            *guard = res;
+        }
+        r_clone.store(true, std::sync::atomic::Ordering::Release);
+    });
+    commands.insert_resource(GlobeOrthoState {
+        mesh: france_mesh,
+        mat: france_mat,
+        path: shared_path,
+        ready: shared_ready,
+        applied: false,
+    });
 
     // Contour lumineux de la France.
     commands.spawn((
@@ -404,6 +444,41 @@ pub fn globe_camera_transform(view: &GlobeView) -> Transform {
     let dir = (rot * Vec3::Z).normalize();
     let cam_pos = look_target + dir * dist;
     Transform::from_translation(cam_pos).looking_at(look_target, Vec3::Y)
+}
+
+pub fn globe_ortho_tick(
+    state: Option<ResMut<GlobeOrthoState>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    let Some(mut state) = state else {
+        return;
+    };
+    if state.applied || !state.ready.load(std::sync::atomic::Ordering::Acquire) {
+        return;
+    }
+    state.applied = true;
+    let Some(path) = state.path.lock().ok().and_then(|mut g| g.take()) else {
+        return;
+    };
+    let Ok(dyn_img) = image::open(&path) else {
+        return;
+    };
+    let tex = images.add(Image::from_dynamic(dyn_img, true, RenderAssetUsages::default()));
+    if let Some(mut mat) = materials.get_mut(&state.mat) {
+        mat.base_color_texture = Some(tex);
+        mat.base_color = Color::srgb(1.12, 1.12, 1.10);
+    }
+    // Remplace les couleurs sombres de secours par un blanc neutre pour révéler l'orthophoto IGN HD.
+    if let Some(mut mesh) = meshes.get_mut(&state.mesh)
+        && let Some(bevy::mesh::VertexAttributeValues::Float32x4(cols)) =
+            mesh.attribute_mut(Mesh::ATTRIBUTE_COLOR)
+    {
+        for c in cols.iter_mut() {
+            *c = [0.95, 0.96, 0.98, 1.0];
+        }
+    }
 }
 
 pub fn _unused_half_pi_marker() -> f64 {

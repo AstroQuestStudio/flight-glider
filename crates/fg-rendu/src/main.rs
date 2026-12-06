@@ -601,13 +601,21 @@ fn fine_relief_over(
     coarse: Arc<dyn fg_sim::fg_base::Ground>,
     origin: (f64, f64),
 ) -> Arc<dyn fg_sim::fg_base::Ground> {
-    const DIR: &str = "data/mnt-5m";
     const FADE_M: f64 = 600.0;
-    if args.no_fine_relief || !std::path::Path::new(DIR).is_dir() {
+    if args.no_fine_relief {
+        return coarse;
+    }
+    let dir = args
+        .lyon
+        .as_deref()
+        .map(|d| std::path::Path::new(d).with_file_name("mnt-5m"))
+        .filter(|p| p.is_dir())
+        .unwrap_or_else(|| std::path::PathBuf::from("data/mnt-5m"));
+    if !dir.is_dir() {
         return coarse;
     }
     // À la demande : seules les tuiles survolées sont lues (132 Ko chacune), le cache en garde 512 au plus (≈ 68 Mo).
-    match fg_sim::fg_zone::real::load_mosaic_lazy(std::path::Path::new(DIR), coarse.clone(), 512) {
+    match fg_sim::fg_zone::real::load_mosaic_lazy(&dir, coarse.clone(), 512) {
         Ok((fine, info)) if info.origin_l93 == origin => {
             eprintln!(
                 "relief fin à la demande : {} tuiles de {} m (RGE ALTI), emprise {:.0} à {:.0} / {:.0} à {:.0} m, fondu de {FADE_M} m — source : IGN",

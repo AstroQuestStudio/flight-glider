@@ -329,6 +329,7 @@ pub fn plugin(app: &mut App) {
                 curtain_tick,
                 cinema_tick,
                 globe_tick,
+                crate::globe_3d::globe_ortho_tick,
                 fit_ui_scale,
                 sync_window_mode,
             )
@@ -1670,13 +1671,24 @@ fn rebuild(
                 let ident = text(
                     &mut commands,
                     format!(
-                        "{}  ·  {}  ·  ~{:.0} m",
+                        "{}  ·  {}  ·  Altitude ~{:.0} m",
                         site.ident,
                         coord_text(site.lat, site.lon),
                         elev
                     ),
                     15.0,
                     ICE,
+                );
+                let meteo_preview = text(
+                    &mut commands,
+                    format!(
+                        "Aperçu piste & météo : {} {:.0} h · Journée {} · Orientée face au vent",
+                        MONTHS[(state.loadout.month.saturating_sub(1) as usize).min(11)],
+                        state.loadout.hour,
+                        state.loadout.day_class().name().to_lowercase(),
+                    ),
+                    13.5,
+                    GREY,
                 );
                 let (msg, color) = if site.ident == "LFHJ" && state.data_present {
                     (
@@ -1745,7 +1757,7 @@ fn rebuild(
                     commands.entity(regions_row).add_child(pill);
                 }
 
-                kids.extend([head, name, ident, status, regions_row]);
+                kids.extend([head, name, ident, meteo_preview, status, regions_row]);
             } else {
                 let title = match state.screen {
                     Screen::Vol => "VOTRE VOL",

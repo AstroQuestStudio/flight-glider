@@ -10,6 +10,7 @@
 mod atmo_view;
 mod bati_view;
 mod casters;
+mod chargement;
 mod cloud_vol;
 mod cockpit_view;
 mod crew_view;
@@ -26,15 +27,18 @@ mod menu;
 mod menu_map;
 mod models;
 mod ortho;
+mod pause;
 mod power_view;
 mod prof;
 mod scene;
+mod session;
 mod sky;
 mod terrain;
 mod toits_tuiles;
 mod tow_feel;
 mod tow_view;
 mod trees_view;
+mod ui;
 mod vario_audio;
 mod views;
 mod window_cfg;
@@ -282,6 +286,11 @@ pub struct Args {
 }
 
 fn parse_args() -> Args {
+    parse_args_from(std::env::args().skip(1).collect())
+}
+
+/// Lit les options (comme `parse_args`) dans une liste donnée : le menu s'en sert pour le vol qu'il prépare.
+pub fn parse_args_from(argv: Vec<String>) -> Args {
     let mut a = Args {
         capture: None,
         capture_delay: 0.0,
@@ -361,7 +370,7 @@ fn parse_args() -> Args {
         no_detail: false,
         tree_radius: None,
     };
-    let mut it = std::env::args().skip(1).peekable();
+    let mut it = argv.into_iter().peekable();
     while let Some(k) = it.next() {
         match k.as_str() {
             "--capture" => a.capture = it.next(),
@@ -583,16 +592,17 @@ fn fine_relief_over(
     }
 }
 
+/// États de l'application : une seule fenêtre, trois temps (menu, chargement, vol).
+#[derive(States, Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AppState {
+    #[default]
+    Menu,
+    Loading,
+    Flight,
+}
+
 fn main() {
-    // Sans argument (ou avec `--menu`) : menu principal ; il relance ce programme avec les options choisies.
-    if menu::wanted() {
-        menu::run();
-        return;
-    }
     let args = parse_args();
-    if let Some(n) = args.grid {
-        terrain::set_fine_grid(n);
-    }
     if args.list_games {
         let games = lan_play::scan_games();
         if games.is_empty() {
@@ -603,306 +613,12 @@ fn main() {
         }
         return;
     }
-    // Le corps rigide 6 ddl est le modèle par défaut ; `--ancien` rend le point-masse provisoire.
-    let mut sc = if args.legacy {
-        Scenario::demo()
-    } else {
-        Scenario::rigid()
-    };
-    // Scénario de formation : remplace le scénario de base (remorquage, vent, turbulence, faible maillon) ; ses
-    // événements scriptés (largage prématuré, baisse de gaz) sont appliqués dans `advance_sim`.
-    let training = args.training.as_deref().and_then(training_scenario);
-    if let Some(name) = args.training.as_deref()
-        && training.is_none()
-    {
-        eprintln!(
-            "scénario de formation inconnu : {name} (standard, vent, turbulence, rupture, largage, cable)"
-        );
-    }
-    if let Some(ts) = training {
-        sc = ts.scenario();
-        sc.model = fg_sim::FlightModel::Rigid;
-        eprintln!("formation : {} — {}", ts.nom(), ts.description());
-    } else if let Some(kind) = args.tow {
-        sc = Scenario {
-            tow: Some(fg_sim::TowSetup {
-                tug: kind,
-                ground_start: args.ground,
-                ..fg_sim::TowSetup::commodore()
-            }),
-            start_agl: if args.ground { 0.0 } else { 60.0 },
-            ..sc
-        };
-        sc.model = fg_sim::FlightModel::Rigid;
-    }
-    if args.powered {
-        sc.powered = true;
-        sc.model = fg_sim::FlightModel::Rigid;
-    }
-    if args.assist {
-        sc.difficulty = fg_sim::Difficulty::decouverte();
-    }
-    if let Some(agl) = args.agl {
-        sc.start_agl = agl;
-    }
-    if let Some(p) = args.pos {
-        sc.start_xy = p;
-    }
-    if let Some(deg) = args.heading_deg {
-        // Cap boussole (0 = nord, sens horaire) vers angle du cœur (0 = est, sens trigonométrique).
-        sc.start_heading = (90.0 - deg).to_radians();
-    }
-    if let Some(w) = args.water {
-        sc.water_kg = w;
-        sc.model = fg_sim::FlightModel::Rigid;
-    }
-    if args.month.is_some()
-        || args.hour.is_some()
-        || args.day_class.is_some()
-        || args.climate.is_some()
-    {
-        use fg_sim::fg_atmo::climate::{Climate, DayClass};
-        let path = args
-            .climate
-            .clone()
-            .unwrap_or_else(|| "data/climat/era5-lyon.csv".into());
-        let (month, hour) = (
-            args.month.unwrap_or(7).clamp(1, 12),
-            args.hour.unwrap_or(14.0),
-        );
-        let class = args
-            .day_class
-            .as_deref()
-            .and_then(DayClass::parse)
-            .unwrap_or(DayClass::Bonne);
-        match Climate::load(std::path::Path::new(&path)) {
-            Ok(c) => match c.conditions(month, hour, class) {
-                Some(cond) => {
-                    eprintln!(
-                        "climat ERA5 {}–{} ({} jours) : mois {month}, {hour:.0} h, journée {} ({:.0} % des jours) : zi {:.0} m, w* {:.2} m/s, base des cumulus {:.0} m, vent {:.1} / {:.1} m/s",
-                        c.years.0,
-                        c.years.1,
-                        c.days,
-                        class.name(),
-                        100.0 * c.probability(month, class),
-                        cond.zi,
-                        cond.wstar,
-                        cond.lcl,
-                        cond.wind.0,
-                        cond.wind.1
-                    );
-                    sc.conditions = cond;
-                    sc.start_time = hour * 3600.0;
-                }
-                None => eprintln!(
-                    "climat : aucune journée {} en mois {month} dans l'échantillon : conditions par défaut",
-                    class.name()
-                ),
-            },
-            Err(e) => eprintln!(
-                "climat indisponible ({e}) : conditions par défaut. Lancer tools\\telecharger-climat.ps1 d'abord."
-            ),
-        }
-    }
-    // Relief : terrain d'essai, ou tuiles IGN de la région de Lyon si `--lyon` (et que les données sont là).
-    let mut origin_l93: Option<(f64, f64)> = None;
-    let sim = match &args.lyon {
-        Some(dir) => match fg_sim::fg_zone::real::load_mosaic(std::path::Path::new(dir), 200.0) {
-            Ok((mosaic, info)) => {
-                eprintln!(
-                    "relief réel : {} tuiles de {} m, altitudes {:.0} à {:.0} m, origine Lambert-93 ({:.0}, {:.0}) — source : IGN, BD ALTI",
-                    info.tiles,
-                    info.cell,
-                    info.min_h,
-                    info.max_h,
-                    info.origin_l93.0,
-                    info.origin_l93.1
-                );
-                origin_l93 = Some(info.origin_l93);
-                let coarse: Arc<dyn fg_sim::fg_base::Ground> = Arc::new(mosaic);
-                Sim::with_ground(sc, fine_relief_over(&args, coarse, info.origin_l93))
-            }
-            Err(e) => {
-                eprintln!(
-                    "relief réel indisponible ({e}) : terrain d'essai. Lancer tools\\telecharger-mnt.ps1 d'abord."
-                );
-                Sim::new(sc)
-            }
-        },
-        None => Sim::new(sc),
-    };
-    let training_events = training.map(|t| t.evenements());
-    let trainer = if args.tug_pilot {
-        sc.tow.as_ref().map(fg_sim::training::TowTrainer::pour)
-    } else {
-        None
-    };
-    let mut clock = Clock::from_sim(sc, sim);
-    if args.tug_pilot {
-        // Le cœur reçoit les commandes du joueur pour le remorqueur ; en attendant, vue depuis le remorqueur.
-        clock.speed = 1.0;
-    }
-
-    // Avance rapide avant l'ouverture (utile pour les captures) : on fait voler le cœur, sans rendu.
-    // `--bank` est une inclinaison visée en radians de commande (±1 = ±60°) tenue par un pilote automatique.
-    let steps = (args.warp / DT) as u64;
-    let target_bank = args.bank * 60f64.to_radians();
-    for _ in 0..steps {
-        let snap = clock.sim.snapshot();
-        // En remorquage, le pilote automatique tient le planeur derrière le remorqueur.
-        let c = if args.powered && snap.power.is_some() {
-            fg_sim::moto_autopilot(&snap)
-        } else if snap.tow.is_some() {
-            fg_sim::tow::autopilot(&snap)
-        } else {
-            Controls {
-                roll: bank_hold(snap.bank, target_bank),
-                ..Default::default()
-            }
-        };
-        clock.sim.set_controls(c);
-        clock.sim.step();
-    }
-    clock.prev = clock.sim.snapshot();
-    clock.cur = clock.prev;
-
-    let ground = clock.sim.ground.clone();
-    // Photos aériennes : avec `--lyon`, si le dossier `data/ortho` est là (sinon couleurs procédurales).
-    // Bâtiments (BD TOPO) : avec `--lyon`, si `data/bati` est là. `--sans-bati` les coupe.
-    let bati = args
-        .lyon
-        .as_ref()
-        .filter(|_| !args.no_buildings)
-        .and_then(|dir| {
-            let dir = std::path::Path::new(dir).with_file_name("bati");
-            match fg_sim::fg_zone::bati::load_dir(&dir) {
-                Ok((b, info)) => {
-                    eprintln!(
-                        "bâti : {} bâtiments ({} doublons écartés) — source : IGN, BD TOPO",
-                        info.buildings, info.duplicates
-                    );
-                    let mut data = bati_view::BatiData::new(
-                        b,
-                        args.bati_radius.unwrap_or(bati_view::DEFAULT_RADIUS),
-                    );
-                    data.flat_roofs = args.flat_roofs;
-                    data.detail_radius =
-                        args.bati_detail_radius.unwrap_or(bati_view::DETAIL_RADIUS);
-                    Some(data)
-                }
-                Err(e) => {
-                    eprintln!("bâti indisponible ({e}). Lancer tools\\telecharger-bati.ps1.");
-                    None
-                }
-            }
-        });
-    // Arbres (zones de végétation de la BD TOPO) : avec `--lyon`, si `data/vegetation` est là. `--sans-arbres` les coupe.
-    let trees = args
-        .lyon
-        .as_ref()
-        .filter(|_| !args.no_trees)
-        .and_then(|dir| {
-            let dir = std::path::Path::new(dir).with_file_name("vegetation");
-            match fg_sim::fg_zone::vegetation::load_forests(&dir) {
-                Ok((f, info)) => {
-                    eprintln!(
-                        "végétation : {} zones ({} doublons écartés) — source : IGN, BD TOPO",
-                        info.items, info.duplicates
-                    );
-                    let mut data = trees_view::TreesData::new(
-                        f,
-                        args.tree_radius.unwrap_or(trees_view::DEFAULT_RADIUS),
-                    );
-                    data.detail_radius =
-                        args.tree_detail_radius.unwrap_or(trees_view::DETAIL_RADIUS);
-                    Some(data)
-                }
-                Err(e) => {
-                    eprintln!("végétation indisponible ({e}). Lancer tools\\telecharger-sols.ps1.");
-                    None
-                }
-            }
-        });
-    // Eau (plans d'eau et cours d'eau de la BD TOPO) : avec `--lyon`, si `data/eau` ou `data/cours_eau` sont là.
-    let water = args
-        .lyon
-        .as_ref()
-        .filter(|_| !args.no_water)
-        .and_then(|dir| {
-            let base = std::path::Path::new(dir);
-            let ponds = fg_sim::fg_zone::vegetation::load_water(&base.with_file_name("eau"))
-                .map(|(w, i)| {
-                    eprintln!("eau : {} plans d'eau — source : IGN, BD TOPO", i.items);
-                    w
-                })
-                .unwrap_or_default();
-            let rivers =
-                fg_sim::fg_zone::vegetation::load_rivers(&base.with_file_name("cours_eau"))
-                    .map(|(r, i)| {
-                        eprintln!(
-                            "eau : {} tronçons de cours d'eau — source : IGN, BD TOPO",
-                            i.items
-                        );
-                        r
-                    })
-                    .unwrap_or_default();
-            (!ponds.is_empty() || !rivers.is_empty()).then(|| {
-                eau_view::WaterData::new(
-                    ponds,
-                    rivers,
-                    args.water_radius.unwrap_or(eau_view::DEFAULT_RADIUS),
-                )
-            })
-        });
-    let ortho = args.lyon.as_ref().and_then(|dir| {
-        let dir = std::path::Path::new(dir).with_file_name("ortho");
-        match ortho::Ortho::load(&dir) {
-            Ok(mut o) => {
-                o.compress = !args.no_bc;
-                eprintln!(
-                    "photos aériennes : {} tuiles indexées, décodées à la demande (cache de 160 Mo au plus) — source : IGN, BD ORTHO",
-                    o.len()
-                );
-                // Couche de détail (0,5 m par pixel autour de la piste) : facultative, `--sans-detail` la coupe.
-                if !args.no_detail
-                    && let Ok(mut d) = ortho::Ortho::load(
-                        &dir.with_file_name("ortho-detail"),
-                    )
-                {
-                    d.compress = !args.no_bc;
-                    eprintln!(
-                        "photos de détail : {} tuiles (0,5 m par pixel) — source : IGN, BD ORTHO",
-                        d.len()
-                    );
-                    o = o.with_detail(d);
-                }
-                Some(Arc::new(o))
-            }
-            Err(e) => {
-                eprintln!("photos aériennes indisponibles ({e}) : couleurs procédurales. Lancer tools\\telecharger-ortho.ps1.");
-                None
-            }
-        }
-    });
-    let seed = sc.seed;
+    // Sans argument (ou avec `--menu`) : on démarre sur le menu, dans la même fenêtre que le vol ; sinon directement en vol.
+    let in_menu = menu::wanted();
     // Capture et banc tournent sans synchronisation verticale : on veut mesurer la machine, pas l'écran.
     let capture_mode = args.capture.is_some() || args.bench.is_some();
     let res = args.res;
-
     let profile = args.profile;
-    let hud_visible = !args.no_hud;
-    let grass_radius = args
-        .grass_radius
-        .unwrap_or(herbe_view::DEFAULT_RADIUS)
-        .max(0.0);
-    let grass_wind = args
-        .grass_wind
-        .unwrap_or(herbe_view::DEFAULT_WIND)
-        .clamp(0.0, 0.5);
-    let grass_density = args
-        .grass_density
-        .unwrap_or(herbe_view::DEFAULT_DENSITY)
-        .clamp(0.0, 400.0);
     // Mode de fenêtre : fichier, puis options ; en capture on garde la fenêtre telle quelle (taille exacte demandée).
     let wcfg = {
         let mut c = window_cfg::WindowCfg::load();
@@ -913,95 +629,12 @@ fn main() {
         if args.win_pos.is_some() {
             c.position = args.win_pos;
         }
-        if args.capture.is_some() || args.bench.is_some() {
+        if capture_mode {
             c.fullscreen = false;
         }
         c
     };
-    let track_input = args.head_track.and_then(head_track::TrackInput::open);
-    let data_out = if args.nmea.is_some() || args.igc.is_some() {
-        data_out::DataOut::open(
-            args.nmea
-                .as_ref()
-                .map(|t| t.as_deref().unwrap_or(data_out::DEFAULT_NMEA)),
-            args.igc.as_ref().map(|d| d.as_deref().unwrap_or("traces")),
-            origin_l93,
-        )
-    } else {
-        None
-    };
-    let look_start = args
-        .look
-        .map_or_else(cockpit_view::HeadLook::default, |(y, p)| {
-            cockpit_view::HeadLook {
-                yaw_deg: y,
-                pitch_deg: p,
-            }
-        });
-    // Vues multiples (projecteurs) : lues dans le fichier demandé ; erreur signalée, une seule vue sinon.
-    let views = match args.views.as_deref().map(|f| {
-        std::fs::read_to_string(f)
-            .map_err(|e| format!("{f} : {e}"))
-            .and_then(|t| views::parse(&t))
-    }) {
-        Some(Ok(v)) => v,
-        Some(Err(e)) => {
-            eprintln!("vues ignorées : {e}");
-            Vec::new()
-        }
-        None => Vec::new(),
-    };
-    let show_thermals = args.show_thermals;
-    // Réglages graphiques : fichier, puis options de la ligne de commande ; sans les deux, choix d'après la carte graphique.
-    let mut gfx_settings = gfx::GfxSettings::load(gfx::GfxSettings::preset(gfx::Quality::Medium));
-    if let Some(q) = args.quality.as_deref().and_then(gfx::Quality::parse) {
-        gfx_settings = gfx::GfxSettings::preset(q);
-    }
-    if let Some(a) = args.aa.as_deref().and_then(gfx::AaMode::parse) {
-        gfx_settings.aa = a;
-    }
-    if let Some(r) = args.tree_radius {
-        gfx_settings.tree_radius = r;
-    }
-    if let Some(r) = args.bati_radius {
-        gfx_settings.building_radius = r;
-    }
-    if args.no_micro {
-        gfx_settings.micro = 0.0;
-    } else if let Some(m) = args.micro {
-        gfx_settings.micro = m;
-    }
-    let gfx_auto = !std::path::Path::new(gfx::CONFIG_FILE).exists()
-        && args.quality.is_none()
-        && args.aa.is_none();
-    let lan = lan_play::Lan::from_args(&args);
-    // Occulteurs des ombres cuites : les bâtiments et les forêts déjà chargés pour l'affichage (`--sans-ombres` les coupe).
-    let casters = if args.no_shadows {
-        None
-    } else {
-        casters::Casters::new(
-            bati.as_ref()
-                .map_or_else(Default::default, |b| b.buildings.clone()),
-            bati.as_ref()
-                .map_or_else(Default::default, |b| b.cells.clone()),
-            trees
-                .as_ref()
-                .map_or_else(Default::default, |t| t.forests.clone()),
-            trees
-                .as_ref()
-                .map_or_else(Default::default, |t| t.cells.clone()),
-        )
-        .map(Arc::new)
-    };
-    // Soleil initial : mois et heure de la partie (heure de départ du scénario).
-    let sun = sky::SunState::at(args.month.unwrap_or(7), clock.cur.time / 3600.0);
     let mut app = App::new();
-    if let Some(t) = track_input {
-        app.insert_resource(t);
-    }
-    if let Some(d) = data_out {
-        app.insert_resource(d);
-    }
     app.add_plugins({
         // Dossier des assets (modèles du cockpit et du pilote) : `assets/` du dossier de lancement, pas celui de l'exécutable.
         let assets_dir = std::env::current_dir()
@@ -1014,7 +647,7 @@ fn main() {
             })
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "flight-glider (nom provisoire)".into(),
+                    title: "Flight Glider".into(),
                     resolution: res.into(),
                     mode: wcfg.mode(),
                     decorations: !wcfg.borderless,
@@ -1051,143 +684,135 @@ fn main() {
     if profile {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
     }
-    app.insert_resource(ClearColor(scene::SKY))
-        .insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.75, 0.85, 1.0),
-            brightness: 350.0,
-            ..default()
-        })
-        .insert_resource(clock)
-        .insert_resource(args)
-        .init_resource::<RenderOrigin>()
-        .init_resource::<CameraSim>()
-        .add_plugins(vario_audio::plugin)
-        .add_plugins(cloud_vol::plugin)
-        .add_plugins(ground_detail::plugin)
-        .add_plugins(eau_surface::plugin)
-        .add_plugins(toits_tuiles::plugin)
-        .add_plugins(herbe_view::plugin)
-        .init_resource::<Stick>()
-        .insert_resource(hud::HudState::new(hud_visible))
-        .init_resource::<scene::CamMode>()
-        .insert_resource(
-            bati.unwrap_or_else(|| bati_view::BatiData::new(Vec::new(), bati_view::DEFAULT_RADIUS)),
-        )
-        .insert_resource(TowTraining(trainer))
-        .insert_resource(lan)
-        .insert_resource(gfx_settings)
-        .insert_resource(views::Views(views))
-        .insert_resource(cockpit_view::Head::load())
-        .insert_resource(look_start)
-        .init_resource::<head_track::HeadTrack>()
-        .init_resource::<tow_feel::TowFeel>()
-        .init_resource::<cockpit_view::Parts>()
-        .insert_resource(gfx::GfxAuto(gfx_auto))
-        .insert_resource(atmo_view::AtmoOverlay { on: show_thermals })
-        .insert_resource(sun)
-        .insert_resource(TrainingEvents(training_events))
-        .insert_resource(herbe_view::GrassData {
-            radius: grass_radius,
-            density: grass_density,
-            wind: grass_wind,
-        })
-        .insert_resource(water.unwrap_or_else(|| {
-            eau_view::WaterData::new(Vec::new(), Vec::new(), eau_view::DEFAULT_RADIUS)
-        }))
-        .insert_resource(
-            trees.unwrap_or_else(|| {
-                trees_view::TreesData::new(Vec::new(), trees_view::DEFAULT_RADIUS)
-            }),
-        )
-        .insert_resource(TerrainSeed {
-            ground,
-            seed,
-            casters,
-            ortho,
-        })
-        .add_systems(
-            Startup,
+    app.insert_state(if in_menu {
+        AppState::Menu
+    } else {
+        AppState::Flight
+    })
+    .add_plugins(vario_audio::plugin)
+    .add_plugins(cloud_vol::plugin)
+    .add_plugins(ground_detail::plugin)
+    .add_plugins(eau_surface::plugin)
+    .add_plugins(toits_tuiles::plugin)
+    .add_plugins(herbe_view::plugin)
+    .add_plugins(menu::plugin)
+    .add_plugins(chargement::plugin)
+    .add_plugins(pause::plugin)
+    .add_plugins(flight_plugin);
+    // Vol lancé en ligne de commande : tout est préparé avant l'ouverture de la fenêtre, comme avant.
+    if !in_menu {
+        session::prepare(args, &|_, _| {}).install(app.world_mut());
+    }
+    app.run();
+}
+
+/// Les systèmes du vol : construits en entrant dans l'état `Flight`, exécutés tant qu'on y reste, retirés en le quittant.
+fn flight_plugin(app: &mut App) {
+    app.add_systems(
+        OnEnter(AppState::Flight),
+        (
             (
+                session::mark_baseline,
+                session::stamp("entrée en vol"),
                 scene::setup,
+                session::stamp("après scene::setup"),
                 hud::setup,
+                session::stamp("après hud::setup"),
                 sky::setup,
+                session::stamp("après sky::setup"),
                 tow_view::setup,
+                session::stamp("après tow_view::setup"),
                 vario_audio::setup,
+                session::stamp("après vario_audio::setup"),
                 bati_view::setup,
-                trees_view::setup,
-                eau_view::setup,
-                herbe_view::setup,
-                crew_view::setup,
-            ),
-        )
-        // Le mât et l'hélice s'accrochent au planeur : il doit déjà exister.
-        .add_systems(
-            PostStartup,
-            (power_view::setup, cockpit_view::setup, views::spawn_views),
-        )
-        .add_systems(
-            Update,
+                session::stamp("après bati_view::setup"),
+            )
+                .chain(),
+            // Le mât et l'hélice s'accrochent au planeur : il doit déjà exister (d'où l'ordre).
             (
-                scene::input,
-                lan_play::host_poll,
-                advance_sim,
-                lan_play::client_frame,
-                (
-                    recenter_origin,
-                    ground_detail::update_origin,
-                    ground_detail::update_sun,
-                    eau_surface::update,
-                    toits_tuiles::update_origin,
-                )
-                    .chain(),
-                scene::update_glider,
-                (scene::update_camera, tow_feel::apply).chain(),
-                scene::update_mirror,
-                (sky::update_sun, sky::update).chain(),
-                tow_view::update,
-                power_view::update,
-                vario_audio::update,
-                terrain::stream_terrain,
-                (
-                    gfx::auto_detect,
-                    terrain::place_chunks,
-                    gfx::hotkeys,
-                    gfx::apply_settings,
-                    gfx::taa_reset_on_recenter,
-                )
-                    .chain(),
-                (
-                    bati_view::update,
-                    trees_view::update,
-                    eau_view::update,
-                    herbe_view::update,
-                    herbe_view::wind_tick,
-                )
-                    .chain(),
-                (
-                    crew_view::update,
-                    atmo_view::toggle,
-                    atmo_view::draw,
-                    cockpit_view::head_keys,
-                    cockpit_view::look_mouse,
-                    head_track::poll,
-                    window_cfg::toggle_fullscreen,
-                    data_out::emit,
-                    cockpit_view::update_visibility,
-                    cockpit_view::link_parts,
-                    cockpit_view::fix_glass,
-                    cockpit_view::animate,
-                    views::update_views,
-                    views::spawn_blend,
-                )
-                    .chain(),
-                hud::update,
-                scene::capture,
-                scene::bench,
+                trees_view::setup,
+                session::stamp("après trees_view::setup"),
+                eau_view::setup,
+                session::stamp("après eau_view::setup"),
+                herbe_view::setup,
+                session::stamp("après herbe_view::setup"),
+                crew_view::setup,
+                session::stamp("après crew_view::setup"),
+                power_view::setup,
+                session::stamp("après power_view::setup"),
+                cockpit_view::setup,
+                session::stamp("après cockpit_view::setup"),
+                views::spawn_views,
+                session::stamp("après views::spawn_views"),
             )
                 .chain(),
         )
-        .run();
+            .chain(),
+    )
+    .add_systems(OnExit(AppState::Flight), session::teardown)
+    .add_systems(
+        Update,
+        (
+            scene::input,
+            lan_play::host_poll,
+            advance_sim,
+            lan_play::client_frame,
+            (
+                recenter_origin,
+                ground_detail::update_origin,
+                ground_detail::update_sun,
+                eau_surface::update,
+                toits_tuiles::update_origin,
+            )
+                .chain(),
+            scene::update_glider,
+            (scene::update_camera, tow_feel::apply).chain(),
+            scene::update_mirror,
+            (sky::update_sun, sky::update).chain(),
+            tow_view::update,
+            power_view::update,
+            vario_audio::update,
+            terrain::stream_terrain,
+            (
+                gfx::auto_detect,
+                terrain::place_chunks,
+                gfx::hotkeys,
+                gfx::apply_settings,
+                gfx::taa_reset_on_recenter,
+            )
+                .chain(),
+            (
+                bati_view::update,
+                trees_view::update,
+                eau_view::update,
+                herbe_view::update,
+                herbe_view::wind_tick,
+            )
+                .chain(),
+            (
+                crew_view::update,
+                atmo_view::toggle,
+                atmo_view::draw,
+                cockpit_view::head_keys,
+                cockpit_view::look_mouse,
+                head_track::poll,
+                window_cfg::toggle_fullscreen,
+                data_out::emit,
+                cockpit_view::update_visibility,
+                cockpit_view::link_parts,
+                cockpit_view::fix_glass,
+                cockpit_view::animate,
+                views::update_views,
+                views::spawn_blend,
+            )
+                .chain(),
+            hud::update,
+            scene::capture,
+            scene::bench,
+        )
+            .chain()
+            .run_if(in_state(AppState::Flight)),
+    );
 }
 
 /// Événements scriptés du scénario de formation choisi (largage prématuré du planeur, baisse de gaz du remorqueur).

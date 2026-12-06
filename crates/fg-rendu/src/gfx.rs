@@ -62,6 +62,18 @@ impl AaMode {
         Self::ALL.into_iter().find(|m| m.name() == s.trim())
     }
 
+    /// Libellé affiché dans l'interface (avec accents).
+    pub fn display(self) -> &'static str {
+        match self {
+            AaMode::Off => "aucun",
+            AaMode::Fxaa => "FXAA",
+            AaMode::SmaaMedium => "SMAA moyen",
+            AaMode::SmaaHigh => "SMAA élevé",
+            AaMode::Msaa4 => "MSAA ×4",
+            AaMode::Taa => "TAA",
+        }
+    }
+
     /// Mode suivant dans le cycle (touche de réglage).
     pub fn next(self) -> Self {
         let i = Self::ALL.iter().position(|m| *m == self).unwrap_or(0);
@@ -90,6 +102,16 @@ impl Quality {
             Quality::Light => "leger",
             Quality::Medium => "moyen",
             Quality::High => "eleve",
+            Quality::Ultra => "ultra",
+        }
+    }
+
+    /// Libellé affiché dans l'interface (avec accents).
+    pub fn display(self) -> &'static str {
+        match self {
+            Quality::Light => "léger",
+            Quality::Medium => "moyen",
+            Quality::High => "élevé",
             Quality::Ultra => "ultra",
         }
     }

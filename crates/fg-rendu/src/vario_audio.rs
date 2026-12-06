@@ -277,16 +277,22 @@ pub fn setup(
             airspeed: airspeed.clone(),
             mode: mode.clone(),
         });
-        commands.spawn(AudioPlayer::<VarioTone>(handle));
+        commands.spawn((
+            AudioPlayer::<VarioTone>(handle),
+            crate::session::FlightEntity,
+        ));
         let wind = winds.add(WindTone {
             airspeed: airspeed.clone(),
         });
-        commands.spawn(AudioPlayer::<WindTone>(wind));
+        commands.spawn((AudioPlayer::<WindTone>(wind), crate::session::FlightEntity));
         let cable = cables.add(CableTone {
             tension: tension.clone(),
             jerk: jerk.clone(),
         });
-        commands.spawn(AudioPlayer::<CableTone>(cable));
+        commands.spawn((
+            AudioPlayer::<CableTone>(cable),
+            crate::session::FlightEntity,
+        ));
     }
     commands.insert_resource(VarioAudio {
         vz,

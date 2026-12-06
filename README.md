@@ -11,6 +11,23 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 *L'ancienne image d'accueil (30/11) reste dans [`docs/images/00-accueil-remorquage-lyon-sud.jpg`](docs/images/00-accueil-remorquage-lyon-sud.jpg).*
 
+## Une seule fenêtre, du menu au vol (06/12/2026)
+
+Avant, le menu était un programme à part : il se fermait, puis le simulateur s'ouvrait dans une autre fenêtre. **Maintenant, tout se passe dans la même fenêtre et le même processus** : menu → écran de chargement → vol → pause → retour au menu, sans jamais quitter le programme. Le raccourci du Bureau et un lancement sans argument ouvrent directement le menu.
+
+| | |
+|---|---|
+| ![Menu principal dans la fenêtre unique](docs/images/88-menu-fenetre-unique.jpg) | ![Écran de chargement : barre continue, étape réelle, conseil](docs/images/86-chargement-fenetre-unique.jpg) |
+| **Menu** (état `Menu`) : l'ancien menu, rebranché sur la fenêtre du simulateur. Sa refonte (police avec accents, étapes zone, vol, météo, briefing, « Prêt à voler ») est la suite. | **Chargement** : barre continue de 0 à 100 %, étape réelle (préparation des données en fil à part, puis premier anneau de terrain), conseil, décor du menu. Fondu final vers le vol. |
+| ![Menu de pause en vol](docs/images/87-pause-en-vol.jpg) | |
+| **Pause** (Échap ou Start de la manette) : reprendre, qualité graphique, anticrénelage, plein écran, **retour au menu principal sans relancer**, quitter. Souris, flèches + Entrée, croix directionnelle + A. | |
+
+**Comment c'est fait** : trois états Bevy (`AppState::Menu`, `Loading`, `Flight`). `session::prepare` charge relief, bâtiments, forêts, eau, photos et le cœur de simulation (dans un fil à part, avec sa progression) ; `Prepared::install` pose le résultat dans le monde sur le fil principal ; les systèmes du vol se construisent en entrant dans `Flight` et **tout ce qu'ils ont créé est détruit en le quittant** (essai : 5 allers-retours menu → vol → menu de suite, **2 482 entités retirées à chaque tour**, aucune fuite d'entités). Les vols lancés en ligne de commande (captures, bancs, `--sans-menu`) gardent leur chemin d'avant : leurs mesures ne changent pas.
+
+**Mesures (dev, Lyon complet, portable bridé)** : la préparation des données prend **1,0 s** (le relief fin est lu à la demande, le bâti 0,6 s) ; la construction de la scène **2,1 s** ; le premier anneau de terrain (24 morceaux) **≈ 16 s** en profil dev, pendant lesquelles l'écran reste fluide (images de 16 à 18 ms). **Honnêteté** : ce n'est pas « 48 s → 18 s » à critère égal : avant, la capture attendait que *tous* les morceaux (y compris lointains) soient faits ; le chargement s'arrête maintenant dès que le premier anneau est prêt, le reste se charge en vol. Le temps du terrain en release n'est pas encore mesuré.
+
+**Options d'essai** : `--vol-auto <options du simulateur>` (le menu lance ce vol seul après 1,5 s), `--retour-menu-apres <s>` (retour au menu après ce temps de vol), `--ouvrir-pause <s>`, `--ecran-capture <fichier> <s>` (photographie la fenêtre quel que soit l'état), variable `FG_CHRONO=1` (jalons de la construction et du chargement).
+
 ## Dernières captures (01/12/2026)
 
 *Prises par le simulateur lui-même, la caméra fixe (`--cam-fixe`) permettant enfin des vues rapprochées. Chaque image est détaillée, avec ses limites, plus bas.*
@@ -467,7 +484,7 @@ Prérequis : Windows, [Rust](https://rustup.rs/) stable. Compiler Bevy demande *
 
 ```powershell
 cargo build -j 1 -p fg-rendu
-target\debug\fg-rendu.exe                       # menu principal (voler, formation, réglages graphiques)
+target\debug\fg-rendu.exe                       # menu principal, puis chargement et vol dans la même fenêtre (Échap : pause)
 target\debug\fg-rendu.exe --sans-menu          # vol libre direct, corps rigide
 target\debug\fg-rendu.exe --lyon --remorque --cap 0 --plein-ecran   # plein écran sans bordure (F11 : bascule)
 target\debug\fg-rendu.exe --aide                # niveau Découverte (aides actives)
@@ -571,6 +588,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #152 | **Fenêtre unique** : menu, chargement (progression réelle), vol, pause et retour au menu dans un seul processus ; police Barlow avec accents |
 | #144 à #148 | Tailles réelles des couches IGN (agent Sonnet), **correction : le relief est de la BD ALTI 25 m**, références de vrille de monoplaces et données de remorqueurs avec volets (agents Sonnet), mise à jour du README |
 
 ## Par où commencer

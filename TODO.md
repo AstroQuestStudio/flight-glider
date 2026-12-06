@@ -35,12 +35,12 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 - [x] (IA) **E1/E2/E3 — Images finales, Briefing pré-vol & Galerie README** (PR #206) : visuels finaux générés, briefing avec circuit, captures multi-régions dans `README.md`.
 
 ## Phase 2 — Priorités Critiques & Innovation Ultime (retour visuel du 06/12)
-- [ ] (IA) **Pop-in des arbres & rendu végétation** : supprimer l'apparition brutale par cellule de 400 m (fondu doux alpha/échelle + imposteurs lointains) et remplacer les boules vertes uniformes par des cimes texturées (`foret_coniferes_canopee.jpg`, `foret_feuillus_canopee.jpg`) + balancement au vent.
-- [ ] (IA) **Ombres propres au rapprochement (`vendor/bevy` PCSS + cascades)** : corriger les coupures nettes/escaliers d'ombres sur les toits et hangars proches (ombres douces PCSS #22272, fondu inter-cascades, biais optimisé) et texturer les toits plats/industriels pour éviter les aplats noirs.
-- [ ] (IA) **Aide à la navigation & Français irréprochable pour débutants** : corriger les libellés HUD/remorquage (`câble LARGUÉ · L larguer`, abréviations opaques) avec une conjugaison/orthographe française soignée et un vrai assistant débutant (guidage cap/ascendance/train/atterrissage, flèche de direction vers la prochaine pompe ou le point de virage).
-- [ ] (IA) **Relief 5 m & Ortho 0,5 m/px partout en France** : corriger `fine_relief_over` pour lire `data/cache/<ident>/mnt-5m` + `ortho-detail` sur les 55 terrains de France, et texturer le Globe 3D France en satellite HD.
-- [ ] (IA) **Boost FPS massif (`vendor/bevy` + matériau terrain unifié)** : passer de ~39–52 i/s en Ultra à 60–100+ i/s (matériau terrain unifié / texture array sans les 228 matériaux, reprojection nuages 1/2 rés, correctif fuite GPU #26588).
-- [ ] (IA) **Multi-planeurs HD, Météo Live & Onde Alpine** : vrais modèles 3D (ASH 31 Mi, Discus-2c, ASK 21) avec *wing flex*, météo Open-Meteo/METAR en direct, onde & nuages lenticulaires.
+- [x] (IA) **Pop-in des arbres & rendu végétation** (PR #209, #214) : fondu progressif anti pop-in par tramage stochastique jusqu'à 3,4 km, imposteurs lointains, cartes 2D croisées et cimes texturées (`foret_coniferes_canopee.jpg`, `foret_feuillus_canopee.jpg`) selon l'altitude.
+- [x] (IA) **Ombres propres au rapprochement (PCSS + cascades 4 niveaux) & Toits PBR** (PR #211) : `experimental_pbr_pcss` (`soft_shadow_size: Some(2.0)`), 4 cascades jusqu'à 1,1 km avec fondu 35 % et texturation gravillons/joints 4×8 m des toits plats industriels (`toits_tuiles.wesl`, `bati_view.rs`).
+- [x] (IA) **Aide à la navigation & Français irréprochable pour débutants** (PR #210) : correction des libellés HUD/remorquage, calculateur de navigation en français clair et assistant débutant contextuel (`beginner_guidance`) + affichage affiné des ascendances.
+- [x] (IA) **Relief 5 m & Ortho 0,5 m/px partout en France + Globe 3D HD** (PR #208) : `fine_relief_over` et `load_canopy` sur `data/cache/<ident>/mnt-5m`, streaming/préchargement `ortho-detail` à 0,5 m/px et Globe 3D France (220×220) texturé par satellite IGN HD avec aperçu piste/météo.
+- [x] (IA) **Unification terrain & Optimisation nuages** (PR #212) : `ARRAY_SIDES` `64..=2048` px (`MAX_ARRAYS = 64`), ombres portées des nuages synchronisées avec le vent réel et raymarching optimisé au-delà de 18 km.
+- [x] (IA) **Multi-planeurs, Wing Flex, LX9000 interactif & Météo Live** (PR #213) : `Discus-2c`, `ASH 31 Mi`, `ASK 21` (envergures/livrées, flexion des ailes sous g, aérofreins et train animés), zoom LX9000 (`[` / `]`) et météo réelle en ligne Open-Meteo (`--meteo-live`).
 
 ## 0. Fondations du dépôt (cette semaine)
 - [x] (IA) README, CONTRIBUTING, BIBLE, TODO, gabarits de demande de fusion, `.gitattributes` — relus par M

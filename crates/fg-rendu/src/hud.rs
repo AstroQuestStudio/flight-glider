@@ -160,7 +160,7 @@ pub fn setup(mut commands: Commands) {
             InfoPanel,
             Node {
                 position_type: PositionType::Absolute,
-                top: px(14),
+                top: px(108),
                 right: px(14),
                 max_width: px(560),
                 padding: UiRect::axes(px(18), px(12)),

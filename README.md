@@ -18,6 +18,21 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 ### Ce qui a changé le 06/12/2026 (tout est dans `main`)
 
+#### Phase 2 — Zéro Pop-in Arbres, Ombres PCSS, Aide Débutant, Multi-Planeurs & Météo Live (PRs #208 à #214)
+
+| | |
+|---|---|
+| ![Phase 2 : forêts texturées sans pop-in, ASH 31 Mi avec wing flex, relief 5 m, ortho 0,5 m/px et guidage débutant](docs/images/115-alpes-phase2-arbres-pcss.jpg) | ![Saint-Auban LFMX : vue précédente avant Phase 2 pour comparaison](docs/images/114-alpes-saint-auban-fai.jpg) |
+| **Après Phase 2 — Forêts texturées sans pop-in, ASH 31 Mi, ombres PCSS & guidage débutant** (PRs #208–#214) | **Avant Phase 2 — État Phase 1 à Saint-Auban `LFMX`** (PR #206) |
+
+- **PR #208 — Relief 5 m & Ortho 0,5 m/px partout en France + Globe 3D Satellite** (`main.rs`, `session.rs`, `ign_stream.rs`, `globe_3d.rs`, `menu.rs`) : correction de `fine_relief_over` et `load_canopy` sur `data/cache/<ident>/mnt-5m`, streaming et préchargement `ortho-detail` (0,5 m/px), et Globe 3D France (220×220) texturé par l'orthophoto IGN HD avec aperçu piste/météo.
+- **PR #209 — Fin du pop-in des arbres & Canopée texturée** (`trees.wesl`, `trees_view.rs`, `main.rs`) : fondu progressif par tramage stochastique jusqu'à 3,4 km, imposteurs lointains, cartes 2D croisées et textures `foret_feuillus_canopee.jpg` / `foret_coniferes_canopee.jpg` selon l'altitude.
+- **PR #210 — HUD clair, conjugaison irréprochable & Guidage débutant** (`hud.rs`, `atmo_view.rs`) : suppression des libellés contradictoires (`câble LARGUÉ · L larguer`), phrases complètes bien conjuguées et assistant contextuel (`beginner_guidance` : train, spirale, approche, cap vers thermique ou point de virage FAI) + cercles thermiques affinés.
+- **PR #211 — Ombres douces PCSS & Toits industriels PBR** (`Cargo.toml`, `scene.rs`, `bati_view.rs`, `toits_tuiles.wesl`) : activation de `experimental_pbr_pcss` (`soft_shadow_size: Some(2.0)`), 4 cascades jusqu'à 1,1 km (recouvrement 35 %) et texturation gravillons/membrane 4×8 m des toits plats.
+- **PR #212 — Terrain unifié & Ombres de nuages synchronisées** (`terrain.rs`, `ground_detail.rs`, `ground_detail.wesl`, `cloud_vol.wesl`) : `ARRAY_SIDES` étendu à `64..=2048` px (`MAX_ARRAYS = 64`), dérive des ombres de nuages synchronisée avec le vent réel et raymarching optimisé au-delà de 18 km.
+- **PR #213 — Multi-Planeurs, Wing Flex, LX9000 interactif & Météo Live** (`live_weather.rs`, `menu_data.rs`, `menu.rs`, `scene.rs`, `lx9000.rs`) : choix `Discus-2c`, `ASH 31 Mi`, `ASK 21`, flexion des ailes sous facteur de charge, aérofreins et train animés, zoom LX9000 (`[` / `]`) et météo réelle Open-Meteo (`--meteo-live`).
+- **PR #214 — Vitrine Phase 2 & correction finale shader arbres** (`trees.wesl`, `README.md`, `TODO.md`).
+
 #### Journal d'évolution — France 3D, Streaming HD, Cockpit LX9000 & Circuits FAI (PRs #199 à #206)
 
 | | |

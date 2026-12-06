@@ -123,9 +123,6 @@ pub struct TreeFoliageExtension {
 }
 
 impl MaterialExtension for TreeFoliageExtension {
-    fn vertex_shader() -> ShaderRef {
-        "embedded://fg_rendu/trees.wesl".into()
-    }
     fn fragment_shader() -> ShaderRef {
         "embedded://fg_rendu/trees.wesl".into()
     }
@@ -162,10 +159,8 @@ pub fn setup(
     let material = materials.add(ExtendedMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
-            perceptual_roughness: 0.86,
-            reflectance: 0.08,
-            diffuse_transmission: 0.32,
-            thickness: 0.55,
+            perceptual_roughness: 0.88,
+            reflectance: 0.05,
             cull_mode: None,
             ..default()
         },

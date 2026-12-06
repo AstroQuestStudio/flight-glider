@@ -8,6 +8,8 @@ use bevy::prelude::*;
 pub const BG: Color = Color::srgb(0.03, 0.05, 0.09);
 pub const ACCENT: Color = Color::srgb(1.0, 0.62, 0.15);
 pub const ICE: Color = Color::srgb(0.62, 0.90, 1.0);
+pub const GREEN: Color = Color::srgb(0.45, 0.90, 0.55);
+pub const GREY: Color = Color::srgb(0.62, 0.66, 0.72);
 
 /// Polices chargées une fois au démarrage.
 #[derive(Resource, Clone)]
@@ -27,6 +29,31 @@ impl UiFonts {
             font_size: FontSize::Px(size),
             ..default()
         }
+    }
+}
+
+static FONTS: std::sync::OnceLock<UiFonts> = std::sync::OnceLock::new();
+
+/// Police et taille pour un texte d'interface : la graisse suit la taille (petit : normal, grand : gras). Avant le chargement
+/// des polices (premières images), la police intégrée de Bevy.
+pub fn face(size: f32) -> TextFont {
+    match FONTS.get() {
+        Some(f) => {
+            let h = if size >= 40.0 {
+                &f.condensed
+            } else if size >= 21.0 {
+                &f.semibold
+            } else if size >= 16.0 {
+                &f.medium
+            } else {
+                &f.regular
+            };
+            f.text(h, size)
+        }
+        None => TextFont {
+            font_size: FontSize::Px(size),
+            ..default()
+        },
     }
 }
 
@@ -80,13 +107,15 @@ fn ecran_capture(
 }
 
 fn load_fonts(mut commands: Commands, assets: Res<AssetServer>) {
-    commands.insert_resource(UiFonts {
+    let fonts = UiFonts {
         regular: assets.load("fonts/Barlow-Regular.ttf"),
         medium: assets.load("fonts/Barlow-Medium.ttf"),
         semibold: assets.load("fonts/Barlow-SemiBold.ttf"),
         bold: assets.load("fonts/Barlow-Bold.ttf"),
         condensed: assets.load("fonts/BarlowCondensed-SemiBold.ttf"),
-    });
+    };
+    let _ = FONTS.set(fonts.clone());
+    commands.insert_resource(fonts);
 }
 
 /// Lissage exponentiel indépendant du nombre d'images par seconde : `rate` en 1/s.

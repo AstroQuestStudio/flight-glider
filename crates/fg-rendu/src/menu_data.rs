@@ -1,0 +1,443 @@
+//! Logique du menu sans interface : modes de vol, arguments du simulateur, résumé météo tiré du climat ERA5, données présentes.
+//! Rien ici ne dépend de Bevy : tout est testé sans carte graphique.
+
+use std::path::Path;
+
+use fg_sim::fg_atmo::climate::{Climate, DayClass};
+
+/// Façon de voler.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Tow,
+    Training,
+    Free,
+    Motor,
+}
+
+/// (mode, libellé, description).
+pub const MODES: [(Mode, &str, &str); 4] = [
+    (
+        Mode::Tow,
+        "Remorqué",
+        "Décollage derrière un remorqueur, largage à l'altitude de votre choix.",
+    ),
+    (
+        Mode::Training,
+        "Formation remorqueur",
+        "Vous pilotez le remorqueur ; séance notée, avec incidents scriptés.",
+    ),
+    (
+        Mode::Free,
+        "Vol libre",
+        "En l'air à 900 m au-dessus de la piste, sans remorqueur : on cherche les ascendances.",
+    ),
+    (
+        Mode::Motor,
+        "Moto-planeur",
+        "Mât et moteur, départ en l'air à 700 m (modèle provisoire).",
+    ),
+];
+
+/// Remorqueurs proposés : (argument de `--remorque`, libellé).
+pub const TUGS: [(&str, &str); 8] = [
+    ("commodore180", "Rallye Commodore 180"),
+    ("commodore150", "Rallye Commodore 150"),
+    ("dr400", "Robin DR400 180R"),
+    ("pawnee", "Piper Pawnee 235"),
+    ("supercub", "Piper Super Cub 150"),
+    ("wilga", "PZL Wilga 35A"),
+    ("husky", "Aviat Husky 180"),
+    ("do27", "Dornier Do 27A"),
+];
+
+/// Scénarios de formation : (argument de `--formation`, libellé).
+pub const TRAININGS: [(&str, &str); 6] = [
+    ("standard", "Remorquage standard"),
+    ("vent", "Vent de travers"),
+    ("turbulence", "Turbulence"),
+    ("rupture", "Rupture du faible maillon"),
+    ("largage", "Largage prématuré du planeur"),
+    ("cable", "Câble mou"),
+];
+
+pub const MONTHS: [&str; 12] = [
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+];
+
+/// Journées : (argument de `--journee`, libellé).
+pub const DAYS: [(&str, &str); 4] = [
+    ("mediocre", "médiocre"),
+    ("moyenne", "moyenne"),
+    ("bonne", "bonne"),
+    ("excellente", "excellente"),
+];
+
+/// Heures de vol proposées (heure légale locale).
+pub const FIRST_HOUR: u32 = 7;
+pub const LAST_HOUR: u32 = 19;
+
+/// Préparation du vol.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Loadout {
+    pub mode: usize,
+    pub tug: usize,
+    pub training: usize,
+    /// Décollage au sol (`--sol`) plutôt qu'en l'air derrière le remorqueur.
+    pub ground: bool,
+    pub month: u32,
+    pub hour: u32,
+    pub day: usize,
+    pub assist: bool,
+}
+
+impl Default for Loadout {
+    fn default() -> Self {
+        Self {
+            mode: 0,
+            tug: 0,
+            training: 0,
+            ground: false,
+            month: 7,
+            hour: 14,
+            day: 2,
+            assist: false,
+        }
+    }
+}
+
+impl Loadout {
+    pub fn mode(&self) -> Mode {
+        MODES[self.mode % MODES.len()].0
+    }
+
+    pub fn day_class(&self) -> DayClass {
+        DayClass::ALL[self.day % DayClass::ALL.len()]
+    }
+
+    /// Arguments du simulateur pour ce vol (`data` : les données IGN sont présentes, on demande `--lyon`).
+    pub fn args(&self, data: bool) -> Vec<String> {
+        let mut v: Vec<String> = Vec::new();
+        if data {
+            v.push("--lyon".into());
+        }
+        match self.mode() {
+            Mode::Tow => {
+                v.extend(["--remorque", TUGS[self.tug % TUGS.len()].0].map(String::from));
+                if self.ground {
+                    v.push("--sol".into());
+                }
+            }
+            Mode::Training => {
+                v.extend(
+                    ["--formation", TRAININGS[self.training % TRAININGS.len()].0].map(String::from),
+                );
+            }
+            Mode::Free => v.extend(["--agl", "900"].map(String::from)),
+            Mode::Motor => v.extend(["--moto", "--agl", "700"].map(String::from)),
+        }
+        v.extend(
+            [
+                "--cap",
+                "0",
+                "--mois",
+                &self.month.to_string(),
+                "--heure",
+                &self.hour.to_string(),
+                "--journee",
+                DAYS[self.day % DAYS.len()].0,
+            ]
+            .map(String::from),
+        );
+        if self.assist {
+            v.push("--aide".into());
+        }
+        v
+    }
+
+    /// Passe à l'heure suivante en restant dans la journée de vol.
+    pub fn next_hour(&mut self) {
+        self.hour = if self.hour >= LAST_HOUR {
+            FIRST_HOUR
+        } else {
+            self.hour + 1
+        };
+    }
+
+    pub fn prev_hour(&mut self) {
+        self.hour = if self.hour <= FIRST_HOUR {
+            LAST_HOUR
+        } else {
+            self.hour - 1
+        };
+    }
+}
+
+/// Nombre décimal à la française : virgule décimale, pas de point (`1,9`).
+pub fn fr(x: f64, decimals: usize) -> String {
+    format!("{x:.decimals$}").replace('.', ",")
+}
+
+/// Entier avec une espace entre les milliers (`10 776`).
+pub fn fr_int(n: i64) -> String {
+    let digits = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(' ');
+        }
+        out.push(ch);
+    }
+    if n < 0 {
+        out.insert(0, '-');
+    }
+    out
+}
+
+/// Provenance du vent (degrés, 0 = nord) d'après ses composantes vers l'est et vers le nord.
+pub fn wind_from_deg(east: f64, north: f64) -> f64 {
+    let to = east.atan2(north).to_degrees();
+    (to + 180.0).rem_euclid(360.0)
+}
+
+/// Point cardinal à 8 secteurs pour une provenance en degrés.
+pub fn compass(deg: f64) -> &'static str {
+    const P: [&str; 8] = ["N", "NE", "E", "SE", "S", "SO", "O", "NO"];
+    P[((deg.rem_euclid(360.0) + 22.5) / 45.0) as usize % 8]
+}
+
+/// Lignes (étiquette, valeur) du résumé météo : valeurs du climat ERA5 de Lyon pour ce mois, cette heure légale et ce type de
+/// journée. Sans fichier climatique, une seule ligne le dit.
+pub fn weather_rows(
+    climate: Option<&Climate>,
+    month: u32,
+    local_hour: u32,
+    class: DayClass,
+) -> Vec<(String, String)> {
+    let Some(c) = climate else {
+        return vec![(
+            "Climat".into(),
+            "données absentes (tools\\telecharger-climat.ps1) : conditions par défaut".into(),
+        )];
+    };
+    let Some(cond) = c.conditions(month, f64::from(local_hour), class) else {
+        return vec![(
+            "Journée".into(),
+            format!(
+                "aucune journée {} en {} dans l'échantillon ERA5",
+                class.name(),
+                MONTHS[(month as usize + 11) % 12]
+            ),
+        )];
+    };
+    let speed = cond.wind.0.hypot(cond.wind.1);
+    let from = wind_from_deg(cond.wind.0, cond.wind.1);
+    let clouds = if cond.zi > cond.lcl {
+        format!(
+            "cumulus, base vers {} m au-dessus du sol",
+            fr_int(cond.lcl.round() as i64)
+        )
+    } else {
+        "pas de cumulus : thermiques en ciel bleu".to_string()
+    };
+    vec![
+        (
+            "Fréquence".into(),
+            format!(
+                "{:.0} % des journées de {} sont classées « {} » ({} jours observés)",
+                100.0 * c.probability(month, class),
+                MONTHS[(month as usize + 11) % 12],
+                class.name(),
+                fr_int(c.days_in(month, class) as i64)
+            ),
+        ),
+        (
+            "Couche convective".into(),
+            format!("{} m au-dessus du sol", fr_int(cond.zi.round() as i64)),
+        ),
+        (
+            "Ascendances".into(),
+            format!("{} m/s en moyenne (estimation)", fr(cond.wstar, 1)),
+        ),
+        ("Ciel".into(), clouds),
+        (
+            "Vent à 10 m".into(),
+            format!(
+                "{} m/s ({:.0} km/h) du {} ({from:.0}°)",
+                fr(speed, 1),
+                speed * 3.6,
+                compass(from)
+            ),
+        ),
+        (
+            "Source".into(),
+            format!(
+                "ERA5 Lyon {}–{}, {} jours ; ascendances estimées, NON VÉRIFIÉ",
+                c.years.0,
+                c.years.1,
+                fr_int(c.days as i64)
+            ),
+        ),
+    ]
+}
+
+/// Une donnée du simulateur : (nom, présente, détail).
+pub fn data_rows(root: &Path) -> Vec<(String, bool, String)> {
+    let check = |name: &str, rel: &str, detail: &str| -> (String, bool, String) {
+        let p = root.join(rel);
+        let present = if p.is_dir() {
+            std::fs::read_dir(&p).is_ok_and(|mut d| d.next().is_some())
+        } else {
+            p.is_file()
+        };
+        (name.to_string(), present, detail.to_string())
+    };
+    vec![
+        check("Relief 25 m (BD ALTI)", "data/mnt", "IGN, tout le corridor"),
+        check("Relief 5 m (RGE ALTI)", "data/mnt-5m", "IGN, Lyon–Pilat"),
+        check("Photographies aériennes", "data/ortho", "IGN, BD ORTHO"),
+        check("Bâtiments en 3D", "data/bati", "IGN, BD TOPO"),
+        check("Forêts", "data/vegetation", "IGN, BD TOPO"),
+        check("Plans d'eau et rivières", "data/eau", "IGN, BD TOPO"),
+        check("Climat", "data/climat/era5-lyon.csv", "ERA5, 30 ans"),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn les_arguments_d_un_vol_remorque() {
+        let l = Loadout {
+            tug: 2,
+            month: 9,
+            hour: 11,
+            day: 3,
+            assist: true,
+            ..Loadout::default()
+        };
+        assert_eq!(
+            l.args(true).join(" "),
+            "--lyon --remorque dr400 --cap 0 --mois 9 --heure 11 --journee excellente --aide"
+        );
+        let mut g = l.clone();
+        g.ground = true;
+        assert!(g.args(false).join(" ").contains("--remorque dr400 --sol"));
+        assert!(!g.args(false).contains(&"--lyon".to_string()));
+    }
+
+    #[test]
+    fn chaque_mode_a_ses_options() {
+        let mut l = Loadout {
+            mode: 1,
+            training: 3,
+            ..Loadout::default()
+        };
+        assert!(l.args(true).join(" ").contains("--formation rupture"));
+        assert!(!l.args(true).contains(&"--remorque".to_string()));
+        l.mode = 2;
+        assert!(l.args(true).join(" ").contains("--agl 900"));
+        l.mode = 3;
+        let a = l.args(true);
+        assert!(a.contains(&"--moto".to_string()) && a.join(" ").contains("--agl 700"));
+    }
+
+    #[test]
+    fn heure_et_mois_restent_dans_leurs_plages() {
+        let mut l = Loadout::default();
+        for _ in 0..50 {
+            l.next_hour();
+            assert!((FIRST_HOUR..=LAST_HOUR).contains(&l.hour));
+        }
+        for _ in 0..50 {
+            l.prev_hour();
+            assert!((FIRST_HOUR..=LAST_HOUR).contains(&l.hour));
+        }
+        l.hour = LAST_HOUR;
+        l.next_hour();
+        assert_eq!(l.hour, FIRST_HOUR);
+        l.prev_hour();
+        assert_eq!(l.hour, LAST_HOUR);
+    }
+
+    #[test]
+    fn nombres_a_la_francaise() {
+        assert_eq!(fr(1.94, 1), "1,9");
+        assert_eq!(fr(3.0, 1), "3,0");
+        assert_eq!(fr_int(5000), "5 000");
+        assert_eq!(fr_int(10776), "10 776");
+        assert_eq!(fr_int(999), "999");
+        assert_eq!(fr_int(-1234567), "-1 234 567");
+        assert_eq!(fr_int(0), "0");
+    }
+
+    #[test]
+    fn provenance_du_vent() {
+        // Vent qui souffle vers l'est : il vient de l'ouest.
+        assert!((wind_from_deg(5.0, 0.0) - 270.0).abs() < 1e-9);
+        // Vers le nord : vient du sud.
+        assert!((wind_from_deg(0.0, 3.0) - 180.0).abs() < 1e-9);
+        // Vers le sud-ouest : vient du nord-est.
+        assert!((wind_from_deg(-1.0, -1.0) - 45.0).abs() < 1e-9);
+        assert_eq!(compass(0.0), "N");
+        assert_eq!(compass(359.0), "N");
+        assert_eq!(compass(225.0), "SO");
+        assert_eq!(compass(90.0), "E");
+    }
+
+    #[test]
+    fn sans_climat_une_ligne_le_dit() {
+        let rows = weather_rows(None, 7, 14, DayClass::Bonne);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].1.contains("absentes"));
+    }
+
+    #[test]
+    fn le_resume_meteo_utilise_le_climat_reel_quand_il_est_la() {
+        let path = Path::new("data/climat/era5-lyon.csv");
+        let Ok(c) = Climate::load(path) else {
+            // Fichier non téléchargé (hors du dépôt) : rien à vérifier.
+            return;
+        };
+        let rows = weather_rows(Some(&c), 7, 14, DayClass::Bonne);
+        let get = |k: &str| rows.iter().find(|r| r.0 == k).map(|r| r.1.clone());
+        assert!(
+            get("Couche convective")
+                .unwrap()
+                .contains("m au-dessus du sol")
+        );
+        assert!(get("Vent à 10 m").unwrap().contains("km/h"));
+        assert!(get("Source").unwrap().contains("ERA5"));
+    }
+
+    #[test]
+    fn les_libelles_ont_leurs_accents() {
+        assert!(MONTHS.contains(&"février") && MONTHS.contains(&"décembre"));
+        assert!(MODES[0].1.contains("Remorqué"));
+        assert!(DAYS[0].1.contains("médiocre"));
+        // Les arguments de la ligne de commande restent sans accent.
+        for (arg, _) in DAYS {
+            assert!(arg.is_ascii());
+        }
+    }
+
+    #[test]
+    fn la_liste_des_donnees_est_complete() {
+        let rows = data_rows(Path::new("."));
+        assert_eq!(rows.len(), 7);
+        assert!(rows.iter().any(|r| r.0.contains("Climat")));
+        // Un dossier inexistant : tout est absent.
+        assert!(data_rows(Path::new("inexistant-xyz")).iter().all(|r| !r.1));
+    }
+}

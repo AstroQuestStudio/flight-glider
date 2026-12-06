@@ -22,81 +22,45 @@ use bevy::{
 
 use crate::AppState;
 use crate::gfx::{GfxSettings, Quality};
-use crate::hud::ascii;
+use crate::menu_data::{self, DAYS, Loadout, MODES, MONTHS, Mode, TRAININGS, TUGS};
 use crate::menu_map::{self, MapView, Site};
-use crate::ui::BG;
+use crate::ui::{ACCENT, BG, GREEN, GREY, ICE, face};
 use crate::window_cfg::WindowCfg;
 
-const ACCENT: Color = Color::srgb(1.0, 0.62, 0.15);
-const ICE: Color = Color::srgb(0.62, 0.90, 1.0);
 const TEXT_DIM: [f32; 3] = [0.78, 0.85, 0.93];
-const GREEN: Color = Color::srgb(0.45, 0.90, 0.55);
-const GREY: Color = Color::srgb(0.62, 0.66, 0.72);
 
 /// Scènes : (image, titre, légende). Captures réelles du simulateur (`--capture`, HUD masqué par `--sans-hud`).
 const SCENES: [(&str, &str, &str); 5] = [
     (
         "menu/scene1.jpg",
-        "Remorquage a Corbas",
-        "Relief IGN, photos a 0,5 m, batiments et arbres en 3D",
+        "Remorquage à Corbas",
+        "Relief IGN, photos à 0,5 m, bâtiments et arbres en 3D",
     ),
     (
         "menu/scene2.jpg",
         "Poste de pilotage",
-        "Instruments animes, vue cockpit (modele provisoire)",
+        "Instruments animés, vue cockpit (modèle provisoire)",
     ),
     (
         "menu/scene3.jpg",
         "Survol de Lyon-Est",
-        "Ville en 3D et ombres du soleil reel de Lyon",
+        "Ville en 3D et ombres du soleil réel de Lyon",
     ),
     (
         "menu/scene4.jpg",
         "Vue d'aile",
-        "Planeur provisoire : modele de vol en cours d'etalonnage",
+        "Planeur provisoire : modèle de vol en cours d'étalonnage",
     ),
     (
         "menu/scene5.jpg",
         "Survol de la plaine",
-        "Terrain reel autour de Lyon (IGN), brume atmospherique",
+        "Terrain réel autour de Lyon (IGN), brume atmosphérique",
     ),
 ];
 /// Durée d'une scène et du fondu (s).
 const SCENE_SECS: f32 = 8.0;
 const FADE_SECS: f32 = 1.6;
 
-/// Remorqueurs proposés : (argument de `--remorque`, libellé).
-const TUGS: [(&str, &str); 8] = [
-    ("commodore180", "Rallye Commodore 180"),
-    ("commodore150", "Rallye Commodore 150"),
-    ("dr400", "Robin DR400 180R"),
-    ("pawnee", "Piper Pawnee 235"),
-    ("supercub", "Piper Super Cub 150"),
-    ("wilga", "PZL Wilga 35A"),
-    ("husky", "Aviat Husky 180"),
-    ("do27", "Dornier Do 27A"),
-];
-const MONTHS: [&str; 12] = [
-    "Janvier",
-    "Fevrier",
-    "Mars",
-    "Avril",
-    "Mai",
-    "Juin",
-    "Juillet",
-    "Aout",
-    "Septembre",
-    "Octobre",
-    "Novembre",
-    "Decembre",
-];
-/// Journées : (argument de `--journee`, libellé).
-const DAYS: [(&str, &str); 4] = [
-    ("mediocre", "mediocre"),
-    ("moyenne", "moyenne"),
-    ("bonne", "bonne"),
-    ("excellente", "excellente"),
-];
 const MICRO_STEPS: [f32; 5] = [0.0, 1.0, 1.5, 2.0, 3.0];
 const TREE_STEPS: [f64; 5] = [0.0, 600.0, 1_000.0, 2_000.0, 4_000.0];
 
@@ -104,8 +68,45 @@ const TREE_STEPS: [f64; 5] = [0.0, 600.0, 1_000.0, 2_000.0, 4_000.0];
 enum Screen {
     Main,
     Settings,
-    Play,
+    /// Étape 1 : la zone (carte de France).
+    Zone,
+    /// Étape 2 : le vol (mode, remorqueur, départ, aide).
+    Vol,
+    /// Étape 3 : la météo et l'heure.
+    Meteo,
+    /// Étape 4 : le briefing et « Prêt à voler ».
+    Briefing,
 }
+
+impl Screen {
+    /// Rang dans le parcours de préparation (0 à 3), `None` hors parcours.
+    fn step(self) -> Option<usize> {
+        match self {
+            Screen::Zone => Some(0),
+            Screen::Vol => Some(1),
+            Screen::Meteo => Some(2),
+            Screen::Briefing => Some(3),
+            _ => None,
+        }
+    }
+
+    fn of_step(i: usize) -> Screen {
+        [Screen::Zone, Screen::Vol, Screen::Meteo, Screen::Briefing][i.min(3)]
+    }
+
+    /// Écran précédent (Échap, bouton « Retour »).
+    fn previous(self) -> Screen {
+        match self {
+            Screen::Vol => Screen::Zone,
+            Screen::Meteo => Screen::Vol,
+            Screen::Briefing => Screen::Meteo,
+            _ => Screen::Main,
+        }
+    }
+}
+
+/// Étapes du parcours : (libellé, écran).
+const STEPS: [&str; 4] = ["ZONE", "VOL", "MÉTÉO", "BRIEFING"];
 
 /// Vols rapides du menu principal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -122,6 +123,14 @@ enum Action {
     Quick(Quick),
     Settings,
     Back,
+    /// Va à un écran du parcours (étapes déjà atteintes).
+    Goto(Screen),
+    CycleMode,
+    CycleTraining,
+    ToggleGround,
+    /// Valeurs précédentes (flèche gauche) pour le mois et l'heure.
+    PrevMonth,
+    PrevHour,
     CycleQuality,
     CycleAa,
     ToggleSharpen,
@@ -140,28 +149,6 @@ enum Action {
     Disabled,
 }
 
-/// Préparation du vol sur l'écran de la carte.
-#[derive(Clone, Debug, PartialEq)]
-struct Loadout {
-    tug: usize,
-    month: u32,
-    hour: u32,
-    day: usize,
-    assist: bool,
-}
-
-impl Default for Loadout {
-    fn default() -> Self {
-        Self {
-            tug: 0,
-            month: 7,
-            hour: 14,
-            day: 2,
-            assist: false,
-        }
-    }
-}
-
 #[derive(Resource)]
 struct MenuState {
     screen: Screen,
@@ -178,6 +165,12 @@ struct MenuState {
     sites: Vec<Site>,
     site: usize,
     loadout: Loadout,
+    /// Climat ERA5 de Lyon (météo du briefing), s'il a été téléchargé.
+    climate: Option<fg_sim::fg_atmo::climate::Climate>,
+    /// Retard ajouté à la cascade des boutons à la toute première ouverture (le rideau s'efface d'abord).
+    intro_delay: f32,
+    /// Dernière étape du parcours atteinte (les puces des étapes suivantes restent grisées).
+    reached: usize,
     /// Vol demandé (arguments du simulateur) : repris par `start_flight`, qui passe à l'écran de chargement.
     launch: Option<Vec<String>>,
     /// Quitter demandé : `quit_if_asked` envoie la sortie de l'application.
@@ -230,6 +223,15 @@ struct AccentBar;
 struct MenuButton(usize);
 #[derive(Component)]
 struct MapMarker(usize);
+/// Puce d'étape du parcours de préparation.
+#[derive(Component)]
+struct StepChip(usize);
+/// Rideau noir de l'ouverture : s'efface en fondu la première fois que le menu s'affiche.
+#[derive(Component)]
+struct Curtain(f32);
+/// Marque que le menu s'est déjà affiché une fois : l'ouverture animée ne rejoue pas au retour d'un vol.
+#[derive(Resource)]
+struct MenuSeen;
 
 /// Animation d'un bouton : entrée en cascade (glissement + apparition), survol (décalage, barre d'accent).
 #[derive(Component)]
@@ -250,19 +252,32 @@ pub fn wanted() -> bool {
     let args: Vec<String> = std::env::args().skip(1).collect();
     !args.iter().any(|a| a == "--sans-menu")
         && (args.is_empty()
-            || args
-                .iter()
-                .any(|a| a == "--menu" || a == "--reglages" || a == "--carte" || a == "--vol-auto"))
+            || args.iter().any(|a| {
+                a == "--menu"
+                    || a == "--reglages"
+                    || a == "--carte"
+                    || a == "--vol-auto"
+                    || a == "--menu-ecran"
+            }))
 }
 
 /// Branche le menu sur l'application : il vit dans l'état `Menu`, dans la fenêtre unique du simulateur.
 pub fn plugin(app: &mut App) {
-    let screen = if std::env::args().any(|a| a == "--reglages") {
-        Screen::Settings
-    } else if std::env::args().any(|a| a == "--carte") {
-        Screen::Play
-    } else {
-        Screen::Main
+    let args: Vec<String> = std::env::args().collect();
+    let named = args
+        .iter()
+        .position(|a| a == "--menu-ecran")
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str);
+    let screen = match named {
+        Some("zone") => Screen::Zone,
+        Some("vol") => Screen::Vol,
+        Some("meteo") => Screen::Meteo,
+        Some("briefing") => Screen::Briefing,
+        Some("reglages") => Screen::Settings,
+        _ if args.iter().any(|a| a == "--reglages") => Screen::Settings,
+        _ if args.iter().any(|a| a == "--carte") => Screen::Zone,
+        _ => Screen::Main,
     };
     app.insert_resource(StartScreen(screen))
         .add_systems(OnEnter(AppState::Menu), setup)
@@ -277,6 +292,8 @@ pub fn plugin(app: &mut App) {
                 quit_if_asked,
                 animate_buttons,
                 animate_markers,
+                animate_chips,
+                curtain_tick,
                 cinema_tick,
                 fit_ui_scale,
                 sync_window_mode,
@@ -341,8 +358,10 @@ fn setup(
     assets: Res<AssetServer>,
     mut images: ResMut<Assets<Image>>,
     start: Res<StartScreen>,
+    seen: Option<Res<MenuSeen>>,
 ) {
     commands.insert_resource(MenuState {
+        intro_delay: if seen.is_none() { 0.9 } else { 0.0 },
         screen: start.0,
         settings: GfxSettings::load(GfxSettings::preset(Quality::Medium)),
         window: WindowCfg::load(),
@@ -357,11 +376,32 @@ fn setup(
             sites.iter().position(|s| s.playable()).unwrap_or(0)
         },
         loadout: Loadout::default(),
+        climate: fg_sim::fg_atmo::climate::Climate::load(std::path::Path::new(
+            "data/climat/era5-lyon.csv",
+        ))
+        .ok(),
+        reached: start.0.step().unwrap_or(0),
         launch: None,
         quit: false,
     });
     commands.insert_resource(ClearColor(BG));
     commands.spawn((Camera2d, MenuEntity));
+    if seen.is_none() {
+        // Première ouverture : on part du noir (le titre et les boutons arrivent ensuite en cascade).
+        commands.insert_resource(MenuSeen);
+        commands.spawn((
+            MenuEntity,
+            Curtain(0.0),
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                ..default()
+            },
+            BackgroundColor(Color::BLACK),
+            GlobalZIndex(100),
+        ));
+    }
     let scenes: Vec<Handle<Image>> = SCENES.iter().map(|s| assets.load(s.0)).collect();
 
     // Carte de France rastérisée une fois pour toutes (contour IGN simplifié, voir `menu_map`).
@@ -469,23 +509,12 @@ fn setup(
         .spawn((
             CaptionTitle,
             Text::new(""),
-            TextFont {
-                font_size: FontSize::Px(30.0),
-                ..default()
-            },
+            face(30.0),
             TextColor(Color::WHITE),
         ))
         .id();
     let sub = commands
-        .spawn((
-            CaptionSub,
-            Text::new(""),
-            TextFont {
-                font_size: FontSize::Px(17.0),
-                ..default()
-            },
-            TextColor(ICE),
-        ))
+        .spawn((CaptionSub, Text::new(""), face(17.0), TextColor(ICE)))
         .id();
     let caption = commands
         .spawn((
@@ -513,28 +542,28 @@ fn setup(
 fn main_entries() -> Vec<(&'static str, &'static str, Action)> {
     vec![
         (
-            "JOUER",
-            "Carte de France : choisir un aerodrome",
+            "VOLER",
+            "Zone, vol, météo, briefing, puis décollage",
             Action::Play,
         ),
         (
             "VOL RAPIDE",
-            "Remorquage a Corbas, en vol tout de suite",
+            "Remorquage à Corbas, en vol tout de suite",
             Action::Quick(Quick::Tow),
         ),
         (
             "FORMATION",
-            "Piloter le remorqueur, seance notee",
+            "Piloter le remorqueur, séance notée",
             Action::Quick(Quick::Training),
         ),
         (
             "POSTE DE PILOTAGE",
-            "Decor seul, pour un cockpit reel",
+            "Décor seul, pour un cockpit réel",
             Action::Quick(Quick::Scenery),
         ),
         (
-            "REGLAGES",
-            "Graphismes, anticrenelage, qualite",
+            "RÉGLAGES",
+            "Graphismes, anticrénelage, qualité",
             Action::Settings,
         ),
         ("QUITTER", "", Action::Quit),
@@ -556,33 +585,6 @@ fn quick_args(q: Quick, data: bool) -> Vec<String> {
     v
 }
 
-/// Arguments du simulateur pour le vol préparé sur l'écran de la carte.
-fn takeoff_args(l: &Loadout, data: bool) -> Vec<String> {
-    let mut v: Vec<String> = Vec::new();
-    if data {
-        v.push("--lyon".into());
-    }
-    v.extend(
-        [
-            "--remorque",
-            TUGS[l.tug % TUGS.len()].0,
-            "--cap",
-            "0",
-            "--mois",
-            &l.month.to_string(),
-            "--heure",
-            &l.hour.to_string(),
-            "--journee",
-            DAYS[l.day % DAYS.len()].0,
-        ]
-        .map(String::from),
-    );
-    if l.assist {
-        v.push("--aide".into());
-    }
-    v
-}
-
 fn next_in<T: PartialEq + Copy>(steps: &[T], current: T) -> T {
     let i = steps.iter().position(|s| *s == current);
     steps[i.map_or(0, |i| (i + 1) % steps.len())]
@@ -592,36 +594,42 @@ fn next_in<T: PartialEq + Copy>(steps: &[T], current: T) -> T {
 fn settings_entries(s: &GfxSettings, window: &WindowCfg) -> Vec<(String, &'static str, Action)> {
     vec![
         (
-            format!("Qualite : {}", s.quality.name()),
-            "Preset complet : leger, moyen, eleve, ultra",
+            format!("Qualité : {}", s.quality.display()),
+            "Préréglage complet : léger, moyen, élevé, ultra",
             Action::CycleQuality,
         ),
         (
-            format!("Anticrenelage : {}", s.aa.name()),
+            format!("Anticrénelage : {}", s.aa.display()),
             "FXAA, SMAA, MSAA, TAA",
             Action::CycleAa,
         ),
         (
             format!(
-                "Nettete adaptative : {}",
+                "Netteté adaptative : {}",
                 if s.sharpen { "oui" } else { "non" }
             ),
-            "Accentue les details apres l'anticrenelage",
+            "Accentue les détails après l'anticrénelage",
             Action::ToggleSharpen,
         ),
         (
-            format!("Detail fin du sol : {:.1}", s.micro),
-            "Herbe, sillons, mottes (0 = coupe)",
+            format!(
+                "Détail fin du sol : {}",
+                menu_data::fr(f64::from(s.micro), 1)
+            ),
+            "Herbe, sillons, mottes (0 = coupé)",
             Action::CycleMicro,
         ),
         (
-            format!("Distance des arbres : {:.0} m", s.tree_radius),
+            format!(
+                "Distance des arbres : {} m",
+                menu_data::fr_int(s.tree_radius.round() as i64)
+            ),
             "Rayon d'affichage des arbres en 3D",
             Action::CycleTrees,
         ),
         (
             format!(
-                "Plein ecran : {}",
+                "Plein écran : {}",
                 if window.fullscreen { "oui" } else { "non" }
             ),
             "Sans bordure ; F11 en vol ; config/fenetre.txt",
@@ -631,51 +639,405 @@ fn settings_entries(s: &GfxSettings, window: &WindowCfg) -> Vec<(String, &'stati
     ]
 }
 
-/// (libellé, indication, action, mise en avant) de la colonne de gauche de l'écran de la carte.
-fn play_entries(state: &MenuState) -> Vec<(String, &'static str, Action, bool)> {
+/// (libellé, indication, action, mise en avant) des écrans du parcours (zone, vol, météo, briefing).
+fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
     let l = &state.loadout;
-    let takeoff = if state.site().playable() {
-        ("DECOLLER".to_string(), "", Action::Takeoff, true)
-    } else {
-        ("DONNEES ABSENTES".to_string(), "", Action::Disabled, true)
-    };
-    vec![
-        (
-            format!("Remorqueur : {}", TUGS[l.tug % TUGS.len()].1),
-            "",
-            Action::CycleTug,
-            false,
-        ),
-        (
-            format!("Mois : {}", MONTHS[(l.month as usize - 1) % 12]),
-            "",
-            Action::CycleMonth,
-            false,
-        ),
-        (
-            format!("Heure : {} h (UTC)", l.hour),
-            "",
-            Action::CycleHour,
-            false,
-        ),
-        (
-            format!("Journee : {}", DAYS[l.day % DAYS.len()].1),
-            "",
-            Action::CycleDay,
-            false,
-        ),
-        (
-            format!(
-                "Aide au pilotage : {}",
-                if l.assist { "oui" } else { "non" }
+    let e =
+        |label: String, hint: &str, a: Action, accent: bool| (label, hint.to_string(), a, accent);
+    let yes_no = |b: bool| if b { "oui" } else { "non" };
+    match state.screen {
+        Screen::Zone => vec![
+            if state.site().playable() {
+                e(
+                    "CONTINUER : LE VOL".into(),
+                    "Mode, remorqueur, départ",
+                    Action::Goto(Screen::Vol),
+                    true,
+                )
+            } else {
+                e(
+                    "DONNÉES ABSENTES".into(),
+                    "Ce site n'est pas simulé pour l'instant",
+                    Action::Disabled,
+                    true,
+                )
+            },
+            e("Retour".into(), "", Action::Back, false),
+        ],
+        Screen::Vol => {
+            let mut v = vec![e(
+                format!("Mode : {}", MODES[l.mode % MODES.len()].1),
+                "Cliquer pour changer",
+                Action::CycleMode,
+                false,
+            )];
+            match l.mode() {
+                Mode::Tow => {
+                    v.push(e(
+                        format!("Remorqueur : {}", TUGS[l.tug % TUGS.len()].1),
+                        "",
+                        Action::CycleTug,
+                        false,
+                    ));
+                    v.push(e(
+                        format!(
+                            "Départ : {}",
+                            if l.ground {
+                                "au sol, sur la piste"
+                            } else {
+                                "en l'air, câble tendu"
+                            }
+                        ),
+                        "",
+                        Action::ToggleGround,
+                        false,
+                    ));
+                }
+                Mode::Training => v.push(e(
+                    format!("Scénario : {}", TRAININGS[l.training % TRAININGS.len()].1),
+                    "",
+                    Action::CycleTraining,
+                    false,
+                )),
+                _ => {}
+            }
+            v.push(e(
+                format!("Aide au pilotage : {}", yes_no(l.assist)),
+                "Protection de décrochage, palonnier automatique",
+                Action::ToggleAssist,
+                false,
+            ));
+            v.push(e(
+                "CONTINUER : LA MÉTÉO".into(),
+                "",
+                Action::Goto(Screen::Meteo),
+                true,
+            ));
+            v.push(e("Retour".into(), "", Action::Back, false));
+            v
+        }
+        Screen::Meteo => vec![
+            e(
+                format!(
+                    "Mois : {}",
+                    capitalize(MONTHS[(l.month as usize + 11) % 12])
+                ),
+                "",
+                Action::CycleMonth,
+                false,
             ),
-            "",
-            Action::ToggleAssist,
-            false,
+            e(
+                format!("Heure : {} h (heure légale)", l.hour),
+                "",
+                Action::CycleHour,
+                false,
+            ),
+            e(
+                format!("Journée : {}", DAYS[l.day % DAYS.len()].1),
+                "Du médiocre à l'excellent, d'après 30 ans d'ERA5",
+                Action::CycleDay,
+                false,
+            ),
+            e(
+                "CONTINUER : LE BRIEFING".into(),
+                "",
+                Action::Goto(Screen::Briefing),
+                true,
+            ),
+            e("Retour".into(), "", Action::Back, false),
+        ],
+        Screen::Briefing => vec![
+            e(
+                "PRÊT À VOLER".into(),
+                "Charger le monde et décoller",
+                Action::Takeoff,
+                true,
+            ),
+            e(
+                "Modifier le vol".into(),
+                "",
+                Action::Goto(Screen::Vol),
+                false,
+            ),
+            e("Retour".into(), "", Action::Back, false),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// Première lettre en majuscule (les mois sont écrits en minuscules dans les données).
+fn capitalize(s: &str) -> String {
+    let mut c = s.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
+}
+
+/// Ligne d'une fiche : (étiquette, valeur, couleur de la valeur).
+type Row = (String, String, Color);
+
+const SOFT: Color = Color::srgb(0.78, 0.85, 0.93);
+
+fn confidence_label(c: fg_sim::fg_vol::tug::Confidence) -> &'static str {
+    use fg_sim::fg_vol::tug::Confidence::*;
+    match c {
+        Fait => "sourcé",
+        Annonce => "annonce commerciale",
+        Estimation => "estimé",
+        Hypothese => "hypothèse",
+    }
+}
+
+fn vol_rows(state: &MenuState) -> Vec<Row> {
+    let l = &state.loadout;
+    let mut v: Vec<Row> = vec![
+        (
+            "Planeur".into(),
+            "Planeur d'essai : modèle de vol et maillage provisoires".into(),
+            Color::WHITE,
         ),
-        takeoff,
-        ("RETOUR".to_string(), "", Action::Back, false),
-    ]
+        (
+            "Mode".into(),
+            MODES[l.mode % MODES.len()].1.into(),
+            Color::WHITE,
+        ),
+        (
+            "Principe".into(),
+            MODES[l.mode % MODES.len()].2.into(),
+            SOFT,
+        ),
+    ];
+    match l.mode() {
+        Mode::Tow => {
+            let (id, name) = TUGS[l.tug % TUGS.len()];
+            let tug = fg_sim::fg_vol::tug::find(id).map_or_else(
+                || name.to_string(),
+                |t| {
+                    format!(
+                        "{name} : {:.0} ch ({})",
+                        t.power_hp.value,
+                        confidence_label(t.power_hp.confidence)
+                    )
+                },
+            );
+            v.push(("Remorqueur".into(), tug, Color::WHITE));
+            v.push((
+                "Départ".into(),
+                if l.ground {
+                    "Au sol sur la piste de Corbas : roulage, puis décollage derrière le remorqueur"
+                } else {
+                    "En l'air, 60 m derrière le remorqueur, câble tendu"
+                }
+                .into(),
+                Color::WHITE,
+            ));
+        }
+        Mode::Training => {
+            let (arg, name) = TRAININGS[l.training % TRAININGS.len()];
+            v.push(("Scénario".into(), name.into(), Color::WHITE));
+            if let Some(ts) = crate::training_scenario(arg) {
+                v.push(("Consigne".into(), ts.description().into(), SOFT));
+            }
+        }
+        _ => {}
+    }
+    v.push((
+        "Aide au pilotage".into(),
+        if l.assist {
+            "active : protection de décrochage, palonnier automatique"
+        } else {
+            "aucune : pilotage complet"
+        }
+        .into(),
+        Color::WHITE,
+    ));
+    v
+}
+
+fn meteo_rows(state: &MenuState) -> Vec<Row> {
+    use fg_sim::fg_atmo::climate::Climate;
+    let l = &state.loadout;
+    let mut v: Vec<Row> = vec![(
+        "Moment".into(),
+        format!(
+            "{} {} h, heure légale (UTC+{:.0})",
+            MONTHS[(l.month as usize + 11) % 12],
+            l.hour,
+            Climate::utc_offset_hours(l.month)
+        ),
+        Color::WHITE,
+    )];
+    for (k, val) in menu_data::weather_rows(state.climate.as_ref(), l.month, l.hour, l.day_class())
+    {
+        let color = if k == "Source" { GREY } else { Color::WHITE };
+        v.push((k, val, color));
+    }
+    v
+}
+
+fn briefing_rows(state: &MenuState) -> Vec<Row> {
+    let l = &state.loadout;
+    let site = state.site();
+    let mode = MODES[l.mode % MODES.len()];
+    let detail = match l.mode() {
+        Mode::Tow => format!(
+            "{}, {}",
+            TUGS[l.tug % TUGS.len()].1,
+            if l.ground {
+                "départ au sol"
+            } else {
+                "départ en l'air"
+            }
+        ),
+        Mode::Training => TRAININGS[l.training % TRAININGS.len()].1.to_string(),
+        _ => String::new(),
+    };
+    let mut v: Vec<Row> = vec![
+        (
+            "Zone".into(),
+            format!("{} ({})", site.short_name(), site.ident),
+            Color::WHITE,
+        ),
+        (
+            "Vol".into(),
+            if detail.is_empty() {
+                mode.1.to_string()
+            } else {
+                format!("{} : {detail}", mode.1)
+            },
+            Color::WHITE,
+        ),
+        (
+            "Météo".into(),
+            format!(
+                "{} {} h, journée {}",
+                MONTHS[(l.month as usize + 11) % 12],
+                l.hour,
+                DAYS[l.day % DAYS.len()].1
+            ),
+            Color::WHITE,
+        ),
+    ];
+    for (name, present, detail) in menu_data::data_rows(std::path::Path::new(".")) {
+        v.push((
+            name,
+            if present {
+                format!("présent ({detail})")
+            } else {
+                "absent : terrain d'essai ou valeurs par défaut".into()
+            },
+            if present { GREEN } else { ACCENT },
+        ));
+    }
+    v.push((
+        "Commandes".into(),
+        "A/D inclinaison, W/S tangage, Q/E palonnier, Espace aérofreins, L largage, C caméra, P pause, Échap menu".into(),
+        SOFT,
+    ));
+    v
+}
+
+/// Fiche à droite de l'écran : titre et lignes (étiquette en petit, valeur en grand).
+fn spawn_card(commands: &mut Commands, title: &str, rows: &[Row]) {
+    let t = text(commands, title, 15.0, ACCENT);
+    commands.entity(t).insert(Node {
+        margin: UiRect::bottom(px(16)),
+        ..default()
+    });
+    let mut kids = vec![t];
+    for (k, v, color) in rows {
+        let key = text(commands, k.to_uppercase(), 13.0, ICE);
+        let val = text(commands, v.clone(), 19.0, *color);
+        let row = commands
+            .spawn(Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(1),
+                margin: UiRect::bottom(px(11)),
+                ..default()
+            })
+            .add_children(&[key, val])
+            .id();
+        kids.push(row);
+    }
+    let panel = commands
+        .spawn((
+            Node {
+                width: px(560),
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::all(px(34)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.78)),
+        ))
+        .add_children(&kids)
+        .id();
+    commands
+        .spawn((
+            MenuContent,
+            Node {
+                position_type: PositionType::Absolute,
+                right: px(72),
+                top: px(0),
+                bottom: px(0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            GlobalZIndex(0),
+        ))
+        .add_children(&[panel]);
+}
+
+/// Puces des étapes (haut de l'écran) : l'étape courante en accent, les atteintes cliquables, les autres grisées.
+fn spawn_step_bar(commands: &mut Commands, current: usize, reached: usize) {
+    let mut chips = Vec::new();
+    for (i, name) in STEPS.iter().enumerate() {
+        let enabled = i <= reached;
+        let action = if enabled && i != current {
+            Action::Goto(Screen::of_step(i))
+        } else {
+            Action::Disabled
+        };
+        let color = if i == current {
+            Color::srgb(0.05, 0.07, 0.10)
+        } else if enabled {
+            Color::WHITE
+        } else {
+            GREY.with_alpha(0.55)
+        };
+        let label = text(commands, format!("{}  {name}", i + 1), 15.0, color);
+        let chip = commands
+            .spawn((
+                StepChip(i),
+                Interaction::None,
+                action,
+                Node {
+                    padding: UiRect::axes(px(18), px(9)),
+                    margin: UiRect::right(px(8)),
+                    ..default()
+                },
+                BackgroundColor(if i == current {
+                    ACCENT
+                } else {
+                    Color::srgba(1.0, 1.0, 1.0, 0.07)
+                }),
+            ))
+            .add_children(&[label])
+            .id();
+        chips.push(chip);
+    }
+    commands
+        .spawn((
+            MenuContent,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(72),
+                top: px(34),
+                ..default()
+            },
+            GlobalZIndex(1),
+        ))
+        .add_children(&chips);
 }
 
 fn coord_text(lat: f64, lon: f64) -> String {
@@ -694,14 +1056,7 @@ fn coord_text(lat: f64, lon: f64) -> String {
 
 fn text(commands: &mut Commands, s: impl Into<String>, size: f32, color: Color) -> Entity {
     commands
-        .spawn((
-            Text::new(s.into()),
-            TextFont {
-                font_size: FontSize::Px(size),
-                ..default()
-            },
-            TextColor(color),
-        ))
+        .spawn((Text::new(s.into()), face(size), TextColor(color)))
         .id()
 }
 
@@ -735,11 +1090,11 @@ fn spawn_button(
         .id();
     let label_e = text(
         commands,
-        ascii(label),
+        label.to_string(),
         if accent { 24.0 } else { 23.0 },
         Color::WHITE,
     );
-    let hint_e = (!hint.is_empty()).then(|| text(commands, ascii(hint), 15.0, ICE));
+    let hint_e = (!hint.is_empty()).then(|| text(commands, hint.to_string(), 15.0, ICE));
     let column = commands
         .spawn(Node {
             flex_direction: FlexDirection::Column,
@@ -793,6 +1148,7 @@ fn rebuild(
     }
     state.dirty = false;
     let cascade = std::mem::take(&mut state.cascade);
+    let intro = std::mem::take(&mut state.intro_delay);
     for e in &old {
         commands.entity(e).despawn();
     }
@@ -841,7 +1197,7 @@ fn rebuild(
     kids.push(logo);
     let tagline = text(
         &mut commands,
-        "SIMULATEUR DE VOL A VOILE  -  IPSA FLIGHT, LYON",
+        "SIMULATEUR DE VOL À VOILE  ·  IPSA FLIGHT, LYON",
         15.0,
         ICE,
     );
@@ -860,7 +1216,7 @@ fn rebuild(
                     label,
                     hint,
                     action,
-                    0.10 + 0.07 * i as f32,
+                    intro + 0.10 + 0.07 * i as f32,
                     cascade,
                     false,
                     64.0,
@@ -868,7 +1224,7 @@ fn rebuild(
             }
         }
         Screen::Settings => {
-            let title = text(&mut commands, "REGLAGES GRAPHIQUES", 20.0, ACCENT);
+            let title = text(&mut commands, "RÉGLAGES GRAPHIQUES", 20.0, ACCENT);
             commands.entity(title).insert(Node {
                 margin: UiRect::bottom(px(10)),
                 ..default()
@@ -892,7 +1248,7 @@ fn rebuild(
             }
             let note = text(
                 &mut commands,
-                "Enregistre dans config/graphismes.txt",
+                "Enregistré dans config/graphismes.txt",
                 14.0,
                 GREY,
             );
@@ -902,46 +1258,60 @@ fn rebuild(
             });
             kids.push(note);
         }
-        Screen::Play => {
-            let site = state.site().clone();
-            let head = text(&mut commands, "AERODROME", 15.0, ACCENT);
-            let name = text(&mut commands, ascii(&site.short_name()), 34.0, Color::WHITE);
-            let ident = text(
-                &mut commands,
-                format!("{}    {}", site.ident, coord_text(site.lat, site.lon)),
-                16.0,
-                ICE,
-            );
-            let (msg, color) = if site.playable() && state.data_present {
-                (
-                    "Donnees IGN presentes : relief, photos 0,5 m, batiments, arbres",
-                    GREEN,
-                )
-            } else if site.playable() {
-                (
-                    "Donnees IGN absentes : terrain d'essai (tools/telecharger-*.ps1)",
-                    ACCENT,
-                )
+        Screen::Zone | Screen::Vol | Screen::Meteo | Screen::Briefing => {
+            if state.screen == Screen::Zone {
+                let site = state.site().clone();
+                let head = text(&mut commands, "AÉRODROME", 15.0, ACCENT);
+                let name = text(&mut commands, site.short_name(), 34.0, Color::WHITE);
+                let ident = text(
+                    &mut commands,
+                    format!("{}    {}", site.ident, coord_text(site.lat, site.lon)),
+                    16.0,
+                    ICE,
+                );
+                let (msg, color) = if site.playable() && state.data_present {
+                    (
+                        "Données IGN présentes : relief, photos à 0,5 m, bâtiments, arbres",
+                        GREEN,
+                    )
+                } else if site.playable() {
+                    (
+                        "Données IGN absentes : terrain d'essai (tools/telecharger-*.ps1)",
+                        ACCENT,
+                    )
+                } else {
+                    ("Aucune donnée : site non simulé pour l'instant", GREY)
+                };
+                let status = text(&mut commands, msg, 15.0, color);
+                commands.entity(status).insert(Node {
+                    margin: UiRect::bottom(px(18)),
+                    ..default()
+                });
+                kids.extend([head, name, ident, status]);
             } else {
-                ("Aucune donnee : site non simule pour l'instant", GREY)
-            };
-            let status = text(&mut commands, msg, 15.0, color);
-            commands.entity(status).insert(Node {
-                margin: UiRect::bottom(px(18)),
-                ..default()
-            });
-            kids.extend([head, name, ident, status]);
-            for (i, (label, hint, action, accent)) in play_entries(&state).into_iter().enumerate() {
+                let title = match state.screen {
+                    Screen::Vol => "VOTRE VOL",
+                    Screen::Meteo => "MÉTÉO ET HEURE",
+                    _ => "BRIEFING",
+                };
+                let head = text(&mut commands, title, 20.0, ACCENT);
+                commands.entity(head).insert(Node {
+                    margin: UiRect::bottom(px(12)),
+                    ..default()
+                });
+                kids.push(head);
+            }
+            for (i, (label, hint, action, accent)) in step_entries(&state).into_iter().enumerate() {
                 kids.push(spawn_button(
                     &mut commands,
                     i,
                     &label,
-                    hint,
+                    &hint,
                     action,
-                    0.04 + 0.05 * i as f32,
+                    intro + 0.04 + 0.05 * i as f32,
                     cascade,
                     accent,
-                    if accent { 58.0 } else { 46.0 },
+                    if accent { 62.0 } else { 48.0 },
                 ));
             }
         }
@@ -952,10 +1322,10 @@ fn rebuild(
     let foot = text(
         &mut commands,
         format!(
-            "v{}  |  modele de vol provisoire  |  donnees IGN : {}",
+            "v{}  ·  modèle de vol provisoire  ·  données IGN : {}",
             env!("CARGO_PKG_VERSION"),
             if state.data_present {
-                "presentes"
+                "présentes"
             } else {
                 "absentes"
             }
@@ -987,8 +1357,27 @@ fn rebuild(
         ));
     }
 
+    // Puces des étapes en haut, fiche à droite pour le vol, la météo et le briefing.
+    if let Some(step) = state.screen.step() {
+        spawn_step_bar(&mut commands, step, state.reached);
+    }
+    match state.screen {
+        Screen::Vol => spawn_card(
+            &mut commands,
+            "VOTRE PLANEUR ET VOTRE VOL",
+            &vol_rows(&state),
+        ),
+        Screen::Meteo => spawn_card(
+            &mut commands,
+            "CONDITIONS (CLIMAT RÉEL DE LYON)",
+            &meteo_rows(&state),
+        ),
+        Screen::Briefing => spawn_card(&mut commands, "AVANT DE DÉCOLLER", &briefing_rows(&state)),
+        _ => {}
+    }
+
     // Carte de France à droite, avec les aérodromes cliquables.
-    if state.screen == Screen::Play {
+    if state.screen == Screen::Zone {
         let area = commands
             .spawn((
                 MenuContent,
@@ -1028,7 +1417,7 @@ fn rebuild(
             let label = text(
                 &mut commands,
                 if selected {
-                    ascii(&s.short_name())
+                    s.short_name()
                 } else {
                     s.ident.clone()
                 },
@@ -1100,8 +1489,17 @@ fn apply(state: &mut MenuState, action: &Action) {
     let mut changed = true;
     match action {
         Action::Play => {
-            state.screen = Screen::Play;
-            state.selected = 5;
+            state.screen = Screen::Zone;
+            state.reached = 0;
+            state.selected = 0;
+            state.cascade = true;
+        }
+        Action::Goto(to) => {
+            if let Some(step) = to.step() {
+                state.reached = state.reached.max(step);
+            }
+            state.screen = *to;
+            state.selected = 0;
             state.cascade = true;
         }
         Action::Quick(q) => {
@@ -1114,11 +1512,18 @@ fn apply(state: &mut MenuState, action: &Action) {
             state.cascade = true;
         }
         Action::Back => {
-            state.settings.save();
-            state.screen = Screen::Main;
+            if state.screen == Screen::Settings {
+                state.settings.save();
+            }
+            state.screen = state.screen.previous();
             state.selected = 0;
             state.cascade = true;
         }
+        Action::CycleMode => state.loadout.mode = (state.loadout.mode + 1) % MODES.len(),
+        Action::CycleTraining => {
+            state.loadout.training = (state.loadout.training + 1) % TRAININGS.len()
+        }
+        Action::ToggleGround => state.loadout.ground = !state.loadout.ground,
         Action::CycleQuality => state.settings = GfxSettings::preset(state.settings.quality.next()),
         Action::CycleAa => state.settings.aa = state.settings.aa.next(),
         Action::ToggleSharpen => state.settings.sharpen = !state.settings.sharpen,
@@ -1133,17 +1538,13 @@ fn apply(state: &mut MenuState, action: &Action) {
         Action::SelectSite(i) => state.site = (*i).min(state.sites.len() - 1),
         Action::CycleTug => state.loadout.tug = (state.loadout.tug + 1) % TUGS.len(),
         Action::CycleMonth => state.loadout.month = state.loadout.month % 12 + 1,
-        Action::CycleHour => {
-            state.loadout.hour = if state.loadout.hour >= 19 {
-                7
-            } else {
-                state.loadout.hour + 1
-            }
-        }
+        Action::CycleHour => state.loadout.next_hour(),
+        Action::PrevHour => state.loadout.prev_hour(),
+        Action::PrevMonth => state.loadout.month = (state.loadout.month + 10) % 12 + 1,
         Action::CycleDay => state.loadout.day = (state.loadout.day + 1) % DAYS.len(),
         Action::ToggleAssist => state.loadout.assist = !state.loadout.assist,
         Action::Takeoff => {
-            let args = takeoff_args(&state.loadout, state.data_present);
+            let args = state.loadout.args(state.data_present);
             launch(state, args);
         }
         Action::Quit => state.quit = true,
@@ -1184,39 +1585,76 @@ fn current_actions(state: &MenuState) -> Vec<Action> {
             .into_iter()
             .map(|e| e.2)
             .collect(),
-        Screen::Play => play_entries(state).into_iter().map(|e| e.2).collect(),
+        _ => step_entries(state).into_iter().map(|e| e.2).collect(),
     }
 }
 
-fn keyboard(keys: Res<ButtonInput<KeyCode>>, mut state: ResMut<MenuState>) {
+fn keyboard(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut state: ResMut<MenuState>) {
     let actions = current_actions(&state);
     let n = actions.len();
+    let pad = |b: GamepadButton| pads.iter().any(|g| g.just_pressed(b));
     state.selected = state.selected.min(n.saturating_sub(1));
-    if keys.just_pressed(KeyCode::ArrowDown) {
+    if keys.just_pressed(KeyCode::ArrowDown) || pad(GamepadButton::DPadDown) {
         state.selected = (state.selected + 1) % n;
     }
-    if keys.just_pressed(KeyCode::ArrowUp) {
+    if keys.just_pressed(KeyCode::ArrowUp) || pad(GamepadButton::DPadUp) {
         state.selected = (state.selected + n - 1) % n;
     }
-    if state.screen == Screen::Play {
+    if state.screen == Screen::Zone {
         let m = state.sites.len();
-        if keys.just_pressed(KeyCode::ArrowRight) {
+        if keys.just_pressed(KeyCode::ArrowRight) || pad(GamepadButton::DPadRight) {
             state.site = (state.site + 1) % m;
             state.dirty = true;
         }
-        if keys.just_pressed(KeyCode::ArrowLeft) {
+        if keys.just_pressed(KeyCode::ArrowLeft) || pad(GamepadButton::DPadLeft) {
             state.site = (state.site + m - 1) % m;
             state.dirty = true;
         }
     }
-    if keys.just_pressed(KeyCode::Escape) {
+    // Flèches gauche et droite sur un réglage : valeur précédente ou suivante.
+    if !matches!(state.screen, Screen::Zone | Screen::Main) {
+        let left = keys.just_pressed(KeyCode::ArrowLeft) || pad(GamepadButton::DPadLeft);
+        let right = keys.just_pressed(KeyCode::ArrowRight) || pad(GamepadButton::DPadRight);
+        let current = actions[state.selected].clone();
+        let is_setting = matches!(
+            current,
+            Action::CycleMode
+                | Action::CycleTug
+                | Action::CycleTraining
+                | Action::ToggleGround
+                | Action::ToggleAssist
+                | Action::CycleMonth
+                | Action::CycleHour
+                | Action::CycleDay
+                | Action::CycleQuality
+                | Action::CycleAa
+                | Action::ToggleSharpen
+                | Action::CycleMicro
+                | Action::CycleTrees
+                | Action::ToggleFullscreen
+        );
+        if is_setting && (left || right) {
+            let a = match (&current, left) {
+                (Action::CycleMonth, true) => Action::PrevMonth,
+                (Action::CycleHour, true) => Action::PrevHour,
+                _ => current,
+            };
+            apply(&mut state, &a);
+            return;
+        }
+    }
+    if keys.just_pressed(KeyCode::Escape) || pad(GamepadButton::East) {
         if state.screen == Screen::Main {
-            state.quit = true;
+            state.quit = keys.just_pressed(KeyCode::Escape);
             return;
         }
         apply(&mut state, &Action::Back);
+        return;
     }
-    if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
+    if keys.just_pressed(KeyCode::Enter)
+        || keys.just_pressed(KeyCode::NumpadEnter)
+        || pad(GamepadButton::South)
+    {
         let a = actions[state.selected].clone();
         apply(&mut state, &a);
     }
@@ -1247,6 +1685,7 @@ fn animate_buttons(
     mut bars: Query<(&mut Node, &mut BackgroundColor), With<AccentBar>>,
 ) {
     let dt = time.delta_secs();
+    let beat = 0.5 + 0.5 * (time.elapsed_secs() * 2.6).sin();
     for (idx, inter, mut a, mut tr, mut bg) in &mut buttons {
         a.age += dt;
         let appear = ease_out((a.age - a.delay) / 0.45);
@@ -1264,7 +1703,7 @@ fn animate_buttons(
                 1.0,
                 0.62 + 0.2 * h,
                 0.15 + 0.2 * h,
-                alpha * (0.82 + 0.18 * h),
+                alpha * (0.80 + 0.12 * beat + 0.08 * h),
             ))
         } else {
             BackgroundColor(Color::srgba(1.0, 1.0, 1.0, alpha * 0.11 * h))
@@ -1284,7 +1723,11 @@ fn animate_buttons(
         if let Some(hint) = a.hint
             && let Ok(mut c) = texts.get_mut(hint)
         {
-            *c = TextColor(Color::srgba(0.62, 0.90, 1.0, alpha * (0.55 + 0.45 * h)));
+            *c = TextColor(if a.accent {
+                Color::srgba(0.05, 0.07, 0.10, alpha * (0.62 + 0.2 * h))
+            } else {
+                Color::srgba(0.62, 0.90, 1.0, alpha * (0.55 + 0.45 * h))
+            });
         }
         if let Ok((mut node, mut bar)) = bars.get_mut(a.bar) {
             node.width = px(3.0 + 7.0 * h);
@@ -1335,6 +1778,36 @@ fn animate_markers(
         } else {
             Color::srgb(0.30, 0.50, 0.66)
         });
+    }
+}
+
+/// Puces d'étapes : un peu plus claires au survol quand elles sont cliquables.
+fn animate_chips(
+    mut chips: Query<(&StepChip, &Interaction, &Action, &mut BackgroundColor)>,
+    state: Res<MenuState>,
+) {
+    for (chip, inter, action, mut bg) in &mut chips {
+        if state.screen.step() == Some(chip.0) {
+            continue;
+        }
+        let hot = *inter == Interaction::Hovered && *action != Action::Disabled;
+        *bg = BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if hot { 0.20 } else { 0.07 }));
+    }
+}
+
+/// Rideau de l'ouverture : noir, puis fondu de 1,4 s après un court silence.
+fn curtain_tick(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut curtains: Query<(Entity, &mut Curtain, &mut BackgroundColor)>,
+) {
+    for (e, mut c, mut bg) in &mut curtains {
+        c.0 += time.delta_secs();
+        let k = smoothstep((c.0 - 0.25) / 1.4);
+        *bg = BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 1.0 - k));
+        if k >= 1.0 {
+            commands.entity(e).despawn();
+        }
     }
 }
 
@@ -1432,10 +1905,10 @@ fn cinema_tick(
     }
 
     // Légende : apparaît puis s'efface avec la scène (masquée sur la carte).
-    let visible = if state.screen == Screen::Play {
-        0.0
-    } else {
+    let visible = if matches!(state.screen, Screen::Main | Screen::Settings) {
         1.0
+    } else {
+        0.0
     };
     let a = ease_out(local) * (1.0 - fade) * visible;
     let (_, t_txt, s_txt) = SCENES[k % n];
@@ -1456,7 +1929,8 @@ fn cinema_tick(
     let target = match state.screen {
         Screen::Main => 0.0,
         Screen::Settings => 0.22,
-        Screen::Play => 0.74,
+        Screen::Zone => 0.74,
+        Screen::Vol | Screen::Meteo | Screen::Briefing => 0.62,
     };
     cin.dim += (target - cin.dim) * (dt * 4.0).min(1.0);
     if let Ok(mut bg) = dim.single_mut() {
@@ -1481,13 +1955,20 @@ mod tests {
             sites: menu_map::parse_sites(menu_map::AERODROMES),
             site: 0,
             loadout: Loadout::default(),
+            climate: None,
+            reached: 0,
+            intro_delay: 0.0,
             launch: None,
             quit: false,
         }
     }
 
+    fn playable(st: &mut MenuState) {
+        st.site = st.sites.iter().position(|s| s.playable()).unwrap();
+    }
+
     #[test]
-    fn le_menu_principal_propose_de_jouer_regler_et_quitter() {
+    fn le_menu_principal_propose_de_voler_regler_et_quitter() {
         let m = main_entries();
         assert!(m.iter().any(|e| e.2 == Action::Play));
         assert!(m.iter().any(|e| e.2 == Action::Settings));
@@ -1505,38 +1986,21 @@ mod tests {
                 .windows(2)
                 .any(|w| w == ["--view", "decor"])
         );
-        // Décollage préparé sur la carte : remorqueur, mois, heure, journée.
-        let l = Loadout {
-            tug: 2,
-            month: 9,
-            hour: 11,
-            day: 3,
-            assist: true,
-        };
-        assert_eq!(
-            takeoff_args(&l, true).join(" "),
-            "--lyon --remorque dr400 --cap 0 --mois 9 --heure 11 --journee excellente --aide"
-        );
     }
 
     #[test]
-    fn tous_les_libelles_sont_sans_accent() {
-        let s = GfxSettings::preset(Quality::Medium);
-        for (label, hint, _) in main_entries() {
-            assert!(label.is_ascii() && hint.is_ascii(), "{label}");
-        }
-        for (label, hint, _) in settings_entries(&s, &WindowCfg::default()) {
-            assert!(label.is_ascii() && hint.is_ascii(), "{label}");
-        }
-        for sc in SCENES {
-            assert!(sc.1.is_ascii() && sc.2.is_ascii(), "{}", sc.1);
-        }
-        for t in TUGS {
-            assert!(t.1.is_ascii());
-        }
-        for site in &state().sites {
-            assert!(ascii(&site.short_name()).is_ascii(), "{}", site.name);
-        }
+    fn les_libelles_ont_leurs_accents() {
+        // La police Barlow porte les accents : les libellés les utilisent.
+        assert!(main_entries().iter().any(|e| e.0 == "RÉGLAGES"));
+        assert!(main_entries().iter().any(|e| e.1.contains("météo")));
+        let mut st = state();
+        playable(&mut st);
+        st.screen = Screen::Briefing;
+        assert!(step_entries(&st).iter().any(|e| e.0 == "PRÊT À VOLER"));
+        st.screen = Screen::Meteo;
+        assert!(step_entries(&st).iter().any(|e| e.0.starts_with("Journée")));
+        // Les noms de sites sont repris tels quels, avec leurs accents éventuels.
+        assert!(!state().sites.is_empty());
     }
 
     #[test]
@@ -1545,7 +2009,6 @@ mod tests {
         let aa = st.settings.aa;
         apply(&mut st, &Action::CycleAa);
         assert_ne!(st.settings.aa, aa);
-        // Les cycles reviennent à leur point de départ.
         let micro = st.settings.micro;
         for _ in 0..MICRO_STEPS.len() {
             apply(&mut st, &Action::CycleMicro);
@@ -1559,7 +2022,16 @@ mod tests {
             apply(&mut st, &Action::CycleTug);
         }
         assert_eq!(st.loadout.tug, 0);
-        // L'heure reste dans la journée de vol.
+        for _ in 0..MODES.len() {
+            apply(&mut st, &Action::CycleMode);
+        }
+        assert_eq!(st.loadout.mode, 0);
+        for _ in 0..TRAININGS.len() {
+            apply(&mut st, &Action::CycleTraining);
+        }
+        assert_eq!(st.loadout.training, 0);
+        apply(&mut st, &Action::ToggleGround);
+        assert!(st.loadout.ground);
         for _ in 0..40 {
             apply(&mut st, &Action::CycleHour);
             assert!((7..=19).contains(&st.loadout.hour));
@@ -1567,28 +2039,105 @@ mod tests {
     }
 
     #[test]
+    fn le_parcours_suit_les_etapes_et_retourne_en_arriere() {
+        let mut st = state();
+        playable(&mut st);
+        apply(&mut st, &Action::Play);
+        assert_eq!(st.screen, Screen::Zone);
+        assert_eq!(st.reached, 0);
+        apply(&mut st, &Action::Goto(Screen::Vol));
+        apply(&mut st, &Action::Goto(Screen::Meteo));
+        apply(&mut st, &Action::Goto(Screen::Briefing));
+        assert_eq!(st.screen, Screen::Briefing);
+        assert_eq!(st.reached, 3);
+        // Retour : briefing, météo, vol, zone, accueil.
+        for expected in [Screen::Meteo, Screen::Vol, Screen::Zone, Screen::Main] {
+            apply(&mut st, &Action::Back);
+            assert_eq!(st.screen, expected);
+        }
+        // Les puces des étapes atteintes restent cliquables après un retour.
+        assert_eq!(st.reached, 3);
+    }
+
+    #[test]
     fn on_ne_decolle_que_de_corbas_et_le_choix_de_site_reste_dans_la_liste() {
         let mut st = state();
-        st.screen = Screen::Play;
+        st.screen = Screen::Zone;
         let corbas = st.sites.iter().position(|s| s.playable()).unwrap();
         let other = st.sites.iter().position(|s| !s.playable()).unwrap();
         st.site = corbas;
-        assert!(play_entries(&st).iter().any(|e| e.2 == Action::Takeoff));
+        assert!(
+            step_entries(&st)
+                .iter()
+                .any(|e| e.2 == Action::Goto(Screen::Vol))
+        );
         apply(&mut st, &Action::SelectSite(other));
-        assert!(play_entries(&st).iter().all(|e| e.2 != Action::Takeoff));
-        assert!(play_entries(&st).iter().any(|e| e.2 == Action::Disabled));
-        // Un index hors liste est ramené au dernier site.
+        assert!(
+            step_entries(&st)
+                .iter()
+                .all(|e| e.2 != Action::Goto(Screen::Vol))
+        );
+        assert!(step_entries(&st).iter().any(|e| e.2 == Action::Disabled));
         apply(&mut st, &Action::SelectSite(10_000));
         assert_eq!(st.site, st.sites.len() - 1);
-        // Désactivé : ne reconstruit rien.
         st.dirty = false;
         apply(&mut st, &Action::Disabled);
         assert!(!st.dirty);
     }
 
     #[test]
+    fn pret_a_voler_demande_le_vol_avec_les_bons_arguments() {
+        let mut st = state();
+        playable(&mut st);
+        st.screen = Screen::Briefing;
+        st.loadout.tug = 2;
+        apply(&mut st, &Action::Takeoff);
+        let args = st.launch.clone().expect("vol demandé");
+        assert!(args.join(" ").starts_with("--lyon --remorque dr400"));
+    }
+
+    #[test]
+    fn l_ecran_vol_s_adapte_au_mode() {
+        let mut st = state();
+        playable(&mut st);
+        st.screen = Screen::Vol;
+        let has = |st: &MenuState, a: Action| step_entries(st).iter().any(|e| e.2 == a);
+        // Remorqué : remorqueur et départ.
+        assert!(has(&st, Action::CycleTug) && has(&st, Action::ToggleGround));
+        // Formation : scénario, plus de remorqueur au choix.
+        st.loadout.mode = 1;
+        assert!(has(&st, Action::CycleTraining) && !has(&st, Action::CycleTug));
+        // Vol libre : ni l'un ni l'autre.
+        st.loadout.mode = 2;
+        assert!(!has(&st, Action::CycleTraining) && !has(&st, Action::CycleTug));
+        // Les fiches de droite existent pour chaque mode.
+        for m in 0..MODES.len() {
+            st.loadout.mode = m;
+            assert!(vol_rows(&st).len() >= 4);
+        }
+    }
+
+    #[test]
+    fn les_fiches_meteo_et_briefing_sont_remplies() {
+        let mut st = state();
+        playable(&mut st);
+        assert!(meteo_rows(&st).iter().any(|r| r.0 == "Moment"));
+        let b = briefing_rows(&st);
+        assert!(b.iter().any(|r| r.0 == "Zone"));
+        assert!(b.iter().any(|r| r.0 == "Commandes"));
+        assert!(b.iter().filter(|r| r.0.contains("Relief")).count() >= 2);
+    }
+
+    #[test]
     fn coordonnees_en_texte() {
         assert_eq!(coord_text(45.6542, 4.9136), "45.654 N   4.914 E");
         assert_eq!(coord_text(-12.0, -3.5), "12.000 S   3.500 O");
+    }
+
+    #[test]
+    fn les_mois_prennent_une_majuscule() {
+        assert_eq!(capitalize("février"), "Février");
+        assert_eq!(capitalize("août"), "Août");
+        assert_eq!(capitalize(""), "");
     }
 }

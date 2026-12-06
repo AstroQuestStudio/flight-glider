@@ -365,9 +365,9 @@ pub fn input(
         let target = 30f64.to_radians() * (time.elapsed_secs_f64() / 12.0).sin();
         roll_t = crate::bank_hold(clock.cur.bank, target);
     }
-    let rudder_t = axis(&[KeyCode::KeyQ], &[KeyCode::KeyE]);
+    let mut rudder_t = axis(&[KeyCode::KeyQ], &[KeyCode::KeyE]);
     // Largage du câble : L (maintenir). Banc et captures en remorquage : le pilote automatique tient la position.
-    let release_t = if keys.pressed(KeyCode::KeyL) {
+    let mut release_t: f64 = if keys.pressed(KeyCode::KeyL) {
         1.0
     } else {
         0.0
@@ -389,7 +389,9 @@ pub fn input(
     }
 
     let mut analog = false;
+    let mut pad_intents = Vec::new();
     for pad in &pads {
+        pad_intents.push(crate::manette::intent(&crate::manette::read(pad)));
         let (x, y) = (
             pad.get(GamepadAxis::LeftStickX).unwrap_or(0.0),
             pad.get(GamepadAxis::LeftStickY).unwrap_or(0.0),
@@ -405,6 +407,13 @@ pub fn input(
         }
     }
 
+    // Boutons de la manette : palonnier, largage ; les crans de volets, le train, la vidange, la caméra et les gaz plus bas.
+    for i in &pad_intents {
+        if i.rudder != 0.0 {
+            rudder_t = i.rudder;
+        }
+        release_t = release_t.max(f64::from(u8::from(i.release)));
+    }
     // Lissage : le clavier est tout ou rien, on rampe ; la manette passe presque telle quelle.
     let dt = time.delta_secs_f64();
     let rate = if analog { 12.0 } else { 2.2 };
@@ -452,6 +461,26 @@ pub fn input(
     }
     if keys.just_pressed(KeyCode::KeyG) {
         stick.flap = (stick.flap - 0.5).max(-1.0);
+    }
+    for i in &pad_intents {
+        stick.flap = (stick.flap + 0.5 * f64::from(i.flap_step)).clamp(-1.0, 1.0);
+        if i.toggle_gear {
+            stick.gear_up = 1.0 - stick.gear_up;
+        }
+        if i.toggle_dump {
+            stick.dump = 1.0 - stick.dump;
+        }
+        if i.next_camera {
+            *mode = mode.next();
+        }
+        if i.throttle_rate != 0.0 {
+            if args.tug_pilot {
+                stick.tug_throttle_cut =
+                    (stick.tug_throttle_cut - 0.5 * i.throttle_rate * dt).clamp(0.0, 1.0);
+            } else {
+                stick.throttle = (stick.throttle + 0.5 * i.throttle_rate * dt).clamp(0.0, 1.0);
+            }
+        }
     }
     if keys.just_pressed(KeyCode::KeyT) {
         stick.gear_up = 1.0 - stick.gear_up;

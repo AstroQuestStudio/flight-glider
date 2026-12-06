@@ -56,6 +56,12 @@ Les cumulus volumétriques (bourgeons, éclairage et diffusion approchée) étai
 
 *Capture réelle, sans option de nuages (heure et journée par défaut, 40 s après le début, caméra fixe au sol).* Aux heures et journées où le niveau de condensation est au-dessus de la couche convective (par exemple juillet, 14 h, journée « bonne » ou « excellente » dans le climat de Lyon : ascendances en ciel bleu), **le ciel reste vide, comme dans le climat** (le menu l'annonce : « pas de cumulus »). **Limites** : couche jamais traversée en vol ; cumulus uniquement (pas de cirrus ni de stratus) ; aspect jugé à l'œil seul.
 
+## Manette complète et cible de vrille chiffrée (06/12/2026)
+
+**Manette** : en plus du stick gauche (inclinaison, tangage) et de la gâchette basse droite (aérofreins), les **gâchettes hautes font le palonnier**, **B largue le câble**, la **croix** règle les volets (haut, bas : un cran) et les gaz (gauche, droite), **Y** le train, **X** la vidange du ballast, **Select** la caméra, **Start** la pause (écran des commandes à jour). **Vérifié** : 4 tests de la traduction boutons → intentions (`manette.rs`). **Non essayé avec une vraie manette** (aucun matériel) ; joystick, palonnier à pédales et réaffectation : pas faits (`docs/recherche/25`).
+
+**Vrille** : la cible stricte de 79 m par tour (manuels de planeurs de 16 m) comparait un 21 m à des 16 m et n'était pas justifiée (`docs/recherche/23`). Un **test actif** exige maintenant que la perte par tour du modèle (≈ 122 m) reste dans l'**enveloppe ramenée à 21 m, 74 à 154 m** (six points publiés, loi d'échelle **supposée**, r = 0,22 : indicatif). Le test strict (≤ 79 m) reste ignoré. **Cela ne prouve pas que la vrille est juste** : aucune mesure d'un planeur de 21 m n'a été lue (JS1 et DG-1000S : 403).
+
 ## Bilan de vol et « Rejouer » (06/12/2026)
 
 Quand le planeur est posé ou détruit, un **écran de bilan** apparaît après 1,4 s : titre (POSÉ en vert, ACCIDENT en rouge avec la cause : impact, rupture des ailes, flottement), puis les statistiques du vol tirées des instantanés du cœur : **durée, altitude maximale, largage (altitude et instant), gain depuis le largage ou le départ, distance parcourue au sol, variomètre mini et maxi, facteur de charge mini et maxi, vitesse et vitesse verticale au contact**. Deux boutons : **REJOUER CE VOL** (ou Entrée) et **Retour au menu**.
@@ -695,6 +701,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #127 à #135 | Cumulus à bourgeons, fondu testé, berges d'étangs (optionnelles), survol et base de la couche, bourgeons secondaires écartés, diffusion multiple, phase vers l'avant |
 | #136 à #138 | Textures libres CC0 (enduit, ardoise), normales et rugosité, mise à jour du README avec les dernières captures |
 | #139 à #143 | Textures libres du sol, relief du sol par les normales, TODO mémoire GPU, catalogue de 32 textures CC0 2K (agent Sonnet), bâtiments sur le catalogue |
+| #170 | **Manette complète** (palonnier, largage, volets, gaz, train, vidange, caméra) ; test de vrille actif dans l'enveloppe ramenée à 21 m |
 | #169 | **Raccourcis** (`tools/raccourcis.ps1`), essai d'endurance, mesures du release final |
 | #168 | **Pause automatique** à la perte de focus de la fenêtre ; MNH complet (2 912 tuiles, 740 Mo) |
 | #167 | **Toits plats noirs corrigés** (`NaN` du shader), enduits variés par bâtiment |

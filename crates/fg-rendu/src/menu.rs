@@ -1379,7 +1379,7 @@ fn rebuild(
             ));
             let note = text(
                 &mut commands,
-                "Réaffectation des touches et des axes : pas encore disponible.",
+                "Réaffectation des touches et axes de joystick : pas encore disponible.",
                 14.0,
                 GREY,
             );

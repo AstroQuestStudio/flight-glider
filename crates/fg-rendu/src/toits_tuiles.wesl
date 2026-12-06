@@ -103,7 +103,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let is_glass = wall_w * (1.0 - smoothstep(0.04, 0.14, bc_lum)) * step(bc.r + 0.01, bc.b);
     if is_glass > 0.1 {
         pbr_input.material.perceptual_roughness = mix(pbr_input.material.perceptual_roughness, 0.08, is_glass);
-        pbr_input.material.reflectance = mix(pbr_input.material.reflectance, 0.90, is_glass);
+        pbr_input.material.reflectance = mix(pbr_input.material.reflectance, vec3<f32>(0.90), is_glass);
         pbr_input.N = n;
     }
     pbr_input.material.base_color = vec4<f32>(

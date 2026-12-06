@@ -347,6 +347,13 @@ pub fn apply_settings(
     for mut sun in &mut suns {
         sun.shadow_maps_enabled = shadows_on;
     }
+    commands.insert_resource(bevy::light::DirectionalLightShadowMap {
+        size: if settings.quality == Quality::Ultra {
+            4096
+        } else {
+            2048
+        },
+    });
     trees.radius = settings.tree_radius;
     bati.radius = settings.building_radius;
     let ids: Vec<_> = materials.ids().collect();
@@ -402,7 +409,7 @@ fn apply_to_camera(commands: &mut Commands, e: Entity, settings: &GfxSettings) {
             cam.insert(Msaa::Sample4);
         }
         AaMode::Taa => {
-            cam.insert((Msaa::Off, TemporalAntiAliasing::default()));
+            cam.insert((Msaa::Off, TemporalAntiAliasing::default(), MipBias(-0.5)));
         }
     }
     if settings.sharpen {

@@ -326,8 +326,10 @@ pub fn fix_glass(
             m.specular_transmission = 0.0;
             m.diffuse_transmission = 0.0;
             m.alpha_mode = AlphaMode::Blend;
+            m.perceptual_roughness = 0.06;
+            m.reflectance = 0.92;
             let c = m.base_color.to_srgba();
-            m.base_color = Color::srgba(c.red, c.green, c.blue, 0.14);
+            m.base_color = Color::srgba(c.red, c.green, c.blue, 0.13);
             fixed += 1;
         }
     }

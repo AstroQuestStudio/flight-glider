@@ -49,6 +49,7 @@ mod trees_view;
 mod ui;
 mod vario_audio;
 mod views;
+mod vortex_view;
 mod window_cfg;
 
 use std::sync::Arc;
@@ -733,6 +734,7 @@ fn main() {
 
 /// Les systèmes du vol : construits en entrant dans l'état `Flight`, exécutés tant qu'on y reste, retirés en le quittant.
 fn flight_plugin(app: &mut App) {
+    app.init_resource::<vortex_view::VortexTrail>();
     app.add_systems(
         OnEnter(AppState::Flight),
         (
@@ -829,6 +831,7 @@ fn flight_plugin(app: &mut App) {
                 cockpit_view::link_parts,
                 cockpit_view::fix_glass,
                 cockpit_view::animate,
+                vortex_view::update,
                 views::update_views,
                 views::spawn_blend,
             )

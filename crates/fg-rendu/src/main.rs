@@ -623,7 +623,26 @@ pub enum AppState {
     Flight,
 }
 
+fn find_project_root(exe_path: &std::path::Path) -> Option<std::path::PathBuf> {
+    exe_path
+        .ancestors()
+        .find(|dir| dir.join("assets").is_dir())
+        .map(std::path::Path::to_path_buf)
+}
+
+fn ensure_project_root_cwd() {
+    if std::path::Path::new("assets").is_dir() {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(root) = find_project_root(&exe) {
+            let _ = std::env::set_current_dir(root);
+        }
+    }
+}
+
 fn main() {
+    ensure_project_root_cwd();
     let args = parse_args();
     if args.list_games {
         let games = lan_play::scan_games();
@@ -983,4 +1002,22 @@ pub fn make_terrain(ts: &TerrainSeed, material: Handle<ground_detail::GroundMate
     Terrain::new(ts.ground.clone(), ts.seed, material)
         .with_ortho(ts.ortho.clone())
         .with_casters(ts.casters.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find_project_root;
+
+    #[test]
+    fn find_project_root_from_target_release_exe() {
+        let base = std::env::temp_dir().join(format!("fg_root_test_{}", std::process::id()));
+        let exe_dir = base.join("target").join("release");
+        let assets_dir = base.join("assets");
+        std::fs::create_dir_all(&exe_dir).unwrap();
+        std::fs::create_dir_all(&assets_dir).unwrap();
+        let fake_exe = exe_dir.join("fg-rendu.exe");
+        let found = find_project_root(&fake_exe);
+        assert_eq!(found.as_deref(), Some(base.as_path()));
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

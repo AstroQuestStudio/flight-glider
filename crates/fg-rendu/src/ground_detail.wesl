@@ -199,16 +199,33 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             }
         }
 
-        // Ombrage de relief : le sol est cuit (sans éclairage par pixel), on fait donc sentir mottes et brins à la lumière rasante en
-        // éclaircissant les pentes tournées vers le soleil et en assombrissant les autres. Gradient du bruit par différences finies
-        // (4 évaluations), poids = force du relief (`tune.w`) x fondu x longueur de `sun.xy` (nul au zénith).
+        // Ombrage de relief rapide (dérivée directionnelle 2 points au lieu de 4 : 2x plus rapide sur GPU).
         if detail.tune.w > 0.0 && dot(detail.sun.xy, detail.sun.xy) > 1.0e-6 {
-            let e = max(fw * 2.0, 0.12);
-            let gx = fbm(p + vec2<f32>(e, 0.0), 2.5, 3, fw) - fbm(p - vec2<f32>(e, 0.0), 2.5, 3, fw);
-            let gy = fbm(p + vec2<f32>(0.0, e), 2.5, 3, fw) - fbm(p - vec2<f32>(0.0, e), 2.5, 3, fw);
-            let slope = -(gx * detail.sun.x + gy * detail.sun.y) / (2.0 * e);
-            rgb = rgb * (1.0 + detail.tune.w * fade * clamp(slope * 0.18, -0.5, 0.5));
+            let e = max(fw * 2.0, 0.14);
+            let s_dir = normalize(detail.sun.xy);
+            let s_len = length(detail.sun.xy);
+            let h0 = fbm(p, 2.5, 2, fw);
+            let h1 = fbm(p + s_dir * e, 2.5, 2, fw);
+            let slope = -(h1 - h0) / e * s_len;
+            rgb = rgb * (1.0 + detail.tune.w * fade * clamp(slope * 0.22, -0.5, 0.5));
         }
+    }
+
+    // Détail rocheux sur pentes fortes (falaises alpines / crêtes) : évite l'étirement de la photo aérienne.
+    let slope_rock = smoothstep(0.84, 0.56, abs(in.world_normal.y)) * (1.0 - smoothstep(3500.0, 14000.0, dist));
+    if slope_rock > 0.01 {
+        let strata = vnoise(vec2<f32>(p_t.x * 0.08 + p_t.y * 0.05, world.y * 0.28));
+        let crags = vnoise(vec2<f32>(p_t.x * 0.35 - p_t.y * 0.22, world.y * 0.65));
+        let rock_col = mix(vec3<f32>(0.18, 0.19, 0.21), vec3<f32>(0.36, 0.35, 0.33), strata);
+        let rock_mod = rock_col * (0.72 + 0.56 * crags);
+        rgb = mix(rgb, mix(rgb * 0.85, rock_mod, 0.55), slope_rock);
+    }
+
+    // Contraste organique moyenne altitude (300 m - 4 km) : évite les aplats dans les plaines et forêts.
+    let mid_fade = (1.0 - smoothstep(1800.0, 5500.0, dist)) * smoothstep(80.0, 350.0, dist);
+    if mid_fade > 0.01 {
+        let macro_n = vnoise(p_t * 0.028) - 0.5;
+        rgb = rgb * (1.0 + 0.10 * mid_fade * macro_n);
     }
 
     // Ombres portées des nuages au sol (couche basse fréquence décalée selon le soleil) :
@@ -218,9 +235,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let cloud_shadow = smoothstep(0.54, 0.74, c_n) * (1.0 - smoothstep(18000.0, 48000.0, dist));
     rgb = rgb * mix(1.0, 0.72, cloud_shadow);
 
-    // Perspective aérienne lointaine (teinte atmosphérique bleutée sur les reliefs > 12 km).
-    let aerial = smoothstep(12000.0, 52000.0, dist) * 0.22;
-    rgb = mix(rgb, vec3<f32>(0.42, 0.56, 0.78), aerial);
+    // Perspective aérienne (Rayleigh + brume de vallée + lueur Mie face au soleil).
+    let valley_mist = exp(-max(world.y, 0.0) * 0.0011) * smoothstep(3500.0, 26000.0, dist) * 0.16;
+    let aerial = smoothstep(8000.0, 52000.0, dist) * 0.28 + valley_mist;
+    let to_pt = normalize(world - view.world_position);
+    let sl = length(detail.sun.xy);
+    var sun_glare = 0.0;
+    if sl > 1.0e-4 {
+        let sin_h = clamp(1.0 - sl, 0.0, 1.0);
+        let sun_w = normalize(vec3<f32>(detail.sun.xy.x, sin_h * sl, -detail.sun.xy.y));
+        sun_glare = pow(max(dot(to_pt, sun_w), 0.0), 5.0) * 0.45;
+    }
+    let haze_col = mix(vec3<f32>(0.44, 0.60, 0.84), vec3<f32>(0.92, 0.80, 0.64), sun_glare);
+    rgb = mix(rgb, haze_col, clamp(aerial, 0.0, 0.62));
 
     pbr_input.material.base_color = vec4<f32>(rgb, pbr_input.material.base_color.a);
     var out: FragmentOutput;

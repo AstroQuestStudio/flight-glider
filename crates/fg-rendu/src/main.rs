@@ -30,6 +30,7 @@ mod hud;
 mod ign_stream;
 mod keybinds;
 mod lan_play;
+mod lx9000;
 mod manette;
 mod menu;
 mod menu_data;
@@ -775,6 +776,7 @@ fn flight_plugin(app: &mut App) {
                 session::mark_baseline,
                 session::stamp("entrée en vol"),
                 scene::setup,
+                lx9000::setup,
                 session::stamp("après scene::setup"),
                 hud::setup,
                 session::stamp("après hud::setup"),
@@ -864,6 +866,7 @@ fn flight_plugin(app: &mut App) {
                 cockpit_view::link_parts,
                 cockpit_view::fix_glass,
                 cockpit_view::animate,
+                lx9000::update,
                 vortex_view::update,
                 views::update_views,
                 views::spawn_blend,

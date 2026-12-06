@@ -312,30 +312,47 @@ pub fn link_parts(new: Query<(Entity, &Name, &Transform), Added<Name>>, mut part
 pub fn fix_glass(
     parts: Res<Parts>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mut done: Local<bool>,
 ) {
     if *done || !parts.0.contains_key("canopy_glass") {
         return;
     }
+    let carbon = crate::toits_tuiles::load_tiling_image(
+        "assets/textures/gen/cockpit_carbone_tableau.jpg",
+        true,
+    )
+    .map(|img| images.add(img));
     let ids: Vec<_> = materials.ids().collect();
     let mut fixed = 0;
     for id in ids {
-        if let Some(mut m) = materials.get_mut(id)
-            && m.specular_transmission > 0.0
-        {
-            m.specular_transmission = 0.0;
-            m.diffuse_transmission = 0.0;
-            m.alpha_mode = AlphaMode::Blend;
-            m.perceptual_roughness = 0.06;
-            m.reflectance = 0.92;
-            let c = m.base_color.to_srgba();
-            m.base_color = Color::srgba(c.red, c.green, c.blue, 0.13);
-            fixed += 1;
+        if let Some(mut m) = materials.get_mut(id) {
+            if m.specular_transmission > 0.0 {
+                m.specular_transmission = 0.0;
+                m.diffuse_transmission = 0.0;
+                m.alpha_mode = AlphaMode::Blend;
+                m.perceptual_roughness = 0.06;
+                m.reflectance = 0.92;
+                let c = m.base_color.to_srgba();
+                m.base_color = Color::srgba(c.red, c.green, c.blue, 0.13);
+                fixed += 1;
+            } else if let Some(ref c_tex) = carbon
+                && m.alpha_mode == AlphaMode::Opaque
+                && m.base_color_texture.is_none()
+            {
+                let c = m.base_color.to_srgba();
+                let luma = 0.299 * c.red + 0.587 * c.green + 0.114 * c.blue;
+                if luma < 0.24 {
+                    m.base_color_texture = Some(c_tex.clone());
+                    m.base_color = Color::srgb(0.85, 0.87, 0.90);
+                    m.perceptual_roughness = 0.42;
+                }
+            }
         }
     }
     if fixed > 0 {
         *done = true;
-        eprintln!("cockpit : verre de verrière en transparence simple ({fixed} matériau)");
+        eprintln!("cockpit : verre de verrière + tableau carbone ({fixed} verre)");
     }
 }
 

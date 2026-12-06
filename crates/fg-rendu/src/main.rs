@@ -869,14 +869,27 @@ fn flight_plugin(app: &mut App) {
                 views::spawn_blend,
             )
                 .chain(),
-            hud::update,
-            hud::update_help,
+            (hud::update, hud::update_help, inflight_stream_tick).chain(),
             scene::capture,
             scene::bench,
         )
             .chain()
             .run_if(in_state(AppState::Flight)),
     );
+}
+
+/// Précharge en tâche de fond les tuiles IGN 5 m & ortho autour du planeur en vol cross-country.
+fn inflight_stream_tick(clock: Res<Clock>, mut ctx: ResMut<session::StreamContext>) {
+    let (Some(dir), Some(orig)) = (ctx.mnt_dir.clone(), ctx.origin_l93) else {
+        return;
+    };
+    let pos = clock.cur.pos;
+    let tile = ((pos.x / 1280.0).floor() as i32, (pos.y / 1280.0).floor() as i32);
+    if ctx.last_tile == Some(tile) {
+        return;
+    }
+    ctx.last_tile = Some(tile);
+    ign_stream::prefetch_around(&dir, pos.x, pos.y, orig);
 }
 
 /// Événements scriptés du scénario de formation choisi (largage prématuré du planeur, baisse de gaz du remorqueur).

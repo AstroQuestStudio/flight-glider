@@ -64,6 +64,10 @@ pub struct StatusText;
 pub struct HelpOverlay;
 #[derive(Component)]
 pub struct HelpOverlayText;
+#[derive(Component)]
+pub struct HoverBanner;
+#[derive(Component)]
+pub struct HoverBannerText;
 
 const PANEL: Color = Color::srgba(0.03, 0.05, 0.09, 0.62);
 const SOFT: Color = Color::srgb(0.78, 0.85, 0.93);
@@ -224,6 +228,32 @@ pub fn setup(mut commands: Commands) {
             BackgroundColor(PANEL),
         ))
         .add_children(&[status, help]);
+
+    // Info-bulle discrète de commande cockpit cliquable (active même en vue pure sans HUD).
+    let hover_txt = commands
+        .spawn((
+            HoverBannerText,
+            Text::new(""),
+            face(15.0),
+            TextColor(ICE),
+        ))
+        .id();
+    commands
+        .spawn((
+            HoverBanner,
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: px(54),
+                left: percent(30),
+                right: percent(30),
+                justify_content: JustifyContent::Center,
+                padding: UiRect::axes(px(14), px(6)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.80)),
+            Visibility::Hidden,
+        ))
+        .add_children(&[hover_txt]);
 }
 
 /// Réel signé à la française (`+1,5`, `−0,3` avec le vrai signe moins).
@@ -291,6 +321,7 @@ pub fn update(
             Without<StatusText>,
             Without<HudRoot>,
             Without<InfoPanel>,
+            Without<HoverBanner>,
         ),
     >,
     mut info: Query<
@@ -581,6 +612,29 @@ pub fn update(
     for mut t in &mut status {
         if t.0 != line {
             t.0 = line.clone();
+        }
+    }
+}
+
+pub fn update_hover_banner(
+    mode: Res<CamMode>,
+    hovered: Option<Res<crate::cockpit_view::HoveredCockpitControl>>,
+    mut hover_banner: Query<&mut Visibility, With<HoverBanner>>,
+    mut hover_text: Query<&mut Text, With<HoverBannerText>>,
+) {
+    let hover_label = hovered.as_deref().and_then(|h| h.label);
+    for mut v in &mut hover_banner {
+        *v = if hover_label.is_some() && matches!(*mode, CamMode::Cockpit | CamMode::Wool) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+    if let Some(lbl) = hover_label {
+        for mut t in &mut hover_text {
+            if t.0 != lbl {
+                t.0 = lbl.to_string();
+            }
         }
     }
 }

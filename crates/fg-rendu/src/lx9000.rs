@@ -53,6 +53,11 @@ pub fn setup(
     let screen = commands
         .spawn((
             Lx9000Mesh,
+            crate::cockpit_view::ClickableControl {
+                action: crate::cockpit_view::CockpitClickAction::LxZoomNext,
+                radius_m: 0.085,
+                label_fr: "Écran LX9000 · Zoom carte [Clic]",
+            },
             Mesh3d(quad),
             MeshMaterial3d(mat),
             Transform::from_xyz(0.0, 0.23, -1.28)

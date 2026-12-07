@@ -554,7 +554,10 @@ pub fn input(
         &[keybinds.key(BindAction::PitchUp), KeyCode::ArrowDown],
     );
     let mut brake_t: f64 = if keys.pressed(keybinds.key(BindAction::Airbrakes)) {
+        stick.click_brake_target = None;
         1.0
+    } else if let Some(target) = stick.click_brake_target {
+        target.clamp(0.0, 1.0)
     } else {
         0.0
     };
@@ -569,7 +572,16 @@ pub fn input(
         &[keybinds.key(BindAction::RudderRight)],
     );
     // Largage du câble : L (maintenir). Banc et captures en remorquage : le pilote automatique tient la position.
-    let mut release_t: f64 = if keys.pressed(keybinds.key(BindAction::Release)) {
+    let dt32 = time.delta_secs();
+    if stick.click_release_timer > 0.0 {
+        stick.click_release_timer = (stick.click_release_timer - dt32).max(0.0);
+    }
+    if stick.click_tow_ready_timer > 0.0 {
+        stick.click_tow_ready_timer = (stick.click_tow_ready_timer - dt32).max(0.0);
+    }
+    let mut release_t: f64 = if keys.pressed(keybinds.key(BindAction::Release))
+        || stick.click_release_timer > 0.0
+    {
         1.0
     } else {
         0.0
@@ -636,7 +648,9 @@ pub fn input(
     stick.brake = ramp(stick.brake, brake_t);
     stick.rudder = ramp(stick.rudder, rudder_t);
     stick.release = release_t;
-    stick.tow_ready = if keys.pressed(keybinds.key(BindAction::TowReady)) {
+    stick.tow_ready = if keys.pressed(keybinds.key(BindAction::TowReady))
+        || stick.click_tow_ready_timer > 0.0
+    {
         1.0
     } else {
         0.0

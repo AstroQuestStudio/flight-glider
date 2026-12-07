@@ -150,6 +150,10 @@ pub struct Stick {
     pub dump: f64,
     /// Réduction des gaz du remorqueur quand le joueur le pilote (0 = pleine puissance, comme l'IA, 1 = ralenti).
     pub tug_throttle_cut: f64,
+    /// Verrouillage temporaire d'aérofreins et minuteurs d'impulsion issus des clics cockpit (NG-12).
+    pub click_brake_target: Option<f64>,
+    pub click_release_timer: f32,
+    pub click_tow_ready_timer: f32,
 }
 
 /// Pilote automatique d'inclinaison (captures et banc) : commande de roulis qui tient l'inclinaison visée (rad).
@@ -872,6 +876,7 @@ fn flight_plugin(app: &mut App) {
     .add_systems(
         Update,
         (
+            cockpit_view::interact,
             scene::input,
             lan_play::host_poll,
             advance_sim,
@@ -929,7 +934,7 @@ fn flight_plugin(app: &mut App) {
                 views::spawn_blend,
             )
                 .chain(),
-            (hud::update, hud::update_help, fai_task::update, inflight_stream_tick).chain(),
+            (hud::update, hud::update_hover_banner, hud::update_help, fai_task::update, inflight_stream_tick).chain(),
             scene::capture,
             scene::bench,
         )

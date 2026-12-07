@@ -129,8 +129,8 @@ pub fn seating_offset(kind: crate::menu_data::GliderKind) -> Vec3 {
     use crate::menu_data::GliderKind;
     match kind {
         GliderKind::Ask21 => Vec3::new(0.0, -0.45, 1.80),
-        GliderKind::Dg500 => Vec3::new(0.0, -0.42, 1.83),
-        GliderKind::Discus2c => Vec3::new(0.0, -0.39, 1.86),
+        GliderKind::Dg101g => Vec3::new(0.0, -0.42, 1.83),
+        GliderKind::Asw20 => Vec3::new(0.0, -0.39, 1.86),
         GliderKind::Ash31Mi => Vec3::new(0.0, -0.35, 1.90),
     }
 }
@@ -169,8 +169,10 @@ pub fn setup(
     mut images: ResMut<Assets<Image>>,
 ) {
     let Ok(root) = glider.single() else { return };
-    if let Some(cockpit_ac) = crate::ac3d::load_ac_raw("assets/models/cockpit/interior.ac") {
-        let kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("dg500"));
+    let kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("ask21"));
+    if kind == crate::menu_data::GliderKind::Ask21
+        && let Some(cockpit_ac) = crate::ac3d::load_ac_raw("assets/models/cockpit/interior.ac")
+    {
         let cockpit_offset = seating_offset(kind);
         let shell_mat = materials.add(StandardMaterial {
             base_color: Color::srgb(0.62, 0.64, 0.66),

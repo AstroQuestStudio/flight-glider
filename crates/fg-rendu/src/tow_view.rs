@@ -16,6 +16,7 @@ pub struct TugProp;
 
 pub fn setup(
     mut commands: Commands,
+    args: Res<crate::Args>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -43,7 +44,16 @@ pub fn setup(
         ..default()
     });
     let prop = meshes.add(crate::models::tug_propeller());
-    let ac_tow = crate::ac3d::load_towplane_ac();
+    let tug_kind = args
+        .tow
+        .unwrap_or(fg_sim::fg_vol::tug::TugKind::Commodore180);
+    let ac_tow = crate::ac3d::load_towplane_ac(tug_kind);
+    if ac_tow.is_none() && args.tow.is_some() {
+        eprintln!(
+            "remorqueur {} : repli 3D [PROTOTYPE] procédural (NG-03, aucun remplacement silencieux par WT9)",
+            tug_kind.name()
+        );
+    }
 
     commands
         .spawn((Transform::default(), Visibility::Hidden, TugRoot))

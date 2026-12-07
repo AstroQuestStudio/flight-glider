@@ -226,6 +226,18 @@ pub fn catalog() -> Vec<TugSpec> {
             // La page ne donne pas de taux de montée mais « 1 000 m en 2 min 36 s » : 1 000 / 156 s ≈ 6,4 m/s en moyenne.
             climb_ms: Some(sv(6.4, Estimation, WIKI_DO27)),
         },
+        TugSpec {
+            id: "wt9-dynamic",
+            name: "Aerospool WT-9 Dynamic (ULM remorqueur)",
+            engine: "Rotax 912 ULS",
+            power_hp: sv(100.0, Estimation, "valeurs de travail WT-9 Dynamic (NG-03), NON VÉRIFIÉES manuel"),
+            empty_kg: Some(sv(305.0, Estimation, "WT-9 Dynamic ordre de grandeur")),
+            mtow_kg: Some(sv(600.0, Estimation, "WT-9 Dynamic ordre de grandeur")),
+            wing_area_m2: Some(sv(10.7, Estimation, "WT-9 Dynamic ordre de grandeur")),
+            span_m: Some(sv(9.0, Estimation, "maillage wt9_dynamic.ac")),
+            vmax_kmh: Some(sv(250.0, Estimation, "WT-9 Dynamic ordre de grandeur")),
+            climb_ms: None,
+        },
     ]
 }
 
@@ -431,10 +443,12 @@ pub enum TugKind {
     Husky180 = 6,
     /// Dornier Do 27A : montée déduite du temps pour atteindre 1 000 m (estimation).
     Do27A = 7,
+    /// Aerospool WT-9 Dynamic : seul remorqueur doté de son propre maillage `wt9_dynamic.ac` (valeurs de vol estimées).
+    Wt9Dynamic = 8,
 }
 
 impl TugKind {
-    pub const ALL: [TugKind; 8] = [
+    pub const ALL: [TugKind; 9] = [
         Self::Commodore180,
         Self::Commodore150,
         Self::Dr400_180R,
@@ -443,6 +457,7 @@ impl TugKind {
         Self::Wilga35A,
         Self::Husky180,
         Self::Do27A,
+        Self::Wt9Dynamic,
     ];
 
     pub fn from_u8(v: u8) -> Option<Self> {
@@ -460,6 +475,7 @@ impl TugKind {
             Self::Wilga35A => "wilga-35a",
             Self::Husky180 => "husky-a1c-180",
             Self::Do27A => "do27a",
+            Self::Wt9Dynamic => "wt9-dynamic",
         }
     }
 
@@ -473,6 +489,7 @@ impl TugKind {
             Self::Wilga35A => "PZL Wilga 35A",
             Self::Husky180 => "Aviat Husky 180",
             Self::Do27A => "Dornier Do 27A",
+            Self::Wt9Dynamic => "Aerospool WT-9 Dynamic",
         }
     }
 
@@ -491,7 +508,11 @@ impl TugKind {
             Self::Pawnee235 => {
                 TugModel::new(&find("pawnee-235").expect("catalogue")).expect("données du Pawnee")
             }
-            Self::SuperCub150 | Self::Wilga35A | Self::Husky180 | Self::Do27A => {
+            Self::SuperCub150
+            | Self::Wilga35A
+            | Self::Husky180
+            | Self::Do27A
+            | Self::Wt9Dynamic => {
                 TugModel::new(&find(self.id()).expect("catalogue")).expect("données du remorqueur")
             }
         }

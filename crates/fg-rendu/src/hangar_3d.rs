@@ -114,21 +114,13 @@ pub fn spawn_hangar_scene(
             Visibility::default(),
         ))
         .with_children(|p| {
-            let kinds = [
-                GliderKind::Dg500,
-                GliderKind::Discus2c,
-                GliderKind::Ash31Mi,
-                GliderKind::Ask21,
-            ];
-            let mut any_ac = false;
-            for kind in kinds {
+            for &kind in GliderKind::ALL.iter() {
+                let vis = if kind == GliderKind::Ask21 {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                };
                 if let Some(ac) = crate::ac3d::load_glider_ac(kind) {
-                    any_ac = true;
-                    let vis = if kind == GliderKind::Dg500 {
-                        Visibility::Inherited
-                    } else {
-                        Visibility::Hidden
-                    };
                     p.spawn((HangarAcSlot(kind), Transform::default(), vis))
                         .with_children(|slot| {
                             slot.spawn((
@@ -158,47 +150,49 @@ pub fn spawn_hangar_scene(
                                 ));
                             }
                         });
+                } else {
+                    let fuselage = meshes.add(crate::models::glider_fuselage());
+                    let wing_r = meshes.add(crate::models::glider_half_wing());
+                    let wing_l = meshes.add(crate::models::glider_half_wing_mirrored());
+                    let tailplane = meshes.add(crate::models::glider_tailplane());
+                    let fin = meshes.add(crate::models::glider_fin());
+                    let canopy = meshes.add(crate::models::glider_canopy());
+                    p.spawn((HangarAcSlot(kind), Transform::default(), vis))
+                        .with_children(|slot| {
+                            slot.spawn((
+                                Mesh3d(fuselage),
+                                MeshMaterial3d(body_mat.clone()),
+                                Transform::default(),
+                            ));
+                            slot.spawn((
+                                HangarWing,
+                                Mesh3d(wing_r),
+                                MeshMaterial3d(body_mat.clone()),
+                                Transform::default(),
+                            ));
+                            slot.spawn((
+                                HangarWing,
+                                Mesh3d(wing_l),
+                                MeshMaterial3d(body_mat.clone()),
+                                Transform::default(),
+                            ));
+                            slot.spawn((
+                                Mesh3d(tailplane),
+                                MeshMaterial3d(body_mat.clone()),
+                                Transform::default(),
+                            ));
+                            slot.spawn((
+                                Mesh3d(fin),
+                                MeshMaterial3d(trim_mat.clone()),
+                                Transform::default(),
+                            ));
+                            slot.spawn((
+                                Mesh3d(canopy),
+                                MeshMaterial3d(glass_mat.clone()),
+                                Transform::default(),
+                            ));
+                        });
                 }
-            }
-            if !any_ac {
-                let fuselage = meshes.add(crate::models::glider_fuselage());
-                let wing_r = meshes.add(crate::models::glider_half_wing());
-                let wing_l = meshes.add(crate::models::glider_half_wing_mirrored());
-                let tailplane = meshes.add(crate::models::glider_tailplane());
-                let fin = meshes.add(crate::models::glider_fin());
-                let canopy = meshes.add(crate::models::glider_canopy());
-                p.spawn((
-                    Mesh3d(fuselage),
-                    MeshMaterial3d(body_mat.clone()),
-                    Transform::default(),
-                ));
-                p.spawn((
-                    HangarWing,
-                    Mesh3d(wing_r),
-                    MeshMaterial3d(body_mat.clone()),
-                    Transform::default(),
-                ));
-                p.spawn((
-                    HangarWing,
-                    Mesh3d(wing_l),
-                    MeshMaterial3d(body_mat.clone()),
-                    Transform::default(),
-                ));
-                p.spawn((
-                    Mesh3d(tailplane),
-                    MeshMaterial3d(body_mat.clone()),
-                    Transform::default(),
-                ));
-                p.spawn((
-                    Mesh3d(fin),
-                    MeshMaterial3d(trim_mat.clone()),
-                    Transform::default(),
-                ));
-                p.spawn((
-                    Mesh3d(canopy),
-                    MeshMaterial3d(glass_mat),
-                    Transform::default(),
-                ));
             }
         });
 

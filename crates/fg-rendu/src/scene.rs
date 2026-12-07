@@ -316,7 +316,7 @@ fn spawn_glider(
     materials: &mut Assets<StandardMaterial>,
     args: &crate::Args,
 ) {
-    let kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("discus2c"));
+    let kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("ask21"));
     let livery = args
         .livery
         .as_deref()

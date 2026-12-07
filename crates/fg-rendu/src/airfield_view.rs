@@ -445,9 +445,9 @@ pub fn setup(
         ..default()
     });
     let parked_kinds = [
-        crate::menu_data::GliderKind::Dg500,
         crate::menu_data::GliderKind::Ask21,
-        crate::menu_data::GliderKind::Discus2c,
+        crate::menu_data::GliderKind::Dg101g,
+        crate::menu_data::GliderKind::Asw20,
     ];
     let park_fus = meshes.add(crate::models::glider_fuselage());
     let park_wr = meshes.add(crate::models::glider_half_wing());

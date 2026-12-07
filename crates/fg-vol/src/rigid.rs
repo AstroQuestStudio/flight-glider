@@ -177,6 +177,20 @@ impl StructuralLimits {
         }
     }
 
+    /// Schleicher ASK 21 (catégorie Utilitaire/Voltige : V_A 180 km/h, V_NE 280 km/h, +6,5/−4,0 g à V_A, +5,3/−3,0 g à V_NE).
+    pub fn ask21() -> Self {
+        Self {
+            v_a: 180.0 / 3.6,
+            vne: 280.0 / 3.6,
+            n_pos_a: 6.5,
+            n_neg_a: -4.0,
+            n_pos_ne: 5.3,
+            n_neg_ne: -3.0,
+            safety_factor: 1.5,
+            flutter_margin: 1.0 / 0.9,
+        }
+    }
+
     /// Facteurs de charge limites (positif, négatif) à la vitesse équivalente `eas` : constants jusqu'à V_A, puis
     /// décroissants linéairement jusqu'à V_NE.
     pub fn limit_loads(&self, eas: f64) -> (f64, f64) {
@@ -480,6 +494,129 @@ impl Airframe {
             gear_limit: 4.5,
             structure_limit: 2.5,
             limits: StructuralLimits::ash31mi(),
+        }
+    }
+
+    /// Schleicher ASK 21 (17 m, 17,95 m², 520 kg en biplace) calé sur finesse 34 à 90,7 km/h et chute mini 0,65 m/s.
+    /// Géométrie de référence issues de `ask21-jsb.xml` / manuel (valeurs marquées Estime / Inconnu pour les dérivées).
+    pub fn ask21_estimate() -> Self {
+        let (mass, s, b) = (520.0, 17.95, 17.0);
+        let chord = s / b;
+        let w = mass * G;
+        // Polaire quadratique simple w(V) = a/V + b·V³ calée sur finesse 34 et chute mini 0,65 m/s :
+        // V_min_sink = 34 * 0,65 * sqrt(3)/2 = 19,139 m/s ; b = w_min / (4 * V^3) ; a = 3 * b * V^4.
+        let v_ms: f64 = 34.0 * 0.65 * 0.8660254037844386;
+        let pb = 0.65 / (4.0 * v_ms.powi(3));
+        let pa = 3.0 * pb * v_ms.powi(4);
+        let rho = isa::RHO0;
+        let cd0 = 2.0 * pb * w / (rho * s);
+        let k = pa * rho * s / (2.0 * w);
+
+        // Empennages : `ask21-jsb.xml` (htail 1,78 m², htailarm 4,20 m, vtail 0,49 m², vtailarm 4,10 m).
+        let (st, sv, arm) = (1.78, 0.95, 4.20);
+        let (vh, vv) = (st * arm / (s * chord), sv * arm / (s * b));
+        let (cla_t, cla_v, eta) = (4.0, 3.0, 0.9);
+        let ar = b * b / s;
+        let cl_alpha_wing = 2.0 * std::f64::consts::PI * ar / (2.0 + (4.0 + ar * ar).sqrt());
+        let cl_alpha = 0.95 * cl_alpha_wing;
+        let alpha0 = -0.052;
+        let static_margin = 0.12;
+        let cm_alpha = -cl_alpha * static_margin;
+        let cm_q = -2.0 * cla_t * vh * (arm / chord) * eta * 1.7;
+        let cm_de = -cla_t * vh * 0.5 * eta;
+        let cm_pull = -cm_de * 0.36;
+        let vs = 60.5 / 3.6;
+        let cl_max = 2.0 * w / (rho * s * vs * vs);
+        let cl_bg = (cd0 / k).sqrt();
+        let cm0 = -cm_alpha * (cl_bg / cl_alpha);
+
+        Self {
+            mass,
+            wing_area: s,
+            span: b,
+            chord,
+            tail_arm: arm,
+            hook: DVec3::new(2.7, 0.0, 0.35),
+            thrust_point: DVec3::new(-0.8, 0.0, -0.6),
+            inertia: DVec3::new(
+                mass * (0.145 * b) * (0.145 * b),
+                mass * 1.45 * 1.45,
+                mass * ((0.145 * b).powi(2) + 1.45 * 1.45),
+            ),
+            cl_alpha,
+            alpha0,
+            cl_max,
+            cd0,
+            k_induced: k,
+            cm0,
+            cm_alpha,
+            cm_q,
+            cm_pull,
+            stall_pitch_extra: 0.65,
+            stall_elevator_floor: 0.50,
+            cy_beta: -0.32,
+            cl_beta: -0.09,
+            cl_p: -0.52,
+            cl_p_stalled: 0.14,
+            cl_r: 0.11,
+            cl_aileron: 0.068,
+            cn_beta: 0.055,
+            cn_p: -0.02,
+            cn_r: -0.065,
+            cn_r_tail: -2.0 * eta * vv * (arm / b) * cla_v,
+            cn_aileron: -0.011,
+            cn_rudder: cla_v * vv * eta * 0.5 * 0.45,
+            cd_brake: 0.48 * 1.15 / s,
+            cl_brake: -0.07,
+            flap_d_alpha0: 0.0,
+            flap_d_cl_max: 0.0,
+            flap_d_cm0: 0.0,
+            flap_d_cd0: 0.0,
+            flap_negative_ratio: 0.0,
+            cd_gear: 0.0,
+            belly_friction: 0.55,
+            half_wing_stall: true,
+            post_stall_onset: 0.90,
+            post_stall_full: 0.95,
+            post_stall_drop: 0.15,
+            post_stall_drop_alpha: 0.57,
+            post_stall_plate_alpha: 0.85,
+            plate_cd90: 1.6,
+            half_wing_strips: 5,
+            wing_taper: 0.35,
+            contacts: vec![
+                ContactPoint {
+                    pos: DVec3::new(0.12, 0.0, 0.56),
+                    kind: ContactKind::Wheel,
+                },
+                ContactPoint {
+                    pos: DVec3::new(0.12, 0.0, 0.42),
+                    kind: ContactKind::Belly,
+                },
+                ContactPoint {
+                    pos: DVec3::new(2.10, 0.0, 0.42),
+                    kind: ContactKind::Skid,
+                },
+                ContactPoint {
+                    pos: DVec3::new(-3.80, 0.0, 0.05),
+                    kind: ContactKind::TailWheel,
+                },
+                ContactPoint {
+                    pos: DVec3::new(-4.35, 0.0, -0.25),
+                    kind: ContactKind::Tail,
+                },
+                ContactPoint {
+                    pos: DVec3::new(-0.25, 8.45, 0.18),
+                    kind: ContactKind::WingTip,
+                },
+                ContactPoint {
+                    pos: DVec3::new(-0.25, -8.45, 0.18),
+                    kind: ContactKind::WingTip,
+                },
+            ],
+            gear_limit: 5.0,
+            structure_limit: 2.8,
+            limits: StructuralLimits::ask21(),
         }
     }
 
@@ -3414,5 +3551,64 @@ mod tests {
                 "α={deg:>3}° att={att:.3} CL global {cl0:.3} → demi-aile {cl:.3}  CD {cd0:.3}/{cd:.3}  CN {cn:.3}"
             );
         }
+    }
+
+    #[test]
+    fn ask21_polaire_respecte_finesse_34_et_chute_065() {
+        let frame = Airframe::ask21_estimate();
+        assert!((frame.span - 17.0).abs() < 1e-6);
+        assert!((frame.wing_area - 17.95).abs() < 1e-6);
+        assert!((frame.mass - 520.0).abs() < 1e-6);
+
+        let mut best_ld = 0.0_f64;
+        let mut min_sink = f64::MAX;
+        for kmh in 68..=140 {
+            let v = f64::from(kmh) / 3.6;
+            let (mut g, pull) =
+                RigidGlider::trimmed(frame.clone(), DVec3::new(0.0, 0.0, 400.0), 0.0, v);
+            let c = Controls6 {
+                elevator: pull,
+                ..Default::default()
+            };
+            // Laisser la phugoïde se stabiliser puis moyenner sur 10 s.
+            for _ in 0..(12.0 / DT) as usize {
+                g.step(&c, DVec3::ZERO, &Plat);
+            }
+            let (p0, z0) = (g.state.pos, g.state.pos.z);
+            for _ in 0..(10.0 / DT) as usize {
+                g.step(&c, DVec3::ZERO, &Plat);
+            }
+            let sink = (z0 - g.state.pos.z) / 10.0;
+            let dist = (g.state.pos - p0).truncate().length();
+            if sink > 0.1 {
+                best_ld = best_ld.max(dist / (z0 - g.state.pos.z));
+                min_sink = min_sink.min(sink);
+            }
+        }
+        assert!(
+            (best_ld - 34.0).abs() <= 1.5,
+            "finesse max ASK 21 mesurée = {best_ld:.2}, attendue 34 ± 1,5"
+        );
+        assert!(
+            (min_sink - 0.65).abs() <= 0.05,
+            "chute mini ASK 21 mesurée = {min_sink:.3}, attendue 0,65 ± 0,05"
+        );
+    }
+
+    #[test]
+    fn ask21_sdk_manifest_valide() {
+        let path = [
+            std::path::PathBuf::from("assets/aircraft/ask21/aircraft.toml"),
+            std::path::PathBuf::from("../../assets/aircraft/ask21/aircraft.toml"),
+        ]
+        .into_iter()
+        .find(|p| p.is_file())
+        .expect("assets/aircraft/ask21/aircraft.toml introuvable");
+        let src = std::fs::read_to_string(path).unwrap();
+        let m = crate::sdk::parse_manifest_toml(&src).unwrap();
+        crate::sdk::validate_manifest(&m).expect("manifeste ASK 21 invalide");
+        let f = Airframe::ask21_estimate();
+        assert!((m.wingspan_m - f.span).abs() < 1e-6);
+        assert!((m.wing_area_m2 - f.wing_area).abs() < 1e-6);
     }
 }

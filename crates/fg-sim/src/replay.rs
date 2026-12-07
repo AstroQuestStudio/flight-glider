@@ -15,7 +15,7 @@ use fg_zone::tile::crc32;
 use crate::{Difficulty, FlightModel, Recording, Scenario, TowSetup};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 12;
+const SCHEMA: u16 = 13;
 
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
@@ -102,6 +102,7 @@ impl Replay {
             None => o.push(0),
         }
         o.push(sc.powered as u8);
+        o.push(sc.airframe as u8);
         o.extend_from_slice(&sc.water_kg.to_le_bytes());
 
         // Plages de commandes identiques consécutives.
@@ -209,6 +210,8 @@ impl Replay {
             _ => return Err(ReplayError::Inconsistent),
         };
         let powered = r.u8()? != 0;
+        let airframe =
+            crate::AirframeKind::from_u8(r.u8()?).ok_or(ReplayError::Inconsistent)?;
         let water_kg = r.f64()?;
         let total = r.u64()? as usize;
         let n_runs = r.u32()? as usize;
@@ -250,6 +253,7 @@ impl Replay {
                 start_time,
                 difficulty,
                 model,
+                airframe,
                 tow,
                 powered,
                 water_kg,

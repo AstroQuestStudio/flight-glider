@@ -81,6 +81,16 @@ def classify_asset(rel: str) -> dict:
             status="approved",
             notes="Registre et manifeste du projet",
         )
+    elif rel.startswith("assets/aircraft/") and rel.endswith("aircraft.toml"):
+        rec.update(
+            upstream_url="local:Aircraft-SDK",
+            author="AstroQuestStudio",
+            date="2026-12-07",
+            spdx="LicenseRef-FlightGlider-Code",
+            editable_source=rel,
+            status="approved",
+            notes="Manifeste Aircraft SDK (NG-04/NG-05)",
+        )
     elif rel == "assets/fonts/OFL-Barlow.txt":
         rec.update(
             upstream_url="https://github.com/google/fonts/tree/main/ofl/barlow",

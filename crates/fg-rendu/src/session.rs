@@ -108,6 +108,12 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         sc.water_kg = w;
         sc.model = fg_sim::FlightModel::Rigid;
     }
+    let selected_glider =
+        crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("ask21"));
+    if selected_glider == crate::menu_data::GliderKind::Ask21 {
+        sc.airframe = fg_sim::AirframeKind::Ask21;
+        sc.water_kg = 0.0;
+    }
     if args.month.is_some()
         || args.hour.is_some()
         || args.day_class.is_some()
@@ -528,6 +534,7 @@ impl Prepared {
         world.insert_resource(self.gfx_settings);
         world.insert_resource(views::Views(self.views));
         world.insert_resource(cockpit_view::Head::load());
+        world.insert_resource(cockpit_view::CockpitSeat::default());
         world.insert_resource(self.look_start);
         world.insert_resource(head_track::HeadTrack::default());
         world.insert_resource(tow_feel::TowFeel::default());

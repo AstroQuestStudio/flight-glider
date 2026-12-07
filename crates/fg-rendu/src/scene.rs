@@ -44,6 +44,16 @@ pub struct GliderAirbrake {
 #[derive(Component)]
 pub struct GliderWheel;
 
+#[derive(Component)]
+pub struct GliderControlPart {
+    pub role: crate::ac3d::ControlSurfaceRole,
+    pub base_pivot: Vec3,
+    pub axis: Vec3,
+    pub min_limit: f32,
+    pub max_limit: f32,
+    pub half_span: f32,
+}
+
 /// Caméra du rétroviseur du remorqueur : elle rend vers une image, affichée en interface avec une inversion
 /// gauche-droite (un vrai miroir), active seulement en vue « remorqueur ».
 #[derive(Component)]
@@ -368,6 +378,15 @@ fn spawn_glider(
     commands
         .spawn((Transform::default(), Visibility::default(), GliderRoot))
         .with_children(|p| {
+            let has_ac_airbrakes = ac_meshes.as_ref().is_some_and(|ac| {
+                ac.articulated.iter().any(|p| {
+                    matches!(
+                        p.role,
+                        crate::ac3d::ControlSurfaceRole::AirbrakeLeft
+                            | crate::ac3d::ControlSurfaceRole::AirbrakeRight
+                    )
+                })
+            });
             if let Some(ac) = ac_meshes {
                 let half_span = 0.5 * ac.wingspan_m;
                 let base_body = match ac.body.attribute(Mesh::ATTRIBUTE_POSITION) {
@@ -405,7 +424,7 @@ fn spawn_glider(
                 if let Some(dark_m) = ac.dark {
                     p.spawn((
                         Mesh3d(meshes.add(dark_m)),
-                        MeshMaterial3d(dark_mat),
+                        MeshMaterial3d(dark_mat.clone()),
                         Transform::default(),
                         crate::cockpit_view::ExteriorBody,
                     ));
@@ -416,6 +435,28 @@ fn spawn_glider(
                         MeshMaterial3d(glass.clone()),
                         Transform::default(),
                         crate::cockpit_view::ExteriorBody,
+                    ));
+                }
+                for part in ac.articulated {
+                    let mat = match part.material {
+                        crate::ac3d::AcMaterialKind::Body => white.clone(),
+                        crate::ac3d::AcMaterialKind::Trim => red.clone(),
+                        crate::ac3d::AcMaterialKind::Dark => dark_mat.clone(),
+                        crate::ac3d::AcMaterialKind::Canopy => glass.clone(),
+                    };
+                    p.spawn((
+                        Mesh3d(meshes.add(part.mesh)),
+                        MeshMaterial3d(mat),
+                        Transform::from_translation(part.pivot),
+                        crate::cockpit_view::ExteriorBody,
+                        GliderControlPart {
+                            role: part.role,
+                            base_pivot: part.pivot,
+                            axis: part.axis,
+                            min_limit: part.min_limit,
+                            max_limit: part.max_limit,
+                            half_span,
+                        },
                     ));
                 }
             } else {
@@ -457,20 +498,22 @@ fn spawn_glider(
                     crate::cockpit_view::ExteriorBody,
                 ));
             }
-            p.spawn((
-                Mesh3d(airbrake_mesh.clone()),
-                MeshMaterial3d(red.clone()),
-                Transform::from_xyz(2.8 * span_scale, 0.04, 0.06),
-                Visibility::Hidden,
-                GliderAirbrake { side: 1.0 },
-            ));
-            p.spawn((
-                Mesh3d(airbrake_mesh),
-                MeshMaterial3d(red),
-                Transform::from_xyz(-2.8 * span_scale, 0.04, 0.06),
-                Visibility::Hidden,
-                GliderAirbrake { side: -1.0 },
-            ));
+            if !has_ac_airbrakes {
+                p.spawn((
+                    Mesh3d(airbrake_mesh.clone()),
+                    MeshMaterial3d(red.clone()),
+                    Transform::from_xyz(2.8 * span_scale, 0.04, 0.06),
+                    Visibility::Hidden,
+                    GliderAirbrake { side: 1.0 },
+                ));
+                p.spawn((
+                    Mesh3d(airbrake_mesh),
+                    MeshMaterial3d(red),
+                    Transform::from_xyz(-2.8 * span_scale, 0.04, 0.06),
+                    Visibility::Hidden,
+                    GliderAirbrake { side: -1.0 },
+                ));
+            }
             p.spawn((
                 Mesh3d(wheel_mesh),
                 MeshMaterial3d(tire_mat),
@@ -729,11 +772,54 @@ pub fn update_glider(
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut q: Query<&mut Transform, (With<GliderRoot>, Without<GliderWing>, Without<GliderAirbrake>, Without<GliderWheel>)>,
-    mut wings: Query<(&GliderWing, &mut Transform), (Without<GliderRoot>, Without<GliderAirbrake>, Without<GliderWheel>)>,
+    mut q: Query<
+        &mut Transform,
+        (
+            With<GliderRoot>,
+            Without<GliderWing>,
+            Without<GliderAirbrake>,
+            Without<GliderWheel>,
+            Without<GliderControlPart>,
+        ),
+    >,
+    mut wings: Query<
+        (&GliderWing, &mut Transform),
+        (
+            Without<GliderRoot>,
+            Without<GliderAirbrake>,
+            Without<GliderWheel>,
+            Without<GliderControlPart>,
+        ),
+    >,
     mut ac_flex: Query<(&Mesh3d, &mut GliderAcFlex)>,
-    mut brakes: Query<(&GliderAirbrake, &mut Transform, &mut Visibility), (Without<GliderRoot>, Without<GliderWing>, Without<GliderWheel>)>,
-    mut wheels: Query<&mut Transform, (With<GliderWheel>, Without<GliderRoot>, Without<GliderWing>, Without<GliderAirbrake>)>,
+    mut ac_controls: Query<
+        (&GliderControlPart, &mut Transform),
+        (
+            Without<GliderRoot>,
+            Without<GliderWing>,
+            Without<GliderAirbrake>,
+            Without<GliderWheel>,
+        ),
+    >,
+    mut brakes: Query<
+        (&GliderAirbrake, &mut Transform, &mut Visibility),
+        (
+            Without<GliderRoot>,
+            Without<GliderWing>,
+            Without<GliderWheel>,
+            Without<GliderControlPart>,
+        ),
+    >,
+    mut wheels: Query<
+        &mut Transform,
+        (
+            With<GliderWheel>,
+            Without<GliderRoot>,
+            Without<GliderWing>,
+            Without<GliderAirbrake>,
+            Without<GliderControlPart>,
+        ),
+    >,
 ) {
     let _prof = crate::prof::scope("scene::update_glider");
     let pose = interpolate(&clock.prev, &clock.cur, clock.alpha());
@@ -760,7 +846,28 @@ pub fn update_glider(
             }
         }
     }
-    let ab = clock.cur.controls.airbrake as f32;
+    let c = clock.cur.controls;
+    let ab = c.airbrake as f32;
+    for (part, mut t) in &mut ac_controls {
+        let (delta, rot) = crate::ac3d::control_surface_pose(
+            part.role,
+            part.axis,
+            part.min_limit,
+            part.max_limit,
+            c.roll as f32,
+            c.pitch as f32,
+            c.rudder as f32,
+            ab,
+        );
+        let flex_y = if part.role.is_wing_mounted() {
+            let u = ((part.base_pivot.x.abs() - 0.45) / part.half_span.max(1.0)).clamp(0.0, 1.0);
+            flex_m * u * u
+        } else {
+            0.0
+        };
+        t.translation = part.base_pivot + delta + Vec3::new(0.0, flex_y, 0.0);
+        t.rotation = rot;
+    }
     for (b, mut t, mut vis) in &mut brakes {
         t.translation.y = 0.03 + 0.15 * ab;
         t.translation.y += b.side.abs() * 0.0;

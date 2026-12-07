@@ -80,9 +80,90 @@ def parse_ac_hierarchy(path: Path) -> dict:
     return {"file": str(path), "named_count": len(named), "named": named, "roots": roots}
 
 
+def load_toml_pivots(toml_path: Path) -> list[dict]:
+    import tomllib
+
+    data = tomllib.loads(toml_path.read_text(encoding="utf-8"))
+    return data.get("pivots", [])
+
+
+def build_blender_rig(report: dict, pivots: list[dict], export_glb: Path | None) -> dict:
+    import bpy
+
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    arm_data = bpy.data.armatures.new("AircraftRig")
+    arm_obj = bpy.data.objects.new("AircraftRig", arm_data)
+    bpy.context.collection.objects.link(arm_obj)
+    bpy.context.view_layer.objects.active = arm_obj
+    bpy.ops.object.mode_set(mode="EDIT")
+
+    created_bones = []
+    missing_objects = []
+    for p in pivots:
+        name = p["name"]
+        obj_info = report["named"].get(name)
+        if obj_info and obj_info.get("bbox"):
+            mn = obj_info["bbox"]["min"]
+            mx = obj_info["bbox"]["max"]
+            head = (
+                0.5 * (mn[0] + mx[0]),
+                0.5 * (mn[1] + mx[1]),
+                mn[2],
+            )
+        else:
+            missing_objects.append(name)
+            head = (0.0, 0.0, 0.0)
+        ax = p.get("axis", [0.0, 1.0, 0.0])
+        bone = arm_data.edit_bones.new(name)
+        bone.head = head
+        bone.tail = (
+            head[0] + ax[0] * 0.25,
+            head[1] + ax[1] * 0.25,
+            head[2] + ax[2] * 0.25,
+        )
+        created_bones.append(
+            {
+                "bone": name,
+                "role": p.get("role", ""),
+                "head": [round(v, 4) for v in head],
+                "min_deg": p.get("min_deg", 0.0),
+                "max_deg": p.get("max_deg", 0.0),
+            }
+        )
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    if export_glb is not None:
+        export_glb.parent.mkdir(parents=True, exist_ok=True)
+        bpy.ops.export_scene.gltf(
+            filepath=str(export_glb),
+            export_format="GLB",
+            use_selection=False,
+        )
+
+    return {
+        "bones_created": len(created_bones),
+        "missing_objects": missing_objects,
+        "bones": created_bones,
+        "exported_glb": str(export_glb) if export_glb else None,
+    }
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     target = Path(argv[0]) if argv else Path("assets/models/planeurs/ask21.ac")
+    sdk_toml = None
+    export_glb = None
+    i = 1
+    while i < len(argv):
+        if argv[i] == "--sdk" and i + 1 < len(argv):
+            sdk_toml = Path(argv[i + 1])
+            i += 2
+        elif argv[i] == "--export-glb" and i + 1 < len(argv):
+            export_glb = Path(argv[i + 1])
+            i += 2
+        else:
+            i += 1
+
     report = parse_ac_hierarchy(target)
     try:
         import bpy  # noqa: F401
@@ -95,6 +176,12 @@ def main():
         "named_objects": report["named_count"],
         "sample_names": sorted(report["named"].keys())[:25],
     }
+    if sdk_toml is not None:
+        pivots = load_toml_pivots(sdk_toml)
+        if report["blender_version"] != "standalone-python":
+            summary["rig"] = build_blender_rig(report, pivots, export_glb)
+        else:
+            summary["rig_checked_pivots"] = [p["name"] for p in pivots]
     print(json.dumps(summary, indent=2, ensure_ascii=False))
 
 

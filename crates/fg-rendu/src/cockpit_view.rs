@@ -23,6 +23,30 @@ const HEAD_SPEED: f32 = 0.15;
 /// Limites (m) du déplacement de la tête autour du point d'œil par défaut.
 const HEAD_LIMIT: Vec3 = Vec3::new(0.25, 0.20, 0.30);
 
+/// Place occupée dans un planeur biplace (NG-05 ASK 21 : bascule avant / instructeur arrière par `F8`).
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum CockpitSeat {
+    #[default]
+    Front,
+    Rear,
+}
+
+impl CockpitSeat {
+    pub fn toggle(self) -> Self {
+        match self {
+            Self::Front => Self::Rear,
+            Self::Rear => Self::Front,
+        }
+    }
+
+    pub fn offset(self) -> Vec3 {
+        match self {
+            Self::Front => Vec3::ZERO,
+            Self::Rear => Vec3::new(0.0, 0.10, 1.05),
+        }
+    }
+}
+
 /// Déplacement de la tête du pilote par rapport au point d'œil par défaut (m, repère du planeur).
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Default)]
 pub struct Head(pub Vec3);
@@ -561,15 +585,19 @@ pub fn look_mouse(
     }
 }
 
-/// Pavé numérique : 4/6 gauche-droite, 8/2 avant-arrière, 9/3 haut-bas, 5 remise à zéro. Sauvegarde au relâchement.
+/// Pavé numérique : 4/6 gauche-droite, 8/2 avant-arrière, 9/3 haut-bas, 5 remise à zéro, F8 siège avant/arrière.
 pub fn head_keys(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
     mut head: ResMut<Head>,
+    mut seat: ResMut<CockpitSeat>,
     mode: Res<CamMode>,
 ) {
     if !matches!(*mode, CamMode::Cockpit | CamMode::Wool | CamMode::Scenery) {
         return;
+    }
+    if keys.just_pressed(KeyCode::F8) {
+        *seat = seat.toggle();
     }
     let pressed = |k: KeyCode| f32::from(u8::from(keys.pressed(k)));
     let dt = time.delta_secs().min(0.1);
@@ -916,5 +944,15 @@ mod tests {
         let p2 = release_tug_curve(0.35);
         assert!(p1 > 0.90 && mid < 0.35 && p2 > 0.95);
         assert_eq!(release_tug_curve(0.0), 0.0);
+    }
+
+    #[test]
+    fn bascule_siege_avant_arriere_ask21() {
+        assert_eq!(CockpitSeat::default(), CockpitSeat::Front);
+        assert_eq!(CockpitSeat::Front.offset(), Vec3::ZERO);
+        let rear = CockpitSeat::Front.toggle();
+        assert_eq!(rear, CockpitSeat::Rear);
+        assert!(rear.offset().z > 0.9 && rear.offset().y > 0.05);
+        assert_eq!(rear.toggle(), CockpitSeat::Front);
     }
 }

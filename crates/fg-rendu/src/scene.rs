@@ -789,6 +789,7 @@ pub fn update_camera(
     terrain: Option<Res<Terrain>>,
     mut cam_sim: ResMut<CameraSim>,
     head: Res<crate::cockpit_view::Head>,
+    seat: Option<Res<crate::cockpit_view::CockpitSeat>>,
     look: Res<crate::cockpit_view::HeadLook>,
     track: Res<crate::head_track::HeadTrack>,
     args: Res<crate::Args>,
@@ -847,7 +848,8 @@ pub fn update_camera(
         CamMode::Cockpit | CamMode::Wool | CamMode::Scenery => {
             // Point d'œil du pilote (réglable : pavé numérique), regard vers l'avant du planeur.
             // Regard = souris puis suivi de tête ; l'œil bouge avec la tête suivie (pavé numérique + capteur).
-            let eye = target + rot * (head.eye() + track.offset);
+            let seat_off = seat.map_or(Vec3::ZERO, |s| s.offset());
+            let eye = target + rot * (head.eye() + seat_off + track.offset);
             let gaze = look.rotation() * track.rotation();
             (eye, eye + rot * (gaze * Vec3::NEG_Z) * 10.0)
         }

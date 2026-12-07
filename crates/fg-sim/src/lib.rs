@@ -42,6 +42,27 @@ pub enum FlightModel {
     Rigid = 1,
 }
 
+/// Cellule aérodynamique sélectionnée pour le corps rigide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum AirframeKind {
+    /// Estimation ASH 31 Mi (21 m, 540 kg à vide + pilote, ballast 140 L).
+    #[default]
+    Ash31Mi = 0,
+    /// Référence Schleicher ASK 21 (17 m, 17,95 m², 520 kg en biplace, sans ballast).
+    Ask21 = 1,
+}
+
+impl AirframeKind {
+    pub fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            0 => Some(Self::Ash31Mi),
+            1 => Some(Self::Ask21),
+            _ => None,
+        }
+    }
+}
+
 /// Ce que le monde extérieur (rendu, instruments, réseau) a le droit de voir du cœur.
 #[derive(Clone, Copy, Debug)]
 pub struct Snapshot {
@@ -145,6 +166,8 @@ pub struct Scenario {
     pub start_time: f64,
     pub difficulty: Difficulty,
     pub model: FlightModel,
+    /// Cellule utilisée en mode corps rigide (NG-05 : `Ask21` ou `Ash31Mi`).
+    pub airframe: AirframeKind,
     /// Départ en remorquage (corps rigide seulement) ; `None` = vol libre.
     pub tow: Option<TowSetup>,
     /// Moto-planeur : le planeur emporte son groupe motopropulseur rétractable (corps rigide seulement).
@@ -167,9 +190,18 @@ impl Scenario {
             start_time: 11.0 * 3600.0,
             difficulty: Difficulty::pilote(),
             model: FlightModel::PointMass,
+            airframe: AirframeKind::Ash31Mi,
             tow: None,
             powered: false,
             water_kg: 0.0,
+        }
+    }
+
+    /// Scénario corps rigide sur le planeur école de référence Schleicher ASK 21 (NG-05).
+    pub fn ask21() -> Self {
+        Self {
+            airframe: AirframeKind::Ask21,
+            ..Self::rigid()
         }
     }
 
@@ -240,9 +272,15 @@ impl Sim {
         let start = DVec3::new(sx, sy, z);
         let glider = Glider::airborne(start, sc.start_heading, START_SPEED);
         // Cellule à vide puis chargée de l'eau du scénario (le point-masse n'a pas de ballast).
-        let dry_frame = Airframe::ash31_21m_estimate();
+        let (dry_frame, max_water) = match sc.airframe {
+            AirframeKind::Ash31Mi => (
+                Airframe::ash31_21m_estimate(),
+                fg_vol::rigid::WATER_CAPACITY_KG,
+            ),
+            AirframeKind::Ask21 => (Airframe::ask21_estimate(), 0.0),
+        };
         let water_kg = if sc.model == FlightModel::Rigid {
-            sc.water_kg.clamp(0.0, fg_vol::rigid::WATER_CAPACITY_KG)
+            sc.water_kg.clamp(0.0, max_water)
         } else {
             0.0
         };

@@ -8,7 +8,7 @@
 //! **Tous les paramètres par défaut sont des hypothèses** (rigidité, masse linéique, faible maillon) : aucun relevé
 //! d'un vrai remorquage n'existe encore (BIBLE Q4, Q5). Ils servent à tester le solveur, pas à représenter un câble réel.
 
-use fg_base::{DVec3, G};
+use fg_base::{DVec3, G, Ground};
 
 /// Caractéristiques du câble.
 #[derive(Clone, Copy, Debug)]
@@ -19,7 +19,7 @@ pub struct CableParams {
     pub ea: f64,
     /// Masse linéique (kg/m).
     pub mass_per_m: f64,
-    /// Diamètre (m), pour la traînée.
+    /// Diamètre (m), pour la traînée et l'épaisseur de contact au sol.
     pub diameter: f64,
     /// Coefficient de traînée transversale.
     pub cd: f64,
@@ -27,6 +27,8 @@ pub struct CableParams {
     pub damping_ratio: f64,
     /// Tension de rupture du faible maillon (N).
     pub weak_link: f64,
+    /// Coefficient de frottement de Coulomb au sol (herbe/piste, estimation 0,55).
+    pub ground_friction: f64,
     /// Nombre de segments.
     pub segments: usize,
 }
@@ -42,6 +44,7 @@ impl Default for CableParams {
             cd: 1.1,
             damping_ratio: 0.3,
             weak_link: 6_000.0,
+            ground_friction: 0.55,
             segments: 16,
         }
     }
@@ -67,11 +70,15 @@ pub struct CableLoad {
 pub struct Cable {
     p: CableParams,
     nodes: Vec<Node>,
+    /// Tampon préalloué des forces nodales (zéro allocation par sous-pas).
+    forces: Vec<DVec3>,
     /// Longueur au repos d'un segment (m), masse d'un nœud (kg), rigidité (N/m) et amortissement (N·s/m) d'un segment.
     seg_len: f64,
     node_mass: f64,
     k: f64,
     c: f64,
+    a_attached: bool,
+    b_attached: bool,
     broken: bool,
     released: bool,
 }
@@ -93,13 +100,29 @@ impl Cable {
         Self {
             p,
             nodes,
+            forces: vec![DVec3::ZERO; n + 1],
             seg_len,
             node_mass,
             k,
             c,
+            a_attached: true,
+            b_attached: true,
             broken: false,
             released: false,
         }
+    }
+
+    /// Câble posé librement au sol entre `a` et `b` (extrémités libres avant attelage).
+    pub fn free_on_ground(a: DVec3, b: DVec3, p: CableParams, ground: &dyn Ground) -> Self {
+        let mut c = Self::between(a, b, p);
+        let rad = 0.5 * p.diameter;
+        for node in &mut c.nodes {
+            let gz = ground.height(node.pos.x, node.pos.y) + rad;
+            node.pos.z = node.pos.z.max(gz);
+        }
+        c.a_attached = false;
+        c.b_attached = false;
+        c
     }
 
     pub fn params(&self) -> &CableParams {
@@ -111,13 +134,31 @@ impl Cable {
     pub fn is_released(&self) -> bool {
         self.released
     }
-    /// Le câble transmet-il encore une force ?
+    /// Les deux extrémités sont-elles attachées et intactes ?
     pub fn is_attached(&self) -> bool {
-        !self.broken && !self.released
+        self.a_attached && self.b_attached && !self.broken && !self.released
     }
-    /// Largage volontaire (poignée) : plus aucune force aux extrémités.
+    pub fn is_a_attached(&self) -> bool {
+        self.a_attached
+    }
+    /// Attache l'extrémité A (remorqueur) et/ou B (planeur) sans recréer le câble.
+    pub fn set_attachments(&mut self, a_attached: bool, b_attached: bool) {
+        self.a_attached = a_attached;
+        self.b_attached = b_attached;
+        if a_attached && b_attached && !self.broken {
+            self.released = false;
+        }
+    }
+    /// Largage volontaire (poignée planeur) : l'extrémité B devient libre, A reste attachée au remorqueur.
     pub fn release(&mut self) {
         self.released = true;
+        self.b_attached = false;
+    }
+    /// Largage côté remorqueur également : les deux extrémités deviennent libres.
+    pub fn release_both(&mut self) {
+        self.released = true;
+        self.a_attached = false;
+        self.b_attached = false;
     }
     pub fn node_positions(&self) -> impl Iterator<Item = DVec3> + '_ {
         self.nodes.iter().map(|n| n.pos)
@@ -128,8 +169,7 @@ impl Cable {
         2.0 / libm::sqrt(4.0 * self.k / self.node_mass)
     }
 
-    /// Avance de `dt` secondes. `a` et `b` : (position, vitesse) des extrémités au début du pas, supposées uniformes
-    /// pendant le pas. `wind` : vent (m/s) pour la traînée. Renvoie la force moyenne sur le pas.
+    /// Avance de `dt` secondes sans collision sol (air libre, compatibilité tests).
     pub fn step(
         &mut self,
         dt: f64,
@@ -137,29 +177,57 @@ impl Cable {
         b: (DVec3, DVec3),
         wind: DVec3,
     ) -> CableLoad {
-        // Sous-pas : 40 % du pas stable, pour garder de la marge avec l'amortissement.
+        struct VoidGround;
+        impl Ground for VoidGround {
+            fn height(&self, _x: f64, _y: f64) -> f64 {
+                -1.0e9
+            }
+        }
+        self.step_on_ground(dt, a, b, wind, &VoidGround)
+    }
+
+    /// Avance de `dt` secondes avec contacts nœuds/segments sur `ground`, frottements de Coulomb sur pente,
+    /// tampon préalloué et force côté remorqueur `on_a` maintenue après largage tant que A reste accrochée.
+    pub fn step_on_ground(
+        &mut self,
+        dt: f64,
+        a: (DVec3, DVec3),
+        b: (DVec3, DVec3),
+        wind: DVec3,
+        ground: &dyn Ground,
+    ) -> CableLoad {
         let sub = ((dt / (0.4 * self.max_stable_dt())).ceil() as usize).max(1);
         let h = dt / sub as f64;
         let n = self.nodes.len() - 1;
+        let radius = 0.5 * self.p.diameter;
+        let drag_k = 0.5 * 1.225 * self.p.cd * self.p.diameter * self.seg_len;
+        let weight = DVec3::new(0.0, 0.0, -G * self.node_mass);
+        let mu = self.p.ground_friction.max(0.0);
         let mut acc = CableLoad::default();
 
         for s in 0..sub {
             let t = (s + 1) as f64 * h;
-            self.nodes[0] = Node {
-                pos: a.0 + a.1 * t,
-                vel: a.1,
-            };
-            // Câble largué ou rompu : l'extrémité B (côté planeur) devient libre et pend sous l'effet de la pesanteur ;
-            // l'extrémité A reste accrochée au remorqueur.
-            let free_end = !self.is_attached();
-            if !free_end {
+            let a_fixed = self.a_attached;
+            let b_fixed = self.is_attached();
+            if a_fixed {
+                self.nodes[0] = Node {
+                    pos: a.0 + a.1 * t,
+                    vel: a.1,
+                };
+            }
+            if b_fixed {
                 self.nodes[n] = Node {
                     pos: b.0 + b.1 * t,
                     vel: b.1,
                 };
             }
 
-            let mut f = vec![DVec3::ZERO; n + 1];
+            if self.forces.len() != n + 1 {
+                self.forces.resize(n + 1, DVec3::ZERO);
+            } else {
+                self.forces.fill(DVec3::ZERO);
+            }
+
             let mut max_t: f64 = 0.0;
             // Ressorts-amortisseurs unilatéraux.
             for i in 0..n {
@@ -172,29 +240,103 @@ impl Cable {
                 let stretch = len - self.seg_len;
                 if stretch > 0.0 {
                     let rel_v = (self.nodes[i + 1].vel - self.nodes[i].vel).dot(dir);
-                    // L'amortissement ne peut pas rendre la tension négative : un câble ne pousse pas.
                     let tension = (self.k * stretch + self.c * rel_v).max(0.0);
                     max_t = max_t.max(tension);
-                    f[i] += dir * tension;
-                    f[i + 1] -= dir * tension;
+                    self.forces[i] += dir * tension;
+                    self.forces[i + 1] -= dir * tension;
                 }
             }
-            if max_t > self.p.weak_link {
+            if max_t > self.p.weak_link && self.is_attached() {
                 self.broken = true;
+                self.b_attached = false;
             }
-            // Pesanteur et traînée sur les nœuds libres.
-            let drag_k = 0.5 * 1.225 * self.p.cd * self.p.diameter * self.seg_len;
-            let weight = DVec3::new(0.0, 0.0, -G * self.node_mass);
-            let upper = if free_end { n + 1 } else { n };
-            for (node, force) in self.nodes[1..upper].iter_mut().zip(&mut f[1..upper]) {
+
+            let start = usize::from(a_fixed);
+            let end = if b_fixed { n } else { n + 1 };
+            for i in start..end {
+                let node = &mut self.nodes[i];
                 let rel = node.vel - wind;
-                *force += weight - rel * (drag_k * rel.length());
-                node.vel += *force / self.node_mass * h;
+                self.forces[i] += weight - rel * (drag_k * rel.length());
+                let non_contact_f = self.forces[i];
+                node.vel += non_contact_f / self.node_mass * h;
                 node.pos += node.vel * h;
+
+                // Contact nœud-sol sans impulsion artificielle ni pénétration durable.
+                let gz = ground.height(node.pos.x, node.pos.y) + radius;
+                if node.pos.z <= gz {
+                    let (gx, gy) = ground.gradient(node.pos.x, node.pos.y, 0.25);
+                    let normal = DVec3::new(-gx, -gy, 1.0).normalize();
+                    let pen_z = gz - node.pos.z;
+                    let proj_scale = pen_z / normal.z.max(0.2);
+                    node.pos += normal * proj_scale;
+                    if node.pos.z < gz {
+                        node.pos.z = gz;
+                    }
+
+                    let vn = node.vel.dot(normal);
+                    let inward_vn = (-vn).max(0.0);
+                    if vn < 0.0 {
+                        node.vel -= normal * vn;
+                    }
+                    // `node.vel` intègre déjà `non_contact_f * h / m`, donc `m * inward_vn` vaut l'impulsion normale `N·h`.
+                    let normal_impulse = inward_vn * self.node_mass;
+                    if normal_impulse > 0.0 && mu > 0.0 {
+                        let vt = node.vel - normal * node.vel.dot(normal);
+                        let vt_len = vt.length();
+                        let max_fric_impulse = mu * normal_impulse;
+                        if vt_len > 1e-12 {
+                            let dv_stop = vt_len * self.node_mass;
+                            if dv_stop <= max_fric_impulse {
+                                node.vel -= vt;
+                            } else {
+                                node.vel -= vt * (max_fric_impulse / dv_stop);
+                            }
+                        }
+                    }
+                }
             }
-            if self.is_attached() {
-                acc.on_a += f[0];
-                acc.on_b += f[n];
+
+            // Garde des milieux de segments sur les crêtes de terrain convexes.
+            for i in 0..n {
+                let mid = 0.5 * (self.nodes[i].pos + self.nodes[i + 1].pos);
+                let mid_gz = ground.height(mid.x, mid.y) + radius;
+                if mid.z < mid_gz {
+                    let lift = mid_gz - mid.z;
+                    let left_free = i >= start;
+                    let right_free = (i + 1) < end;
+                    match (left_free, right_free) {
+                        (true, true) => {
+                            self.nodes[i].pos.z += lift;
+                            self.nodes[i + 1].pos.z += lift;
+                            if self.nodes[i].vel.z < 0.0 {
+                                self.nodes[i].vel.z = 0.0;
+                            }
+                            if self.nodes[i + 1].vel.z < 0.0 {
+                                self.nodes[i + 1].vel.z = 0.0;
+                            }
+                        }
+                        (true, false) => {
+                            self.nodes[i].pos.z += lift;
+                            if self.nodes[i].vel.z < 0.0 {
+                                self.nodes[i].vel.z = 0.0;
+                            }
+                        }
+                        (false, true) => {
+                            self.nodes[i + 1].pos.z += lift;
+                            if self.nodes[i + 1].vel.z < 0.0 {
+                                self.nodes[i + 1].vel.z = 0.0;
+                            }
+                        }
+                        (false, false) => {}
+                    }
+                }
+            }
+
+            if a_fixed {
+                acc.on_a += self.forces[0];
+            }
+            if b_fixed {
+                acc.on_b += self.forces[n];
             }
             acc.max_tension = acc.max_tension.max(max_t);
         }
@@ -323,7 +465,11 @@ mod tests {
         c.release();
         assert!(c.is_released() && !c.is_broken());
         let apres = c.step(1.0 / 240.0, fixe(a), fixe(b), DVec3::ZERO);
-        assert_eq!(apres.on_a, DVec3::ZERO);
+        assert_eq!(apres.on_b, DVec3::ZERO);
+        assert_eq!(c.tension_at_a(), 0.0);
+        // Une fois la détente élastique propagée, seule la masse résiduelle du câble pèse faiblement sur A.
+        let relax = laisser_se_stabiliser(&mut c, a, b, 1.0);
+        assert!(relax.on_a.length() < 50.0, "force résiduelle sur A : {:?}", relax.on_a);
     }
 
     #[test]
@@ -401,5 +547,109 @@ mod tests {
             (l.on_a.x.to_bits(), l.on_b.x.to_bits())
         };
         assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn ng06_contact_sol_sans_penetration_ni_rebond_artificiel() {
+        struct Flat;
+        impl Ground for Flat {
+            fn height(&self, _x: f64, _y: f64) -> f64 {
+                0.0
+            }
+        }
+        let p = CableParams::default();
+        let rad = 0.5 * p.diameter;
+        let a = DVec3::new(0.0, 0.0, 2.0);
+        let b = DVec3::new(60.0, 0.0, 2.0);
+        let mut c = Cable::between(a, b, p);
+        c.release_both();
+        let dt = 1.0 / 240.0;
+        let mut max_z_after_settle = f64::MIN;
+        for step in 0..(4 * 240) {
+            c.step_on_ground(dt, fixe(a), fixe(b), DVec3::ZERO, &Flat);
+            if step > 2 * 240 {
+                for n in c.node_positions() {
+                    assert!(n.z >= rad - 1e-6, "pénétration sol: z={}", n.z);
+                    max_z_after_settle = max_z_after_settle.max(n.z);
+                }
+            }
+        }
+        assert!(
+            max_z_after_settle < 0.08,
+            "rebond ou lévitation artificielle: max_z={max_z_after_settle}"
+        );
+    }
+
+    #[test]
+    fn ng06_pente_et_frottement_arretent_en_pente_douce_et_glissent_en_pente_raide() {
+        struct Slope(f64);
+        impl Ground for Slope {
+            fn height(&self, x: f64, _y: f64) -> f64 {
+                -self.0 * x
+            }
+        }
+        let p = CableParams::default();
+        // Pente douce : tan(12°) ≈ 0,213 < μ = 0,55 -> le câble posé reste immobile.
+        let gentle = Slope(0.213);
+        let a_g = DVec3::new(0.0, 0.0, gentle.height(0.0, 0.0) + 0.02);
+        let b_g = DVec3::new(60.0, 0.0, gentle.height(60.0, 0.0) + 0.02);
+        let mut c_g = Cable::free_on_ground(a_g, b_g, p, &gentle);
+        let x0_g = c_g.node_positions().nth(8).unwrap().x;
+        for _ in 0..(3 * 240) {
+            c_g.step_on_ground(1.0 / 240.0, fixe(a_g), fixe(b_g), DVec3::ZERO, &gentle);
+        }
+        let x1_g = c_g.node_positions().nth(8).unwrap().x;
+        assert!(
+            (x1_g - x0_g).abs() < 0.05,
+            "en pente douce le câble ne doit pas glisser: Δx = {}",
+            x1_g - x0_g
+        );
+
+        // Pente raide : tan(45°) = 1,0 > μ = 0,55 -> le câble libre descend la pente.
+        let steep = Slope(1.0);
+        let a_s = DVec3::new(0.0, 0.0, steep.height(0.0, 0.0) + 0.02);
+        let b_s = DVec3::new(42.0, 0.0, steep.height(42.0, 0.0) + 0.02);
+        let mut c_s = Cable::free_on_ground(a_s, b_s, p, &steep);
+        let x0_s = c_s.node_positions().nth(8).unwrap().x;
+        for _ in 0..(2 * 240) {
+            c_s.step_on_ground(1.0 / 240.0, fixe(a_s), fixe(b_s), DVec3::ZERO, &steep);
+        }
+        let x1_s = c_s.node_positions().nth(8).unwrap().x;
+        assert!(
+            x1_s > x0_s + 1.0,
+            "en pente raide le câble doit descendre: Δx = {}",
+            x1_s - x0_s
+        );
+    }
+
+    #[test]
+    fn ng06_force_cote_remorqueur_maintenue_apres_largage() {
+        struct Flat;
+        impl Ground for Flat {
+            fn height(&self, _x: f64, _y: f64) -> f64 {
+                0.0
+            }
+        }
+        let p = CableParams::default();
+        let a = DVec3::new(0.0, 0.0, 120.0);
+        let b = DVec3::new(p.length, 0.0, 120.0);
+        let mut c = Cable::between(a, b, p);
+        c.release();
+        let l = c.step_on_ground(1.0 / 240.0, (a, DVec3::new(30.0, 0.0, 0.0)), fixe(b), DVec3::ZERO, &Flat);
+        // Après largage, B n'est plus tiré mais A subit la traction/poids de la corde restante.
+        assert_eq!(l.on_b, DVec3::ZERO);
+        let mut total_a = DVec3::ZERO;
+        let mut pos_a = a;
+        let v_a = DVec3::new(30.0, 0.0, 0.0);
+        for _ in 0..240 {
+            pos_a += v_a / 240.0;
+            let ld = c.step_on_ground(1.0 / 240.0, (pos_a, v_a), fixe(b), DVec3::ZERO, &Flat);
+            assert_eq!(ld.on_b, DVec3::ZERO);
+            total_a += ld.on_a;
+        }
+        assert!(
+            total_a.length() > 10.0,
+            "la corde restée côté remorqueur doit exercer une force sur A : {total_a:?}"
+        );
     }
 }

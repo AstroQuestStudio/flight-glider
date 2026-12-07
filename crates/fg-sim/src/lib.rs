@@ -1730,7 +1730,8 @@ mod tests {
             (
                 "décollage au sol",
                 empreinte_remorquage(scenario_decollage(), 40.0, None, true),
-                0x81d9_5505_916f_447b,
+                // NG-06 : le câble au roulage touche et frotte (Coulomb) sur la piste au lieu de traverser le sol.
+                0x6e78_819e_96e4_f392,
             ),
             (
                 "ballast 140 kg",

@@ -24,6 +24,7 @@ pub struct HangarAcSlot(pub GliderKind);
 pub struct HangarView {
     pub yaw: f32,
     pub pitch: f32,
+    pub zoom: f32,
     pub body_mat: Handle<StandardMaterial>,
     pub trim_mat: Handle<StandardMaterial>,
 }
@@ -225,7 +226,8 @@ pub fn spawn_hangar_scene(
 
     commands.insert_resource(HangarView {
         yaw: 0.45,
-        pitch: 0.24,
+        pitch: 0.27,
+        zoom: 15.8,
         body_mat,
         trim_mat,
     });
@@ -236,6 +238,9 @@ pub fn hangar_tick(
     active: bool,
     kind: GliderKind,
     livery: GliderLivery,
+    drag_delta: Vec2,
+    wheel_delta: f32,
+    dragging: bool,
     view: &mut HangarView,
     materials: &mut Assets<StandardMaterial>,
     cam_q: &mut Query<(&mut Camera, &mut Transform), With<HangarCamera>>,
@@ -250,7 +255,15 @@ pub fn hangar_tick(
     if !active {
         return;
     }
-    view.yaw += time.delta_secs() * 0.24;
+    if dragging {
+        view.yaw += drag_delta.x * 0.008;
+        view.pitch = (view.pitch + drag_delta.y * 0.006).clamp(0.08, 1.10);
+    } else {
+        view.yaw += time.delta_secs() * 0.22;
+    }
+    if wheel_delta.abs() > 0.0 {
+        view.zoom = (view.zoom - wheel_delta * 1.1).clamp(7.5, 28.0);
+    }
     let span = kind.span_scale();
     for mut wt in wing_q.iter_mut() {
         wt.scale = Vec3::new(span, 1.0, 1.0);
@@ -274,5 +287,12 @@ pub fn hangar_tick(
         rt.rotation = Quat::from_rotation_y(view.yaw);
     }
     let look_target = Vec3::new(-3.2, 0.2, 0.0);
-    *cam_tf = Transform::from_xyz(-1.5, 4.4, 15.8).looking_at(look_target, Vec3::Y);
+    let cam_dist = view.zoom;
+    let cam_pos = look_target
+        + Vec3::new(
+            1.7,
+            cam_dist * view.pitch.sin(),
+            cam_dist * view.pitch.cos(),
+        );
+    *cam_tf = Transform::from_translation(cam_pos).looking_at(look_target, Vec3::Y);
 }

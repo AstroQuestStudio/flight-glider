@@ -2764,12 +2764,27 @@ fn hangar_system(
         ),
     >,
     mut slot_q: Query<(&crate::hangar_3d::HangarAcSlot, &mut Visibility)>,
+    mouse_btn: Res<ButtonInput<MouseButton>>,
+    mut motion: MessageReader<bevy::input::mouse::MouseMotion>,
+    mut wheel: MessageReader<bevy::input::mouse::MouseWheel>,
 ) {
+    let mut drag_delta = Vec2::ZERO;
+    for ev in motion.read() {
+        drag_delta += ev.delta;
+    }
+    let mut wheel_delta = 0.0f32;
+    for ev in wheel.read() {
+        wheel_delta += ev.y;
+    }
+    let dragging = mouse_btn.pressed(MouseButton::Right) || mouse_btn.pressed(MouseButton::Left);
     crate::hangar_3d::hangar_tick(
         time,
         state.screen == Screen::Vol,
         state.loadout.glider_kind(),
         state.loadout.livery_kind(),
+        drag_delta,
+        wheel_delta,
+        dragging,
         &mut view,
         &mut materials,
         &mut cam_q,

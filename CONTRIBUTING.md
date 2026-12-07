@@ -1,9 +1,9 @@
 # Contribuer à flight-glider
 
-Dépôt privé d'IPSA Flight. Bienvenue : voici comment travailler à plusieurs, humains et agents IA, sans se marcher dessus.
+Projet développé et dirigé par **AstroQuestStudio** (objectif distribution open source `GPL-3.0-or-later`, voir [GOVERNANCE.md](GOVERNANCE.md)). Bienvenue : voici comment travailler à plusieurs, humains et agents IA, sans se marcher dessus.
 
-## 1. Accès
-Sur invitation de Mathis, réservé aux membres actifs de l'association. En quittant l'association, ton accès est retiré ; ce que tu as apporté reste au projet. Ne partage ni le dépôt ni son contenu.
+## 1. Accès et provenance
+Les contributeurs interviennent sur branche dédiée et Pull Request. Toute contribution doit être originale ou compatible avec la licence cible (`GPL-3.0-or-later` pour le code, licences ouvertes vérifiées pour les assets dans `assets/REGISTRE.md`). Ne partagez ni clés, ni traces de tiers sans consentement, ni assets de provenance inconnue.
 
 ## 2. Le cycle d'une contribution
 1. **Prends une ligne** de `TODO.md` (ou propose-la par PR). Écris ton nom dessus pour éviter les doublons.

@@ -1,5 +1,7 @@
 # BIBLE — flight-glider (nom provisoire : « Gliderium », marque non vérifiée)
 
+> **Mise à jour gouvernance (07/12/2026, NG-01) :** Par décision actée dans [`docs/NEXT-GENERATION.md`](docs/NEXT-GENERATION.md) et vérifiée dans [`docs/AUDIT-PUBLICATION.md`](docs/AUDIT-PUBLICATION.md), **AstroQuestStudio** pilote Flight Glider indépendamment pour une distribution open source (`GPL-3.0-or-later` visée) ; IPSA Flight est un utilisateur associatif potentiel sans exclusivité. Les mentions historiques d'IPSA Flight ci-dessous sont conservées comme archive de novembre 2026.
+
 Document de référence unique. Il dit **ce qui est décidé**, par qui, quand, et ce qui reste ouvert.
 Règle : une décision change ici d'abord, puis dans le code. Si un autre document le contredit, la BIBLE gagne, sauf mention contraire.
 Dépôt **privé**, réservé aux membres actifs d'IPSA Flight. Dernière mise à jour : 18/11/2026.

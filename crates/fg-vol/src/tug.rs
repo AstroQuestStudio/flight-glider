@@ -519,6 +519,46 @@ impl TugKind {
     }
 }
 
+/// Paramètres configurables de séparation et de retour circuit du remorqueur (NG-17).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SeparationConfig {
+    /// Sens du virage de dégagement (`-1.0` à gauche par défaut, `+1.0` à droite selon tour de piste).
+    pub turn_dir: f64,
+    /// Inclinaison cible de dégagement (degrés).
+    pub bank_deg: f64,
+    /// Taux de descente nominal une fois la séparation et la marge terrain acquises (m/s, négatif).
+    pub descent_ms: f64,
+    /// Garde minimale au-dessus du relief local et anticipé avant d'autoriser une descente (m AGL).
+    pub min_terrain_agl_m: f64,
+    /// Distance horizontale minimale avant de commencer la descente derrière/à côté du planeur et du câble (m).
+    pub min_glider_sep_m: f64,
+    /// Hauteur minimale du circuit retour avant alignement final (m AGL).
+    pub circuit_agl_m: f64,
+}
+
+impl Default for SeparationConfig {
+    fn default() -> Self {
+        Self {
+            turn_dir: -1.0,
+            bank_deg: 30.0,
+            descent_ms: -2.0,
+            min_terrain_agl_m: 80.0,
+            min_glider_sep_m: 95.0,
+            circuit_agl_m: 120.0,
+        }
+    }
+}
+
+impl SeparationConfig {
+    /// Variante tour de piste à droite (dégagement à droite).
+    pub fn right_hand() -> Self {
+        Self {
+            turn_dir: 1.0,
+            ..Self::default()
+        }
+    }
+}
+
 /// Phase de la mission du remorqueur.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TugPhase {
@@ -992,6 +1032,115 @@ impl TugAi {
         ) {
             self.pos.z = ground_h + TUG_GEAR_H;
             return;
+        }
+        let gamma = (self.vz / self.speed.max(1.0)).clamp(-0.5, 0.5).asin();
+        self.pitch = gamma + 0.05;
+    }
+
+    /// Séparation sûre et configurable après largage (NG-17) : vérifie la marge terrain devant,
+    /// l'écartement latéral par rapport au planeur et le sens de dégagement configuré avant de descendre.
+    pub fn step_separation_safe(
+        &mut self,
+        dt: f64,
+        cfg: SeparationConfig,
+        ground_h: f64,
+        ahead_ground_h: f64,
+        glider_pos: DVec3,
+    ) {
+        let dir = if cfg.turn_dir >= 0.0 { 1.0 } else { -1.0 };
+        let target_bank = dir * cfg.bank_deg.clamp(10.0, 45.0).to_radians();
+        self.bank += (target_bank - self.bank) * (dt / 1.4).min(1.0);
+        self.heading -= G * self.bank.tan() / self.speed.max(15.0) * dt;
+
+        let terrain_ref = ground_h.max(ahead_ground_h);
+        let clearance = self.pos.z - terrain_ref;
+        let sep_horiz = (self.pos - glider_pos).truncate().length();
+        let thr = self.throttle_cmd();
+
+        let vz_target = if clearance < cfg.min_terrain_agl_m {
+            // Relief montant ou faible garde sol : interdiction de piquer, remontée douce.
+            1.8
+        } else if sep_horiz < cfg.min_glider_sep_m {
+            // Garde l'altitude tant que l'écartement latéral planeur/câble n'est pas établi.
+            0.0
+        } else if thr != 1.0 {
+            cfg.descent_ms.min(-1.0) * (0.5 + 0.5 * thr)
+        } else {
+            cfg.descent_ms
+        };
+        let v_target = if thr != 1.0 { 26.0 + 8.0 * thr } else { 34.0 };
+        self.speed += (v_target - self.speed) * (dt / TUG_SPEED_TAU).min(1.0);
+        self.vz += (vz_target - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);
+        self.pos += self.velocity() * dt;
+        if self.pos.z < ground_h + self.min_agl {
+            self.pos.z = ground_h + self.min_agl;
+            self.vz = self.vz.max(0.0);
+        }
+        let gamma = (self.vz / self.speed.max(1.0)).clamp(-0.5, 0.5).asin();
+        self.pitch = gamma + 0.05;
+    }
+
+    /// Circuit de retour configurable avec garde terrain et intégration vent arrière -> finale (NG-17).
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_return_safe(
+        &mut self,
+        dt: f64,
+        cfg: SeparationConfig,
+        target: DVec3,
+        altitude_m: f64,
+        ground_h: f64,
+        ahead_ground_h: f64,
+        heading0: f64,
+    ) {
+        let dir = if cfg.turn_dir >= 0.0 { 1.0 } else { -1.0 };
+        let (hc, hs) = (heading0.cos(), heading0.sin());
+        let lateral = DVec3::new(-hs * dir, hc * dir, 0.0);
+        let to_home = (target - self.pos).truncate();
+        let dist = to_home.length();
+        // Si encore loin de l'axe, passe par un point clé décalé en étape de base avant d'aligner la finale.
+        let aim = if dist > 320.0 {
+            target + DVec3::new(-hc * 220.0, -hs * 220.0, 0.0) + lateral * 260.0
+        } else {
+            target
+        };
+        let to_aim = (aim - self.pos).truncate();
+        if to_aim.length() > 20.0 {
+            let desired = to_aim.y.atan2(to_aim.x);
+            let err = (desired - self.heading + std::f64::consts::PI)
+                .rem_euclid(std::f64::consts::TAU)
+                - std::f64::consts::PI;
+            let bank_cmd = (1.2 * err).clamp(-25f64.to_radians(), 25f64.to_radians());
+            self.bank += (-bank_cmd - self.bank) * (dt / 1.5).min(1.0);
+            self.heading -= G * self.bank.tan() / self.speed.max(15.0) * dt;
+        } else {
+            self.bank *= (1.0 - dt).max(0.0);
+        }
+        let terrain_ref = ground_h.max(ahead_ground_h);
+        let min_z = terrain_ref + altitude_m.max(cfg.circuit_agl_m);
+        let vz_target = if dist > 260.0 {
+            if self.pos.z < min_z {
+                1.5
+            } else if self.pos.z > min_z + 15.0 {
+                -2.2
+            } else {
+                0.0
+            }
+        } else if self.pos.z < ground_h + cfg.min_terrain_agl_m && dist > 100.0 {
+            0.5
+        } else {
+            -1.8
+        };
+        let v_target = if dist < 120.0 && self.pos.z <= ground_h + TUG_GEAR_H + 15.0 {
+            15.0
+        } else {
+            31.0
+        };
+        self.speed += (v_target - self.speed) * (dt / 1.5).min(1.0);
+        self.vz += (vz_target - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);
+        self.pos += self.velocity() * dt;
+        if self.pos.z < ground_h + self.min_agl {
+            self.pos.z = ground_h + self.min_agl;
+            self.vz = self.vz.max(0.0);
         }
         let gamma = (self.vz / self.speed.max(1.0)).clamp(-0.5, 0.5).asin();
         self.pitch = gamma + 0.05;
@@ -1935,5 +2084,73 @@ mod tests {
         );
         assert!(TugKind::Wt9Dynamic.profile().retractable_gear);
         assert!(!TugKind::Commodore180.profile().retractable_gear);
+    }
+
+    #[test]
+    fn ng17_separation_evite_relief_eleve_et_respecte_sens_et_glider() {
+        let mut tug_left = TugAi::new(
+            TugKind::Commodore180.model(),
+            DVec3::new(0.0, 0.0, 260.0),
+            0.0,
+            30.0,
+            520.0,
+        );
+        tug_left.release(0.0);
+        let glider_close = DVec3::new(-40.0, 0.0, 260.0);
+        for _ in 0..480 {
+            tug_left.step_separation_safe(1.0 / 240.0, SeparationConfig::default(), 200.0, 220.0, glider_close);
+        }
+        assert!(tug_left.pos.z > 260.0, "doit monter avec faible marge sol, pas piquer");
+        assert!(tug_left.heading > 0.1, "virage a gauche par defaut : heading={}", tug_left.heading);
+
+        let mut tug_right = TugAi::new(
+            TugKind::Commodore180.model(),
+            DVec3::new(0.0, 0.0, 600.0),
+            0.0,
+            30.0,
+            520.0,
+        );
+        tug_right.release(0.0);
+        let glider_far = DVec3::new(-200.0, 0.0, 600.0);
+        for _ in 0..480 {
+            tug_right.step_separation_safe(
+                1.0 / 240.0,
+                SeparationConfig::right_hand(),
+                100.0,
+                100.0,
+                glider_far,
+            );
+        }
+        assert!(tug_right.heading < -0.1, "tour de piste a droite : heading={}", tug_right.heading);
+        assert!(tug_right.pos.z < 600.0, "descend une fois separation et marge sol assurees");
+    }
+
+    #[test]
+    fn ng17_retour_circuit_garde_marge_terrain_et_rejoint_la_piste() {
+        let mut tug = TugAi::new(
+            TugKind::Commodore180.model(),
+            DVec3::new(900.0, 400.0, 220.0),
+            0.0,
+            30.0,
+            520.0,
+        );
+        let home = DVec3::new(0.0, 0.0, 100.0);
+        for _ in 0..(45 * 240) {
+            tug.step_return_safe(
+                1.0 / 240.0,
+                SeparationConfig::default(),
+                home,
+                120.0,
+                100.0,
+                150.0,
+                0.0,
+            );
+        }
+        assert!(
+            (tug.pos - home).truncate().length() < 400.0,
+            "rejoint la piste après virage complet : {:?}",
+            tug.pos
+        );
+        assert!(tug.pos.z >= 100.0 + 3.0);
     }
 }

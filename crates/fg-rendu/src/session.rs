@@ -85,6 +85,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
                 ground_start: on_ground,
                 ground_cycle: args.ground_cycle,
                 tug_6dof: args.tug_6dof,
+                separation: Some(fg_sim::fg_vol::tug::SeparationConfig::default()),
                 ..fg_sim::TowSetup::commodore()
             }),
             start_agl: if on_ground { 0.0 } else { 60.0 },

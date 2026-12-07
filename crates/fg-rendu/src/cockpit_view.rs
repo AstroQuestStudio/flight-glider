@@ -13,6 +13,7 @@ use crate::{
     Clock,
     scene::{CamMode, GliderRoot},
 };
+use fg_avionique::yaw_string::YawStringFilter;
 
 /// Point d'œil du pilote par défaut, dans le repère du modèle du planeur (x droite, y haut, z arrière ; nez vers −Z).
 pub const EYE: Vec3 = Vec3::new(0.0, 0.42, -0.9);
@@ -716,7 +717,7 @@ pub fn animate(
     root: Query<&GlobalTransform, With<GliderRoot>>,
     mut wool: Query<(&WoolSegment, &mut Transform), Without<PilotArm>>,
     mut arms: Query<(&PilotArm, &mut Transform), Without<WoolSegment>>,
-    mut side: Local<f32>,
+    mut wool_filter: Local<YawStringFilter>,
     mut release_timer: Local<f32>,
 ) {
     if !matches!(*mode, CamMode::Cockpit | CamMode::Wool) {
@@ -829,16 +830,17 @@ pub fn animate(
         t.rotation = *rest * Quat::from_rotation_z(cap.to_radians());
     }
 
-    // Fil de laine : il s'aligne sur l'écoulement relatif. Le dérapage β (vitesse latérale sur vitesse avant, repère
-    // corps) le dévie vers le côté d'où vient l'air, avec un retard de 0,25 s et un battement qui croît avec l'incidence.
-    let v_body = s.quat.conjugate() * s.vel;
-    let beta = (v_body.y.atan2(v_body.x.max(1.0))) as f32;
-    let k = 1.0 - (-time.delta_secs() / 0.25).exp();
-    *side += (beta - *side) * k;
-    let t = time.elapsed_secs();
-    let flutter = (0.5 * ((t * 9.0).sin() + (t * 14.3 + 1.7).sin()))
-        * (0.03 + 0.25 * (s.alpha as f32).abs().min(0.6));
-    let a = (-*side + flutter).clamp(-1.2, 1.2);
+    // Fil de laine (NG-07) : vitesse air relative à la verrière `v_rel = (vel - wind)_corps + ω × r_verrière`,
+    // filtrage du premier ordre, flottement aérodynamique et butée de contact verrière.
+    let a = wool_filter.step(
+        s.vel,
+        s.wind,
+        s.quat,
+        s.omega,
+        s.alpha,
+        time.elapsed_secs_f64(),
+        time.delta_secs_f64(),
+    ) as f32;
     // Point d'attache : le nœud `yaw_string_anchor` s'il existe, converti dans le repère du planeur, sinon un point par
     // défaut au-dessus de la planche.
     let anchor = parts

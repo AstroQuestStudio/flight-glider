@@ -6,6 +6,8 @@
 //! l'avion autour de son CG approximatif, met à l'échelle selon l'envergure cible et sépare les sous-maillages
 //! (`body`, `trim`, `dark`, `canopy`) pour appliquer la livrée et la verrière PBR.
 
+use std::collections::HashMap;
+
 use bevy::{
     asset::RenderAssetUsages,
     mesh::{Indices, VertexAttributeValues},
@@ -33,9 +35,9 @@ impl Default for AcMaterial {
     }
 }
 
-/// Catégorie visuelle d'une surface dans le planeur.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Bucket {
+/// Catégorie de matériau d'une surface AC3D.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AcMaterialKind {
     /// Fuselage et ailes blancs principaux (reçoit la couleur de livrée).
     Body,
     /// Bandes de couleur / saumons / accents.
@@ -44,6 +46,119 @@ enum Bucket {
     Dark,
     /// Verrière transparente.
     Canopy,
+}
+
+/// Rôle d'une gouverne ou surface mobile extraite du maillage AC3D (NG-11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ControlSurfaceRole {
+    AileronLeft,
+    AileronRight,
+    Elevator,
+    Rudder,
+    AirbrakeLeft,
+    AirbrakeRight,
+}
+
+impl ControlSurfaceRole {
+    pub fn from_obj_name(name: &str) -> Option<Self> {
+        let l = name.to_ascii_lowercase();
+        if l == "aileronl" || l == "aileron.l" || l.starts_with("aileronl") {
+            Some(Self::AileronLeft)
+        } else if l == "aileronr" || l == "aileron.r" || l.starts_with("aileronr") {
+            Some(Self::AileronRight)
+        } else if l == "elevator" || l.starts_with("elevator") {
+            Some(Self::Elevator)
+        } else if l == "rudder" || l.starts_with("rudder") {
+            Some(Self::Rudder)
+        } else if l.starts_with("speedbrakel") || l.starts_with("airbrakel") {
+            Some(Self::AirbrakeLeft)
+        } else if l.starts_with("speedbraker") || l.starts_with("airbraker") {
+            Some(Self::AirbrakeRight)
+        } else {
+            None
+        }
+    }
+
+    pub fn is_wing_mounted(self) -> bool {
+        matches!(
+            self,
+            Self::AileronLeft | Self::AileronRight | Self::AirbrakeLeft | Self::AirbrakeRight
+        )
+    }
+
+    /// Course physique `(min_rad, max_rad)` pour les surfaces rotatives (ou `(0, 0.16)` en mètres pour les aérofreins).
+    pub fn default_limits(self) -> (f32, f32) {
+        match self {
+            // ASK 21 : −22° haut, +16° bas (différentiel)
+            Self::AileronLeft | Self::AileronRight => {
+                (-22f32.to_radians(), 16f32.to_radians())
+            }
+            // Profondeur : −20° à +22°
+            Self::Elevator => (-20f32.to_radians(), 22f32.to_radians()),
+            // Direction : ±30°
+            Self::Rudder => (-30f32.to_radians(), 30f32.to_radians()),
+            // Aérofreins : extension verticale 0..0.16 m
+            Self::AirbrakeLeft | Self::AirbrakeRight => (0.0, 0.16),
+        }
+    }
+}
+
+/// Sous-maillage articulé d'une gouverne avec pivot et axe dans le repère normalisé du planeur (NG-11).
+pub struct AcArticulatedPart {
+    pub role: ControlSurfaceRole,
+    pub material: AcMaterialKind,
+    pub mesh: Mesh,
+    pub pivot: Vec3,
+    pub axis: Vec3,
+    pub min_limit: f32,
+    pub max_limit: f32,
+}
+
+/// Calcule le débattement `(translation_delta, rotation)` d'une surface articulée d'après les commandes.
+pub fn control_surface_pose(
+    role: ControlSurfaceRole,
+    axis: Vec3,
+    min_limit: f32,
+    max_limit: f32,
+    roll: f32,
+    pitch: f32,
+    rudder: f32,
+    airbrake: f32,
+) -> (Vec3, Quat) {
+    let clamp_angle = |u: f32| {
+        if u >= 0.0 {
+            u * max_limit
+        } else {
+            u * (-min_limit)
+        }
+    };
+    let ax = axis.normalize_or(Vec3::X);
+    match role {
+        // Roulis à droite (`roll > 0`) : aileron droit monte (−angle autour +X), gauche descend (+angle autour +X).
+        ControlSurfaceRole::AileronLeft => {
+            let a = clamp_angle(roll.clamp(-1.0, 1.0));
+            (Vec3::ZERO, Quat::from_axis_angle(ax, a))
+        }
+        ControlSurfaceRole::AileronRight => {
+            let a = clamp_angle((-roll).clamp(-1.0, 1.0));
+            (Vec3::ZERO, Quat::from_axis_angle(ax, a))
+        }
+        // Cabré (`pitch > 0`) : bord de fuite profondeur monte (−angle autour +X).
+        ControlSurfaceRole::Elevator => {
+            let a = clamp_angle((-pitch).clamp(-1.0, 1.0));
+            (Vec3::ZERO, Quat::from_axis_angle(ax, a))
+        }
+        // Palonnier droit (`rudder > 0`) : bord de fuite va vers +X (+angle autour +Y).
+        ControlSurfaceRole::Rudder => {
+            let a = clamp_angle(rudder.clamp(-1.0, 1.0));
+            (Vec3::ZERO, Quat::from_axis_angle(ax, a))
+        }
+        // Aérofreins : translation verticale le long de +Y.
+        ControlSurfaceRole::AirbrakeLeft | ControlSurfaceRole::AirbrakeRight => {
+            let ext = airbrake.clamp(0.0, 1.0) * max_limit.max(0.0);
+            (ax * ext, Quat::IDENTITY)
+        }
+    }
 }
 
 #[derive(Default)]
@@ -135,6 +250,8 @@ pub struct GliderAcMeshes {
     pub wingspan_m: f32,
     /// Arborescence AC3D complète (hiérarchie + noms des gouvernes/pièces).
     pub hierarchy: Vec<AcObjectNode>,
+    /// Gouvernes et aérofreins riggés avec leur pivot et axe locaux (NG-11).
+    pub articulated: Vec<AcArticulatedPart>,
 }
 
 /// Chemin relatif du fichier `.ac` uniquement si un vrai maillage correspondant au type exact existe.
@@ -232,7 +349,7 @@ pub fn apply_wing_flex(mesh: &mut Mesh, base_positions: &[[f32; 3]], half_span: 
     }
 }
 
-fn classify_bucket(obj_name: &str, mat: &AcMaterial) -> Bucket {
+fn classify_bucket(obj_name: &str, mat: &AcMaterial) -> AcMaterialKind {
     let name_l = obj_name.to_ascii_lowercase();
     let mat_l = mat.name.to_ascii_lowercase();
     if mat.trans > 0.05
@@ -243,7 +360,7 @@ fn classify_bucket(obj_name: &str, mat: &AcMaterial) -> Bucket {
         || mat_l.contains("tr-")
         || mat_l.contains("trans")
     {
-        return Bucket::Canopy;
+        return AcMaterialKind::Canopy;
     }
 
     let lum = 0.2126 * mat.rgb[0] + 0.7152 * mat.rgb[1] + 0.0722 * mat.rgb[2];
@@ -263,14 +380,14 @@ fn classify_bucket(obj_name: &str, mat: &AcMaterial) -> Bucket {
         || mat_l.contains("dark")
         || mat_l.contains("tyre")
     {
-        return Bucket::Dark;
+        return AcMaterialKind::Dark;
     }
 
     if chroma > 0.22 {
-        return Bucket::Trim;
+        return AcMaterialKind::Trim;
     }
 
-    Bucket::Body
+    AcMaterialKind::Body
 }
 
 fn parse_quoted_or_token(rest: &str) -> String {
@@ -383,10 +500,11 @@ struct AcParsedCore {
     trim: GeoAccum,
     dark: GeoAccum,
     canopy: GeoAccum,
+    articulated: HashMap<(ControlSurfaceRole, AcMaterialKind), GeoAccum>,
     hierarchy: Vec<AcObjectNode>,
 }
 
-fn parse_ac3d_core(src: &str, exclude: &[&str]) -> Option<AcParsedCore> {
+fn parse_ac3d_core(src: &str, exclude: &[&str], extract_controls: bool) -> Option<AcParsedCore> {
     let mut lines = src.lines().peekable();
     let header = lines.next()?.trim();
     if !header.starts_with("AC3D") {
@@ -401,6 +519,7 @@ fn parse_ac3d_core(src: &str, exclude: &[&str]) -> Option<AcParsedCore> {
     let mut trim = GeoAccum::default();
     let mut dark = GeoAccum::default();
     let mut canopy = GeoAccum::default();
+    let mut articulated: HashMap<(ControlSurfaceRole, AcMaterialKind), GeoAccum> = HashMap::new();
 
     while let Some(raw_line) = lines.next() {
         let line = raw_line.trim();
@@ -521,11 +640,21 @@ fn parse_ac3d_core(src: &str, exclude: &[&str]) -> Option<AcParsedCore> {
                     continue;
                 }
                 let mat = materials.get(mat_idx).cloned().unwrap_or_default();
-                let target = match classify_bucket(&obj_name, &mat) {
-                    Bucket::Body => &mut body,
-                    Bucket::Trim => &mut trim,
-                    Bucket::Dark => &mut dark,
-                    Bucket::Canopy => &mut canopy,
+                let kind = classify_bucket(&obj_name, &mat);
+                let role = if extract_controls {
+                    ControlSurfaceRole::from_obj_name(&obj_name)
+                } else {
+                    None
+                };
+                let target = if let Some(r) = role {
+                    articulated.entry((r, kind)).or_default()
+                } else {
+                    match kind {
+                        AcMaterialKind::Body => &mut body,
+                        AcMaterialKind::Trim => &mut trim,
+                        AcMaterialKind::Dark => &mut dark,
+                        AcMaterialKind::Canopy => &mut canopy,
+                    }
                 };
                 for i in 1..(poly.len() - 1) {
                     let (i0, uv0) = poly[0];
@@ -570,8 +699,63 @@ fn parse_ac3d_core(src: &str, exclude: &[&str]) -> Option<AcParsedCore> {
         trim,
         dark,
         canopy,
+        articulated,
         hierarchy: roots,
     })
+}
+
+fn compute_hinge(role: ControlSurfaceRole, acc: &GeoAccum) -> (Vec3, Vec3) {
+    let mut min_v = Vec3::splat(f32::MAX);
+    let mut max_v = Vec3::splat(f32::MIN);
+    for p in &acc.positions {
+        let v = Vec3::from(*p);
+        min_v = min_v.min(v);
+        max_v = max_v.max(v);
+    }
+    let mid = 0.5 * (min_v + max_v);
+    match role {
+        ControlSurfaceRole::AileronLeft | ControlSurfaceRole::AileronRight => {
+            // Charnière le long du bord d'attaque (`min_z`) entre les extrémités interne et externe en X.
+            let span_x = (max_v.x - min_v.x).max(0.05);
+            let mut in_sum = Vec3::ZERO;
+            let mut in_n = 0usize;
+            let mut out_sum = Vec3::ZERO;
+            let mut out_n = 0usize;
+            let mut front_y_sum = 0.0f32;
+            let mut front_n = 0usize;
+            let z_band = min_v.z + 0.15 * (max_v.z - min_v.z).max(0.02);
+            for p in &acc.positions {
+                if p[2] <= z_band {
+                    front_y_sum += p[1];
+                    front_n += 1;
+                }
+                if p[0] <= min_v.x + 0.18 * span_x {
+                    in_sum += Vec3::from(*p);
+                    in_n += 1;
+                }
+                if p[0] >= max_v.x - 0.18 * span_x {
+                    out_sum += Vec3::from(*p);
+                    out_n += 1;
+                }
+            }
+            let hinge_y = if front_n > 0 {
+                front_y_sum / front_n as f32
+            } else {
+                mid.y
+            };
+            let pivot = Vec3::new(mid.x, hinge_y, min_v.z);
+            let axis = if in_n > 0 && out_n > 0 {
+                let a = (out_sum / out_n as f32) - (in_sum / in_n as f32);
+                Vec3::new(a.x, a.y, a.z).normalize_or(Vec3::X)
+            } else {
+                Vec3::X
+            };
+            (pivot, if axis.x < 0.0 { -axis } else { axis })
+        }
+        ControlSurfaceRole::Elevator => (Vec3::new(mid.x, mid.y, min_v.z), Vec3::X),
+        ControlSurfaceRole::Rudder => (Vec3::new(mid.x, mid.y, min_v.z), Vec3::Y),
+        ControlSurfaceRole::AirbrakeLeft | ControlSurfaceRole::AirbrakeRight => (mid, Vec3::Y),
+    }
 }
 
 /// Parse un texte AC3D complet et retourne les sous-maillages normalisés pour Bevy (sans filtrage).
@@ -585,15 +769,18 @@ pub fn parse_ac3d_glider_filtered(
     target_span_m: f32,
     exclude: &[&str],
 ) -> Option<GliderAcMeshes> {
-    let mut parsed = parse_ac3d_core(src, exclude)?;
+    let mut parsed = parse_ac3d_core(src, exclude, true)?;
     if parsed.body.positions.is_empty() {
         return None;
     }
 
-    // Calculer la boîte englobante globale pour centrer et mettre à l'échelle selon l'envergure cible.
+    // Calculer la boîte englobante globale (statique + gouvernes) pour centrer et mettre à l'échelle.
     let mut min_v = Vec3::splat(f32::MAX);
     let mut max_v = Vec3::splat(f32::MIN);
-    for acc in [&parsed.body, &parsed.trim, &parsed.dark, &parsed.canopy] {
+    for acc in [&parsed.body, &parsed.trim, &parsed.dark, &parsed.canopy]
+        .into_iter()
+        .chain(parsed.articulated.values())
+    {
         for p in &acc.positions {
             let v = Vec3::from(*p);
             min_v = min_v.min(v);
@@ -618,6 +805,31 @@ pub fn parse_ac3d_glider_filtered(
     transform_acc(&mut parsed.dark);
     transform_acc(&mut parsed.canopy);
 
+    let mut articulated = Vec::new();
+    for ((role, material), mut acc) in parsed.articulated {
+        if acc.indices.is_empty() {
+            continue;
+        }
+        transform_acc(&mut acc);
+        let (pivot, axis) = compute_hinge(role, &acc);
+        for p in &mut acc.positions {
+            let local = Vec3::from(*p) - pivot;
+            *p = local.to_array();
+        }
+        let (min_limit, max_limit) = role.default_limits();
+        if let Some(mesh) = acc.into_mesh() {
+            articulated.push(AcArticulatedPart {
+                role,
+                material,
+                mesh,
+                pivot,
+                axis,
+                min_limit,
+                max_limit,
+            });
+        }
+    }
+
     let body_mesh = parsed.body.into_mesh()?;
     Some(GliderAcMeshes {
         body: body_mesh,
@@ -626,12 +838,13 @@ pub fn parse_ac3d_glider_filtered(
         canopy: parsed.canopy.into_mesh(),
         wingspan_m: target_span_m,
         hierarchy: parsed.hierarchy,
+        articulated,
     })
 }
 
 /// Parse un fichier `.ac` sans normalisation (garde les cotes d'origine pour cockpit et instruments).
 pub fn parse_ac3d_raw(src: &str) -> Option<GliderAcMeshes> {
-    let parsed = parse_ac3d_core(src, &[])?;
+    let parsed = parse_ac3d_core(src, &[], false)?;
     let body_mesh = parsed
         .body
         .into_mesh()
@@ -644,6 +857,7 @@ pub fn parse_ac3d_raw(src: &str) -> Option<GliderAcMeshes> {
         canopy: parsed.canopy.into_mesh(),
         wingspan_m: span,
         hierarchy: parsed.hierarchy,
+        articulated: Vec::new(),
     })
 }
 
@@ -805,5 +1019,39 @@ kids 0
             }
             assert!(bent > 10);
         }
+    }
+
+    #[test]
+    fn ng11_ask21_extrait_toutes_les_gouvernes_et_limites() {
+        let ask21 = load_glider_ac(GliderKind::Ask21).expect("ASK 21 chargé");
+        let expected = [
+            ControlSurfaceRole::AileronLeft,
+            ControlSurfaceRole::AileronRight,
+            ControlSurfaceRole::Elevator,
+            ControlSurfaceRole::Rudder,
+            ControlSurfaceRole::AirbrakeLeft,
+            ControlSurfaceRole::AirbrakeRight,
+        ];
+        for role in expected {
+            let matching: Vec<_> = ask21
+                .articulated
+                .iter()
+                .filter(|p| p.role == role)
+                .collect();
+            assert!(!matching.is_empty(), "gouverne manquante : {:?}", role);
+            for part in matching {
+                assert!(mesh_vertex_count(&part.mesh) >= 6);
+                assert!(part.pivot.is_finite());
+                assert!(part.axis.length() > 0.5);
+            }
+        }
+        // Roulis droite : l'aileron droit monte (angle négatif autour +X) et reste dans [min, max].
+        let (min_l, max_l) = ControlSurfaceRole::AileronLeft.default_limits();
+        let (_, q_r) =
+            control_surface_pose(ControlSurfaceRole::AileronRight, Vec3::X, min_l, max_l, 1.0, 0.0, 0.0, 0.0);
+        let (_, q_l) =
+            control_surface_pose(ControlSurfaceRole::AileronLeft, Vec3::X, min_l, max_l, 1.0, 0.0, 0.0, 0.0);
+        assert!(q_r.x < -0.10, "aileron droit doit braquer vers le haut : {:?}", q_r);
+        assert!(q_l.x > 0.10, "aileron gauche doit braquer vers le bas : {:?}", q_l);
     }
 }

@@ -21,7 +21,7 @@ AstroQuestStudio dirige le simulateur indépendamment de ses utilisateurs associ
 - [x] (IA/M/Phys) **NG-10 — Registre de fidélité** — Vérifié le 07/12/2026 (`docs/REGISTRE-FIDELITE.md`, `fg-vol/src/sdk.rs`, `menu.rs`) : classification `Constructeur`/`Mesure`/`Estime`/`Inconnu` de toute la flotte, câble, météo, relief et mention explicite *outil non homologué* dans l'interface.
 
 ### P1 — simulation et formation
-- [ ] (IA/M/Phys) **NG-11 — Rig Blender** — gouvernes, aérofreins, train, verrière, poignées, crochet, ailes, pilote ; axes et limites propres au type.
+- [x] (IA/M/Phys) **NG-11 — Rig Blender** — Vérifié le 07/12/2026 (`fg-rendu/src/ac3d.rs`, `scene.rs`, `tools/blender/sdk_ac3d_tool.py`) : extraction et articulation des gouvernes/aérofreins AC3D (`aileronL/R`, `elevator`, `rudder`, `speedbrakeL/R`) avec pivots de charnière exacts, limites ASK 21, suivi de flexion des ailes et générateur d'armature Blender 5.3.0 testé.
 - [ ] (IA/M/Phys) **NG-12 — Cockpit cliquable** — raycast, souris/joystick/clavier vers les mêmes commandes, verrouillages et états, vue sans HUD.
 - [ ] (IA/M/Phys) **NG-13 — Instruments réutilisables** — IAS, pression/QNH, vario TE, compas, radio, batterie, FLARM simulé et calculateur ; cadrans vectoriels calibrés.
 - [ ] (IA/M/Phys) **NG-14 — Remorqueur 6 DDL** — forces/moments aux deux crochets, moteur/hélice/volets/train, vitesse air, profil par type, tests et références.

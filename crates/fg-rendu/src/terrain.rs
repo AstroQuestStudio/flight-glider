@@ -241,6 +241,39 @@ fn terrain_color(seed: u64, x: f64, y: f64, h: f64, ny: f32, level: u8) -> [f32;
     [c[0] * shade, c[1] * shade, c[2] * shade, 1.0]
 }
 
+/// Interpole la hauteur et le cosinus de pente ny sur la grille `hs` déjà échantillonnée pour le morceau (NG-24).
+#[inline]
+fn sample_hs_ny(
+    hs: &[f64],
+    w: usize,
+    gn: usize,
+    x0: f64,
+    y0: f64,
+    cell: f64,
+    x: f64,
+    y: f64,
+) -> (f64, f32) {
+    let fx = ((x - x0) / cell).clamp(0.0, gn as f64);
+    let fy = ((y - y0) / cell).clamp(0.0, gn as f64);
+    let i = (fx.floor() as usize).min(gn - 1);
+    let j = (fy.floor() as usize).min(gn - 1);
+    let tx = fx - i as f64;
+    let ty = fy - j as f64;
+    let at = |ii: usize, jj: usize| hs[(jj + 1) * w + (ii + 1)];
+    let h00 = at(i, j);
+    let h10 = at(i + 1, j);
+    let h01 = at(i, j + 1);
+    let h11 = at(i + 1, j + 1);
+    let h = h00 * (1.0 - tx) * (1.0 - ty)
+        + h10 * tx * (1.0 - ty)
+        + h01 * (1.0 - tx) * ty
+        + h11 * tx * ty;
+    let gx = (hs[(j + 1) * w + (i + 2)] - hs[(j + 1) * w + i]) / (2.0 * cell);
+    let gy = (hs[(j + 2) * w + (i + 1)] - hs[j * w + (i + 1)]) / (2.0 * cell);
+    let ny = (1.0 / (1.0 + gx * gx + gy * gy).sqrt()) as f32;
+    (h, ny)
+}
+
 /// Construit le maillage d'un morceau. Sommets relatifs au centre du morceau (x est, y altitude absolue, z = −nord).
 pub fn build_chunk(
     ground: &dyn Ground,
@@ -289,9 +322,7 @@ pub fn build_chunk(
             s,
             side,
             &|x, y| {
-                let h = ground.height(x, y);
-                let (gx, gy) = ground.gradient(x, y, cell.max(1.0));
-                let ny = (1.0 / (1.0 + gx * gx + gy * gy).sqrt()) as f32;
+                let (h, ny) = sample_hs_ny(&hs, w, gn, x0, y0, cell, x, y);
                 let c = terrain_color(seed, x, y, h, ny, key.level);
                 [c[0], c[1], c[2]]
             },
@@ -752,7 +783,7 @@ pub fn stream_terrain(
                         Transform::default(),
                         ChunkTag(key),
                     ));
-                    if key.level >= 2 {
+                    if key.level >= 1 {
                         ec.insert(bevy::light::NotShadowCaster);
                     }
                     let e = ec.id();

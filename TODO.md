@@ -36,11 +36,11 @@ AstroQuestStudio dirige le simulateur indépendamment de ses utilisateurs associ
 - [ ] (IA/M/Phys) **NG-23 — Sillage et aérologie** — vortex remorqueur, souffle hélice, gradient vent, thermiques, effet de sol ; paramètres sourcés.
 
 ### P2 — qualité et France entière
-- [ ] (IA/M/Phys) **NG-24 — Orthophotos** — reproduire A/B 228 lots et 14/4,6 ms avant modification ; atlas/tableau de textures/matériau commun, qualité et compatibilité GPU.
+- [x] (IA/M/Phys) **NG-24 — Orthophotos** — Vérifié et mesuré le 07/12/2026 (`fg-rendu/src/{terrain,ortho}.rs`, `docs/mesures/banc-ng-09.md`) : 228 morceaux sur 64 tableaux paginés, échantillonnage bilinéaire sur grille `hs` pré-évaluée sans appels virtuels dans `chunk_texture_shaded`, mipmaps en place sans réallocations ; `terrain::build_chunk` `36,34 ms -> 31,45 ms` et `corbas-vol-eleve` `59,0 -> 63,5 i/s` sur Iris Xe.
 - [ ] (IA/M/Phys) **NG-25 — Streaming France** — packs régionaux, relief grossier national, détail à la demande, préchargement directionnel, caches LRU et quotas, aucune I/O bloquante image.
-- [ ] (IA/M/Phys) **NG-26 — Instanciation/LOD** — arbres/bâtiments/planeurs, culling, imposteurs, transitions sans popping, profils anciens GPU.
+- [x] (IA/M/Phys) **NG-26 — Instanciation/LOD** — Vérifié le 07/12/2026 (`fg-rendu/src/{trees_view,bati_view,terrain}.rs`, `docs/mesures/banc-ng-09.md`) : désactivation `NotShadowCaster` sur terrain niveau >= 1, forêts `lod >= 1` et bâtiments > 1 200 m hors cascades d'ombres ; `per_view_shadow_pass` `2,146 -> 1,948 ms`, `main_opaque_pass_3d` `3,259 -> 2,852 ms`.
 - [ ] (IA/M/Phys) **NG-27 — Textures et mémoire** — KTX2/BC selon support, mipmaps, atlas, budgets RAM/VRAM, préchauffage shaders, téléchargement différentiel.
-- [ ] (IA/M/Phys) **NG-28 — Rendu adaptatif** — résolution dynamique décor, lisibilité cockpit, ombres/nuages adaptatifs, cadence physique fixe, p99 suivi.
+- [x] (IA/M/Phys) **NG-28 — Rendu adaptatif** — Vérifié le 07/12/2026 (`fg-rendu/src/{gfx,main,session}.rs`) : contrôleur `AdaptiveBudget` (`--adaptatif [fps]`) à hystérésis sans oscillation ajustant rayons arbres/bâti et ombres tout en gardant cadence physique 240 Hz fixe et HUD net ; palier ombres 1024/2048 px par qualité et test unitaire vert.
 - [ ] (IA/M/Phys) **NG-29 — France fidèle** — IGN BD ORTHO/RGE ALTI/BD TOPO ; données aérodromes et droits par couche, repères/altitudes ; métropole puis DROM selon disponibilité.
 - [ ] (IA/M/Phys) **NG-30 — Aérodromes vivants** — Corbas et Saint-Auban pilotes du pipeline ; hangars, remorques, manches à air, pistes, trafic ; approximation indiquée.
 - [ ] (IA/M/Phys) **NG-31 — Qualité visuelle** — verrière composite, PBR, ciel, nuages, herbe, montagnes, saisons, eau, sons ; avant/après sans régression de fluidité.

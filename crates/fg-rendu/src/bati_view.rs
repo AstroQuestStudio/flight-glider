@@ -448,14 +448,16 @@ pub fn update(
             commands.entity(old).despawn();
         }
         let [mx, my] = cell_center(*c);
-        let e = commands
-            .spawn((
-                Mesh3d(meshes.add(to_bevy(m, colors))),
-                MeshMaterial3d(view.material.clone()),
-                Transform::from_translation(to_render(DVec3::new(mx, my, 0.0), origin.0)),
-                BatiCell(*c),
-            ))
-            .id();
+        let mut ec = commands.spawn((
+            Mesh3d(meshes.add(to_bevy(m, colors))),
+            MeshMaterial3d(view.material.clone()),
+            Transform::from_translation(to_render(DVec3::new(mx, my, 0.0), origin.0)),
+            BatiCell(*c),
+        ));
+        if d > 1_200.0 {
+            ec.insert(bevy::light::NotShadowCaster);
+        }
+        let e = ec.id();
         view.live.insert(*c, (e, lod));
     }
     // Replacer (l'origine de rendu bouge quand le planeur s'éloigne de 6 km).

@@ -475,24 +475,31 @@ impl Ortho {
                 ]);
             }
         }
-        // Mipmaps : moyenne de 2 × 2 pixels, jusqu'à 1 × 1.
+        // Mipmaps : moyenne 2 × 2 directement à la suite du tampon sans réallocations par niveau.
         let (mut start, mut s) = (0usize, n);
         while s > 1 {
             let h = s / 2;
-            let mut next = Vec::with_capacity(h * h * 4);
+            let dst_base = out.len();
+            out.resize(dst_base + h * h * 4, 255);
             for r in 0..h {
                 for c in 0..h {
+                    let i00 = start + ((2 * r) * s + 2 * c) * 4;
+                    let i01 = i00 + 4;
+                    let i10 = i00 + s * 4;
+                    let i11 = i10 + 4;
+                    let dst = dst_base + (r * h + c) * 4;
                     for k in 0..4 {
-                        let at = |dr: usize, dc: usize| {
-                            u32::from(out[start + ((2 * r + dr) * s + 2 * c + dc) * 4 + k])
-                        };
-                        next.push(((at(0, 0) + at(0, 1) + at(1, 0) + at(1, 1) + 2) / 4) as u8);
+                        let sum = u32::from(out[i00 + k])
+                            + u32::from(out[i01 + k])
+                            + u32::from(out[i10 + k])
+                            + u32::from(out[i11 + k])
+                            + 2;
+                        out[dst + k] = (sum / 4) as u8;
                     }
                 }
             }
-            start += s * s * 4;
+            start = dst_base;
             s = h;
-            out.extend_from_slice(&next);
         }
         out
     }

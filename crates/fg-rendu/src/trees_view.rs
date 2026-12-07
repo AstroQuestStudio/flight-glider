@@ -715,14 +715,16 @@ pub fn update(
             commands.entity(old).despawn();
         }
         let [mx, my] = cell_center(*c);
-        let e = commands
-            .spawn((
-                Mesh3d(meshes.add(mesh)),
-                MeshMaterial3d(view.material.clone()),
-                Transform::from_translation(to_render(DVec3::new(mx, my, 0.0), origin.0)),
-                TreeCell(*c),
-            ))
-            .id();
+        let mut ec = commands.spawn((
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(view.material.clone()),
+            Transform::from_translation(to_render(DVec3::new(mx, my, 0.0), origin.0)),
+            TreeCell(*c),
+        ));
+        if lod >= 1 {
+            ec.insert(bevy::light::NotShadowCaster);
+        }
+        let e = ec.id();
         view.live.insert(*c, (e, lod));
     }
     for (tag, mut t) in &mut q {

@@ -347,7 +347,12 @@ pub fn apply_settings(
     for mut sun in &mut suns {
         sun.shadow_maps_enabled = shadows_on;
     }
-    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: 2048 });
+    let shadow_size = if matches!(settings.quality, Quality::High | Quality::Ultra) {
+        2048
+    } else {
+        1024
+    };
+    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: shadow_size });
     trees.radius = settings.tree_radius;
     bati.radius = settings.building_radius;
     let ids: Vec<_> = materials.ids().collect();
@@ -549,5 +554,129 @@ mod tests {
             assert!(r.tree_radius >= 0.0 && r.tree_radius.is_finite());
         }
         assert_eq!(GfxSettings::from_text("", base.clone()), base);
+    }
+
+    #[test]
+    fn ng28_budget_adaptatif_hysteresis_sans_oscillation() {
+        let mut b = AdaptiveBudget::enabled(60.0);
+        // Pas d'oscillation sur un seul pic isolé.
+        b.sample_frame(28.0);
+        assert_eq!(b.tier, 0);
+        // Surcharge soutenue -> monte de palier de réduction.
+        for _ in 0..30 {
+            b.sample_frame(25.0);
+        }
+        assert!(b.tier >= 1);
+        let scaled_tree = b.scaled_tree_radius(2500.0);
+        assert!(scaled_tree < 2500.0 && scaled_tree >= 800.0);
+        // Reprise stable -> redescend de palier après hystérésis longue.
+        for _ in 0..100 {
+            b.sample_frame(10.0);
+        }
+        assert_eq!(b.tier, 0);
+    }
+}
+
+/// Contrôleur de budget adaptatif avec hystérésis pour tenir la cible FPS sans toucher la physique ni le HUD (NG-28).
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct AdaptiveBudget {
+    pub active: bool,
+    pub target_ms: f32,
+    /// 0 = plein détail, 1 = léger allègement rayons, 2 = ombres coupées, 3 = budget minimal.
+    pub tier: u8,
+    over_count: u16,
+    under_count: u16,
+}
+
+impl Default for AdaptiveBudget {
+    fn default() -> Self {
+        Self {
+            active: false,
+            target_ms: 16.5,
+            tier: 0,
+            over_count: 0,
+            under_count: 0,
+        }
+    }
+}
+
+impl AdaptiveBudget {
+    pub fn enabled(target_fps: f32) -> Self {
+        Self {
+            active: true,
+            target_ms: 1000.0 / target_fps.clamp(24.0, 144.0),
+            ..Default::default()
+        }
+    }
+
+    pub fn sample_frame(&mut self, dt_ms: f32) -> bool {
+        if !self.active || !dt_ms.is_finite() {
+            return false;
+        }
+        let prev = self.tier;
+        if dt_ms > self.target_ms * 1.15 {
+            self.under_count = 0;
+            self.over_count = self.over_count.saturating_add(1);
+            if self.over_count >= 24 && self.tier < 3 {
+                self.tier += 1;
+                self.over_count = 0;
+            }
+        } else if dt_ms < self.target_ms * 0.80 {
+            self.over_count = 0;
+            self.under_count = self.under_count.saturating_add(1);
+            if self.under_count >= 90 && self.tier > 0 {
+                self.tier -= 1;
+                self.under_count = 0;
+            }
+        } else {
+            self.over_count = self.over_count.saturating_sub(1);
+            self.under_count = self.under_count.saturating_sub(1);
+        }
+        self.tier != prev
+    }
+
+    pub fn scaled_tree_radius(&self, base: f64) -> f64 {
+        let factor = match self.tier {
+            0 => 1.0,
+            1 => 0.72,
+            2 => 0.55,
+            _ => 0.40,
+        };
+        (base * factor).max(500.0).min(base)
+    }
+
+    pub fn scaled_bati_radius(&self, base: f64) -> f64 {
+        let factor = match self.tier {
+            0 => 1.0,
+            1 => 0.80,
+            2 => 0.65,
+            _ => 0.50,
+        };
+        (base * factor).max(1_500.0).min(base)
+    }
+}
+
+pub fn adaptive_tick(
+    time: Res<Time>,
+    mut budget: Option<ResMut<AdaptiveBudget>>,
+    settings: Res<GfxSettings>,
+    mut trees: ResMut<TreesData>,
+    mut bati: ResMut<BatiData>,
+    mut suns: Query<&mut DirectionalLight, With<crate::sky::SunLight>>,
+) {
+    let Some(b) = budget.as_deref_mut() else {
+        return;
+    };
+    if !b.active {
+        return;
+    }
+    let dt_ms = time.delta_secs() * 1000.0;
+    if b.sample_frame(dt_ms) {
+        trees.radius = b.scaled_tree_radius(settings.tree_radius);
+        bati.radius = b.scaled_bati_radius(settings.building_radius);
+        let allow_shadows = matches!(settings.quality, Quality::High | Quality::Ultra) && b.tier < 2;
+        for mut sun in &mut suns {
+            sun.shadow_maps_enabled = allow_shadows;
+        }
     }
 }

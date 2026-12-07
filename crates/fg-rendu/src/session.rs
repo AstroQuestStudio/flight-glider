@@ -586,6 +586,10 @@ impl Prepared {
             brightness: 350.0,
             ..default()
         });
+        let adaptive_budget = self
+            .args
+            .adaptive_fps
+            .map_or_else(gfx::AdaptiveBudget::default, gfx::AdaptiveBudget::enabled);
         world.insert_resource(self.clock);
         world.insert_resource(bilan::FlightStats::default());
         world.insert_resource(self.args);
@@ -607,6 +611,7 @@ impl Prepared {
         world.insert_resource(tow_feel::TowFeel::default());
         world.insert_resource(cockpit_view::Parts::default());
         world.insert_resource(gfx::GfxAuto(self.gfx_auto));
+        world.insert_resource(adaptive_budget);
         world.insert_resource(atmo_view::AtmoOverlay {
             on: self.show_thermals,
         });
@@ -674,6 +679,7 @@ pub fn teardown(world: &mut World) {
     world.remove_resource::<salon::SalonMode>();
     world.remove_resource::<salon::RuntimeAssists>();
     world.remove_resource::<salon::AcademyState>();
+    world.remove_resource::<gfx::AdaptiveBudget>();
     eprintln!("vol : {n} entités retirées, retour au menu");
 }
 

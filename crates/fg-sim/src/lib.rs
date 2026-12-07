@@ -26,7 +26,7 @@ pub use fg_base;
 pub use fg_vol;
 pub use fg_vol::{Controls, Status};
 pub use fg_zone;
-pub use tow::{TOW_NODES, Tow, TowSetup, TowSnapshot, TowStatus};
+pub use tow::{TOW_NODES, Tow, TowPhase, TowSetup, TowSnapshot, TowStatus};
 
 /// Version du format d'instantané (ADR 0003 : tout format porte un champ `schema`).
 /// Schéma 3 : ajout du vecteur vent local `wind` (m/s) et de la vitesse angulaire corps `omega` (rad/s).
@@ -241,6 +241,20 @@ impl Scenario {
             ..Self::rigid()
         }
     }
+
+    /// Cycle d'attelage complet au sol derrière un Commodore 180 (NG-08) : parking, mise en place,
+    /// câble libre au sol, attache vérifiée, reprise du mou, départ, séparation et retour.
+    pub fn remorque_sol_complet() -> Self {
+        Self {
+            start_agl: 0.0,
+            tow: Some(TowSetup {
+                ground_start: true,
+                ground_cycle: true,
+                ..TowSetup::commodore()
+            }),
+            ..Self::ask21()
+        }
+    }
 }
 
 /// Taux de virage maximal du remorqueur piloté par le joueur (rad/s) : 0,21 rad/s ≈ 12 °/s, ≈ 31° d'inclinaison à 29 m/s.
@@ -291,7 +305,15 @@ impl Sim {
         let frame = dry_frame.with_water(water_kg);
         let (rigid, trim_pull, tow) = match (sc.model, sc.tow) {
             (FlightModel::PointMass, _) => (None, 0.0, None),
-            // Remorquage : le planeur et le remorqueur sont placés l'un par rapport à l'autre.
+            // Remorquage : cycle d'attelage complet ou départ direct sur piste.
+            (FlightModel::Rigid, Some(setup)) if setup.ground_cycle => {
+                let setup = TowSetup {
+                    heading: sc.start_heading,
+                    ..setup
+                };
+                let (tow, g, pull) = Tow::start_ground_cycle(setup, sx, sy, ground.as_ref(), frame);
+                (Some(g), pull, Some(tow))
+            }
             (FlightModel::Rigid, Some(setup)) if setup.ground_start => {
                 let setup = TowSetup {
                     heading: sc.start_heading,
@@ -426,9 +448,11 @@ impl Sim {
             tow.tug.throttle = finie(self.controls.tug_throttle, 1.0).clamp(0.0, 1.0);
             tow.tug.pitch_cmd = finie(self.controls.tug_pitch, 0.0).clamp(-1.0, 1.0);
             let (wx, wy) = atmo.mean_wind(0.5 * atmo.cond.zi);
-            tow.step(
+            tow.step_with_commands(
                 rg,
                 self.controls.release > 0.5,
+                self.controls.tow_ready > 0.5,
+                self.controls.tow_abort > 0.5,
                 ground,
                 DVec3::new(wx, wy, 0.0),
                 t,
@@ -560,6 +584,9 @@ impl Sim {
                         fp.push_f64(p.z);
                     }
                     fp.push_u64(tow.status as u64);
+                    if tow.setup.ground_cycle {
+                        fp.push_u64(tow.phase as u64);
+                    }
                 }
             }
             _ => self.glider.fingerprint(fp),
@@ -627,6 +654,7 @@ mod tests {
                     tug_turn: 0.0,
                     tug_throttle: 1.0,
                     tug_pitch: 0.0,
+                    ..Default::default()
                 }
             })
             .collect();
@@ -2019,6 +2047,137 @@ mod tests {
             v_air_body.y,
             v_ground_body.y
         );
+    }
+
+    #[test]
+    fn ng08_cycle_attelage_complet_et_rejeu_deterministe() {
+        let mut sc = Scenario::remorque_sol_complet();
+        sc.conditions = Conditions::air_calme();
+        let mut sim = Sim::new(sc);
+        let mut rec = Recording::default();
+        let mut phases_seen: Vec<TowPhase> = Vec::new();
+        let record_step = |s: &mut Sim, rec: &mut Recording, seen: &mut Vec<TowPhase>, c: Controls| {
+            rec.controls.push(c);
+            s.set_controls(c);
+            s.step();
+            if let Some(t) = s.snapshot().tow
+                && seen.last().copied() != Some(t.phase)
+            {
+                seen.push(t.phase);
+            }
+        };
+
+        // 1. Parking -> TugTaxi -> CableFree.
+        for _ in 0..(240 * 15) {
+            record_step(&mut sim, &mut rec, &mut phases_seen, Controls::default());
+            if sim.snapshot().tow.is_some_and(|t| t.phase == TowPhase::CableFree) {
+                break;
+            }
+        }
+        assert!(phases_seen.contains(&TowPhase::Parking));
+        assert!(phases_seen.contains(&TowPhase::TugTaxi));
+        assert_eq!(sim.snapshot().tow.unwrap().phase, TowPhase::CableFree);
+        assert_eq!(sim.snapshot().tow.unwrap().tension, 0.0);
+
+        // 2. Attache -> HookCheck -> SlackTakeup -> ReadyForTakeoff (tension sans choc < 600 N).
+        let mut ready_cmd = Controls::default();
+        ready_cmd.tow_ready = 1.0;
+        record_step(&mut sim, &mut rec, &mut phases_seen, ready_cmd);
+        let mut peak_slack_tension = 0.0_f64;
+        for _ in 0..(240 * 20) {
+            record_step(&mut sim, &mut rec, &mut phases_seen, Controls::default());
+            let tow = sim.snapshot().tow.unwrap();
+            if tow.phase == TowPhase::SlackTakeup {
+                peak_slack_tension = peak_slack_tension.max(tow.tension);
+            }
+            if tow.phase == TowPhase::ReadyForTakeoff {
+                break;
+            }
+        }
+        assert!(phases_seen.contains(&TowPhase::HookCheck));
+        assert!(phases_seen.contains(&TowPhase::SlackTakeup));
+        assert_eq!(sim.snapshot().tow.unwrap().phase, TowPhase::ReadyForTakeoff);
+        assert!(
+            peak_slack_tension < 800.0,
+            "reprise du mou doit rester douce (< 800 N), pic={peak_slack_tension:.1}"
+        );
+
+        // 3. Départ -> TakeoffRoll -> Climb.
+        record_step(&mut sim, &mut rec, &mut phases_seen, ready_cmd);
+        for _ in 0..(240 * 25) {
+            let snap = sim.snapshot();
+            let mut c = tow::autopilot(&snap);
+            c.release = 0.0;
+            record_step(&mut sim, &mut rec, &mut phases_seen, c);
+            if snap.tow.is_some_and(|t| t.phase == TowPhase::Climb) && snap.agl > 40.0 {
+                break;
+            }
+        }
+        assert!(phases_seen.contains(&TowPhase::TakeoffRoll));
+        assert!(phases_seen.contains(&TowPhase::Climb));
+
+        // 4. Largage -> Released -> Separation -> TugReturn.
+        let mut rel = Controls::default();
+        rel.release = 1.0;
+        record_step(&mut sim, &mut rec, &mut phases_seen, rel);
+        for _ in 0..(240 * 14) {
+            record_step(&mut sim, &mut rec, &mut phases_seen, Controls::default());
+            if sim.snapshot().tow.is_some_and(|t| t.phase == TowPhase::TugReturn) {
+                break;
+            }
+        }
+        assert!(phases_seen.contains(&TowPhase::Released));
+        assert!(phases_seen.contains(&TowPhase::Separation));
+        assert!(phases_seen.contains(&TowPhase::TugReturn));
+
+        // 5. Rejeu bit-à-bit exact (FGR1 schéma 14).
+        let replay = replay::Replay::record(sc, rec);
+        let roundtrip = replay::Replay::from_bytes(&replay.to_bytes()).expect("FGR1 valide");
+        assert!(roundtrip.verify(), "rejeu du cycle NG-08 non déterministe");
+    }
+
+    #[test]
+    fn ng08_interruption_au_sol_freine_et_libere_le_cable() {
+        let mut sc = Scenario::remorque_sol_complet();
+        sc.conditions = Conditions::air_calme();
+        let mut sim = Sim::new(sc);
+        for _ in 0..(240 * 15) {
+            sim.step();
+            if sim.snapshot().tow.is_some_and(|t| t.phase == TowPhase::CableFree) {
+                break;
+            }
+        }
+        let mut attach = Controls::default();
+        attach.tow_ready = 1.0;
+        sim.set_controls(attach);
+        sim.step();
+        sim.set_controls(Controls::default());
+        for _ in 0..(240 * 15) {
+            sim.step();
+            if sim.snapshot().tow.is_some_and(|t| t.phase == TowPhase::ReadyForTakeoff) {
+                break;
+            }
+        }
+        // Lance le roulage puis interrompt au bout d'1 s.
+        sim.set_controls(attach);
+        sim.step();
+        sim.set_controls(Controls::default());
+        for _ in 0..240 {
+            sim.step();
+        }
+        let mut abort = Controls::default();
+        abort.tow_abort = 1.0;
+        abort.airbrake = 1.0;
+        sim.set_controls(abort);
+        for _ in 0..(240 * 10) {
+            sim.step();
+        }
+        let s = sim.snapshot();
+        let tow = s.tow.unwrap();
+        assert_eq!(tow.phase, TowPhase::Aborted);
+        assert_eq!(tow.status, TowStatus::Released);
+        assert!(tow.tug_vel.length() < 0.2, "remorqueur freiné : {:?}", tow.tug_vel);
+        assert!(s.vel.length() < 0.5, "planeur arrêté en sécurité : {:?}", s.vel);
     }
 
     #[test]

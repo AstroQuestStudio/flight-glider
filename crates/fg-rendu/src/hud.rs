@@ -415,20 +415,70 @@ pub fn update(
     let mut lines: Vec<String> = Vec::new();
     if let Some(tow) = s.tow {
         let rel_key = crate::keybinds::key_label(env.keybinds.key(crate::keybinds::BindAction::Release));
-        match tow.status {
-            fg_sim::TowStatus::Attached => {
-                let etat = if tow.tension < 30.0 { "mou" } else { "tendu" };
+        let ready_key =
+            crate::keybinds::key_label(env.keybinds.key(crate::keybinds::BindAction::TowReady));
+        let abort_key =
+            crate::keybinds::key_label(env.keybinds.key(crate::keybinds::BindAction::TowAbort));
+        match tow.phase {
+            fg_sim::TowPhase::Parking
+            | fg_sim::TowPhase::TugTaxi
+            | fg_sim::TowPhase::HookCheck
+            | fg_sim::TowPhase::SlackTakeup => {
                 lines.push(format!(
-                    "REMORQUAGE {} · câble {etat} ({:.0} N, {:.0} % du faible maillon) · Appuyez sur {rel_key} pour larguer",
+                    "ATTELAGE {} · {} ({:.0} N) · [{abort_key}] Interrompre",
                     tow.tug_kind.name(),
+                    tow.phase.label_fr(),
                     tow.tension,
-                    (tow.tension / 60.0).round()
                 ));
             }
-            fg_sim::TowStatus::Broken => {
-                lines.push("CÂBLE ROMPU · Gardez votre vitesse et préparez un atterrissage en sécurité.".to_string());
+            fg_sim::TowPhase::CableFree => {
+                lines.push(format!(
+                    "ATTELAGE {} · {} · [{ready_key}] Attacher le câble · [{abort_key}] Interrompre",
+                    tow.tug_kind.name(),
+                    tow.phase.label_fr(),
+                ));
             }
-            fg_sim::TowStatus::Released => {}
+            fg_sim::TowPhase::ReadyForTakeoff => {
+                lines.push(format!(
+                    "ATTELAGE {} · {} ({:.0} N) · [{ready_key}] Départ remorqué · [{abort_key}] Interrompre",
+                    tow.tug_kind.name(),
+                    tow.phase.label_fr(),
+                    tow.tension,
+                ));
+            }
+            fg_sim::TowPhase::Aborted => {
+                lines.push(format!(
+                    "REMORQUAGE {} · {}",
+                    tow.tug_kind.name(),
+                    tow.phase.label_fr(),
+                ));
+            }
+            fg_sim::TowPhase::Separation | fg_sim::TowPhase::TugReturn => {
+                lines.push(format!(
+                    "REMORQUEUR {} · {}",
+                    tow.tug_kind.name(),
+                    tow.phase.label_fr(),
+                ));
+            }
+            _ => match tow.status {
+                fg_sim::TowStatus::Attached => {
+                    let etat = if tow.tension < 30.0 { "mou" } else { "tendu" };
+                    lines.push(format!(
+                        "REMORQUAGE {} · {} · câble {etat} ({:.0} N, {:.0} % du faible maillon) · {rel_key} larguer",
+                        tow.tug_kind.name(),
+                        tow.phase.label_fr(),
+                        tow.tension,
+                        (tow.tension / 60.0).round()
+                    ));
+                }
+                fg_sim::TowStatus::Broken => {
+                    lines.push(
+                        "CÂBLE ROMPU · Gardez votre vitesse et préparez un atterrissage en sécurité."
+                            .to_string(),
+                    );
+                }
+                fg_sim::TowStatus::Released => {}
+            },
         }
     }
     if let Some(guide) = beginner_guidance(&s, &clock.sim.atmo, env.fai.as_deref(), &env.keybinds) {

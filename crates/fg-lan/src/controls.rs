@@ -139,6 +139,7 @@ pub fn controls_from_net(n: &NetControls) -> Controls {
         tug_turn: f64::from(n.tug_turn),
         tug_throttle: f64::from(n.tug_throttle),
         tug_pitch: f64::from(n.tug_pitch),
+        ..Default::default()
     }
 }
 

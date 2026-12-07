@@ -15,7 +15,7 @@ use fg_zone::tile::crc32;
 use crate::{Difficulty, FlightModel, Recording, Scenario, TowSetup};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 13;
+const SCHEMA: u16 = 14;
 
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
@@ -98,6 +98,7 @@ impl Replay {
                     o.extend_from_slice(&v.to_le_bytes());
                 }
                 o.push(w.ground_start as u8);
+                o.push(w.ground_cycle as u8);
             }
             None => o.push(0),
         }
@@ -131,6 +132,8 @@ impl Replay {
                 c.tug_turn,
                 c.tug_throttle,
                 c.tug_pitch,
+                c.tow_ready,
+                c.tow_abort,
             ] {
                 o.extend_from_slice(&v.to_le_bytes());
             }
@@ -204,6 +207,7 @@ impl Replay {
                     weak_link_n: r.f64()?,
                     tug_failure_at_s: Some(r.f64()?).filter(|v| *v >= 0.0),
                     ground_start: r.u8()? != 0,
+                    ground_cycle: r.u8()? != 0,
                     heading: start_heading,
                 })
             }
@@ -232,6 +236,8 @@ impl Replay {
                 tug_turn: r.f64()?,
                 tug_throttle: r.f64()?,
                 tug_pitch: r.f64()?,
+                tow_ready: r.f64()?,
+                tow_abort: r.f64()?,
             };
             let n = r.u32()? as usize;
             if controls.len() + n > total {
@@ -340,6 +346,8 @@ mod tests {
                         // Gaz et tangage du remorqueur : doivent survivre à l'aller-retour.
                         tug_throttle: if t > 18.0 { 0.35 } else { 1.0 },
                         tug_pitch: if t > 22.0 { -0.6 } else { 0.0 },
+                        tow_ready: 0.0,
+                        tow_abort: 0.0,
                     }
                 })
                 .collect(),

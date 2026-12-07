@@ -522,10 +522,16 @@ impl TugKind {
 /// Phase de la mission du remorqueur.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TugPhase {
+    /// Parqué ou freiné à l'arrêt au sol.
+    Idle,
+    /// Roulage contrôlé au sol vers une vitesse cible (mise en place ou reprise du mou sans choc).
+    Taxi { target_speed: f64 },
     /// Montée en remorquage, cap constant (ou en virage doux si `turn_rate` ≠ 0).
     Towing,
     /// Câble largué : le remorqueur vire à gauche et descend pour dégager, depuis l'instant `since` (s).
     Released { since: f64 },
+    /// Retour circuit vers le point d'atterrissage cible (monde) et hauteur cible (m AGL).
+    Return { target: DVec3, altitude_m: f64 },
     /// Roulage de décollage : le remorqueur accélère sur la piste en tirant le câble, puis décolle à `v_lof` et passe
     /// en montée remorquée.
     GroundRoll,
@@ -658,9 +664,27 @@ impl TugAi {
         t
     }
 
-    /// Le remorqueur est encore au sol (roulage de décollage).
+    /// Remorqueur parqué à l'arrêt sur la piste en `(x, y)` (cycle d'attelage NG-08).
+    pub fn parked(
+        model: TugModel,
+        x: f64,
+        y: f64,
+        ground_h: f64,
+        heading: f64,
+        tow_speed: f64,
+        glider_kg: f64,
+    ) -> Self {
+        let mut t = Self::on_ground(model, x, y, ground_h, heading, tow_speed, glider_kg);
+        t.phase = TugPhase::Idle;
+        t
+    }
+
+    /// Le remorqueur est encore au sol (parqué, roulage lent ou course de décollage).
     pub fn on_runway(&self) -> bool {
-        self.phase == TugPhase::GroundRoll
+        matches!(
+            self.phase,
+            TugPhase::GroundRoll | TugPhase::Idle | TugPhase::Taxi { .. }
+        )
     }
 
     /// Vitesse de décollage (m/s) : 1,15 fois la vitesse de décrochage avec volets de décollage (CL max 1,9, estimation).
@@ -837,6 +861,24 @@ impl TugAi {
     pub fn step(&mut self, dt: f64, cable_force: DVec3, ground_h: f64, _time: f64) {
         let h_asl = self.pos.z.max(0.0);
         match self.phase {
+            TugPhase::Idle => {
+                // Freinage doux jusqu'à l'arrêt complet sur piste.
+                self.speed = (self.speed - 3.5 * dt).max(0.0);
+                self.vz = 0.0;
+                self.bank = 0.0;
+                self.pitch = TUG_GROUND_PITCH;
+            }
+            TugPhase::Taxi { target_speed } => {
+                let along =
+                    cable_force.dot(DVec3::new(self.heading.cos(), self.heading.sin(), 0.0));
+                let target = target_speed.clamp(0.0, 8.0);
+                let accel = (target - self.speed) / 0.8 + along / self.model.operating_kg;
+                self.speed = (self.speed + accel * dt).clamp(0.0, 10.0);
+                self.heading += self.turn_rate * dt;
+                self.bank = 0.0;
+                self.vz = 0.0;
+                self.pitch = TUG_GROUND_PITCH;
+            }
             TugPhase::Towing if self.piloted() => {
                 self.step_towing_piloted(dt, cable_force, h_asl);
             }
@@ -907,6 +949,36 @@ impl TugAi {
                 self.speed += (v_target - self.speed) * (dt / TUG_SPEED_TAU).min(1.0);
                 self.vz += (vz_target - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);
             }
+            TugPhase::Return { target, altitude_m } => {
+                let to_home = (target - self.pos).truncate();
+                let dist = to_home.length();
+                if dist > 20.0 {
+                    let desired = to_home.y.atan2(to_home.x);
+                    let err = (desired - self.heading + std::f64::consts::PI)
+                        .rem_euclid(std::f64::consts::TAU)
+                        - std::f64::consts::PI;
+                    let bank_cmd = (1.2 * err).clamp(-25f64.to_radians(), 25f64.to_radians());
+                    self.bank += (-bank_cmd - self.bank) * (dt / 1.5).min(1.0);
+                    self.heading -= G * self.bank.tan() / self.speed.max(15.0) * dt;
+                } else {
+                    self.bank *= (1.0 - dt / 1.0).max(0.0);
+                }
+                let target_z = ground_h + altitude_m.max(TUG_GEAR_H);
+                let vz_target = if self.pos.z > target_z + 5.0 {
+                    -2.8
+                } else if dist < 60.0 {
+                    -1.5
+                } else {
+                    0.0
+                };
+                let v_target = if dist < 80.0 && self.pos.z <= ground_h + TUG_GEAR_H + 5.0 {
+                    14.0
+                } else {
+                    32.0
+                };
+                self.speed += (v_target - self.speed) * (dt / 1.5).min(1.0);
+                self.vz += (vz_target - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);
+            }
         }
         self.pos += self.velocity() * dt;
         // Le sol : le remorqueur à IA ne s'écrase pas, il s'arrête de descendre.
@@ -914,7 +986,10 @@ impl TugAi {
             self.pos.z = ground_h + self.min_agl;
             self.vz = self.vz.max(0.0);
         }
-        if self.phase == TugPhase::GroundRoll {
+        if matches!(
+            self.phase,
+            TugPhase::GroundRoll | TugPhase::Idle | TugPhase::Taxi { .. }
+        ) {
             self.pos.z = ground_h + TUG_GEAR_H;
             return;
         }

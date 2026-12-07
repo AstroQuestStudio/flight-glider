@@ -76,13 +76,15 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         sc.model = fg_sim::FlightModel::Rigid;
         eprintln!("formation : {} — {}", ts.nom(), ts.description());
     } else if let Some(kind) = args.tow {
+        let on_ground = args.ground || args.ground_cycle;
         sc = Scenario {
             tow: Some(fg_sim::TowSetup {
                 tug: kind,
-                ground_start: args.ground,
+                ground_start: on_ground,
+                ground_cycle: args.ground_cycle,
                 ..fg_sim::TowSetup::commodore()
             }),
-            start_agl: if args.ground { 0.0 } else { 60.0 },
+            start_agl: if on_ground { 0.0 } else { 60.0 },
             ..sc
         };
         sc.model = fg_sim::FlightModel::Rigid;

@@ -127,13 +127,23 @@ pub fn update(
         tow.tug_pos.x + left.0 * 9.0 + c * 8.0,
         tow.tug_pos.y + left.1 * 9.0 + sn * 8.0,
     ));
-    // Le coureur suit le bout d'aile gauche tant que le planeur roule lentement, puis il s'arrête et salue.
-    if gv > 9.0 {
+    // Coureur d'aile & signaleur pilotés par `TowPhase` (NG-08).
+    use fg_sim::TowPhase;
+    let prep_or_ready = matches!(
+        tow.phase,
+        TowPhase::Parking
+            | TowPhase::TugTaxi
+            | TowPhase::CableFree
+            | TowPhase::HookCheck
+            | TowPhase::SlackTakeup
+            | TowPhase::ReadyForTakeoff
+    );
+    if !prep_or_ready && (gv > 9.0 || tow.phase == TowPhase::Aborted) {
         mem.runner_free = true;
     }
     let runner = if mem.runner_free {
         mem.runner_pos.unwrap_or(runner_start)
-    } else if gv > 0.5 {
+    } else if gv > 0.5 && tow.phase == TowPhase::TakeoffRoll {
         let p = (s.pos.x + left.0 * 10.0, s.pos.y + left.1 * 10.0);
         mem.runner_pos = Some(p);
         p
@@ -152,19 +162,32 @@ pub fn update(
         };
         let (pos, facing, arm_angle) = match crew.0 {
             Role::WingRunner => {
-                // Tient l'aile (bras tendu vers le bout d'aile) ; libre, il salue d'un grand geste.
-                let face = (-left.0, -left.1); // tourné vers le planeur
-                let arm = if mem.runner_free {
+                // Tient l'aile pendant l'attelage et le début du roulage ; libre ou interrompu, il salue/signale.
+                let face = (-left.0, -left.1);
+                let arm = if tow.phase == TowPhase::Aborted {
+                    2.9 + 0.4 * (t * 10.0).sin()
+                } else if mem.runner_free {
                     2.6 + 0.35 * (t * 6.0).sin()
+                } else if tow.phase == TowPhase::HookCheck {
+                    1.05
                 } else {
                     1.45
                 };
                 (runner, face, arm)
             }
             Role::Signaler => {
-                // Bras levé tant que le remorqueur n'a pas démarré (« tout est prêt, démarrez »), puis il le baisse.
+                // Signaux : geste d'alignement au taxi, bras levé prêt au départ, baissé au roulage.
                 let face = (-left.0, -left.1);
-                let arm = if tug_moving { 0.2 } else { 3.0 };
+                let arm = match tow.phase {
+                    TowPhase::TugTaxi | TowPhase::SlackTakeup => 1.9 + 0.35 * (t * 5.0).sin(),
+                    TowPhase::ReadyForTakeoff => 3.0,
+                    TowPhase::Parking | TowPhase::CableFree | TowPhase::HookCheck if !tug_moving => {
+                        2.3
+                    }
+                    TowPhase::Aborted => 2.8 + 0.5 * (t * 10.0).sin(),
+                    _ if tug_moving => 0.2,
+                    _ => 3.0,
+                };
                 (sig_start, face, arm)
             }
         };

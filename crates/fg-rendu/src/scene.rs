@@ -593,6 +593,16 @@ pub fn input(
     stick.brake = ramp(stick.brake, brake_t);
     stick.rudder = ramp(stick.rudder, rudder_t);
     stick.release = release_t;
+    stick.tow_ready = if keys.pressed(keybinds.key(BindAction::TowReady)) {
+        1.0
+    } else {
+        0.0
+    };
+    stick.tow_abort = if keys.pressed(keybinds.key(BindAction::TowAbort)) {
+        1.0
+    } else {
+        0.0
+    };
     // Moto-planeur : M sort ou rentre le mât, I met ou coupe le contact, U et J règlent les gaz.
     if keys.just_pressed(keybinds.key(BindAction::Mast)) {
         stick.mast = 1.0 - stick.mast;

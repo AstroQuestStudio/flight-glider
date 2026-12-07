@@ -347,6 +347,12 @@ fn snapshot_from_pose(template: &Snapshot, p: &Pose, ground: &dyn Fn(f64, f64) -
                 CableStatus::Broken => TowStatus::Broken,
                 _ => TowStatus::Attached,
             };
+            tow.phase = match p.cable.status {
+                CableStatus::Released => fg_sim::TowPhase::Released,
+                CableStatus::Broken => fg_sim::TowPhase::Broken,
+                _ if tow.tug_on_runway => fg_sim::TowPhase::TakeoffRoll,
+                _ => fg_sim::TowPhase::Climb,
+            };
             // Le réseau ne porte pas les nœuds du câble : un fil droit du remorqueur au planeur.
             let n = tow.nodes.len();
             for (i, node) in tow.nodes.iter_mut().enumerate() {

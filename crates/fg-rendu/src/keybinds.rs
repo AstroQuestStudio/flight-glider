@@ -61,6 +61,8 @@ pub enum BindAction {
     RudderRight,
     Airbrakes,
     Release,
+    TowReady,
+    TowAbort,
     FlapsLanding,
     FlapsSpeed,
     Gear,
@@ -82,7 +84,7 @@ pub enum BindAction {
 }
 
 impl BindAction {
-    pub const ALL: [BindAction; 26] = [
+    pub const ALL: [BindAction; 28] = [
         BindAction::RollLeft,
         BindAction::RollRight,
         BindAction::PitchDown,
@@ -91,6 +93,8 @@ impl BindAction {
         BindAction::RudderRight,
         BindAction::Airbrakes,
         BindAction::Release,
+        BindAction::TowReady,
+        BindAction::TowAbort,
         BindAction::FlapsLanding,
         BindAction::FlapsSpeed,
         BindAction::Gear,
@@ -121,6 +125,8 @@ impl BindAction {
             Self::RudderRight => "rudder_right",
             Self::Airbrakes => "airbrakes",
             Self::Release => "release",
+            Self::TowReady => "tow_ready",
+            Self::TowAbort => "tow_abort",
             Self::FlapsLanding => "flaps_landing",
             Self::FlapsSpeed => "flaps_speed",
             Self::Gear => "gear",
@@ -152,6 +158,8 @@ impl BindAction {
             Self::RudderRight => "Palonnier droite",
             Self::Airbrakes => "Aérofreins (maintenir)",
             Self::Release => "Larguer le câble (maintenir)",
+            Self::TowReady => "Attelage : attacher / prêt départ",
+            Self::TowAbort => "Attelage : interrompre / freiner",
             Self::FlapsLanding => "Volets : vers l'atterrissage",
             Self::FlapsSpeed => "Volets : vers la vitesse",
             Self::Gear => "Train d'atterrissage",
@@ -234,6 +242,8 @@ impl Keybinds {
         // Commandes communes aux deux dispositions.
         m.insert(BindAction::Airbrakes, KeyCode::Space);
         m.insert(BindAction::Release, KeyCode::KeyL);
+        m.insert(BindAction::TowReady, KeyCode::KeyB);
+        m.insert(BindAction::TowAbort, KeyCode::KeyN);
         m.insert(BindAction::FlapsLanding, KeyCode::KeyF);
         m.insert(BindAction::FlapsSpeed, KeyCode::KeyG);
         m.insert(BindAction::Gear, KeyCode::KeyT);

@@ -12,7 +12,7 @@
 use fg_base::{DQuat, DT, DVec3, Ground};
 use fg_vol::cable::{Cable, CableLoad, CableParams};
 use fg_vol::rigid::{Airframe, RigidGlider, RigidState};
-use fg_vol::tug::{TugAi, TugKind};
+use fg_vol::tug::{TugAi, TugKind, TugPhase};
 
 /// Nombre de nœuds du câble (16 segments + 1).
 pub const TOW_NODES: usize = 17;
@@ -33,6 +33,8 @@ pub struct TowSetup {
     pub tug_failure_at_s: Option<f64>,
     /// Départ au sol : les deux appareils sont arrêtés sur la piste, câble tendu, et décollent en remorquage.
     pub ground_start: bool,
+    /// Cycle d'attelage complet au sol (NG-08) : parking, mise en place, câble libre, vérification crochet, reprise du mou, départ, séparation et retour.
+    pub ground_cycle: bool,
     /// Cap de la piste et du remorquage (rad, repère du cœur : 0 = est, π/2 = nord). Fixé par `Scenario::start_heading`.
     pub heading: f64,
 }
@@ -47,6 +49,7 @@ impl TowSetup {
             weak_link_n: 6_000.0,
             tug_failure_at_s: None,
             ground_start: false,
+            ground_cycle: false,
             heading: 0.0,
         }
     }
@@ -60,6 +63,59 @@ pub enum TowStatus {
     Released,
     /// Faible maillon cassé.
     Broken,
+}
+
+/// Phase détaillée du cycle d'attelage et de remorquage (NG-08).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum TowPhase {
+    Parking = 0,
+    TugTaxi = 1,
+    CableFree = 2,
+    HookCheck = 3,
+    SlackTakeup = 4,
+    ReadyForTakeoff = 5,
+    TakeoffRoll = 6,
+    Climb = 7,
+    Released = 8,
+    Broken = 9,
+    Separation = 10,
+    TugReturn = 11,
+    Aborted = 12,
+}
+
+impl TowPhase {
+    pub fn label_fr(self) -> &'static str {
+        match self {
+            Self::Parking => "Parqué en bout de piste",
+            Self::TugTaxi => "Mise en place du remorqueur",
+            Self::CableFree => "Câble libre au sol (en attente d'attelage)",
+            Self::HookCheck => "Attache et vérification du crochet",
+            Self::SlackTakeup => "Reprise du mou",
+            Self::ReadyForTakeoff => "Câble tendu · prêt au départ",
+            Self::TakeoffRoll => "Roulage de décollage",
+            Self::Climb => "Montée en remorquage",
+            Self::Released => "Câble largué",
+            Self::Broken => "Rupture câble / faible maillon",
+            Self::Separation => "Séparation planeur / remorqueur",
+            Self::TugReturn => "Retour du remorqueur vers le terrain",
+            Self::Aborted => "Départ interrompu · freinage sécurité",
+        }
+    }
+
+    pub fn is_ground(self) -> bool {
+        matches!(
+            self,
+            Self::Parking
+                | Self::TugTaxi
+                | Self::CableFree
+                | Self::HookCheck
+                | Self::SlackTakeup
+                | Self::ReadyForTakeoff
+                | Self::TakeoffRoll
+                | Self::Aborted
+        )
+    }
 }
 
 /// Ce que le rendu doit savoir du remorquage.
@@ -81,6 +137,7 @@ pub struct TowSnapshot {
     /// Tension au crochet du planeur (N), 0 si largué, rompu ou mou.
     pub tension: f64,
     pub status: TowStatus,
+    pub phase: TowPhase,
     pub nodes: [DVec3; TOW_NODES],
 }
 
@@ -154,9 +211,14 @@ pub struct Tow {
     pub tug: TugAi,
     pub cable: Cable,
     pub status: TowStatus,
+    pub phase: TowPhase,
     load: CableLoad,
     /// Instant du premier pas de remorquage (s), pour dater la panne.
     first_t: Option<f64>,
+    home_xy: (f64, f64),
+    glider_hook0: DVec3,
+    phase_timer: f64,
+    prev_ready: bool,
 }
 
 impl Tow {
@@ -209,8 +271,13 @@ impl Tow {
             tug,
             cable,
             status: TowStatus::Attached,
+            phase: TowPhase::Climb,
             load: CableLoad::default(),
             first_t: None,
+            home_xy: (start.x, start.y),
+            glider_hook0: hg,
+            phase_timer: 0.0,
+            prev_ready: false,
         };
         (tow, g, pull)
     }
@@ -250,8 +317,69 @@ impl Tow {
             tug,
             cable,
             status: TowStatus::Attached,
+            phase: TowPhase::TakeoffRoll,
             load: CableLoad::default(),
             first_t: None,
+            home_xy: (x, y),
+            glider_hook0: hg,
+            phase_timer: 0.0,
+            prev_ready: false,
+        };
+        (tow, g, pull)
+    }
+
+    /// Cycle d'attelage complet au sol (NG-08) : planeur parqué, remorqueur décalé devant en mise en place,
+    /// câble libre posé au sol (`Cable::free_on_ground`).
+    pub fn start_ground_cycle(
+        setup: TowSetup,
+        x: f64,
+        y: f64,
+        ground: &dyn Ground,
+        frame: Airframe,
+    ) -> (Self, RigidGlider, f64) {
+        let h_g = ground.height(x, y);
+        let (c, s) = (setup.heading.cos(), setup.heading.sin());
+        let left = (-s, c);
+        // Planeur placé sur la piste en `(gx, gy)`, exactement `setup.rope_m` derrière le futur point d'arrêt.
+        let model = setup.tug.model();
+        let ref_tug = TugAi::parked(model.clone(), x, y, h_g, setup.heading, TOW_SPEED, frame.mass);
+        let (ht_ref, _) = ref_tug.hook_world();
+        let back = setup.rope_m + frame.hook.x;
+        let (gx, gy) = (ht_ref.x - back * c, ht_ref.y - back * s);
+        let mut g = RigidGlider::on_ground(frame.clone(), gx, gy, setup.heading, ground);
+        g.keep_active = true;
+        let (hg, _) = g.hook_world();
+        let pull = RigidGlider::trimmed(frame.clone(), DVec3::new(0.0, 0.0, 1_000.0), 0.0, TOW_SPEED).1;
+
+        // Le remorqueur part parqué devant et légèrement décalé à gauche (roulage d'alignement avant piste).
+        let start_dist = (setup.rope_m * 0.68).max(20.0);
+        let tx = hg.x + c * start_dist + left.0 * 4.5;
+        let ty = hg.y + s * start_dist + left.1 * 4.5;
+        let th = ground.height(tx, ty);
+        let tug = TugAi::parked(model, tx, ty, th, setup.heading - 0.18, TOW_SPEED, frame.mass);
+        let (ht, _) = tug.hook_world();
+
+        let params = CableParams {
+            length: setup.rope_m,
+            weak_link: setup.weak_link_n,
+            ..CableParams::default()
+        };
+        let cable = Cable::free_on_ground(ht, hg, params, ground);
+        let mut setup = setup;
+        setup.ground_start = true;
+        setup.ground_cycle = true;
+        let tow = Self {
+            setup,
+            tug,
+            cable,
+            status: TowStatus::Released,
+            phase: TowPhase::Parking,
+            load: CableLoad::default(),
+            first_t: None,
+            home_xy: (x, y),
+            glider_hook0: hg,
+            phase_timer: 0.0,
+            prev_ready: false,
         };
         (tow, g, pull)
     }
@@ -269,6 +397,17 @@ impl Tow {
         self.cable.release();
         self.tug.release(t);
         self.status = TowStatus::Released;
+        if !matches!(self.phase, TowPhase::Aborted | TowPhase::Broken) {
+            self.phase = TowPhase::Released;
+            self.phase_timer = 0.0;
+        }
+    }
+
+    fn set_phase(&mut self, next: TowPhase) {
+        if self.phase != next {
+            self.phase = next;
+            self.phase_timer = 0.0;
+        }
     }
 
     /// Avance d'un pas. `release` : la poignée de largage est tirée. `wind` : vent moyen pour la traînée du câble.
@@ -280,7 +419,105 @@ impl Tow {
         wind: DVec3,
         t: f64,
     ) {
+        self.step_with_commands(rg, release, false, false, ground, wind, t);
+    }
+
+    /// Avance d'un pas avec les commandes du cycle d'attelage (`tow_ready`, `tow_abort`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_with_commands(
+        &mut self,
+        rg: &mut RigidGlider,
+        release: bool,
+        tow_ready: bool,
+        tow_abort: bool,
+        ground: &dyn Ground,
+        wind: DVec3,
+        t: f64,
+    ) {
         let t0 = *self.first_t.get_or_insert(t);
+        let ready_edge = tow_ready && !self.prev_ready;
+        self.prev_ready = tow_ready;
+        self.phase_timer += DT;
+
+        if self.setup.ground_cycle {
+            let abort_now = tow_abort || (release && self.phase.is_ground());
+            if abort_now && self.phase.is_ground() && self.phase != TowPhase::Aborted {
+                if self.cable.is_attached() {
+                    self.cable.release();
+                } else {
+                    self.cable.release_both();
+                }
+                self.status = TowStatus::Released;
+                self.tug.phase = TugPhase::Idle;
+                self.tug.turn_rate = 0.0;
+                self.set_phase(TowPhase::Aborted);
+            }
+            match self.phase {
+                TowPhase::Parking => {
+                    if self.phase_timer >= 0.4 || ready_edge {
+                        self.tug.phase = TugPhase::Taxi { target_speed: 3.5 };
+                        self.set_phase(TowPhase::TugTaxi);
+                    }
+                }
+                TowPhase::TugTaxi => {
+                    let (c, s) = (self.setup.heading.cos(), self.setup.heading.sin());
+                    let target_hook = self.glider_hook0
+                        + DVec3::new(c * self.setup.rope_m * 0.90, s * self.setup.rope_m * 0.90, 0.0);
+                    let target_tug_xy =
+                        target_hook.truncate() + DVec3::new(c * 3.5, s * 3.5, 0.0).truncate();
+                    let to_tgt = target_tug_xy - self.tug.pos.truncate();
+                    let dist = to_tgt.length();
+                    let err = if dist > 1.5 {
+                        let desired = to_tgt.y.atan2(to_tgt.x);
+                        (desired - self.tug.heading + std::f64::consts::PI)
+                            .rem_euclid(std::f64::consts::TAU)
+                            - std::f64::consts::PI
+                    } else {
+                        (self.setup.heading - self.tug.heading + std::f64::consts::PI)
+                            .rem_euclid(std::f64::consts::TAU)
+                            - std::f64::consts::PI
+                    };
+                    self.tug.turn_rate = (1.8 * err).clamp(-0.65, 0.65);
+                    if dist < 1.5 && err.abs() < 0.08 {
+                        self.tug.phase = TugPhase::Idle;
+                        self.tug.turn_rate = 0.0;
+                        self.tug.heading = self.setup.heading;
+                        self.set_phase(TowPhase::CableFree);
+                    }
+                }
+                TowPhase::CableFree => {
+                    self.tug.turn_rate = 0.0;
+                    if tow_ready {
+                        let (hg, _) = rg.hook_world();
+                        let (ht, _) = self.tug.hook_world();
+                        self.cable = Cable::free_on_ground(ht, hg, *self.cable.params(), ground);
+                        self.cable.set_attachments(true, true);
+                        self.status = TowStatus::Attached;
+                        self.set_phase(TowPhase::HookCheck);
+                    }
+                }
+                TowPhase::HookCheck => {
+                    if self.phase_timer >= 0.8 && !self.cable.is_broken() {
+                        self.tug.phase = TugPhase::Taxi { target_speed: 1.5 };
+                        self.set_phase(TowPhase::SlackTakeup);
+                    }
+                }
+                TowPhase::SlackTakeup => {
+                    if self.tension() >= 45.0 {
+                        self.tug.phase = TugPhase::Idle;
+                        self.set_phase(TowPhase::ReadyForTakeoff);
+                    }
+                }
+                TowPhase::ReadyForTakeoff => {
+                    if ready_edge {
+                        self.tug.phase = TugPhase::GroundRoll;
+                        self.set_phase(TowPhase::TakeoffRoll);
+                    }
+                }
+                _ => {}
+            }
+        }
+
         // Panne moteur du remorqueur programmée.
         if let Some(at) = self.setup.tug_failure_at_s
             && t - t0 >= at
@@ -297,9 +534,12 @@ impl Tow {
         if self.status == TowStatus::Attached && self.cable.is_broken() {
             self.status = TowStatus::Broken;
             self.tug.release(t);
+            self.set_phase(TowPhase::Broken);
         }
         let live = self.cable.is_attached();
-        rg.keep_active = self.setup.ground_start && self.status == TowStatus::Attached;
+        rg.keep_active = self.setup.ground_start
+            && (self.status == TowStatus::Attached
+                || (self.setup.ground_cycle && self.phase.is_ground() && self.phase != TowPhase::Aborted));
         rg.hook_force = if live { load.on_b } else { DVec3::ZERO };
 
         let tug_ground = ground.height(self.tug.pos.x, self.tug.pos.y);
@@ -311,6 +551,29 @@ impl Tow {
         }
         let on_tug = load.on_a;
         self.tug.step(DT, on_tug, tug_ground, t);
+
+        // Mise à jour sémantique des phases de vol, largage, séparation et retour.
+        match self.phase {
+            TowPhase::TakeoffRoll if !self.tug.on_runway() => {
+                self.set_phase(TowPhase::Climb);
+            }
+            TowPhase::Released => {
+                if self.phase_timer >= 2.0 && (self.tug.pos - rg.state.pos).length() > self.setup.rope_m * 0.8 {
+                    self.set_phase(TowPhase::Separation);
+                }
+            }
+            TowPhase::Separation if self.phase_timer >= 8.0 => {
+                if self.setup.ground_cycle {
+                    let h = ground.height(self.home_xy.0, self.home_xy.1);
+                    self.tug.phase = TugPhase::Return {
+                        target: DVec3::new(self.home_xy.0, self.home_xy.1, h),
+                        altitude_m: 80.0,
+                    };
+                }
+                self.set_phase(TowPhase::TugReturn);
+            }
+            _ => {}
+        }
 
         // Collision : le planeur qui rattrape un remorqueur ralenti le percute (câble mou, 7 m de l'un à l'autre).
         if rg.status == fg_vol::Status::Flying && (rg.state.pos - self.tug.pos).length() < 7.0 {
@@ -336,6 +599,7 @@ impl Tow {
             tug_kind: self.setup.tug,
             tension: self.tension(),
             status: self.status,
+            phase: self.phase,
             nodes,
         }
     }

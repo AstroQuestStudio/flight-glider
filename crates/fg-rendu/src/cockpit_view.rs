@@ -24,6 +24,57 @@ const HEAD_SPEED: f32 = 0.15;
 /// Limites (m) du déplacement de la tête autour du point d'œil par défaut.
 const HEAD_LIMIT: Vec3 = Vec3::new(0.25, 0.20, 0.30);
 
+/// Action déclenchée par un clic dans le cockpit 3D (NG-12 : unifiée avec clavier et manette).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CockpitClickAction {
+    ReleaseTow,
+    AirbrakeStep,
+    ToggleGear,
+    FlapsStep,
+    TowReady,
+    ToggleSeat,
+    TogglePureHud,
+    LxZoomNext,
+}
+
+/// Zone cliquable 3D attachée à un levier, poignée ou instrument du cockpit.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct ClickableControl {
+    pub action: CockpitClickAction,
+    pub radius_m: f32,
+    pub label_fr: &'static str,
+}
+
+/// Contrôle cockpit actuellement survolé par la souris (NG-12).
+#[derive(Resource, Default, Clone, Copy, Debug)]
+pub struct HoveredCockpitControl {
+    pub action: Option<CockpitClickAction>,
+    pub label: Option<&'static str>,
+}
+
+/// Intersection rayon-sphère pure (retourne la distance `t >= 0` la plus proche).
+pub fn ray_sphere_hit(ray: Ray3d, center: Vec3, radius: f32) -> Option<f32> {
+    if radius <= 0.0 || !ray.origin.is_finite() || !center.is_finite() {
+        return None;
+    }
+    let dir = ray.direction.as_vec3();
+    let oc = ray.origin - center;
+    let b = oc.dot(dir);
+    let c = oc.length_squared() - radius * radius;
+    let disc = b * b - c;
+    if disc < 0.0 {
+        return None;
+    }
+    let sqrt_d = disc.sqrt();
+    let t0 = -b - sqrt_d;
+    if t0 >= 0.0 {
+        Some(t0)
+    } else {
+        let t1 = -b + sqrt_d;
+        (t1 >= 0.0).then_some(t1)
+    }
+}
+
 /// Place occupée dans un planeur biplace (NG-05 ASK 21 : bascule avant / instructeur arrière par `F8`).
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum CockpitSeat {
@@ -397,26 +448,100 @@ pub fn setup(
                     ..default()
                 });
                 p.spawn((
+                    Name::new("release_handle"),
+                    ClickableControl {
+                        action: CockpitClickAction::ReleaseTow,
+                        radius_m: 0.048,
+                        label_fr: "Poignée jaune · Larguer le câble [Clic / L]",
+                    },
                     Mesh3d(meshes.add(Cylinder::new(0.014, 0.048))),
                     MeshMaterial3d(yellow_knob),
                     Transform::from_xyz(-0.15, 0.53, -3.26)
                         .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                 ));
                 p.spawn((
+                    Name::new("airbrake_handle"),
+                    ClickableControl {
+                        action: CockpitClickAction::AirbrakeStep,
+                        radius_m: 0.055,
+                        label_fr: "Palette bleue · Aérofreins [Clic / Molette / Espace]",
+                    },
                     Mesh3d(meshes.add(Sphere::new(0.020))),
                     MeshMaterial3d(blue_lever),
                     Transform::from_xyz(-0.26, 0.46, -2.92),
                 ));
                 p.spawn((
+                    Name::new("stick"),
                     Mesh3d(meshes.add(Cylinder::new(0.016, 0.32))),
                     MeshMaterial3d(dark_mat.clone()),
                     Transform::from_xyz(0.0, 0.38, -2.96)
                         .with_rotation(Quat::from_rotation_x(-0.16)),
                 ));
                 p.spawn((
+                    Name::new("stick_ptt_button"),
+                    ClickableControl {
+                        action: CockpitClickAction::TowReady,
+                        radius_m: 0.036,
+                        label_fr: "Bouton manche · Attacher / Prêt départ [Clic / B]",
+                    },
                     Mesh3d(meshes.add(Sphere::new(0.011))),
                     MeshMaterial3d(red_btn),
                     Transform::from_xyz(0.0, 0.54, -2.98),
+                ));
+                let trim_mat = materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.16, 0.72, 0.28),
+                    perceptual_roughness: 0.35,
+                    ..default()
+                });
+                p.spawn((
+                    Name::new("flap_lever"),
+                    ClickableControl {
+                        action: CockpitClickAction::FlapsStep,
+                        radius_m: 0.045,
+                        label_fr: "Manette verte · Volets / Compensateur [Clic / F-G]",
+                    },
+                    Mesh3d(meshes.add(Sphere::new(0.016))),
+                    MeshMaterial3d(trim_mat),
+                    Transform::from_xyz(-0.22, 0.48, -3.02),
+                ));
+                p.spawn((
+                    Name::new("gear_lever"),
+                    ClickableControl {
+                        action: CockpitClickAction::ToggleGear,
+                        radius_m: 0.045,
+                        label_fr: "Levier noir · Train d'atterrissage [Clic / T]",
+                    },
+                    Mesh3d(meshes.add(Cylinder::new(0.012, 0.040))),
+                    MeshMaterial3d(dark_mat),
+                    Transform::from_xyz(0.17, 0.52, -3.25)
+                        .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                ));
+                let placard_mat = materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.86, 0.88, 0.90),
+                    perceptual_roughness: 0.45,
+                    ..default()
+                });
+                p.spawn((
+                    Name::new("cockpit_seat_placard"),
+                    ClickableControl {
+                        action: CockpitClickAction::ToggleSeat,
+                        radius_m: 0.055,
+                        label_fr: "Place Avant / Instructeur arrière [Clic / F8]",
+                    },
+                    Mesh3d(meshes.add(Cuboid::new(0.06, 0.022, 0.008))),
+                    MeshMaterial3d(placard_mat.clone()),
+                    Transform::from_xyz(-0.11, 0.76, -3.28),
+                ));
+                p.spawn((
+                    Name::new("cockpit_pure_hud_switch"),
+                    ClickableControl {
+                        action: CockpitClickAction::TogglePureHud,
+                        radius_m: 0.055,
+                        label_fr: "Vue cockpit pure (sans HUD) [Clic / H]",
+                    },
+                    Mesh3d(meshes.add(Cuboid::new(0.06, 0.022, 0.008))),
+                    MeshMaterial3d(placard_mat),
+                    Transform::from_xyz(0.11, 0.76, -3.28),
                 ));
             });
     } else {
@@ -495,6 +620,125 @@ pub fn setup(
             WoolSegment(i),
             ChildOf(root),
         ));
+    }
+    commands.init_resource::<HoveredCockpitControl>();
+}
+
+/// Raycast souris sur les commandes cliquables du cockpit (NG-12) : survol, clic gauche et molette.
+pub fn interact(
+    mode: Res<CamMode>,
+    windows: Query<&Window>,
+    cams: Query<(&Camera, &GlobalTransform), With<crate::scene::MainCamera>>,
+    clickables: Query<(&ClickableControl, &GlobalTransform)>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    mut wheel: MessageReader<bevy::input::mouse::MouseWheel>,
+    mut hovered: Option<ResMut<HoveredCockpitControl>>,
+    mut stick: ResMut<crate::Stick>,
+    mut seat: Option<ResMut<CockpitSeat>>,
+    mut hud: ResMut<crate::hud::HudState>,
+    mut lx: Option<ResMut<crate::lx9000::Lx9000Screen>>,
+) {
+    let Some(hovered) = hovered.as_deref_mut() else {
+        return;
+    };
+    if !matches!(*mode, CamMode::Cockpit | CamMode::Wool) {
+        *hovered = HoveredCockpitControl::default();
+        wheel.clear();
+        return;
+    }
+    let Ok(win) = windows.single() else { return };
+    let Ok((cam, cam_tf)) = cams.single() else { return };
+    let mut best: Option<(f32, &ClickableControl)> = None;
+    if let Some(cursor) = win.cursor_position()
+        && let Ok(ray) = cam.viewport_to_world(cam_tf, cursor)
+    {
+        for (ctrl, tf) in &clickables {
+            if let Some(d) = ray_sphere_hit(ray, tf.translation(), ctrl.radius_m) {
+                if best.is_none_or(|(bd, _)| d < bd) {
+                    best = Some((d, ctrl));
+                }
+            }
+        }
+    }
+    if let Some((_, ctrl)) = best {
+        hovered.action = Some(ctrl.action);
+        hovered.label = Some(ctrl.label_fr);
+        if buttons.just_pressed(MouseButton::Left) {
+            apply_cockpit_click(
+                ctrl.action,
+                &mut stick,
+                seat.as_deref_mut(),
+                &mut hud,
+                lx.as_deref_mut(),
+            );
+        }
+        let mut scroll_y = 0.0f32;
+        for ev in wheel.read() {
+            scroll_y += ev.y;
+        }
+        if scroll_y != 0.0 && ctrl.action == CockpitClickAction::AirbrakeStep {
+            let cur = stick.click_brake_target.unwrap_or(stick.brake);
+            stick.click_brake_target = Some((cur + 0.15 * scroll_y as f64).clamp(0.0, 1.0));
+        }
+    } else {
+        *hovered = HoveredCockpitControl::default();
+        wheel.clear();
+    }
+}
+
+pub fn apply_cockpit_click(
+    action: CockpitClickAction,
+    stick: &mut crate::Stick,
+    seat: Option<&mut CockpitSeat>,
+    hud: &mut crate::hud::HudState,
+    lx: Option<&mut crate::lx9000::Lx9000Screen>,
+) {
+    match action {
+        CockpitClickAction::ReleaseTow => {
+            stick.click_release_timer = 0.75;
+        }
+        CockpitClickAction::AirbrakeStep => {
+            let cur = stick.click_brake_target.unwrap_or(stick.brake);
+            let next = if cur < 0.25 {
+                0.5
+            } else if cur < 0.85 {
+                1.0
+            } else {
+                0.0
+            };
+            stick.click_brake_target = Some(next);
+        }
+        CockpitClickAction::ToggleGear => {
+            stick.gear_up = 1.0 - stick.gear_up;
+        }
+        CockpitClickAction::FlapsStep => {
+            stick.flap = if stick.flap >= 0.9 {
+                -1.0
+            } else {
+                (stick.flap + 0.5).clamp(-1.0, 1.0)
+            };
+        }
+        CockpitClickAction::TowReady => {
+            stick.click_tow_ready_timer = 0.25;
+        }
+        CockpitClickAction::ToggleSeat => {
+            if let Some(s) = seat {
+                *s = s.toggle();
+            }
+        }
+        CockpitClickAction::TogglePureHud => {
+            hud.visible = !hud.visible;
+        }
+        CockpitClickAction::LxZoomNext => {
+            if let Some(screen) = lx {
+                screen.range_km = match screen.range_km as i32 {
+                    0..=3 => 5.5,
+                    4..=7 => 12.0,
+                    8..=15 => 25.0,
+                    _ => 2.5,
+                };
+            }
+        }
     }
 }
 
@@ -956,5 +1200,69 @@ mod tests {
         assert_eq!(rear, CockpitSeat::Rear);
         assert!(rear.offset().z > 0.9 && rear.offset().y > 0.05);
         assert_eq!(rear.toggle(), CockpitSeat::Front);
+    }
+
+    #[test]
+    fn ng12_raycast_et_actions_cockpit_unifiees() {
+        let ray = Ray3d::new(Vec3::ZERO, Dir3::NEG_Z);
+        let hit = ray_sphere_hit(ray, Vec3::new(0.0, 0.0, -2.0), 0.1);
+        assert!(hit.is_some_and(|d| (d - 1.9).abs() < 1e-4));
+        assert!(ray_sphere_hit(ray, Vec3::new(0.5, 0.0, -2.0), 0.1).is_none());
+
+        let mut stick = crate::Stick::default();
+        let mut seat = CockpitSeat::Front;
+        let mut hud = crate::hud::HudState::default();
+
+        apply_cockpit_click(
+            CockpitClickAction::ReleaseTow,
+            &mut stick,
+            Some(&mut seat),
+            &mut hud,
+            None,
+        );
+        assert!(stick.click_release_timer > 0.5);
+
+        apply_cockpit_click(
+            CockpitClickAction::AirbrakeStep,
+            &mut stick,
+            Some(&mut seat),
+            &mut hud,
+            None,
+        );
+        assert_eq!(stick.click_brake_target, Some(0.5));
+        apply_cockpit_click(
+            CockpitClickAction::AirbrakeStep,
+            &mut stick,
+            Some(&mut seat),
+            &mut hud,
+            None,
+        );
+        assert_eq!(stick.click_brake_target, Some(1.0));
+        apply_cockpit_click(
+            CockpitClickAction::AirbrakeStep,
+            &mut stick,
+            Some(&mut seat),
+            &mut hud,
+            None,
+        );
+        assert_eq!(stick.click_brake_target, Some(0.0));
+
+        apply_cockpit_click(
+            CockpitClickAction::TogglePureHud,
+            &mut stick,
+            Some(&mut seat),
+            &mut hud,
+            None,
+        );
+        assert!(!hud.visible, "le bouton vue pure bascule le HUD");
+
+        apply_cockpit_click(
+            CockpitClickAction::ToggleSeat,
+            &mut stick,
+            Some(&mut seat),
+            &mut hud,
+            None,
+        );
+        assert_eq!(seat, CockpitSeat::Rear);
     }
 }

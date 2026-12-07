@@ -22,7 +22,7 @@ AstroQuestStudio dirige le simulateur indépendamment de ses utilisateurs associ
 
 ### P1 — simulation et formation
 - [x] (IA/M/Phys) **NG-11 — Rig Blender** — Vérifié le 07/12/2026 (`fg-rendu/src/ac3d.rs`, `scene.rs`, `tools/blender/sdk_ac3d_tool.py`) : extraction et articulation des gouvernes/aérofreins AC3D (`aileronL/R`, `elevator`, `rudder`, `speedbrakeL/R`) avec pivots de charnière exacts, limites ASK 21, suivi de flexion des ailes et générateur d'armature Blender 5.3.0 testé.
-- [ ] (IA/M/Phys) **NG-12 — Cockpit cliquable** — raycast, souris/joystick/clavier vers les mêmes commandes, verrouillages et états, vue sans HUD.
+- [x] (IA/M/Phys) **NG-12 — Cockpit cliquable** — Vérifié le 07/12/2026 (`fg-rendu/src/{cockpit_view,lx9000,hud,scene,main}.rs`) : raycast 3D souris (`ray_sphere_hit`) sur largage, aérofreins (+ molette), volets, train, bouton manche, siège F8, LX9000 et bascule mode pur sans HUD, unifiés vers `Stick` et testés.
 - [ ] (IA/M/Phys) **NG-13 — Instruments réutilisables** — IAS, pression/QNH, vario TE, compas, radio, batterie, FLARM simulé et calculateur ; cadrans vectoriels calibrés.
 - [ ] (IA/M/Phys) **NG-14 — Remorqueur 6 DDL** — forces/moments aux deux crochets, moteur/hélice/volets/train, vitesse air, profil par type, tests et références.
 - [ ] (IA/M/Phys) **NG-15 — Câble V2** — préallocation solveur, force côté remorqueur après largage planeur, rupture localisée, tube et LOD anti-scintillement.

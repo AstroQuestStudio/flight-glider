@@ -6,6 +6,7 @@
 pub mod audio;
 pub mod cable;
 pub mod fleet;
+pub mod instruments;
 pub mod wav;
 pub mod yaw_string;
 

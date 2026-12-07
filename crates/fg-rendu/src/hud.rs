@@ -279,6 +279,7 @@ pub struct HudEnv<'w> {
     pub args: Res<'w, crate::Args>,
     pub fai: Option<Res<'w, crate::fai_task::FaiTask>>,
     pub keybinds: Res<'w, crate::keybinds::Keybinds>,
+    pub inst: Option<Res<'w, crate::Instruments>>,
 }
 
 pub fn update(
@@ -374,10 +375,13 @@ pub fn update(
     }
 
     // Grands instruments.
+    let ias_kmh = env.inst.as_ref().map_or(ias * 3.6, |i| i.0.ias_kmh);
+    let qnh_alt = env.inst.as_ref().map_or(s.pos.z, |i| i.0.indicated_alt_m);
+    let qnh_hpa = env.inst.as_ref().map_or(1013.25, |i| i.0.altimeter.qnh_hpa);
     for (g, mut t, mut c) in &mut values {
         let (text, color) = match g.0 {
-            Gauge::Speed => (format!("{:.0}", ias * 3.6), Color::WHITE),
-            Gauge::Altitude => (format!("{:.0}", s.pos.z), Color::WHITE),
+            Gauge::Speed => (format!("{:.0}", ias_kmh), Color::WHITE),
+            Gauge::Altitude => (format!("{:.0}", qnh_alt), Color::WHITE),
             Gauge::Vario => (
                 signed(s.vario, 1),
                 if s.vario > 0.2 {
@@ -399,7 +403,7 @@ pub fn update(
     for (g, mut t) in &mut subs {
         t.0 = match g.0 {
             Gauge::Speed => format!("incidence {}°", signed(s.alpha.to_degrees(), 1)),
-            Gauge::Altitude => format!("sol {:.0} m", s.agl),
+            Gauge::Altitude => format!("sol {:.0} m · QNH {:.0}", s.agl, qnh_hpa),
             Gauge::Vario => format!("TE {}   air {}", signed(s.te_vario, 1), signed(s.air_w, 1)),
             Gauge::Heading => format!(
                 "inclinaison {}°   {} g",
@@ -427,7 +431,18 @@ pub fn update(
         ),
         fg_sim::fg_vol::Status::Flying if s.attached < 0.5 => ("DÉCROCHAGE !", RED),
         fg_sim::fg_vol::Status::Flying if s.attached < 0.9 => ("ALERTE DÉCROCHAGE", ACCENT),
-        fg_sim::fg_vol::Status::Flying => ("", RED),
+        fg_sim::fg_vol::Status::Flying => {
+            if let Some(i) = env.inst.as_ref()
+                && matches!(
+                    i.0.flarm.level,
+                    fg_avionique::instruments::FlarmAlertLevel::Alarm
+                )
+            {
+                ("FLARM ALARME TRAFIC !", RED)
+            } else {
+                ("", RED)
+            }
+        }
     };
     for (mut t, mut c, mut v) in &mut alert {
         if t.0 != alert_text {

@@ -17,6 +17,7 @@ mod bilan;
 mod casters;
 mod chargement;
 mod cloud_vol;
+mod cockpit_dials;
 mod cockpit_view;
 mod crew_view;
 mod data_out;

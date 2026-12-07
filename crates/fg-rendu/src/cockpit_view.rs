@@ -128,11 +128,34 @@ pub struct Parts(pub HashMap<String, (Entity, Quat, Vec3)>);
 pub fn seating_offset(kind: crate::menu_data::GliderKind) -> Vec3 {
     use crate::menu_data::GliderKind;
     match kind {
-        GliderKind::Ask21 => Vec3::new(0.0, -0.49, 1.72),
-        GliderKind::Dg500 => Vec3::new(0.0, -0.46, 1.75),
-        GliderKind::Discus2c => Vec3::new(0.0, -0.43, 1.78),
-        GliderKind::Ash31Mi => Vec3::new(0.0, -0.39, 1.82),
+        GliderKind::Ask21 => Vec3::new(0.0, -0.45, 1.80),
+        GliderKind::Dg500 => Vec3::new(0.0, -0.42, 1.83),
+        GliderKind::Discus2c => Vec3::new(0.0, -0.39, 1.86),
+        GliderKind::Ash31Mi => Vec3::new(0.0, -0.35, 1.90),
     }
+}
+
+fn load_carbon_texture(images: &mut Assets<Image>) -> Option<Handle<Image>> {
+    let candidates = [
+        std::path::PathBuf::from("assets/textures/gen/cockpit_carbone_tableau.jpg"),
+        std::path::PathBuf::from("../../assets/textures/gen/cockpit_carbone_tableau.jpg"),
+    ];
+    let path = candidates.into_iter().find(|p| p.is_file())?;
+    let dyn_img = image::open(path).ok()?;
+    let rgba = dyn_img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    let img = Image::new(
+        bevy::render::render_resource::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        bevy::render::render_resource::TextureDimension::D2,
+        rgba.into_raw(),
+        bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
+        bevy::asset::RenderAssetUsages::default(),
+    );
+    Some(images.add(img))
 }
 
 /// Charge le cockpit et le pilote s'ils existent, crée le fil de laine.
@@ -143,38 +166,47 @@ pub fn setup(
     glider: Query<Entity, With<GliderRoot>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
 ) {
     let Ok(root) = glider.single() else { return };
     if let Some(cockpit_ac) = crate::ac3d::load_ac_raw("assets/models/cockpit/interior.ac") {
         let kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("dg500"));
         let cockpit_offset = seating_offset(kind);
         let shell_mat = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.22, 0.24, 0.27),
-            perceptual_roughness: 0.82,
+            base_color: Color::srgb(0.62, 0.64, 0.66),
+            perceptual_roughness: 0.52,
             ..default()
         });
         let trim_mat = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.12, 0.16, 0.24),
+            base_color: Color::srgb(0.14, 0.17, 0.23),
             perceptual_roughness: 0.88,
             ..default()
         });
         let dark_mat = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.08, 0.08, 0.09),
+            base_color: Color::srgb(0.09, 0.09, 0.10),
             perceptual_roughness: 0.85,
             ..default()
         });
+        let carbon_tex = load_carbon_texture(&mut images);
         let panel_mat = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.09, 0.10, 0.12),
-            perceptual_roughness: 0.62,
-            metallic: 0.15,
+            base_color: if carbon_tex.is_some() {
+                Color::srgb(0.75, 0.77, 0.80)
+            } else {
+                Color::srgb(0.10, 0.11, 0.13)
+            },
+            base_color_texture: carbon_tex,
+            perceptual_roughness: 0.45,
+            metallic: 0.22,
             ..default()
         });
-        let dial_face_mat = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.04, 0.05, 0.07),
-            perceptual_roughness: 0.45,
+        let bezel_mat = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.24, 0.26, 0.29),
+            perceptual_roughness: 0.35,
+            metallic: 0.65,
             ..default()
         });
         let dial_face_mesh = meshes.add(Circle::new(0.036));
+        let bezel_mesh = meshes.add(Torus::new(0.036, 0.0035));
         let needle_white = materials.add(StandardMaterial {
             base_color: Color::srgb(0.97, 0.97, 0.97),
             emissive: LinearRgba::rgb(0.15, 0.15, 0.15),
@@ -233,35 +265,40 @@ pub fn setup(
                     }
                 }
 
-                // Instruments Winter & compas réels (.ac) montés sur la face avant de panelF (z = -3.30), avec aiguilles animées.
-                let gauges: &[(&str, Vec3, &[(&str, bool)])] = &[
+                // Instruments Winter & compas réels (.ac) montés sur la face avant de panelF (z = -3.30), avec cadrans texturés HD et aiguilles animées.
+                let gauges: &[(&str, crate::cockpit_dials::DialKind, Vec3, &[(&str, bool)])] = &[
                     (
                         "assets/models/cockpit/winter-asi-6221.ac",
+                        crate::cockpit_dials::DialKind::Asi,
                         Vec3::new(-0.095, 0.68, -3.30),
                         &[("needle_asi", true)],
                     ),
                     (
                         "assets/models/cockpit/winter-4110.ac",
+                        crate::cockpit_dials::DialKind::Altimeter,
                         Vec3::new(0.0, 0.68, -3.30),
                         &[("needle_alt_long", true), ("needle_alt_short", false)],
                     ),
                     (
                         "assets/models/cockpit/winter-vario-5stv5.ac",
+                        crate::cockpit_dials::DialKind::Vario,
                         Vec3::new(0.095, 0.68, -3.30),
                         &[("needle_vario", true)],
                     ),
                     (
                         "assets/models/cockpit/ball.ac",
+                        crate::cockpit_dials::DialKind::Ball,
                         Vec3::new(0.0, 0.59, -3.30),
                         &[],
                     ),
                     (
                         "assets/models/cockpit/57mm_compass.ac",
+                        crate::cockpit_dials::DialKind::Compass,
                         Vec3::new(0.0, 0.77, -3.30),
                         &[("needle_compass", true)],
                     ),
                 ];
-                for (path, pos, needles) in gauges {
+                for (path, dial_kind, pos, needles) in gauges {
                     if let Some(g) = crate::ac3d::load_ac_raw(path) {
                         p.spawn((
                             Mesh3d(meshes.add(g.body)),
@@ -276,10 +313,25 @@ pub fn setup(
                             ));
                         }
                     }
+                    let dial_tex = images.add(crate::cockpit_dials::build_dial_image(*dial_kind));
+                    let dial_mat = materials.add(StandardMaterial {
+                        base_color: Color::WHITE,
+                        base_color_texture: Some(dial_tex.clone()),
+                        emissive: LinearRgba::rgb(0.14, 0.14, 0.15),
+                        emissive_texture: Some(dial_tex),
+                        perceptual_roughness: 0.35,
+                        ..default()
+                    });
                     p.spawn((
                         Mesh3d(dial_face_mesh.clone()),
-                        MeshMaterial3d(dial_face_mat.clone()),
-                        Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.014)),
+                        MeshMaterial3d(dial_mat),
+                        Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.024)),
+                    ));
+                    p.spawn((
+                        Mesh3d(bezel_mesh.clone()),
+                        MeshMaterial3d(bezel_mat.clone()),
+                        Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.025))
+                            .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
                     ));
                     for (idx, &(n_name, long)) in needles.iter().enumerate() {
                         let mat = if idx == 0 {
@@ -296,10 +348,49 @@ pub fn setup(
                             Name::new(n_name),
                             Mesh3d(m),
                             MeshMaterial3d(mat),
-                            Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.018)),
+                            Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.028)),
                         ));
                     }
                 }
+
+                // Poignée jaune de largage câble (bas gauche tableau) + levier bleu d'aérofreins (flanc gauche) + manche central.
+                let yellow_knob = materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.95, 0.78, 0.08),
+                    perceptual_roughness: 0.32,
+                    ..default()
+                });
+                let blue_lever = materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.12, 0.44, 0.90),
+                    perceptual_roughness: 0.35,
+                    ..default()
+                });
+                let red_btn = materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.88, 0.14, 0.12),
+                    perceptual_roughness: 0.35,
+                    ..default()
+                });
+                p.spawn((
+                    Mesh3d(meshes.add(Cylinder::new(0.014, 0.048))),
+                    MeshMaterial3d(yellow_knob),
+                    Transform::from_xyz(-0.15, 0.53, -3.26)
+                        .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                ));
+                p.spawn((
+                    Mesh3d(meshes.add(Sphere::new(0.020))),
+                    MeshMaterial3d(blue_lever),
+                    Transform::from_xyz(-0.26, 0.46, -2.92),
+                ));
+                p.spawn((
+                    Mesh3d(meshes.add(Cylinder::new(0.016, 0.32))),
+                    MeshMaterial3d(dark_mat.clone()),
+                    Transform::from_xyz(0.0, 0.38, -2.96)
+                        .with_rotation(Quat::from_rotation_x(-0.16)),
+                ));
+                p.spawn((
+                    Mesh3d(meshes.add(Sphere::new(0.011))),
+                    MeshMaterial3d(red_btn),
+                    Transform::from_xyz(0.0, 0.54, -2.98),
+                ));
             });
     } else {
         let present = |f: &str| std::path::Path::new("assets/models").join(f).exists();

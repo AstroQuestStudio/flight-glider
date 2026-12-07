@@ -746,14 +746,16 @@ pub fn stream_terrain(
                         &material,
                         &mut arrays,
                     );
-                    let e = commands
-                        .spawn((
-                            Mesh3d(meshes.add(to_mesh(&mut mesh))),
-                            MeshMaterial3d(chunk_material),
-                            Transform::default(),
-                            ChunkTag(key),
-                        ))
-                        .id();
+                    let mut ec = commands.spawn((
+                        Mesh3d(meshes.add(to_mesh(&mut mesh))),
+                        MeshMaterial3d(chunk_material),
+                        Transform::default(),
+                        ChunkTag(key),
+                    ));
+                    if key.level >= 2 {
+                        ec.insert(bevy::light::NotShadowCaster);
+                    }
+                    let e = ec.id();
                     new_slots.push((e, slot));
                     terrain.chunks.insert(key, Chunk::Ready(e, bucket));
                 }

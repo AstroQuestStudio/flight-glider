@@ -124,38 +124,57 @@ const WOOL_SEGMENT_LEN: f32 = 0.032;
 #[derive(Resource, Default)]
 pub struct Parts(pub HashMap<String, (Entity, Quat, Vec3)>);
 
+/// Décalage d'assise du cockpit selon le planeur (de l'ASK 21 assis droit à l'ASH 31 allongé).
+pub fn seating_offset(kind: crate::menu_data::GliderKind) -> Vec3 {
+    use crate::menu_data::GliderKind;
+    match kind {
+        GliderKind::Ask21 => Vec3::new(0.0, -0.49, 1.72),
+        GliderKind::Dg500 => Vec3::new(0.0, -0.46, 1.75),
+        GliderKind::Discus2c => Vec3::new(0.0, -0.43, 1.78),
+        GliderKind::Ash31Mi => Vec3::new(0.0, -0.39, 1.82),
+    }
+}
+
 /// Charge le cockpit et le pilote s'ils existent, crée le fil de laine.
 pub fn setup(
     mut commands: Commands,
     assets: Res<AssetServer>,
+    args: Res<crate::Args>,
     glider: Query<Entity, With<GliderRoot>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let Ok(root) = glider.single() else { return };
     if let Some(cockpit_ac) = crate::ac3d::load_ac_raw("assets/models/cockpit/interior.ac") {
-        let cockpit_offset = Vec3::new(0.0, -0.26, 0.62);
+        let kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("dg500"));
+        let cockpit_offset = seating_offset(kind);
         let shell_mat = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.84, 0.85, 0.87),
-            perceptual_roughness: 0.42,
+            base_color: Color::srgb(0.22, 0.24, 0.27),
+            perceptual_roughness: 0.82,
             ..default()
         });
         let trim_mat = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.16, 0.24, 0.36),
-            perceptual_roughness: 0.65,
+            base_color: Color::srgb(0.12, 0.16, 0.24),
+            perceptual_roughness: 0.88,
             ..default()
         });
         let dark_mat = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.12, 0.13, 0.15),
-            perceptual_roughness: 0.76,
+            base_color: Color::srgb(0.08, 0.08, 0.09),
+            perceptual_roughness: 0.85,
             ..default()
         });
         let panel_mat = materials.add(StandardMaterial {
-            base_color: Color::srgb(0.10, 0.11, 0.13),
-            perceptual_roughness: 0.55,
+            base_color: Color::srgb(0.09, 0.10, 0.12),
+            perceptual_roughness: 0.62,
             metallic: 0.15,
             ..default()
         });
+        let dial_face_mat = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.04, 0.05, 0.07),
+            perceptual_roughness: 0.45,
+            ..default()
+        });
+        let dial_face_mesh = meshes.add(Circle::new(0.036));
         let needle_white = materials.add(StandardMaterial {
             base_color: Color::srgb(0.97, 0.97, 0.97),
             emissive: LinearRgba::rgb(0.15, 0.15, 0.15),
@@ -214,31 +233,31 @@ pub fn setup(
                     }
                 }
 
-                // Instruments Winter & compas réels (.ac) montés sur la planche avant, avec aiguilles animées.
+                // Instruments Winter & compas réels (.ac) montés sur la face avant de panelF (z = -3.30), avec aiguilles animées.
                 let gauges: &[(&str, Vec3, &[(&str, bool)])] = &[
                     (
                         "assets/models/cockpit/winter-asi-6221.ac",
-                        Vec3::new(-0.085, 0.42, -1.93),
+                        Vec3::new(-0.095, 0.68, -3.30),
                         &[("needle_asi", true)],
                     ),
                     (
                         "assets/models/cockpit/winter-4110.ac",
-                        Vec3::new(0.0, 0.42, -1.93),
+                        Vec3::new(0.0, 0.68, -3.30),
                         &[("needle_alt_long", true), ("needle_alt_short", false)],
                     ),
                     (
                         "assets/models/cockpit/winter-vario-5stv5.ac",
-                        Vec3::new(0.085, 0.42, -1.93),
+                        Vec3::new(0.095, 0.68, -3.30),
                         &[("needle_vario", true)],
                     ),
                     (
                         "assets/models/cockpit/ball.ac",
-                        Vec3::new(0.0, 0.33, -1.93),
+                        Vec3::new(0.0, 0.59, -3.30),
                         &[],
                     ),
                     (
                         "assets/models/cockpit/57mm_compass.ac",
-                        Vec3::new(0.0, 0.51, -1.93),
+                        Vec3::new(0.0, 0.77, -3.30),
                         &[("needle_compass", true)],
                     ),
                 ];
@@ -257,6 +276,11 @@ pub fn setup(
                             ));
                         }
                     }
+                    p.spawn((
+                        Mesh3d(dial_face_mesh.clone()),
+                        MeshMaterial3d(dial_face_mat.clone()),
+                        Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.014)),
+                    ));
                     for (idx, &(n_name, long)) in needles.iter().enumerate() {
                         let mat = if idx == 0 {
                             needle_white.clone()
@@ -272,7 +296,7 @@ pub fn setup(
                             Name::new(n_name),
                             Mesh3d(m),
                             MeshMaterial3d(mat),
-                            Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.015)),
+                            Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.018)),
                         ));
                     }
                 }

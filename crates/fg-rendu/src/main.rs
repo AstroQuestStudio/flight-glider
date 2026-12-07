@@ -340,6 +340,8 @@ pub struct Args {
     pub salon_duration_s: Option<f64>,
     pub tow_assist: bool,
     pub lesson: Option<String>,
+    /// `--adaptatif [fps]` : ajustement dynamique des rayons arbres/bâti et ombres avec hystérésis (NG-28).
+    pub adaptive_fps: Option<f32>,
 }
 
 fn parse_args() -> Args {
@@ -397,6 +399,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         salon_duration_s: None,
         tow_assist: false,
         lesson: None,
+        adaptive_fps: None,
         no_trees: false,
         tree_detail_radius: None,
         no_water: false,
@@ -606,6 +609,13 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             }
             "--aide-remorquage" => a.tow_assist = true,
             "--lecon" => a.lesson = it.next(),
+            "--adaptatif" => {
+                let fps = it
+                    .next_if(|v| v.parse::<f32>().is_ok())
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(60.0);
+                a.adaptive_fps = Some(fps);
+            }
             "--rayon-bati" => a.bati_radius = it.next().and_then(|v| v.parse().ok()),
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());
@@ -959,6 +969,7 @@ fn flight_plugin(app: &mut App) {
                 terrain::place_chunks,
                 gfx::hotkeys,
                 gfx::apply_settings,
+                gfx::adaptive_tick,
                 gfx::taa_reset_on_recenter,
             )
                 .chain(),

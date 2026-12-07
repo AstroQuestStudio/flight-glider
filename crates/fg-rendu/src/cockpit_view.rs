@@ -35,6 +35,10 @@ pub enum CockpitClickAction {
     ToggleSeat,
     TogglePureHud,
     LxZoomNext,
+    QnhStep,
+    McStep,
+    ToggleMaster,
+    SwapRadioFreq,
 }
 
 /// Zone cliquable 3D attachée à un levier, poignée ou instrument du cockpit.
@@ -485,7 +489,7 @@ pub fn setup(
                         label_fr: "Bouton manche · Attacher / Prêt départ [Clic / B]",
                     },
                     Mesh3d(meshes.add(Sphere::new(0.011))),
-                    MeshMaterial3d(red_btn),
+                    MeshMaterial3d(red_btn.clone()),
                     Transform::from_xyz(0.0, 0.54, -2.98),
                 ));
                 let trim_mat = materials.add(StandardMaterial {
@@ -540,8 +544,60 @@ pub fn setup(
                         label_fr: "Vue cockpit pure (sans HUD) [Clic / H]",
                     },
                     Mesh3d(meshes.add(Cuboid::new(0.06, 0.022, 0.008))),
-                    MeshMaterial3d(placard_mat),
+                    MeshMaterial3d(placard_mat.clone()),
                     Transform::from_xyz(0.11, 0.76, -3.28),
+                ));
+                let knob_mat = materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.28, 0.30, 0.34),
+                    perceptual_roughness: 0.38,
+                    metallic: 0.45,
+                    ..default()
+                });
+                p.spawn((
+                    Name::new("qnh_knob"),
+                    ClickableControl {
+                        action: CockpitClickAction::QnhStep,
+                        radius_m: 0.035,
+                        label_fr: "Molette QNH altimètre [Clic / Molette hPa]",
+                    },
+                    Mesh3d(meshes.add(Cylinder::new(0.008, 0.015))),
+                    MeshMaterial3d(knob_mat.clone()),
+                    Transform::from_xyz(0.035, 0.635, -3.275)
+                        .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                ));
+                p.spawn((
+                    Name::new("mc_knob"),
+                    ClickableControl {
+                        action: CockpitClickAction::McStep,
+                        radius_m: 0.035,
+                        label_fr: "Bague MacCready variomètre [Clic / Molette]",
+                    },
+                    Mesh3d(meshes.add(Cylinder::new(0.008, 0.015))),
+                    MeshMaterial3d(knob_mat),
+                    Transform::from_xyz(0.130, 0.635, -3.275)
+                        .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+                ));
+                p.spawn((
+                    Name::new("master_battery_switch"),
+                    ClickableControl {
+                        action: CockpitClickAction::ToggleMaster,
+                        radius_m: 0.038,
+                        label_fr: "Interrupteur Batterie Avionique [Clic]",
+                    },
+                    Mesh3d(meshes.add(Cuboid::new(0.016, 0.024, 0.018))),
+                    MeshMaterial3d(red_btn),
+                    Transform::from_xyz(0.145, 0.60, -3.275),
+                ));
+                p.spawn((
+                    Name::new("radio_swap_btn"),
+                    ClickableControl {
+                        action: CockpitClickAction::SwapRadioFreq,
+                        radius_m: 0.040,
+                        label_fr: "Radio VHF · Basculer fréquence [Clic]",
+                    },
+                    Mesh3d(meshes.add(Cuboid::new(0.042, 0.022, 0.012))),
+                    MeshMaterial3d(placard_mat),
+                    Transform::from_xyz(-0.095, 0.59, -3.275),
                 ));
             });
     } else {
@@ -637,6 +693,7 @@ pub fn interact(
     mut seat: Option<ResMut<CockpitSeat>>,
     mut hud: ResMut<crate::hud::HudState>,
     mut lx: Option<ResMut<crate::lx9000::Lx9000Screen>>,
+    mut inst: Option<ResMut<crate::Instruments>>,
 ) {
     let Some(hovered) = hovered.as_deref_mut() else {
         return;
@@ -670,15 +727,26 @@ pub fn interact(
                 seat.as_deref_mut(),
                 &mut hud,
                 lx.as_deref_mut(),
+                inst.as_deref_mut(),
             );
         }
         let mut scroll_y = 0.0f32;
         for ev in wheel.read() {
             scroll_y += ev.y;
         }
-        if scroll_y != 0.0 && ctrl.action == CockpitClickAction::AirbrakeStep {
-            let cur = stick.click_brake_target.unwrap_or(stick.brake);
-            stick.click_brake_target = Some((cur + 0.15 * scroll_y as f64).clamp(0.0, 1.0));
+        if scroll_y != 0.0 {
+            if ctrl.action == CockpitClickAction::AirbrakeStep {
+                let cur = stick.click_brake_target.unwrap_or(stick.brake);
+                stick.click_brake_target = Some((cur + 0.15 * scroll_y as f64).clamp(0.0, 1.0));
+            } else if ctrl.action == CockpitClickAction::QnhStep
+                && let Some(i) = inst.as_deref_mut()
+            {
+                i.0.altimeter.adjust_qnh(scroll_y as f64);
+            } else if ctrl.action == CockpitClickAction::McStep
+                && let Some(i) = inst.as_deref_mut()
+            {
+                i.0.mc_ms = (i.0.mc_ms + 0.25 * scroll_y as f64).clamp(0.0, 5.0);
+            }
         }
     } else {
         *hovered = HoveredCockpitControl::default();
@@ -692,6 +760,7 @@ pub fn apply_cockpit_click(
     seat: Option<&mut CockpitSeat>,
     hud: &mut crate::hud::HudState,
     lx: Option<&mut crate::lx9000::Lx9000Screen>,
+    inst: Option<&mut crate::Instruments>,
 ) {
     match action {
         CockpitClickAction::ReleaseTow => {
@@ -737,6 +806,26 @@ pub fn apply_cockpit_click(
                     8..=15 => 25.0,
                     _ => 2.5,
                 };
+            }
+        }
+        CockpitClickAction::QnhStep => {
+            if let Some(i) = inst {
+                i.0.altimeter.adjust_qnh(1.0);
+            }
+        }
+        CockpitClickAction::McStep => {
+            if let Some(i) = inst {
+                i.0.step_mc();
+            }
+        }
+        CockpitClickAction::ToggleMaster => {
+            if let Some(i) = inst {
+                i.0.bus.master_on = !i.0.bus.master_on;
+            }
+        }
+        CockpitClickAction::SwapRadioFreq => {
+            if let Some(i) = inst {
+                i.0.radio.swap();
             }
         }
     }
@@ -956,6 +1045,7 @@ pub fn animate(
     time: Res<Time>,
     parts: Res<Parts>,
     mode: Res<CamMode>,
+    inst: Option<Res<crate::Instruments>>,
     mut transforms: Query<&mut Transform, (Without<WoolSegment>, Without<PilotArm>)>,
     anchors: Query<&GlobalTransform>,
     root: Query<&GlobalTransform, With<GliderRoot>>,
@@ -1053,21 +1143,24 @@ pub fn animate(
                 t.rotation = *rest * Quat::from_rotation_z(-deg.to_radians());
             }
         };
-    needle(
-        "needle_asi",
-        needle_asi_deg((s.airspeed * 3.6) as f32),
-        &mut transforms,
+    let ias_kmh = inst
+        .as_ref()
+        .map_or((s.airspeed * 3.6) as f32, |i| i.0.ias_kmh as f32);
+    let te_vario = inst
+        .as_ref()
+        .map_or(s.te_vario as f32, |i| i.0.te_vario_ms as f32);
+    let alt = inst
+        .as_ref()
+        .map_or(s.pos.z as f32, |i| i.0.indicated_alt_m as f32);
+    let cap = inst.as_ref().map_or(
+        (90.0 - s.heading.to_degrees()).rem_euclid(360.0) as f32,
+        |i| i.0.compass_deg as f32,
     );
-    needle(
-        "needle_vario",
-        needle_vario_deg(s.te_vario as f32),
-        &mut transforms,
-    );
-    let alt = s.pos.z as f32;
+    needle("needle_asi", needle_asi_deg(ias_kmh), &mut transforms);
+    needle("needle_vario", needle_vario_deg(te_vario), &mut transforms);
     needle("needle_alt_long", alt * 0.36, &mut transforms);
     needle("needle_alt_short", alt * 0.036, &mut transforms);
-    // Compas : la rose tourne de +cap (cap boussole, 0 = nord, sens horaire) ; le cap du cœur est 0 = est, sens trigonométrique.
-    let cap = (90.0 - s.heading.to_degrees()).rem_euclid(360.0) as f32;
+    // Compas : la rose tourne de +cap (cap boussole, 0 = nord, sens horaire).
     if let Some((e, rest, _)) = parts.0.get("needle_compass")
         && let Ok(mut t) = transforms.get_mut(*e)
     {
@@ -1219,6 +1312,7 @@ mod tests {
             Some(&mut seat),
             &mut hud,
             None,
+            None,
         );
         assert!(stick.click_release_timer > 0.5);
 
@@ -1228,6 +1322,7 @@ mod tests {
             Some(&mut seat),
             &mut hud,
             None,
+            None,
         );
         assert_eq!(stick.click_brake_target, Some(0.5));
         apply_cockpit_click(
@@ -1236,6 +1331,7 @@ mod tests {
             Some(&mut seat),
             &mut hud,
             None,
+            None,
         );
         assert_eq!(stick.click_brake_target, Some(1.0));
         apply_cockpit_click(
@@ -1243,6 +1339,7 @@ mod tests {
             &mut stick,
             Some(&mut seat),
             &mut hud,
+            None,
             None,
         );
         assert_eq!(stick.click_brake_target, Some(0.0));
@@ -1253,6 +1350,7 @@ mod tests {
             Some(&mut seat),
             &mut hud,
             None,
+            None,
         );
         assert!(!hud.visible, "le bouton vue pure bascule le HUD");
 
@@ -1262,7 +1360,29 @@ mod tests {
             Some(&mut seat),
             &mut hud,
             None,
+            None,
         );
         assert_eq!(seat, CockpitSeat::Rear);
+
+        let mut inst = crate::Instruments::default();
+        let qnh0 = inst.0.altimeter.qnh_hpa;
+        apply_cockpit_click(
+            CockpitClickAction::QnhStep,
+            &mut stick,
+            None,
+            &mut hud,
+            None,
+            Some(&mut inst),
+        );
+        assert!((inst.0.altimeter.qnh_hpa - (qnh0 + 1.0)).abs() < 1e-6);
+        apply_cockpit_click(
+            CockpitClickAction::ToggleMaster,
+            &mut stick,
+            None,
+            &mut hud,
+            None,
+            Some(&mut inst),
+        );
+        assert!(!inst.0.bus.master_on);
     }
 }

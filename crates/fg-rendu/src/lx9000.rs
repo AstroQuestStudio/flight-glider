@@ -261,6 +261,7 @@ pub fn update(
     keys: Res<ButtonInput<KeyCode>>,
     clock: Res<Clock>,
     mode: Res<CamMode>,
+    inst: Option<Res<crate::Instruments>>,
     mut screen: Option<ResMut<Lx9000Screen>>,
     mut images: ResMut<Assets<Image>>,
     mut q: Query<&mut Visibility, With<Lx9000Mesh>>,
@@ -300,6 +301,19 @@ pub fn update(
     }
     scr.timer = 0.0;
 
+    let powered = inst.as_ref().is_none_or(|i| i.0.bus.alive());
+    if !powered {
+        let mut off = vec![0u8; SIZE * SIZE * 4];
+        for px in off.chunks_exact_mut(4) {
+            px.copy_from_slice(&[8, 10, 14, 255]);
+        }
+        draw_text(&mut off, 64, SIZE as i32 / 2 - 4, "BAT OFF", [150, 70, 70, 255], 2);
+        if let Some(mut img) = images.get_mut(&scr.image) {
+            img.data = Some(off);
+        }
+        return;
+    }
+
     let s = &clock.cur;
     let atmo = &clock.sim.atmo;
     let r_m = scr.range_km * 1000.0;
@@ -313,7 +327,7 @@ pub fn update(
     let wind = atmo.mean_wind((s.pos.z - gh).max(0.0));
     let tow_xy = s.tow.as_ref().map(|t| (t.tug_pos.x, t.tug_pos.y));
     let heading = s.vel.x.atan2(s.vel.y);
-    let rgba = rasterize_lx9000(
+    let mut rgba = rasterize_lx9000(
         s.pos.x,
         s.pos.y,
         heading,
@@ -323,6 +337,23 @@ pub fn update(
         &thermals,
         tow_xy,
     );
+    if let Some(inst) = inst.as_ref() {
+        let st = &inst.0;
+        let top = format!(
+            "QNH{:.0} {:.1}V MC{:.1}",
+            st.altimeter.qnh_hpa, st.bus.voltage_v, st.mc_ms
+        );
+        draw_text(&mut rgba, 8, 22, &top, [170, 220, 255, 255], 1);
+        let vhf = fg_avionique::instruments::VhfRadio::format_mhz(st.radio.active_khz);
+        let fl = match st.flarm.level {
+            fg_avionique::instruments::FlarmAlertLevel::Alarm => ("FLARM ALARME", [255, 65, 65, 255]),
+            fg_avionique::instruments::FlarmAlertLevel::Alert => ("FLARM ALERTE", [255, 165, 50, 255]),
+            fg_avionique::instruments::FlarmAlertLevel::Advisory => ("FLARM TRAFIC", [240, 225, 90, 255]),
+            _ => ("FLARM OK", [90, 220, 145, 255]),
+        };
+        draw_text(&mut rgba, 8, SIZE as i32 - 32, &vhf, [180, 210, 240, 255], 1);
+        draw_text(&mut rgba, 96, SIZE as i32 - 32, fl.0, fl.1, 1);
+    }
     if let Some(mut img) = images.get_mut(&scr.image) {
         img.data = Some(rgba);
     }

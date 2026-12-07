@@ -555,6 +555,7 @@ impl Prepared {
         world.insert_resource(views::Views(self.views));
         world.insert_resource(cockpit_view::Head::load());
         world.insert_resource(cockpit_view::CockpitSeat::default());
+        world.insert_resource(crate::Instruments::default());
         world.insert_resource(self.look_start);
         world.insert_resource(head_track::HeadTrack::default());
         world.insert_resource(tow_feel::TowFeel::default());
@@ -611,6 +612,7 @@ pub fn teardown(world: &mut World) {
         }
     }
     world.remove_resource::<Clock>();
+    world.remove_resource::<crate::Instruments>();
     world.remove_resource::<fai_task::FaiTask>();
     world.remove_resource::<lx9000::Lx9000Screen>();
     world.remove_resource::<StreamContext>();

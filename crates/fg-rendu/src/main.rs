@@ -718,6 +718,42 @@ fn ensure_project_root_cwd() {
     }
 }
 
+/// Suite d'instruments réutilisables (NG-13) : IAS, QNH, vario TE filtré, batterie, radio VHF et FLARM.
+#[derive(Resource, Default, Deref, DerefMut)]
+pub struct Instruments(pub fg_avionique::instruments::InstrumentSuite);
+
+fn update_instruments(
+    time: Res<Time>,
+    clock: Res<Clock>,
+    mut inst: Option<ResMut<Instruments>>,
+) {
+    let Some(inst) = inst.as_deref_mut() else {
+        return;
+    };
+    let s = &clock.cur;
+    let gh = clock.sim.ground.height(s.pos.x, s.pos.y);
+    let wind = clock.sim.atmo.mean_wind((s.pos.z - gh).max(0.0));
+    let head = s.heading.sin_cos();
+    let headwind = wind.0 * head.1 + wind.1 * head.0;
+    let mut targets = Vec::new();
+    if let Some(tow) = s.tow {
+        targets.push(fg_avionique::instruments::FlarmTarget {
+            pos: tow.tug_pos,
+            vel: tow.tug_vel,
+        });
+    }
+    inst.0.step(
+        time.delta_secs_f64(),
+        s.pos,
+        s.vel,
+        s.airspeed,
+        s.te_vario,
+        s.heading,
+        headwind,
+        &targets,
+    );
+}
+
 fn main() {
     ensure_project_root_cwd();
     let args = parse_args();
@@ -876,11 +912,9 @@ fn flight_plugin(app: &mut App) {
     .add_systems(
         Update,
         (
-            cockpit_view::interact,
-            scene::input,
+            (cockpit_view::interact, scene::input).chain(),
             lan_play::host_poll,
-            advance_sim,
-            lan_play::client_frame,
+            (advance_sim, update_instruments, lan_play::client_frame).chain(),
             (
                 recenter_origin,
                 ground_detail::update_origin,

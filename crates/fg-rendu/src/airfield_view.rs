@@ -299,6 +299,49 @@ pub fn setup(
                     ));
                 }
             }
+
+            // Marquages peints réalistes sur pistes revêtues : axe central, peignes de seuil et raquettes.
+            if rwy.paved {
+                let dash_mesh = meshes.add(Cuboid::new(0.45, 0.02, 22.0));
+                let dash_steps = (len / 50.0).floor().max(2.0) as usize;
+                for s in 1..dash_steps {
+                    let frac = s as f64 / dash_steps as f64;
+                    let rx = p0x + dx * frac;
+                    let ry = p0y + dy * frac;
+                    let rz = ts.ground.height(rx, ry);
+                    commands.spawn((
+                        Mesh3d(dash_mesh.clone()),
+                        MeshMaterial3d(white_mat.clone()),
+                        Transform::from_rotation(rot),
+                        AirfieldProp {
+                            local_pos: DVec3::new(rx, ry, rz + 0.11),
+                        },
+                    ));
+                }
+                let bar_mesh = meshes.add(Cuboid::new(1.3, 0.02, 24.0));
+                let bar_count = ((wid * 0.36) as i32).clamp(2, 5);
+                for end_frac in [0.025_f64, 0.975_f64] {
+                    let ex = p0x + dx * end_frac;
+                    let ey = p0y + dy * end_frac;
+                    for b in -bar_count..=bar_count {
+                        if b == 0 {
+                            continue;
+                        }
+                        let off = b as f64 * 2.4;
+                        let bx = ex + nx * off;
+                        let by = ey + ny * off;
+                        let bz = ts.ground.height(bx, by);
+                        commands.spawn((
+                            Mesh3d(bar_mesh.clone()),
+                            MeshMaterial3d(white_mat.clone()),
+                            Transform::from_rotation(rot),
+                            AirfieldProp {
+                                local_pos: DVec3::new(bx, by, bz + 0.11),
+                            },
+                        ));
+                    }
+                }
+            }
         }
     }
 
@@ -328,25 +371,36 @@ pub fn setup(
         reflectance: 0.90,
         ..default()
     });
-    // Hangar principal (28 × 18 × 5,5 m) + tablier béton.
+    // Hangar principal ouvert côté piste (3 murs + grande baie ouverte 22 m) + tablier béton.
     commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(36.0, 0.10, 28.0))),
+        Mesh3d(meshes.add(Cuboid::new(38.0, 0.10, 30.0))),
         MeshMaterial3d(paved_mat),
         Transform::from_rotation(club_rot),
         AirfieldProp {
-            local_pos: DVec3::new(hx - nx * 6.0, hy - ny * 6.0, hz + 0.05),
+            local_pos: DVec3::new(hx - nx * 7.0, hy - ny * 7.0, hz + 0.05),
         },
     ));
+    // Mur arrière + deux murs latéraux (laisse la façade vers la piste grande ouverte).
     commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(18.0, 5.4, 28.0))),
+        Mesh3d(meshes.add(Cuboid::new(0.45, 5.4, 28.0))),
         MeshMaterial3d(wall_mat.clone()),
         Transform::from_rotation(club_rot),
         AirfieldProp {
-            local_pos: DVec3::new(hx, hy, hz + 2.7),
+            local_pos: DVec3::new(hx + nx * 9.0, hy + ny * 9.0, hz + 2.7),
         },
     ));
+    for end_sign in [-1.0_f64, 1.0_f64] {
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(18.0, 5.4, 0.45))),
+            MeshMaterial3d(wall_mat.clone()),
+            Transform::from_rotation(club_rot),
+            AirfieldProp {
+                local_pos: DVec3::new(hx + ux * 13.8 * end_sign, hy + uy * 13.8 * end_sign, hz + 2.7),
+            },
+        ));
+    }
     commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(19.2, 0.6, 29.0))),
+        Mesh3d(meshes.add(Cuboid::new(19.6, 0.6, 29.4))),
         MeshMaterial3d(roof_mat),
         Transform::from_rotation(club_rot),
         AirfieldProp {
@@ -366,40 +420,106 @@ pub fn setup(
     ));
     commands.spawn((
         Mesh3d(meshes.add(Cuboid::new(7.4, 2.2, 7.4))),
-        MeshMaterial3d(glass_mat),
+        MeshMaterial3d(glass_mat.clone()),
         Transform::from_rotation(club_rot),
         AirfieldProp {
             local_pos: DVec3::new(tx, ty, tz + 8.6),
         },
     ));
 
-    // Deux planeurs du club parqués devant le hangar.
+    // Ligne de planeurs 3D réels (.ac) parqués devant le hangar et en attente de piste.
     let park_white = materials.add(StandardMaterial {
         base_color: Color::srgb(0.96, 0.96, 0.95),
-        perceptual_roughness: 0.20,
+        perceptual_roughness: 0.18,
+        clearcoat: 0.85,
         ..default()
     });
+    let park_trim = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.86, 0.16, 0.14),
+        perceptual_roughness: 0.22,
+        ..default()
+    });
+    let park_dark = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.14, 0.15, 0.17),
+        perceptual_roughness: 0.72,
+        ..default()
+    });
+    let parked_kinds = [
+        crate::menu_data::GliderKind::Dg500,
+        crate::menu_data::GliderKind::Ask21,
+        crate::menu_data::GliderKind::Discus2c,
+    ];
     let park_fus = meshes.add(crate::models::glider_fuselage());
     let park_wr = meshes.add(crate::models::glider_half_wing());
     let park_wl = meshes.add(crate::models::glider_half_wing_mirrored());
-    for g_idx in 0..2 {
-        let gx = hx - nx * 16.0 + ux * (g_idx as f64 * 20.0 - 10.0);
-        let gy = hy - ny * 16.0 + uy * (g_idx as f64 * 20.0 - 10.0);
+    for (g_idx, kind) in parked_kinds.iter().enumerate() {
+        let (gx, gy) = if g_idx == 0 {
+            // Premier planeur abrité à l'entrée du hangar ouvert.
+            (hx - nx * 2.5, hy - ny * 2.5)
+        } else {
+            (
+                hx - nx * 16.5 + ux * ((g_idx as f64 - 1.5) * 24.0),
+                hy - ny * 16.5 + uy * ((g_idx as f64 - 1.5) * 24.0),
+            )
+        };
         let gz = ts.ground.height(gx, gy);
+        let ac_opt = crate::ac3d::load_glider_ac(*kind);
         commands
             .spawn((
-                Transform::from_rotation(club_rot * Quat::from_rotation_y(1.3)),
+                Transform::from_rotation(club_rot * Quat::from_rotation_y(1.35)),
                 Visibility::default(),
                 AirfieldProp {
-                    local_pos: DVec3::new(gx, gy, gz + 0.45),
+                    local_pos: DVec3::new(gx, gy, gz + 0.55),
                 },
             ))
             .with_children(|p| {
-                p.spawn((Mesh3d(park_fus.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
-                p.spawn((Mesh3d(park_wr.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
-                p.spawn((Mesh3d(park_wl.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+                if let Some(ac) = ac_opt {
+                    p.spawn((Mesh3d(meshes.add(ac.body)), MeshMaterial3d(park_white.clone()), Transform::default()));
+                    if let Some(tm) = ac.trim {
+                        p.spawn((Mesh3d(meshes.add(tm)), MeshMaterial3d(park_trim.clone()), Transform::default()));
+                    }
+                    if let Some(dm) = ac.dark {
+                        p.spawn((Mesh3d(meshes.add(dm)), MeshMaterial3d(park_dark.clone()), Transform::default()));
+                    }
+                    if let Some(cm) = ac.canopy {
+                        p.spawn((Mesh3d(meshes.add(cm)), MeshMaterial3d(glass_mat.clone()), Transform::default()));
+                    }
+                } else {
+                    p.spawn((Mesh3d(park_fus.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+                    p.spawn((Mesh3d(park_wr.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+                    p.spawn((Mesh3d(park_wl.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+                }
             });
     }
+
+    // Véhicule de piste jaune (tracteur / 4x4 club) garé entre le hangar et la ligne de départ.
+    let veh_yellow = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.94, 0.72, 0.08),
+        perceptual_roughness: 0.38,
+        ..default()
+    });
+    let (vx, vy) = (hx - nx * 13.0 - ux * 16.0, hy - ny * 13.0 - uy * 16.0);
+    let vz = ts.ground.height(vx, vy);
+    commands
+        .spawn((
+            Transform::from_rotation(club_rot * Quat::from_rotation_y(0.45)),
+            Visibility::default(),
+            AirfieldProp {
+                local_pos: DVec3::new(vx, vy, vz + 0.75),
+            },
+        ))
+        .with_children(|p| {
+            p.spawn((
+                Mesh3d(meshes.add(Cuboid::new(1.85, 0.95, 4.1))),
+                MeshMaterial3d(veh_yellow),
+                Transform::default(),
+            ));
+            p.spawn((
+                Mesh3d(meshes.add(Cuboid::new(1.65, 0.70, 1.9))),
+                MeshMaterial3d(glass_mat),
+                Transform::from_xyz(0.0, 0.75, -0.2),
+            ));
+        });
 }
 
 /// Calcule l'orientation de la manche à air (lacet vers où souffle le vent, inclinaison selon la vitesse du vent).

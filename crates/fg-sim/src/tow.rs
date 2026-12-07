@@ -292,7 +292,7 @@ impl Tow {
         }
         let (hg, vg) = rg.hook_world();
         let (ht, vt) = self.tug.hook_world();
-        let load = self.cable.step(DT, (ht, vt), (hg, vg), wind);
+        let load = self.cable.step_on_ground(DT, (ht, vt), (hg, vg), wind, ground);
         self.load = load;
         if self.status == TowStatus::Attached && self.cable.is_broken() {
             self.status = TowStatus::Broken;
@@ -309,7 +309,7 @@ impl Tow {
         {
             self.release(t);
         }
-        let on_tug = if live { load.on_a } else { DVec3::ZERO };
+        let on_tug = load.on_a;
         self.tug.step(DT, on_tug, tug_ground, t);
 
         // Collision : le planeur qui rattrape un remorqueur ralenti le percute (câble mou, 7 m de l'un à l'autre).

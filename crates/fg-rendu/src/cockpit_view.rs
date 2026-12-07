@@ -133,26 +133,172 @@ pub fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let Ok(root) = glider.single() else { return };
-    let present = |f: &str| std::path::Path::new("assets/models").join(f).exists();
-    if present("cockpit.glb") {
-        let scene = assets.load("models/cockpit.glb#Scene0");
-        commands.spawn((
-            WorldAssetRoot(scene),
-            Transform::default(),
-            Visibility::Hidden,
-            CockpitRoot,
-            ChildOf(root),
-        ));
-    }
-    if present("pilote.glb") {
-        let scene = assets.load("models/pilote.glb#Scene0");
-        commands.spawn((
-            WorldAssetRoot(scene),
-            Transform::default(),
-            Visibility::Hidden,
-            PilotRoot,
-            ChildOf(root),
-        ));
+    if let Some(cockpit_ac) = crate::ac3d::load_ac_raw("assets/models/cockpit/interior.ac") {
+        let cockpit_offset = Vec3::new(0.0, -0.26, 0.62);
+        let shell_mat = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.84, 0.85, 0.87),
+            perceptual_roughness: 0.42,
+            ..default()
+        });
+        let trim_mat = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.16, 0.24, 0.36),
+            perceptual_roughness: 0.65,
+            ..default()
+        });
+        let dark_mat = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.12, 0.13, 0.15),
+            perceptual_roughness: 0.76,
+            ..default()
+        });
+        let panel_mat = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.10, 0.11, 0.13),
+            perceptual_roughness: 0.55,
+            metallic: 0.15,
+            ..default()
+        });
+        let needle_white = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.97, 0.97, 0.97),
+            emissive: LinearRgba::rgb(0.15, 0.15, 0.15),
+            perceptual_roughness: 0.35,
+            ..default()
+        });
+        let needle_orange = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.95, 0.38, 0.12),
+            emissive: LinearRgba::rgb(0.22, 0.06, 0.02),
+            perceptual_roughness: 0.35,
+            ..default()
+        });
+        let needle_mesh = meshes.add(Cuboid::new(0.004, 0.032, 0.003));
+        let short_needle_mesh = meshes.add(Cuboid::new(0.005, 0.022, 0.003));
+
+        commands
+            .spawn((
+                Transform::from_translation(cockpit_offset),
+                Visibility::Hidden,
+                CockpitRoot,
+                ChildOf(root),
+            ))
+            .with_children(|p| {
+                p.spawn((
+                    Mesh3d(meshes.add(cockpit_ac.body)),
+                    MeshMaterial3d(shell_mat.clone()),
+                    Transform::default(),
+                ));
+                if let Some(m) = cockpit_ac.trim {
+                    p.spawn((
+                        Mesh3d(meshes.add(m)),
+                        MeshMaterial3d(trim_mat.clone()),
+                        Transform::default(),
+                    ));
+                }
+                if let Some(m) = cockpit_ac.dark {
+                    p.spawn((
+                        Mesh3d(meshes.add(m)),
+                        MeshMaterial3d(dark_mat.clone()),
+                        Transform::default(),
+                    ));
+                }
+                if let Some(panel_ac) = crate::ac3d::load_ac_raw("assets/models/cockpit/panelF.ac")
+                {
+                    p.spawn((
+                        Mesh3d(meshes.add(panel_ac.body)),
+                        MeshMaterial3d(panel_mat.clone()),
+                        Transform::default(),
+                    ));
+                    if let Some(m) = panel_ac.dark {
+                        p.spawn((
+                            Mesh3d(meshes.add(m)),
+                            MeshMaterial3d(dark_mat.clone()),
+                            Transform::default(),
+                        ));
+                    }
+                }
+
+                // Instruments Winter & compas réels (.ac) montés sur la planche avant, avec aiguilles animées.
+                let gauges: &[(&str, Vec3, &[(&str, bool)])] = &[
+                    (
+                        "assets/models/cockpit/winter-asi-6221.ac",
+                        Vec3::new(-0.085, 0.42, -1.93),
+                        &[("needle_asi", true)],
+                    ),
+                    (
+                        "assets/models/cockpit/winter-4110.ac",
+                        Vec3::new(0.0, 0.42, -1.93),
+                        &[("needle_alt_long", true), ("needle_alt_short", false)],
+                    ),
+                    (
+                        "assets/models/cockpit/winter-vario-5stv5.ac",
+                        Vec3::new(0.085, 0.42, -1.93),
+                        &[("needle_vario", true)],
+                    ),
+                    (
+                        "assets/models/cockpit/ball.ac",
+                        Vec3::new(0.0, 0.33, -1.93),
+                        &[],
+                    ),
+                    (
+                        "assets/models/cockpit/57mm_compass.ac",
+                        Vec3::new(0.0, 0.51, -1.93),
+                        &[("needle_compass", true)],
+                    ),
+                ];
+                for (path, pos, needles) in gauges {
+                    if let Some(g) = crate::ac3d::load_ac_raw(path) {
+                        p.spawn((
+                            Mesh3d(meshes.add(g.body)),
+                            MeshMaterial3d(dark_mat.clone()),
+                            Transform::from_translation(*pos),
+                        ));
+                        if let Some(m) = g.dark {
+                            p.spawn((
+                                Mesh3d(meshes.add(m)),
+                                MeshMaterial3d(panel_mat.clone()),
+                                Transform::from_translation(*pos),
+                            ));
+                        }
+                    }
+                    for (idx, &(n_name, long)) in needles.iter().enumerate() {
+                        let mat = if idx == 0 {
+                            needle_white.clone()
+                        } else {
+                            needle_orange.clone()
+                        };
+                        let m = if long {
+                            needle_mesh.clone()
+                        } else {
+                            short_needle_mesh.clone()
+                        };
+                        p.spawn((
+                            Name::new(n_name),
+                            Mesh3d(m),
+                            MeshMaterial3d(mat),
+                            Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.015)),
+                        ));
+                    }
+                }
+            });
+    } else {
+        let present = |f: &str| std::path::Path::new("assets/models").join(f).exists();
+        if present("cockpit.glb") {
+            let scene = assets.load("models/cockpit.glb#Scene0");
+            commands.spawn((
+                WorldAssetRoot(scene),
+                Transform::default(),
+                Visibility::Hidden,
+                CockpitRoot,
+                ChildOf(root),
+            ));
+        }
+        if present("pilote.glb") {
+            let scene = assets.load("models/pilote.glb#Scene0");
+            commands.spawn((
+                WorldAssetRoot(scene),
+                Transform::default(),
+                Visibility::Hidden,
+                PilotRoot,
+                ChildOf(root),
+            ));
+        }
     }
     // Avant-bras & gants du pilote animés en vue cockpit (suivi du manche, aérofreins et double à-coup de largage).
     let sleeve_mat = materials.add(StandardMaterial {

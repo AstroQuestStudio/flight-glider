@@ -130,14 +130,45 @@ pub fn target_wingspan_m(kind: GliderKind) -> f32 {
 
 /// Charge le modèle `.ac` du planeur sélectionné s'il existe sur disque.
 pub fn load_glider_ac(kind: GliderKind) -> Option<GliderAcMeshes> {
-    let rel = glider_ac_path(kind);
+    let src = read_asset_text(glider_ac_path(kind))?;
+    parse_ac3d_glider(&src, target_wingspan_m(kind))
+}
+
+/// Charge le vrai remorqueur WT9 Dynamic (`wt9_dynamic.ac`, envergure 9,0 m).
+pub fn load_towplane_ac() -> Option<GliderAcMeshes> {
+    let src = read_asset_text("assets/models/remorqueur/wt9_dynamic.ac")?;
+    parse_ac3d_glider(&src, 9.0)
+}
+
+/// Charge un maillage `.ac` brut sans mise à l'échelle ni recentrage (cockpit, cadrans, fil de laine),
+/// converti du repère FlightGear (`-X` avant, `+Y` haut, `±Z` envergure) vers Bevy (`-Z` avant, `+Y` haut, `+X` droite).
+pub fn load_ac_raw(rel_path: &str) -> Option<GliderAcMeshes> {
+    let src = read_asset_text(rel_path)?;
+    parse_ac3d_raw(&src)
+}
+
+fn read_asset_text(rel: &str) -> Option<String> {
     let candidates = [
         std::path::PathBuf::from(rel),
         std::path::PathBuf::from("../..").join(rel),
     ];
     let path = candidates.into_iter().find(|p| p.is_file())?;
-    let src = std::fs::read_to_string(path).ok()?;
-    parse_ac3d_glider(&src, target_wingspan_m(kind))
+    std::fs::read_to_string(path).ok()
+}
+
+/// Applique une flexion parabolique réaliste des ailes (`load_factor - 1`) sur les sommets d'un maillage `.ac`.
+pub fn apply_wing_flex(mesh: &mut Mesh, base_positions: &[[f32; 3]], half_span: f32, flex_m: f32) {
+    let inv_span = 1.0 / half_span.max(1.0);
+    if let Some(VertexAttributeValues::Float32x3(pts)) =
+        mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION)
+    {
+        for (dst, src) in pts.iter_mut().zip(base_positions.iter()) {
+            let x_abs = src[0].abs();
+            // Ne fléchir que la voilure (au-delà de 0,45 m du plan de symétrie fuselage).
+            let t = ((x_abs - 0.45) * inv_span).clamp(0.0, 1.0);
+            *dst = [src[0], src[1] + flex_m * t * t, src[2]];
+        }
+    }
 }
 
 fn classify_bucket(obj_name: &str, mat: &AcMaterial) -> Bucket {
@@ -464,6 +495,223 @@ pub fn parse_ac3d_glider(src: &str, target_span_m: f32) -> Option<GliderAcMeshes
     })
 }
 
+/// Parse un fichier `.ac` sans normalisation (garde les cotes d'origine pour cockpit et instruments).
+pub fn parse_ac3d_raw(src: &str) -> Option<GliderAcMeshes> {
+    let parsed = parse_ac3d_buckets(src)?;
+    let (body, trim, dark, canopy) = parsed;
+    let body_mesh = body
+        .into_mesh()
+        .or_else(|| dark.clone_fallback())?;
+    let span = span_of_mesh(&body_mesh);
+    Some(GliderAcMeshes {
+        body: body_mesh,
+        trim: trim.into_mesh(),
+        dark: dark.into_mesh(),
+        canopy: canopy.into_mesh(),
+        wingspan_m: span,
+    })
+}
+
+fn span_of_mesh(mesh: &Mesh) -> f32 {
+    let Some(VertexAttributeValues::Float32x3(pts)) =
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        return 1.0;
+    };
+    let mut min_x = f32::MAX;
+    let mut max_x = f32::MIN;
+    for p in pts {
+        min_x = min_x.min(p[0]);
+        max_x = max_x.max(p[0]);
+    }
+    (max_x - min_x).max(0.01)
+}
+
+impl GeoAccum {
+    fn clone_fallback(&self) -> Option<Mesh> {
+        if self.indices.is_empty() {
+            return None;
+        }
+        let mut mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::default(),
+        );
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.positions.clone());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, self.normals.clone());
+        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs.clone());
+        mesh.insert_indices(Indices::U32(self.indices.clone()));
+        Some(mesh)
+    }
+}
+
+fn parse_ac3d_buckets(src: &str) -> Option<(GeoAccum, GeoAccum, GeoAccum, GeoAccum)> {
+    let mut lines = src.lines().peekable();
+    let header = lines.next()?.trim();
+    if !header.starts_with("AC3D") {
+        return None;
+    }
+
+    let mut materials: Vec<AcMaterial> = Vec::new();
+    let mut stack: Vec<ObjectFrame> = Vec::new();
+
+    let mut body = GeoAccum::default();
+    let mut trim = GeoAccum::default();
+    let mut dark = GeoAccum::default();
+    let mut canopy = GeoAccum::default();
+
+    while let Some(raw_line) = lines.next() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with("MATERIAL ") {
+            if let Some(m) = parse_material_line(line) {
+                materials.push(m);
+            }
+            continue;
+        }
+        if line.starts_with("OBJECT ") {
+            let parent_xf = stack.last().map(|f| f.world_xf).unwrap_or_default();
+            stack.push(ObjectFrame {
+                name: String::new(),
+                world_xf: parent_xf,
+                local_xf: NodeTransform::default(),
+                verts: Vec::new(),
+                remaining_kids: 0,
+            });
+            continue;
+        }
+
+        let Some(frame) = stack.last_mut() else {
+            continue;
+        };
+
+        if let Some(rest) = line.strip_prefix("name ") {
+            frame.name = parse_quoted_or_token(rest);
+        } else if let Some(rest) = line.strip_prefix("loc ") {
+            let nums: Vec<f32> = rest
+                .split_whitespace()
+                .filter_map(|t| t.parse::<f32>().ok())
+                .collect();
+            if nums.len() >= 3 {
+                frame.local_xf.loc = Vec3::new(nums[0], nums[1], nums[2]);
+                let parent_xf = if stack.len() >= 2 {
+                    stack[stack.len() - 2].world_xf
+                } else {
+                    NodeTransform::default()
+                };
+                stack.last_mut().unwrap().world_xf = parent_xf.combine(&stack.last().unwrap().local_xf);
+            }
+        } else if let Some(rest) = line.strip_prefix("rot ") {
+            let nums: Vec<f32> = rest
+                .split_whitespace()
+                .filter_map(|t| t.parse::<f32>().ok())
+                .collect();
+            if nums.len() >= 9 {
+                frame.local_xf.rot = Mat3::from_cols_array(&[
+                    nums[0], nums[3], nums[6], nums[1], nums[4], nums[7], nums[2], nums[5], nums[8],
+                ]);
+                let parent_xf = if stack.len() >= 2 {
+                    stack[stack.len() - 2].world_xf
+                } else {
+                    NodeTransform::default()
+                };
+                stack.last_mut().unwrap().world_xf = parent_xf.combine(&stack.last().unwrap().local_xf);
+            }
+        } else if let Some(rest) = line.strip_prefix("numvert ") {
+            let count: usize = rest.trim().parse().unwrap_or(0);
+            frame.verts.reserve(count);
+            for _ in 0..count {
+                if let Some(vl) = lines.next() {
+                    let nums: Vec<f32> = vl
+                        .split_whitespace()
+                        .filter_map(|t| t.parse::<f32>().ok())
+                        .collect();
+                    if nums.len() >= 3 {
+                        let local = Vec3::new(nums[0], nums[1], nums[2]);
+                        let world = frame.world_xf.mul_point(local);
+                        frame.verts.push(Vec3::new(-world.z, world.y, world.x));
+                    } else {
+                        frame.verts.push(Vec3::ZERO);
+                    }
+                }
+            }
+        } else if let Some(rest) = line.strip_prefix("numsurf ") {
+            let count: usize = rest.trim().parse().unwrap_or(0);
+            let obj_name = frame.name.clone();
+            let verts = &frame.verts;
+            for _ in 0..count {
+                let mut surf_flags: u32 = 0;
+                let mut mat_idx: usize = 0;
+                let mut refs_count: usize = 0;
+                while let Some(sl) = lines.next() {
+                    let st = sl.trim();
+                    if let Some(r) = st.strip_prefix("SURF ") {
+                        let hex = r.trim().trim_start_matches("0x").trim_start_matches("0X");
+                        surf_flags = u32::from_str_radix(hex, 16).unwrap_or(0);
+                    } else if let Some(r) = st.strip_prefix("mat ") {
+                        mat_idx = r.trim().parse().unwrap_or(0);
+                    } else if let Some(r) = st.strip_prefix("refs ") {
+                        refs_count = r.trim().parse().unwrap_or(0);
+                        break;
+                    }
+                }
+                let mut poly: Vec<(usize, [f32; 2])> = Vec::with_capacity(refs_count);
+                for _ in 0..refs_count {
+                    if let Some(rl) = lines.next() {
+                        let mut parts = rl.split_whitespace();
+                        let idx = parts.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
+                        let u = parts.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                        let v = parts.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                        poly.push((idx, [u, v]));
+                    }
+                }
+                if (surf_flags & 0x0F) != 0 || poly.len() < 3 {
+                    continue;
+                }
+                let mat = materials.get(mat_idx).cloned().unwrap_or_default();
+                let target = match classify_bucket(&obj_name, &mat) {
+                    Bucket::Body => &mut body,
+                    Bucket::Trim => &mut trim,
+                    Bucket::Dark => &mut dark,
+                    Bucket::Canopy => &mut canopy,
+                };
+                for i in 1..(poly.len() - 1) {
+                    let (i0, uv0) = poly[0];
+                    let (i1, uv1) = poly[i];
+                    let (i2, uv2) = poly[i + 1];
+                    if let (Some(&p0), Some(&p1), Some(&p2)) =
+                        (verts.get(i0), verts.get(i1), verts.get(i2))
+                    {
+                        target.push_triangle(
+                            p0.to_array(),
+                            p1.to_array(),
+                            p2.to_array(),
+                            uv0,
+                            uv1,
+                            uv2,
+                        );
+                    }
+                }
+            }
+        } else if let Some(rest) = line.strip_prefix("kids ") {
+            let kids: usize = rest.trim().parse().unwrap_or(0);
+            frame.remaining_kids = kids;
+            while let Some(top) = stack.last() {
+                if top.remaining_kids == 0 {
+                    stack.pop();
+                    if let Some(parent) = stack.last_mut() {
+                        parent.remaining_kids = parent.remaining_kids.saturating_sub(1);
+                    }
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    Some((body, trim, dark, canopy))
+}
+
 /// Retourne le nombre de sommets d'un `Mesh` (utile pour les tests et journaux).
 pub fn mesh_vertex_count(mesh: &Mesh) -> usize {
     match mesh.attribute(Mesh::ATTRIBUTE_POSITION) {
@@ -542,6 +790,35 @@ kids 0
                 "le modèle {:?} devrait séparer une verrière transparente",
                 kind
             );
+        }
+        let tow = load_towplane_ac().expect("wt9_dynamic.ac doit charger");
+        assert!(mesh_vertex_count(&tow.body) > 500);
+        let cockpit = load_ac_raw("assets/models/cockpit/interior.ac")
+            .expect("interior.ac doit charger");
+        assert!(mesh_vertex_count(&cockpit.body) > 500);
+    }
+
+    #[test]
+    fn wing_flex_bends_outer_tips_and_keeps_fuselage_fixed() {
+        let mut meshes = load_glider_ac(GliderKind::Dg500).unwrap();
+        let base = match meshes.body.attribute(Mesh::ATTRIBUTE_POSITION) {
+            Some(VertexAttributeValues::Float32x3(v)) => v.clone(),
+            _ => panic!("positions manquantes"),
+        };
+        apply_wing_flex(&mut meshes.body, &base, 11.0, 0.50);
+        if let Some(VertexAttributeValues::Float32x3(after)) =
+            meshes.body.attribute(Mesh::ATTRIBUTE_POSITION)
+        {
+            let mut bent = 0usize;
+            for (b, a) in base.iter().zip(after.iter()) {
+                if b[0].abs() < 0.40 {
+                    assert!((a[1] - b[1]).abs() < 1e-6);
+                } else if b[0].abs() > 8.0 {
+                    assert!(a[1] > b[1] + 0.10);
+                    bent += 1;
+                }
+            }
+            assert!(bent > 10);
         }
     }
 }

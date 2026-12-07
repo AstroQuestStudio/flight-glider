@@ -30,6 +30,13 @@ pub struct GliderWing {
 }
 
 #[derive(Component)]
+pub struct GliderAcFlex {
+    pub base_positions: Vec<[f32; 3]>,
+    pub half_span: f32,
+    pub last_flex_m: f32,
+}
+
+#[derive(Component)]
 pub struct GliderAirbrake {
     pub side: f32,
 }
@@ -362,18 +369,37 @@ fn spawn_glider(
         .spawn((Transform::default(), Visibility::default(), GliderRoot))
         .with_children(|p| {
             if let Some(ac) = ac_meshes {
+                let half_span = 0.5 * ac.wingspan_m;
+                let base_body = match ac.body.attribute(Mesh::ATTRIBUTE_POSITION) {
+                    Some(bevy::mesh::VertexAttributeValues::Float32x3(v)) => v.clone(),
+                    _ => Vec::new(),
+                };
                 p.spawn((
                     Mesh3d(meshes.add(ac.body)),
                     MeshMaterial3d(white.clone()),
                     Transform::default(),
                     crate::cockpit_view::ExteriorBody,
+                    GliderAcFlex {
+                        base_positions: base_body,
+                        half_span,
+                        last_flex_m: 0.0,
+                    },
                 ));
                 if let Some(trim_m) = ac.trim {
+                    let base_trim = match trim_m.attribute(Mesh::ATTRIBUTE_POSITION) {
+                        Some(bevy::mesh::VertexAttributeValues::Float32x3(v)) => v.clone(),
+                        _ => Vec::new(),
+                    };
                     p.spawn((
                         Mesh3d(meshes.add(trim_m)),
                         MeshMaterial3d(red.clone()),
                         Transform::default(),
                         crate::cockpit_view::ExteriorBody,
+                        GliderAcFlex {
+                            base_positions: base_trim,
+                            half_span,
+                            last_flex_m: 0.0,
+                        },
                     ));
                 }
                 if let Some(dark_m) = ac.dark {
@@ -692,8 +718,10 @@ pub fn quat_to_render(q: DQuat) -> Quat {
 pub fn update_glider(
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
+    mut meshes: ResMut<Assets<Mesh>>,
     mut q: Query<&mut Transform, (With<GliderRoot>, Without<GliderWing>, Without<GliderAirbrake>, Without<GliderWheel>)>,
     mut wings: Query<(&GliderWing, &mut Transform), (Without<GliderRoot>, Without<GliderAirbrake>, Without<GliderWheel>)>,
+    mut ac_flex: Query<(&Mesh3d, &mut GliderAcFlex)>,
     mut brakes: Query<(&GliderAirbrake, &mut Transform, &mut Visibility), (Without<GliderRoot>, Without<GliderWing>, Without<GliderWheel>)>,
     mut wheels: Query<&mut Transform, (With<GliderWheel>, Without<GliderRoot>, Without<GliderWing>, Without<GliderAirbrake>)>,
 ) {
@@ -707,6 +735,20 @@ pub fn update_glider(
     for (w, mut t) in &mut wings {
         t.rotation = Quat::from_rotation_z(-w.side * flex_rad);
         t.scale = Vec3::new(w.span_scale, 1.0, 1.0);
+    }
+    let flex_m = ((clock.cur.load_factor as f32 - 1.0) * 0.24).clamp(-0.35, 0.85);
+    for (mesh_h, mut flex) in &mut ac_flex {
+        if (flex_m - flex.last_flex_m).abs() > 0.008 && !flex.base_positions.is_empty() {
+            if let Some(mut mesh) = meshes.get_mut(&mesh_h.0) {
+                crate::ac3d::apply_wing_flex(
+                    &mut mesh,
+                    &flex.base_positions,
+                    flex.half_span,
+                    flex_m,
+                );
+                flex.last_flex_m = flex_m;
+            }
+        }
     }
     let ab = clock.cur.controls.airbrake as f32;
     for (b, mut t, mut vis) in &mut brakes {

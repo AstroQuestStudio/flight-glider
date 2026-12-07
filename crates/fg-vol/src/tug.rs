@@ -10,7 +10,7 @@
 //! la surface de traînée équivalente est recalée sur la vitesse maximale publiée. Précision attendue : un ordre de
 //! grandeur, pas un manuel de vol. À remplacer par les fiches de vol réelles des remorqueurs du club (Q5).
 
-use fg_base::{DVec3, G, geo::isa};
+use fg_base::{DQuat, DVec3, G, geo::isa};
 
 use crate::{BEST_GLIDE, sink_rate};
 
@@ -998,6 +998,228 @@ impl TugAi {
     }
 }
 
+/// Profil dynamique par type de remorqueur pour le modèle 6 DDL (NG-14).
+#[derive(Clone, Copy, Debug)]
+pub struct TugProfile {
+    pub kind: TugKind,
+    pub climb_speed_ms: f64,
+    pub prop_diameter_m: f64,
+    pub prop_rpm_climb: f64,
+    pub has_flaps: bool,
+    pub retractable_gear: bool,
+    pub gear_drag_area_m2: f64,
+    pub tail_hook_body: DVec3,
+    pub inertia_body: DVec3,
+    pub reference: &'static str,
+}
+
+impl TugKind {
+    /// Profil aérodynamique et mécanique par type de remorqueur (NG-14).
+    pub fn profile(self) -> TugProfile {
+        match self {
+            Self::Wt9Dynamic => TugProfile {
+                kind: self,
+                climb_speed_ms: 29.0,
+                prop_diameter_m: 1.73,
+                prop_rpm_climb: 5500.0,
+                has_flaps: true,
+                retractable_gear: true,
+                gear_drag_area_m2: 0.08,
+                tail_hook_body: DVec3::new(-3.2, 0.0, 0.25),
+                inertia_body: DVec3::new(620.0, 980.0, 1400.0),
+                reference: "Aerospool WT-9 Dynamic RG / Rotax 912 ULS (Estime)",
+            },
+            Self::Pawnee235 => TugProfile {
+                kind: self,
+                climb_speed_ms: 28.0,
+                prop_diameter_m: 2.13,
+                prop_rpm_climb: 2575.0,
+                has_flaps: true,
+                retractable_gear: false,
+                gear_drag_area_m2: 0.14,
+                tail_hook_body: DVec3::new(-3.8, 0.0, 0.30),
+                inertia_body: DVec3::new(1150.0, 1850.0, 2600.0),
+                reference: "Piper PA-25-235 Pawnee / Lycoming O-540 (Estime)",
+            },
+            Self::Dr400_180R => TugProfile {
+                kind: self,
+                climb_speed_ms: 29.5,
+                prop_diameter_m: 1.88,
+                prop_rpm_climb: 2650.0,
+                has_flaps: true,
+                retractable_gear: false,
+                gear_drag_area_m2: 0.11,
+                tail_hook_body: DVec3::new(-3.5, 0.0, 0.28),
+                inertia_body: DVec3::new(920.0, 1450.0, 2100.0),
+                reference: "Robin DR400/180R Remorqueur / Lycoming O-360 (Estime)",
+            },
+            _ => TugProfile {
+                kind: self,
+                climb_speed_ms: 30.0,
+                prop_diameter_m: 1.85,
+                prop_rpm_climb: 2650.0,
+                has_flaps: self != Self::SuperCub150,
+                retractable_gear: false,
+                gear_drag_area_m2: 0.12,
+                tail_hook_body: DVec3::new(-3.5, 0.0, 0.30),
+                inertia_body: DVec3::new(980.0, 1550.0, 2250.0),
+                reference: "Catalogue FSVV / Rallye / remorqueurs club (Estime)",
+            },
+        }
+    }
+}
+
+/// Modèle rigide 6 degrés de liberté du remorqueur (NG-14) :
+/// forces et moments au crochet de queue (`r_crochet × F_câble`), vitesse air vraie relative au vent,
+/// poussée hélice, volets, traînée de train et stabilisation aérodynamique.
+#[derive(Clone, Debug)]
+pub struct Tug6Dof {
+    pub profile: TugProfile,
+    pub model: TugModel,
+    pub pos: DVec3,
+    /// Vitesse monde (est, nord, haut) en m/s.
+    pub vel: DVec3,
+    /// Orientation corps (avant +X, droite +Y, bas +Z) vers monde (est, nord, haut).
+    pub q: DQuat,
+    /// Vitesse angulaire corps (p, q, r) en rad/s.
+    pub omega: DVec3,
+    pub throttle: f64,
+    pub flaps: f64,
+    pub gear: f64,
+    pub rpm: f64,
+    pub airspeed_ms: f64,
+    pub hook_moment_body: DVec3,
+}
+
+impl Tug6Dof {
+    pub fn airborne(kind: TugKind, pos: DVec3, heading: f64) -> Self {
+        let profile = kind.profile();
+        let model = kind.model();
+        let v = profile.climb_speed_ms;
+        let q = crate::rigid::RigidState::attitude(heading, 0.04, 0.0);
+        let vel = q * DVec3::new(v, 0.0, 0.0);
+        Self {
+            profile,
+            model,
+            pos,
+            vel,
+            q,
+            omega: DVec3::ZERO,
+            throttle: 1.0,
+            flaps: 0.25,
+            gear: 1.0,
+            rpm: profile.prop_rpm_climb,
+            airspeed_ms: v,
+            hook_moment_body: DVec3::ZERO,
+        }
+    }
+
+    pub fn hook_world(&self) -> (DVec3, DVec3) {
+        let r_w = self.q * self.profile.tail_hook_body;
+        let omega_w = self.q * self.omega;
+        (self.pos + r_w, self.vel + omega_w.cross(r_w))
+    }
+
+    pub fn step(
+        &mut self,
+        dt: f64,
+        wind: DVec3,
+        cable_force_world: DVec3,
+        ground_h: f64,
+        target_heading: f64,
+        target_pitch_rad: f64,
+    ) {
+        let rho = isa::density(self.pos.z.max(0.0));
+        let v_rel_w = self.vel - wind;
+        let vb = self.q.conjugate() * v_rel_w;
+        let v = vb.length().max(1.0);
+        self.airspeed_ms = v;
+
+        let alpha = vb.z.atan2(vb.x.max(1.0));
+        let beta = vb.y.atan2(vb.x.max(1.0));
+
+        // Hélice & moteur selon la manette et l'altitude.
+        let thr = self.throttle.clamp(0.0, 1.0);
+        let p_shaft = power_at(self.model.power_w, self.pos.z.max(0.0)) * thr;
+        let static_cap_n = 14.0 * (self.model.power_w / 735.5);
+        let thrust = (self.model.eta * p_shaft / v.max(12.0)).clamp(0.0, static_cap_n);
+        self.rpm = (0.35 + 0.65 * thr) * self.profile.prop_rpm_climb;
+
+        // Volets & train d'atterrissage (WT9 Dynamic rétractable vs train fixe).
+        let flap_eff = if self.profile.has_flaps {
+            self.flaps.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let gear_eff = if self.profile.retractable_gear {
+            self.gear.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+
+        let cl0 = 0.42 + 0.35 * flap_eff;
+        let cl = (cl0 + 4.8 * alpha).clamp(-1.4, 1.85);
+        let q_dyn = 0.5 * rho * v * v;
+        let ar = (self.model.wing_area.max(5.0)).sqrt() * 0.7 + 5.0;
+        let cd_ind = cl * cl / (std::f64::consts::PI * ar * 0.78);
+        let cd_gear = gear_eff * self.profile.gear_drag_area_m2 / self.model.wing_area.max(1.0);
+        let drag_total = q_dyn * (self.model.cd0s + (cd_ind + cd_gear + 0.018 * flap_eff) * self.model.wing_area);
+        let lift_total = q_dyn * self.model.wing_area * cl;
+        let side_force = -q_dyn * self.model.wing_area * 1.4 * beta;
+
+        let flow_dir = (vb / v).normalize_or(DVec3::X);
+        // En repère corps (+X avant, +Y droite, +Z bas), la portance pousse vers -Z (haut).
+        let f_aero_body = DVec3::new(thrust, side_force, 0.0)
+            - flow_dir * drag_total
+            + DVec3::new(0.0, 0.0, -lift_total);
+
+        let f_hook_body = self.q.conjugate() * cable_force_world;
+        let m_hook = self.profile.tail_hook_body.cross(f_hook_body);
+        self.hook_moment_body = m_hook;
+
+        let f_world =
+            self.q * (f_aero_body + f_hook_body) + DVec3::new(0.0, 0.0, -self.model.operating_kg * G);
+        self.vel += (f_world / self.model.operating_kg) * dt;
+        self.pos += self.vel * dt;
+
+        // Pilote automatique / asservissement tangage-roulis-lacet + amortissement + couple piqueur/cabreur au crochet.
+        let (hdg, pitch, bank) = crate::rigid::RigidState {
+            pos: self.pos,
+            vel: self.vel,
+            q: self.q,
+            omega: self.omega,
+        }
+        .euler();
+        let err_hdg = (target_heading - hdg + std::f64::consts::PI)
+            .rem_euclid(std::f64::consts::TAU)
+            - std::f64::consts::PI;
+        let target_bank = (-1.2 * err_hdg).clamp(-30f64.to_radians(), 30f64.to_radians());
+
+        let m_aero = DVec3::new(
+            2_400.0 * (target_bank - bank) - 900.0 * self.omega.x,
+            4_200.0 * (target_pitch_rad - pitch) - 1_600.0 * self.omega.y - 250.0 * alpha,
+            // En repère corps (+X avant, +Y droite, +Z bas) : beta > 0 (vent venant de droite)
+            // crée un moment de girouette vers la droite (+omega.z > 0), d'où +4800 * beta.
+            4_800.0 * beta - 1_800.0 * self.omega.z - 900.0 * err_hdg + 0.02 * thrust,
+        );
+        let m_total = m_aero + m_hook;
+        let ang_acc = DVec3::new(
+            m_total.x / self.profile.inertia_body.x,
+            m_total.y / self.profile.inertia_body.y,
+            m_total.z / self.profile.inertia_body.z,
+        );
+        self.omega += ang_acc * dt;
+        let dq = DQuat::from_scaled_axis((self.q * self.omega) * dt);
+        self.q = (dq * self.q).normalize();
+
+        let min_z = ground_h + TUG_GEAR_H;
+        if self.pos.z < min_z {
+            self.pos.z = min_z;
+            self.vel.z = self.vel.z.max(0.0);
+        }
+    }
+}
+
 /// Montée en remorquage d'un remorqueur du catalogue (m/s), ou `None` si ses données ne suffisent pas.
 pub fn towing_climb_of(spec: &TugSpec, glider_kg: f64, v_tow_ms: f64, h: f64) -> Option<f64> {
     TugModel::new(spec).map(|m| m.towing_climb(glider_kg, v_tow_ms, h))
@@ -1670,5 +1892,48 @@ mod tests {
             assert!(xl > 40.0 && xl < 900.0, "{}: {xl} m", kind.name());
             assert!(t.pos.z > 20.0, "{} monte ensuite", kind.name());
         }
+    }
+
+    #[test]
+    fn ng14_tug6dof_moment_crochet_et_vitesse_air_vent_traversier() {
+        let mut tug = Tug6Dof::airborne(TugKind::Commodore180, DVec3::new(0.0, 0.0, 500.0), 0.0);
+        // Tirer vers le bas (-Z monde) sur le crochet de queue (-X corps) produit un moment cabreur (+Y corps).
+        tug.step(0.004, DVec3::ZERO, DVec3::new(0.0, 0.0, -2_000.0), 0.0, 0.0, 0.04);
+        assert!(
+            tug.hook_moment_body.y > 4_000.0,
+            "moment cabreur au crochet attendu : {:?}",
+            tug.hook_moment_body
+        );
+        // Vent traversier plein nord (+Y) alors que vel est est (+X) : la vitesse air intègre bien le vent.
+        let wind = DVec3::new(0.0, 12.0, 0.0);
+        tug.step(0.004, wind, DVec3::ZERO, 0.0, 0.0, 0.04);
+        assert!(
+            tug.airspeed_ms > (tug.profile.climb_speed_ms + 1.5),
+            "vitesse air doit refléter la composante vent : {}",
+            tug.airspeed_ms
+        );
+    }
+
+    #[test]
+    fn ng14_profils_par_type_train_rentre_sur_wt9_reduit_la_trainee() {
+        let run_wt9 = |gear_down: f64| {
+            let mut t = Tug6Dof::airborne(TugKind::Wt9Dynamic, DVec3::new(0.0, 0.0, 600.0), 0.0);
+            t.vel = DVec3::new(40.0, 0.0, 0.0);
+            t.q = crate::rigid::RigidState::attitude(0.0, 0.05, 0.0);
+            t.gear = gear_down;
+            t.flaps = 0.0;
+            for _ in 0..(8 * 240) {
+                t.step(1.0 / 240.0, DVec3::ZERO, DVec3::ZERO, 0.0, 0.0, 0.05);
+            }
+            t.airspeed_ms
+        };
+        let v_down = run_wt9(1.0);
+        let v_up = run_wt9(0.0);
+        assert!(
+            v_up > v_down + 1.0,
+            "train rentré WT-9 doit accélérer davantage : rentré={v_up:.2}, sorti={v_down:.2}"
+        );
+        assert!(TugKind::Wt9Dynamic.profile().retractable_gear);
+        assert!(!TugKind::Commodore180.profile().retractable_gear);
     }
 }

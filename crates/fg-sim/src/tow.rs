@@ -12,7 +12,7 @@
 use fg_base::{DQuat, DT, DVec3, Ground};
 use fg_vol::cable::{Cable, CableLoad, CableParams};
 use fg_vol::rigid::{Airframe, RigidGlider, RigidState};
-use fg_vol::tug::{TugAi, TugKind, TugPhase};
+use fg_vol::tug::{Tug6Dof, TugAi, TugKind, TugPhase};
 
 /// Nombre de nœuds du câble (16 segments + 1).
 pub const TOW_NODES: usize = 17;
@@ -35,6 +35,8 @@ pub struct TowSetup {
     pub ground_start: bool,
     /// Cycle d'attelage complet au sol (NG-08) : parking, mise en place, câble libre, vérification crochet, reprise du mou, départ, séparation et retour.
     pub ground_cycle: bool,
+    /// Active le modèle rigide 6 DDL du remorqueur (NG-14) en vol.
+    pub tug_6dof: bool,
     /// Cap de la piste et du remorquage (rad, repère du cœur : 0 = est, π/2 = nord). Fixé par `Scenario::start_heading`.
     pub heading: f64,
 }
@@ -50,6 +52,7 @@ impl TowSetup {
             tug_failure_at_s: None,
             ground_start: false,
             ground_cycle: false,
+            tug_6dof: false,
             heading: 0.0,
         }
     }
@@ -138,6 +141,8 @@ pub struct TowSnapshot {
     pub tension: f64,
     pub status: TowStatus,
     pub phase: TowPhase,
+    /// Indice du segment où la rupture localisée du câble s'est produite.
+    pub break_segment: Option<usize>,
     pub nodes: [DVec3; TOW_NODES],
 }
 
@@ -209,6 +214,8 @@ pub fn autopilot_with(s: &crate::Snapshot, reacts: bool) -> fg_vol::Controls {
 pub struct Tow {
     pub setup: TowSetup,
     pub tug: TugAi,
+    /// Dynamique rigide 6 DDL optionnelle du remorqueur (NG-14).
+    pub tug_6dof: Option<Tug6Dof>,
     pub cable: Cable,
     pub status: TowStatus,
     pub phase: TowPhase,
@@ -219,6 +226,7 @@ pub struct Tow {
     glider_hook0: DVec3,
     phase_timer: f64,
     prev_ready: bool,
+    six_dof_synced_air: bool,
 }
 
 impl Tow {
@@ -266,9 +274,17 @@ impl Tow {
         };
         let (hg, _) = g.hook_world();
         let cable = Cable::between(ht, hg, params);
+        let tug_6dof = setup.tug_6dof.then(|| {
+            let mut d6 = Tug6Dof::airborne(setup.tug, start, setup.heading);
+            d6.pos = tug.pos;
+            d6.vel = tug.velocity();
+            d6.q = tug.attitude();
+            d6
+        });
         let tow = Self {
             setup,
             tug,
+            tug_6dof,
             cable,
             status: TowStatus::Attached,
             phase: TowPhase::Climb,
@@ -278,6 +294,7 @@ impl Tow {
             glider_hook0: hg,
             phase_timer: 0.0,
             prev_ready: false,
+            six_dof_synced_air: true,
         };
         (tow, g, pull)
     }
@@ -312,9 +329,16 @@ impl Tow {
         };
         let (hg, _) = g.hook_world();
         let cable = Cable::between(ht, hg, params);
+        let tug_6dof = setup.tug_6dof.then(|| {
+            let mut d6 = Tug6Dof::airborne(setup.tug, tug.pos, setup.heading);
+            d6.vel = DVec3::ZERO;
+            d6.q = tug.attitude();
+            d6
+        });
         let tow = Self {
             setup,
             tug,
+            tug_6dof,
             cable,
             status: TowStatus::Attached,
             phase: TowPhase::TakeoffRoll,
@@ -324,6 +348,7 @@ impl Tow {
             glider_hook0: hg,
             phase_timer: 0.0,
             prev_ready: false,
+            six_dof_synced_air: false,
         };
         (tow, g, pull)
     }
@@ -368,9 +393,16 @@ impl Tow {
         let mut setup = setup;
         setup.ground_start = true;
         setup.ground_cycle = true;
+        let tug_6dof = setup.tug_6dof.then(|| {
+            let mut d6 = Tug6Dof::airborne(setup.tug, tug.pos, setup.heading);
+            d6.vel = DVec3::ZERO;
+            d6.q = tug.attitude();
+            d6
+        });
         let tow = Self {
             setup,
             tug,
+            tug_6dof,
             cable,
             status: TowStatus::Released,
             phase: TowPhase::Parking,
@@ -380,6 +412,7 @@ impl Tow {
             glider_hook0: hg,
             phase_timer: 0.0,
             prev_ready: false,
+            six_dof_synced_air: false,
         };
         (tow, g, pull)
     }
@@ -528,7 +561,11 @@ impl Tow {
             self.release(t);
         }
         let (hg, vg) = rg.hook_world();
-        let (ht, vt) = self.tug.hook_world();
+        let (ht, vt) = if !self.phase.is_ground() && let Some(d6) = &self.tug_6dof {
+            d6.hook_world()
+        } else {
+            self.tug.hook_world()
+        };
         let load = self.cable.step_on_ground(DT, (ht, vt), (hg, vg), wind, ground);
         self.load = load;
         if self.status == TowStatus::Attached && self.cable.is_broken() {
@@ -542,15 +579,45 @@ impl Tow {
                 || (self.setup.ground_cycle && self.phase.is_ground() && self.phase != TowPhase::Aborted));
         rg.hook_force = if live { load.on_b } else { DVec3::ZERO };
 
-        let tug_ground = ground.height(self.tug.pos.x, self.tug.pos.y);
+        let tug_pos_ref = self
+            .tug_6dof
+            .as_ref()
+            .filter(|_| !self.phase.is_ground())
+            .map_or(self.tug.pos, |d6| d6.pos);
+        let tug_ground = ground.height(tug_pos_ref.x, tug_pos_ref.y);
         // Le remorqueur largue lui-même s'il est monté bien au-delà de la hauteur prévue.
         if self.status == TowStatus::Attached
-            && self.tug.pos.z - tug_ground > self.setup.release_agl + 150.0
+            && tug_pos_ref.z - tug_ground > self.setup.release_agl + 150.0
         {
             self.release(t);
         }
         let on_tug = load.on_a;
         self.tug.step(DT, on_tug, tug_ground, t);
+        if let Some(d6) = &mut self.tug_6dof {
+            if self.phase.is_ground() || self.tug.on_runway() {
+                d6.pos = self.tug.pos;
+                d6.vel = self.tug.velocity();
+                d6.q = self.tug.attitude();
+                d6.omega = DVec3::ZERO;
+                self.six_dof_synced_air = false;
+            } else {
+                if !self.six_dof_synced_air {
+                    d6.pos = self.tug.pos;
+                    d6.vel = self.tug.velocity();
+                    d6.q = self.tug.attitude();
+                    self.six_dof_synced_air = true;
+                }
+                d6.throttle = if self.tug.engine_failed() { 0.0 } else { self.tug.throttle };
+                d6.step(
+                    DT,
+                    wind,
+                    on_tug,
+                    tug_ground,
+                    self.tug.heading,
+                    self.tug.pitch,
+                );
+            }
+        }
 
         // Mise à jour sémantique des phases de vol, largage, séparation et retour.
         match self.phase {
@@ -587,20 +654,112 @@ impl Tow {
         for (slot, p) in nodes.iter_mut().zip(self.cable.node_positions()) {
             *slot = p;
         }
+        let (tug_pos, tug_vel, tug_quat, tug_heading, tug_bank) =
+            if !self.phase.is_ground() && let Some(d6) = &self.tug_6dof {
+                let (h, _p, b) = RigidState {
+                    pos: d6.pos,
+                    vel: d6.vel,
+                    q: d6.q,
+                    omega: d6.omega,
+                }
+                .euler();
+                (d6.pos, d6.vel, d6.q, h, b)
+            } else {
+                (
+                    self.tug.pos,
+                    self.tug.velocity(),
+                    self.tug.attitude(),
+                    self.tug.heading,
+                    self.tug.bank,
+                )
+            };
         TowSnapshot {
-            tug_pos: self.tug.pos,
-            tug_vel: self.tug.velocity(),
-            tug_quat: self.tug.attitude(),
+            tug_pos,
+            tug_vel,
+            tug_quat,
             tug_failed: self.tug.engine_failed(),
             tug_on_runway: self.tug.on_runway(),
             heading0: self.setup.heading,
-            tug_heading: self.tug.heading,
-            tug_bank: self.tug.bank,
+            tug_heading,
+            tug_bank,
             tug_kind: self.setup.tug,
             tension: self.tension(),
             status: self.status,
             phase: self.phase,
+            break_segment: self.cable.break_segment(),
             nodes,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Flat100;
+    impl Ground for Flat100 {
+        fn height(&self, _x: f64, _y: f64) -> f64 {
+            100.0
+        }
+    }
+
+    #[test]
+    fn ng14_tow_avec_remorqueur_6ddl_grimpe_et_expose_couple_crochet() {
+        let setup = TowSetup {
+            tug: TugKind::Wt9Dynamic,
+            tug_6dof: true,
+            ..TowSetup::commodore()
+        };
+        let (mut tow, mut glider, pull) = Tow::start(
+            setup,
+            DVec3::new(0.0, 0.0, 600.0),
+            Airframe::ask21_estimate(),
+        );
+        let z0 = tow.snapshot().tug_pos.z;
+        let mut max_hook_moment: f64 = 0.0;
+        for i in 0..480 {
+            let t = i as f64 * DT;
+            let ctrl = fg_vol::rigid::Controls6 {
+                elevator: pull,
+                gear: 1.0,
+                ..fg_vol::rigid::Controls6::default()
+            };
+            tow.step(&mut glider, false, &Flat100, DVec3::new(0.0, 5.0, 0.0), t);
+            glider.step(&ctrl, DVec3::new(0.0, 5.0, 0.0), &Flat100);
+            if let Some(d6) = tow.tug_6dof.as_ref() {
+                max_hook_moment = max_hook_moment.max(d6.hook_moment_body.length());
+            }
+        }
+        assert!(max_hook_moment > 1.0, "moment crochet={max_hook_moment}");
+        assert!(tow.snapshot().tug_pos.z > z0);
+    }
+
+    #[test]
+    fn ng15_snapshot_expose_le_segment_rompu() {
+        let setup = TowSetup {
+            weak_link_n: 500.0,
+            ..TowSetup::commodore()
+        };
+        let (mut tow, mut glider, pull) = Tow::start(
+            setup,
+            DVec3::new(0.0, 0.0, 600.0),
+            Airframe::ask21_estimate(),
+        );
+        for i in 0..240 {
+            let t = i as f64 * DT;
+            let ctrl = fg_vol::rigid::Controls6 {
+                elevator: pull - 0.5,
+                airbrake: 1.0,
+                gear: 1.0,
+                ..fg_vol::rigid::Controls6::default()
+            };
+            tow.step(&mut glider, false, &Flat100, DVec3::ZERO, t);
+            glider.step(&ctrl, DVec3::ZERO, &Flat100);
+            if tow.status == TowStatus::Broken {
+                break;
+            }
+        }
+        assert_eq!(tow.status, TowStatus::Broken);
+        assert!(tow.snapshot().break_segment.is_some());
     }
 }

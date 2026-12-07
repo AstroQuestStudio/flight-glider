@@ -15,7 +15,7 @@ use fg_zone::tile::crc32;
 use crate::{Difficulty, FlightModel, Recording, Scenario, TowSetup};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 14;
+const SCHEMA: u16 = 15;
 
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
@@ -99,6 +99,7 @@ impl Replay {
                 }
                 o.push(w.ground_start as u8);
                 o.push(w.ground_cycle as u8);
+                o.push(w.tug_6dof as u8);
             }
             None => o.push(0),
         }
@@ -208,6 +209,7 @@ impl Replay {
                     tug_failure_at_s: Some(r.f64()?).filter(|v| *v >= 0.0),
                     ground_start: r.u8()? != 0,
                     ground_cycle: r.u8()? != 0,
+                    tug_6dof: r.u8()? != 0,
                     heading: start_heading,
                 })
             }

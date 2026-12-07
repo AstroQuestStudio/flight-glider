@@ -34,10 +34,12 @@ pub struct Prepared {
     track_input: Option<head_track::TrackInput>,
     data_out: Option<data_out::DataOut>,
     stream: StreamContext,
+    load_timing: bench::LoadTiming,
 }
 
 /// Charge tout ce qu'il faut au vol décrit par `args`. `progress(part, texte)` signale l'avancement (0 à 1).
 pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
+    let t_prepare = std::time::Instant::now();
     progress(0.01, "Préparation du vol");
     if let Some((ident, lat, lon)) = args.stream_site.clone() {
         let mnt = ign_stream::ensure_site(&ident, lat, lon, progress);
@@ -95,6 +97,9 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     }
     if args.assist {
         sc.difficulty = fg_sim::Difficulty::decouverte();
+    }
+    if let Some(seed) = args.seed {
+        sc.seed = seed;
     }
     if let Some(agl) = args.agl {
         sc.start_agl = agl;
@@ -466,6 +471,12 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         args.vol_clouds = true;
     }
     let stream_mnt = args.lyon.as_ref().map(std::path::PathBuf::from);
+    let bench_site = args
+        .stream_site
+        .as_ref()
+        .map(|(id, _, _)| id.clone())
+        .or_else(|| args.lyon.clone())
+        .unwrap_or_else(|| "defaut".to_string());
     Prepared {
         args,
         clock,
@@ -503,6 +514,13 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             mnt_dir: stream_mnt,
             origin_l93,
             last_tile: None,
+        },
+        load_timing: bench::LoadTiming {
+            prepare_ms: t_prepare.elapsed().as_secs_f64() * 1000.0,
+            seed: sc.seed,
+            glider: selected_glider.code().to_string(),
+            site: bench_site,
+            ..Default::default()
         },
     }
 }
@@ -552,6 +570,9 @@ impl Prepared {
         world.insert_resource(self.water);
         world.insert_resource(self.trees);
         world.insert_resource(self.terrain);
+        let mut timing = self.load_timing;
+        timing.flight_enter = Some(std::time::Instant::now());
+        world.insert_resource(timing);
     }
 }
 

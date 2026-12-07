@@ -13,6 +13,7 @@ mod arbres_modeles;
 mod atmo_view;
 mod audio_cfg;
 mod bati_view;
+mod bench;
 mod bilan;
 mod casters;
 mod chargement;
@@ -169,6 +170,12 @@ pub struct Args {
     pub agl: Option<f64>,
     /// Durée du banc de performances en secondes (`--bench`).
     pub bench: Option<f64>,
+    /// Fichier JSON de sortie du banc (`--bench-out`), nom de scénario (`--bench-nom`), marquage chaud (`--bench-chaud`).
+    pub bench_out: Option<String>,
+    pub bench_name: Option<String>,
+    pub bench_warm: bool,
+    /// Graine déterministe forcée (`--graine <n>`).
+    pub seed: Option<u64>,
     /// Résolution de la fenêtre (`--res 1920x1080`).
     pub res: (u32, u32),
     /// `--ancien` : point-masse provisoire au lieu du corps rigide 6 ddl.
@@ -338,6 +345,10 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         bank: 0.0,
         agl: None,
         bench: None,
+        bench_out: None,
+        bench_name: None,
+        bench_warm: false,
+        seed: None,
         res: (1280, 720),
         legacy: false,
         assist: false,
@@ -434,6 +445,10 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--bank" => a.bank = it.next().and_then(|v| v.parse().ok()).unwrap_or(0.0),
             "--agl" => a.agl = it.next().and_then(|v| v.parse().ok()),
             "--bench" => a.bench = it.next().and_then(|v| v.parse().ok()),
+            "--bench-out" => a.bench_out = it.next(),
+            "--bench-nom" => a.bench_name = it.next(),
+            "--bench-chaud" => a.bench_warm = true,
+            "--graine" => a.seed = it.next().and_then(|v| v.parse().ok()),
             "--ancien" => a.legacy = true,
             "--aide" => a.assist = true,
             "--moto" => a.powered = true,

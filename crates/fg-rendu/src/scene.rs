@@ -1032,12 +1032,18 @@ pub fn capture(
 }
 
 /// Mode banc (`--bench <secondes>`) : fait voler un virage en S, mesure les temps d'image après 3 s d'échauffement,
-/// affiche moyenne, p50, p95, p99 et max, puis quitte.
+/// affiche moyenne, 1 % min, p50, p95, p99, max, RAM/VRAM/CPU/GPU, écrit le JSON si `--bench-out`, puis quitte.
 pub fn bench(
     args: Res<Args>,
     time: Res<Time>,
     terrain: Option<Res<Terrain>>,
     diagnostics: Res<bevy::diagnostic::DiagnosticsStore>,
+    mut timing: Option<ResMut<crate::bench::LoadTiming>>,
+    gfx: Option<Res<crate::gfx::GfxSettings>>,
+    adapter: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
+    images: Res<Assets<Image>>,
+    meshes: Res<Assets<Mesh>>,
+    entities: Query<Entity>,
     mut samples: Local<Vec<f64>>,
     mut elapsed: Local<f64>,
     mut reset_done: Local<bool>,
@@ -1045,6 +1051,21 @@ pub fn bench(
     mut quiet_frames: Local<u32>,
     mut terrain_ready: Local<bool>,
 ) {
+    if let Some(t) = timing.as_deref_mut()
+        && t.first_frame_ms.is_none()
+        && let Some(enter) = t.flight_enter
+    {
+        t.first_frame_ms = Some(enter.elapsed().as_secs_f64() * 1000.0);
+    }
+    if let Some(t) = timing.as_deref_mut()
+        && t.terrain_ready_ms.is_none()
+        && terrain
+            .as_ref()
+            .is_some_and(|tr| tr.pending() == 0 && tr.ready() > 0)
+        && let Some(enter) = t.flight_enter
+    {
+        t.terrain_ready_ms = Some(enter.elapsed().as_secs_f64() * 1000.0);
+    }
     let Some(duration) = args.bench else { return };
     let dt = time.delta_secs_f64();
     // `--attendre-terrain` : l'échauffement de 3 s ne commence qu'une fois tout le terrain fabriqué (au plus 300 s d'attente).
@@ -1071,29 +1092,64 @@ pub fn bench(
     }
     samples.push(dt * 1000.0);
     if *elapsed - 3.0 >= duration {
-        let mut s = samples.clone();
-        s.sort_by(f64::total_cmp);
-        let pct = |p: f64| s[((s.len() - 1) as f64 * p).round() as usize];
-        let mean = s.iter().sum::<f64>() / s.len() as f64;
+        let Some(stats) = crate::bench::FrameStats::from_samples(&samples, duration) else {
+            std::process::exit(0);
+        };
+        let mem = crate::bench::process_memory_mib();
+        let assets = crate::bench::assets_memory_mib(&images, &meshes);
+        let terrain_chunks = terrain.as_ref().map(|t| t.ready()).unwrap_or(0);
+        let world_entities = entities.iter().count() as u32;
         println!(
-            "BANC : {} images en {:.1} s | moyenne {:.2} ms ({:.0} i/s) | p50 {:.2} | p95 {:.2} | p99 {:.2} | max {:.2} ms | terrain : {} morceaux",
-            s.len(),
+            "BANC : {} images en {:.1} s | moyenne {:.2} ms ({:.0} i/s) | 1% min {:.0} i/s | p50 {:.2} | p95 {:.2} | p99 {:.2} | max {:.2} ms | RAM {:.0} MiB (pic {:.0} MiB) | actifs {:.0}+{:.0} MiB | terrain : {} morceaux",
+            stats.count,
             duration,
-            mean,
-            1000.0 / mean,
-            pct(0.50),
-            pct(0.95),
-            pct(0.99),
-            s[s.len() - 1],
-            terrain.map(|t| t.ready()).unwrap_or(0)
+            stats.mean_ms,
+            stats.avg_fps,
+            stats.low_1pct_fps,
+            stats.p50_ms,
+            stats.p95_ms,
+            stats.p99_ms,
+            stats.max_ms,
+            mem.rss_mib,
+            mem.peak_rss_mib,
+            assets.images_mib,
+            assets.meshes_mib,
+            terrain_chunks
         );
+
+        let mut render_cpu: Vec<(String, f64)> = diagnostics
+            .iter()
+            .filter(|d| {
+                d.path().as_str().starts_with("render/")
+                    && d.path().as_str().ends_with("elapsed_cpu")
+            })
+            .filter_map(|d| d.average().map(|v| (d.path().as_str().to_string(), v)))
+            .collect();
+        render_cpu.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+        let mut gpu: Vec<(String, f64)> = diagnostics
+            .iter()
+            .filter(|d| {
+                d.path().as_str().starts_with("render/")
+                    && d.path().as_str().ends_with("elapsed_gpu")
+            })
+            .filter_map(|d| d.average().map(|v| (d.path().as_str().to_string(), v)))
+            .collect();
+        gpu.sort_by(|a, b| b.1.total_cmp(&a.1));
+
+        let cpu_scopes: Vec<(String, f64, u64)> = crate::prof::report()
+            .into_iter()
+            .take(14)
+            .map(|(n, total, c)| (n.to_string(), total, c))
+            .collect();
+
         if args.profile {
-            let frames = s.len() as f64;
+            let frames = stats.count as f64;
             println!(
                 "PROFIL CPU (ms par image, moyenne sur {} images ; les tâches de fond s'additionnent entre fils) :",
-                s.len()
+                stats.count
             );
-            for (name, total, calls) in crate::prof::report().iter().take(14) {
+            for (name, total, calls) in &cpu_scopes {
                 println!(
                     "  {:<42} {:>7.3} ms/image   ({} appels, {:.3} ms par appel)",
                     name,
@@ -1111,28 +1167,10 @@ pub fn bench(
             for (name, v) in &all {
                 println!("  {:<62} {:>12.3}", name, v);
             }
-            let mut cpu: Vec<(String, f64)> = diagnostics
-                .iter()
-                .filter(|d| {
-                    d.path().as_str().starts_with("render/")
-                        && d.path().as_str().ends_with("elapsed_cpu")
-                })
-                .filter_map(|d| d.average().map(|v| (d.path().as_str().to_string(), v)))
-                .collect();
-            cpu.sort_by(|a, b| b.1.total_cmp(&a.1));
             println!("PROFIL CPU DU RENDU (encodage des passes, ms par image) :");
-            for (name, ms) in cpu.iter().take(8) {
+            for (name, ms) in render_cpu.iter().take(8) {
                 println!("  {:<58} {:>7.3} ms", name, ms);
             }
-            let mut gpu: Vec<(String, f64)> = diagnostics
-                .iter()
-                .filter(|d| {
-                    d.path().as_str().starts_with("render/")
-                        && d.path().as_str().ends_with("elapsed_gpu")
-                })
-                .filter_map(|d| d.average().map(|v| (d.path().as_str().to_string(), v)))
-                .collect();
-            gpu.sort_by(|a, b| b.1.total_cmp(&a.1));
             if gpu.is_empty() {
                 println!(
                     "PROFIL GPU : aucun horodatage disponible (carte ou pilote sans TIMESTAMP_QUERY)."
@@ -1144,6 +1182,67 @@ pub fn bench(
                     println!("  {:<58} {:>7.3} ms", name, ms);
                 }
                 println!("  (somme des passes mesurées : {:.3} ms)", total);
+            }
+        }
+
+        if let Some(out_path) = &args.bench_out {
+            let lt = timing.as_deref().cloned().unwrap_or_default();
+            let report = crate::bench::BenchReport {
+                label: args
+                    .bench_name
+                    .clone()
+                    .unwrap_or_else(|| "defaut".to_string()),
+                run_kind: if args.bench_warm { "warm" } else { "cold" }.into(),
+                seed: lt.seed,
+                glider: lt.glider,
+                site: lt.site,
+                res: args.res,
+                quality: gfx
+                    .as_ref()
+                    .map(|g| g.quality.name().to_string())
+                    .or_else(|| args.quality.clone())
+                    .unwrap_or_else(|| "defaut".to_string()),
+                aa: gfx
+                    .as_ref()
+                    .map(|g| g.aa.name().to_string())
+                    .or_else(|| args.aa.clone())
+                    .unwrap_or_else(|| "defaut".to_string()),
+                stats,
+                mem,
+                assets,
+                terrain_chunks,
+                world_entities,
+                prepare_ms: lt.prepare_ms,
+                first_frame_ms: lt.first_frame_ms.unwrap_or(0.0),
+                terrain_ready_ms: lt.terrain_ready_ms,
+                adapter_name: adapter
+                    .as_ref()
+                    .map(|a| a.name.clone())
+                    .unwrap_or_default(),
+                adapter_backend: adapter
+                    .as_ref()
+                    .map(|a| format!("{:?}", a.backend))
+                    .unwrap_or_default(),
+                adapter_type: adapter
+                    .as_ref()
+                    .map(|a| format!("{:?}", a.device_type))
+                    .unwrap_or_default(),
+                adapter_driver: adapter
+                    .as_ref()
+                    .map(|a| a.driver_info.clone())
+                    .unwrap_or_default(),
+                cpu_scopes_ms: cpu_scopes,
+                render_cpu_passes_ms: render_cpu.into_iter().take(12).collect(),
+                gpu_passes_ms: gpu.into_iter().take(16).collect(),
+            };
+            if let Some(parent) = std::path::Path::new(out_path).parent()
+                && !parent.as_os_str().is_empty()
+            {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            match std::fs::write(out_path, report.to_json()) {
+                Ok(()) => eprintln!("banc : rapport JSON écrit dans {out_path}"),
+                Err(e) => eprintln!("banc : impossible d'écrire {out_path} ({e})"),
             }
         }
         std::process::exit(0);

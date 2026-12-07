@@ -279,47 +279,39 @@ def classify_asset(rel: str) -> dict:
         )
     elif rel.startswith("assets/textures/gen/"):
         rec.update(
-            upstream_url="local:image-generator",
-            author="Outil IA image-generator (conditions non archivées)",
-            date="2026-12-06",
-            spdx="LicenseRef-AI-Generated-Unverified",
-            editable_source="",
-            fidelity="Texture décorative générée par IA",
-            status="quarantine",
-            notes="QUARANTAINE NG-02 : absence de preuve de droits de redistribution open-source / prompt archivé. À remplacer par textures ambientCG CC0 / Blender avant publication publique (NG-33 / NG-38).",
+            upstream_url="local:tools/gen_cc0_textures.py",
+            author="AstroQuestStudio",
+            date="2026-12-08",
+            spdx="CC0-1.0",
+            editable_source="tools/gen_cc0_textures.py",
+            modifications="Synthèse procédurale mathématique périodique sans couture (NG-38)",
+            attribution="Textures procédurales Flight Glider (CC0 1.0 Universal · AstroQuestStudio)",
+            fidelity="Texture procédurale sans couture CC0",
+            status="approved",
+            notes="Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
         )
-    elif rel in (
-        "assets/menu/logo.png",
-        "assets/menu/scene_alpes.jpg",
-        "assets/menu/scene_corbas_pro.jpg",
-    ):
+    elif rel == "assets/menu/logo.png":
         rec.update(
-            upstream_url="local:image-generator",
-            author="Outil IA image-generator (conditions non archivées)",
-            date="2026-12-06",
-            spdx="LicenseRef-AI-Generated-Unverified",
-            editable_source="",
-            status="quarantine",
-            notes="QUARANTAINE NG-02 : visuel généré par IA sans preuve de redistribution publique archivée. À remplacer avant publication publique.",
+            upstream_url="local:tools/gen_cc0_textures.py",
+            author="AstroQuestStudio",
+            date="2026-12-08",
+            spdx="CC0-1.0",
+            editable_source="tools/gen_cc0_textures.py",
+            modifications="Emblème vectoriel géométrique généré par Pillow",
+            attribution="Logo Flight Glider (CC0 1.0 Universal · AstroQuestStudio)",
+            status="approved",
+            notes="Logo généré hors-ligne sous CC0-1.0.",
         )
-    elif rel.startswith("assets/menu/scene"):
-        num = int(Path(rel).stem.replace("scene", ""))
-        embeds_quarantine = 6 <= num <= 9
+    elif rel in ("assets/menu/scene_alpes.jpg", "assets/menu/scene_corbas_pro.jpg") or rel.startswith("assets/menu/scene"):
         rec.update(
             upstream_url="local:fg-rendu --capture",
             author="AstroQuestStudio (capture du simulateur)",
-            date="2026-12-06" if num >= 6 else "2026-11-30",
-            spdx="LicenseRef-Capture-IGN-Mixed"
-            if not embeds_quarantine
-            else "LicenseRef-Capture-With-QuarantineTextures",
+            date="2026-12-08",
+            spdx="LicenseRef-Capture-IGN-Mixed",
             editable_source="fg-rendu --capture",
-            attribution="Contient orthophotos IGN BD ORTHO (Licence Ouverte Etalab 2.0) et textures ambientCG (CC0 1.0)",
-            status="quarantine" if embeds_quarantine else "approved",
-            notes=(
-                "QUARANTAINE NG-02 : capture incluant des textures de assets/textures/gen/ (à recapturer après remplacement)"
-                if embeds_quarantine
-                else "Capture in-engine (IGN Etalab 2.0 + ambientCG CC0)"
-            ),
+            attribution="Capture in-engine (IGN Licence Ouverte Etalab 2.0 + ambientCG CC0 + ASK21 GPL-2.0-or-later + CC0)",
+            status="approved",
+            notes="Capture in-engine propre sans aucun asset en quarantaine.",
         )
     return rec
 

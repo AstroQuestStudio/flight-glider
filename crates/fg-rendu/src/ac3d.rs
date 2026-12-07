@@ -259,9 +259,8 @@ pub struct GliderAcMeshes {
 pub fn glider_ac_path(kind: GliderKind) -> Option<&'static str> {
     match kind {
         GliderKind::Ask21 => Some("assets/models/planeurs/ask21.ac"),
-        GliderKind::Dg101g => Some("assets/models/planeurs/dg101g.ac"),
-        GliderKind::Asw20 => Some("assets/models/planeurs/asw20.ac"),
-        GliderKind::Ash31Mi => None,
+        // Modèles retirés avant ouverture publique (quarantaine licence NG-02) : repli 3D [PROTOTYPE].
+        GliderKind::Dg101g | GliderKind::Asw20 | GliderKind::Ash31Mi => None,
     }
 }
 
@@ -303,12 +302,9 @@ pub fn load_glider_ac(kind: GliderKind) -> Option<GliderAcMeshes> {
 
 /// Chemin du maillage `.ac` du remorqueur uniquement si un modèle exact correspond (WT9 Dynamic uniquement).
 pub fn towplane_ac_path(kind: fg_sim::fg_vol::tug::TugKind) -> Option<&'static str> {
-    match kind {
-        fg_sim::fg_vol::tug::TugKind::Wt9Dynamic => {
-            Some("assets/models/remorqueur/wt9_dynamic.ac")
-        }
-        _ => None,
-    }
+    let _ = kind;
+    // Aucun maillage .ac tiers non vérifié redistribué : repli 3D procédural [PROTOTYPE].
+    None
 }
 
 /// Charge le maillage `.ac` du remorqueur uniquement si son type réel est disponible (`wt9_dynamic.ac` pour WT-9).
@@ -958,36 +954,32 @@ kids 0
 
     #[test]
     fn loads_real_flightgear_glider_models() {
-        for kind in [GliderKind::Ask21, GliderKind::Dg101g, GliderKind::Asw20] {
-            let meshes = load_glider_ac(kind)
-                .unwrap_or_else(|| panic!("échec chargement .ac pour {:?}", kind));
+        let ask21 = load_glider_ac(GliderKind::Ask21)
+            .expect("échec chargement .ac pour ASK 21 (GPL-2.0-or-later)");
+        assert!(
+            mesh_vertex_count(&ask21.body) > 500,
+            "ASK 21 devrait contenir >500 sommets"
+        );
+        assert!(
+            ask21.canopy.is_some(),
+            "ASK 21 devrait séparer une verrière transparente"
+        );
+        for proto in [GliderKind::Dg101g, GliderKind::Asw20, GliderKind::Ash31Mi] {
             assert!(
-                mesh_vertex_count(&meshes.body) > 500,
-                "le modèle {:?} devrait contenir >500 sommets",
-                kind
-            );
-            assert!(
-                meshes.canopy.is_some(),
-                "le modèle {:?} devrait séparer une verrière transparente",
-                kind
+                load_glider_ac(proto).is_none(),
+                "NG-03 : {:?} n'a pas de .ac redistribuable vérifié et ne doit jamais substituer ASK 21",
+                proto
             );
         }
         assert!(
-            load_glider_ac(GliderKind::Ash31Mi).is_none(),
-            "NG-03 : ASH 31 Mi ne doit jamais substituer silencieusement asw20.ac"
-        );
-        let wt9 = load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Wt9Dynamic)
-            .expect("wt9_dynamic.ac doit charger pour Wt9Dynamic");
-        assert!(mesh_vertex_count(&wt9.body) > 500);
-        assert!(
-            load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Commodore180).is_none(),
-            "NG-03 : Rallye Commodore ne doit pas utiliser wt9_dynamic.ac"
+            load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Wt9Dynamic).is_none()
+                && load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Commodore180).is_none(),
+            "NG-03 : aucun modèle .ac tiers non vérifié pour les remorqueurs"
         );
         let cockpit = load_ac_raw("assets/models/cockpit/interior.ac")
             .expect("interior.ac doit charger");
         assert!(mesh_vertex_count(&cockpit.body) > 500);
         // NG-04 : la hiérarchie AC3D est préservée et les pièces moteur -mi sont filtrées sur ASK 21 pur.
-        let ask21 = load_glider_ac(GliderKind::Ask21).unwrap();
         let root = &ask21.hierarchy[0];
         assert!(root.find("aileronL").is_some());
         assert!(root.find("elevator").is_some());

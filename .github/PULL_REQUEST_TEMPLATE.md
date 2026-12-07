@@ -1,21 +1,17 @@
-## Objet
-<!-- Une ou deux phrases. Ligne du TODO.md concernée : -->
+## Résumé
 
-## Ce qui change
--
+- Chantier concerné (`NG-xx` ou `Rxx`) :
+- Changements principaux :
 
-## Preuves
-<!-- Tests lancés, mesures (avant / après), captures. Pour la physique : valeur, source ou mesure, seuil. -->
+## Vérifications effectuées
 
-## Sources et licences
-- [ ] Toute valeur chiffrée cite sa source ou sa mesure (ou est marquée NON VÉRIFIÉ)
-- [ ] Aucun fichier brut Fab ; chaque asset ajouté a sa ligne dans `assets/REGISTRE.md`
-- [ ] Aucun identifiant, jeton, ni donnée personnelle
+- [ ] `python tools/audit_assets.py --check` (0 quarantaine)
+- [ ] `python tools/validate_aircraft.py`
+- [ ] `cargo test -j 2 --workspace --exclude fg-rendu`
+- [ ] `cargo test -j 2 -p fg-rendu --bin fg-rendu`
+- [ ] Si physique ou rendu modifiés : mesures / comparaisons jointes
 
-## Contrôles
-- [ ] `TODO.md` et `BIBLE.md` mis à jour si une décision change
-- [ ] Code : `cargo fmt`, `cargo clippy -- -D warnings`, `cargo test` verts
-- [ ] Cœur de simulation : toujours `f64`, sans dépendance au moteur, déterministe
+## Provenance et droits
 
-## Si la PR vient d'un agent IA
-Modèle : … · Ce qui a été lu : … · Ce qui n'a pas pu être vérifié : … · État : fini et vérifié / avec réserves / bloqué
+- Aucun asset sans licence vérifiée ni fichier propriétaire ou IA sans provenance archivée.
+- En contribuant à ce dépôt, j'accepte la publication de ma contribution sous `GPL-3.0-or-later` (`DCO` / `CONTRIBUTING.md`).

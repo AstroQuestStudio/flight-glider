@@ -30,7 +30,7 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\telecharger-sols.ps1
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File tools\telecharger-sols.ps1 -Dossier C:\Users\mathi\Documents\planeur\data
+  powershell -ExecutionPolicy Bypass -File tools\telecharger-sols.ps1 -Dossier .\data
 #>
 param(
     # Dossier de donnees : contient mnt\origine.txt et recevra vegetation\, eau\ et cours_eau\.

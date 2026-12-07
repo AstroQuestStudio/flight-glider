@@ -136,6 +136,9 @@ pub struct Stick {
     pub rudder: f64,
     /// Poignée de largage du câble de remorquage.
     pub release: f64,
+    /// Cycle d'attelage au sol (NG-08) : confirmer l'attache / prêt départ et interrompre.
+    pub tow_ready: f64,
+    pub tow_abort: f64,
     /// Interrupteur du mât (0 rentré, 1 sorti), contact moteur (0 arrêt, 1 marche) et gaz (0 à 1) du moto-planeur.
     pub mast: f64,
     pub ignition: f64,
@@ -178,6 +181,8 @@ pub struct Args {
     pub tow: Option<fg_sim::fg_vol::tug::TugKind>,
     /// `--sol` : le remorquage commence au sol (roulage de décollage) au lieu d'en l'air.
     pub ground: bool,
+    /// `--cycle-sol` : cycle d'attelage complet au sol (parking, mise en place, câble libre, vérification crochet, reprise du mou, départ).
+    pub ground_cycle: bool,
     /// `--lyon [dossier]` : relief réel de la région Lyon-Pilat (RGE ALTI de l'IGN) au lieu du terrain d'essai.
     pub lyon: Option<String>,
     /// --pos x y : départ à cette position (m, repère local : x est, y nord ; (0, 0) = l'aérodrome).
@@ -339,6 +344,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         powered: false,
         tow: None,
         ground: false,
+        ground_cycle: false,
         lyon: None,
         pos: None,
         month: None,
@@ -588,6 +594,13 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
                     _ => TugKind::Commodore180,
                 };
                 a.tow = Some(kind);
+            }
+            "--cycle-sol" => {
+                a.ground = true;
+                a.ground_cycle = true;
+                if a.tow.is_none() {
+                    a.tow = Some(fg_sim::fg_vol::tug::TugKind::Commodore180);
+                }
             }
             "--res" => {
                 if let Some((w, h)) = it.next().as_deref().and_then(|v| v.split_once('x'))
@@ -1009,6 +1022,8 @@ fn advance_sim(
         tug_turn: 0.0,
         tug_throttle: 1.0,
         tug_pitch: 0.0,
+        tow_ready: stick.tow_ready,
+        tow_abort: stick.tow_abort,
     };
     // Joueur dans le remorqueur : le planeur est piloté par l'IA de test, le joueur commande le virage et le largage.
     let mut c = if args.tug_pilot && clock.cur.tow.is_some() {

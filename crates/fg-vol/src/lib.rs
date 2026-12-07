@@ -76,6 +76,10 @@ pub struct Controls {
     /// de montée visée de ±4° autour de celle du bilan (course : NON VÉRIFIÉ), bornée par la puissance disponible.
     /// Ignoré en vol libre.
     pub tug_pitch: f64,
+    /// Cycle d'attelage au sol (NG-08) : > 0,5 = confirmer l'attache ou donner le signal « prêt au départ ».
+    pub tow_ready: f64,
+    /// Cycle d'attelage au sol (NG-08) : > 0,5 = interrompre la mise en œuvre / le décollage et freiner.
+    pub tow_abort: f64,
 }
 
 impl Default for Controls {
@@ -97,6 +101,8 @@ impl Default for Controls {
             tug_turn: 0.0,
             tug_throttle: 1.0,
             tug_pitch: 0.0,
+            tow_ready: 0.0,
+            tow_abort: 0.0,
         }
     }
 }

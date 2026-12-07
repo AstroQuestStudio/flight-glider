@@ -2648,6 +2648,7 @@ version = "0.1.0"
 dependencies = [
  "fg-base",
  "fg-vol",
+ "glam 0.34.3",
  "libm",
 ]
 

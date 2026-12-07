@@ -156,6 +156,7 @@ mod tests {
             tug_turn: 0.0,
             tug_throttle: 1.0,
             tug_pitch: 0.0,
+            ..Default::default()
         };
         assert_eq!(Difficulty::pilote().assist(c, 18.0), c);
     }
@@ -177,6 +178,7 @@ mod tests {
             tug_turn: 0.0,
             tug_throttle: 1.0,
             tug_pitch: 0.0,
+            ..Default::default()
         };
         let a = Difficulty::decouverte().assist(c, 30.0);
         assert!(
@@ -255,6 +257,7 @@ mod tests {
                             tug_turn: 0.0,
                             tug_throttle: 1.0,
                             tug_pitch: 0.0,
+                            ..Default::default()
                         },
                         v,
                     );

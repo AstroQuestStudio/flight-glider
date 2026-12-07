@@ -4,6 +4,57 @@ Une ligne = une tâche = une branche = une demande de fusion. Format : `- [ ] (q
 Qui : `M` Mathis · `IA` agent IA (sur sa branche) · `Phys` groupe physique · `?` à attribuer. Mathis tient ce fichier à jour ; tout membre peut proposer une ligne par PR.
 La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-confrontation-chatgpt.md` §5.
 
+## NEXT GENERATION — open source, France, salons et passionnés (07/12/2026)
+
+AstroQuestStudio dirige le simulateur indépendamment de ses utilisateurs associatifs. Voir [cahier des charges](docs/NEXT-GENERATION.md), [sources et droits](docs/OPEN-ASSETS.md) et [brief agents](docs/NEXT-GENERATION-AGENTS.md). Les tâches historiques sont conservées. Aucune case NG n'est terminée sans preuve de branchement et tests.
+
+### P0 — socle et exactitude
+- [ ] (IA/M/Phys) **NG-01 — Clarifier gouvernance et publication** — AstroQuestStudio pilote Flight Glider ; IPSA Flight est un utilisateur potentiel parmi toutes les associations. Corriger le copyright provisoire après vérification des droits des contributeurs ; audit historique, secrets, données et licences avant publication ; GPL-3.0-or-later proposée.
+- [ ] (IA/M/Phys) **NG-02 — Inventaire des dépôts et assets ouverts** — version/commit, licence par fichier, sources éditables, attribution, droits de redistribution et niveau de fidélité ; ne jamais déduire une licence de la visibilité publique.
+- [ ] (IA/M/Phys) **NG-03 — Supprimer les faux appareils** — DG500 ≠ DG101G, Discus/ASH31 ≠ ASW20, WT9 ≠ tous les remorqueurs ; fallback clairement marqué prototype, interdit en formation validée.
+- [ ] (IA/M/Phys) **NG-04 — Aircraft SDK et validateur** — manifestes, unités SI, masses, pivots, crochets, instruments, LOD, tests d'import, sources et licences ; préserver les hiérarchies.
+- [ ] (IA/M/Phys) **NG-05 — ASK21 de référence** — réutiliser les sources licites complètes, rig, cockpit avant/arrière, polaires, manuel, validation documentaire ; inconnues visibles.
+- [ ] (IA/M/Phys) **NG-06 — Câble au sol** — contacts nœuds/segments, frottements, pente, extrémités libres, aucune pénétration durable ni impulsion artificielle ; tests déterministes.
+- [ ] (IA/M/Phys) **NG-07 — Fil de laine** — vitesse air locale au lieu de vitesse sol, état dynamique borné, contact verrière, tests vent traversier sans dérapage et dérapage sans vent.
+- [ ] (IA/M/Phys) **NG-08 — Cycle d'attelage complet** — roulage, remise du câble, attache vérifiée, reprise du mou, attente du départ, interruption, largage et retour ; rejeu déterministe.
+- [ ] (IA/M/Phys) **NG-09 — Banc de référence** — release, mêmes seed/scènes, p50/p95/p99, GPU/CPU/RAM/VRAM, chargements froid/chaud ; aucune promesse FPS sans mesure.
+- [ ] (IA/M/Phys) **NG-10 — Registre de fidélité** — données constructeur/mesurées/estimées/inconnues, validation documentaire et relecture instructeur si disponible ; outil non homologué.
+
+### P1 — simulation et formation
+- [ ] (IA/M/Phys) **NG-11 — Rig Blender** — gouvernes, aérofreins, train, verrière, poignées, crochet, ailes, pilote ; axes et limites propres au type.
+- [ ] (IA/M/Phys) **NG-12 — Cockpit cliquable** — raycast, souris/joystick/clavier vers les mêmes commandes, verrouillages et états, vue sans HUD.
+- [ ] (IA/M/Phys) **NG-13 — Instruments réutilisables** — IAS, pression/QNH, vario TE, compas, radio, batterie, FLARM simulé et calculateur ; cadrans vectoriels calibrés.
+- [ ] (IA/M/Phys) **NG-14 — Remorqueur 6 DDL** — forces/moments aux deux crochets, moteur/hélice/volets/train, vitesse air, profil par type, tests et références.
+- [ ] (IA/M/Phys) **NG-15 — Câble V2** — préallocation solveur, force côté remorqueur après largage planeur, rupture localisée, tube et LOD anti-scintillement.
+- [ ] (IA/M/Phys) **NG-16 — Personnel au sol** — humanoïdes riggés, IK sur poignée et saumon réel, marche/course/attache, gestes documentés, pas de téléportation.
+- [ ] (IA/M/Phys) **NG-17 — Séparation et retour** — trajectoire sûre et configurable, trafic, marge terrain et câble, circuit et roulage retour ; pas de piqué scripté universel.
+- [ ] (IA/M/Phys) **NG-18 — Radio FR hors ligne** — immatriculations, fréquence, PTT, filtres VHF, sous-titres, événements et phraséologie validée.
+- [ ] (IA/M/Phys) **NG-19 — Aides modulaires** — conjugaison ailerons/palonnier, stabilité et trim facultatifs, assistance remorquage, visualisation de trajectoire ; même physique de base et mode expert sans aides.
+- [ ] (IA/M/Phys) **NG-20 — Mode salon** — hors ligne, joystick simple, tutoriel 30 s, sessions 3–8 min, réinitialisation opérateur et accessibilité.
+- [ ] (IA/M/Phys) **NG-21 — Académie** — checklists d'état, leçons, double commande, console instructeur, replay, pannes reproductibles, notation non certifiante.
+- [ ] (IA/M/Phys) **NG-22 — Flotte première vague** — ASK13, DG500/DG1000, Discus, LS4, ASW20, ASH31Mi selon données et droits ; 3 appareils complets avant multiplication.
+- [ ] (IA/M/Phys) **NG-23 — Sillage et aérologie** — vortex remorqueur, souffle hélice, gradient vent, thermiques, effet de sol ; paramètres sourcés.
+
+### P2 — qualité et France entière
+- [ ] (IA/M/Phys) **NG-24 — Orthophotos** — reproduire A/B 228 lots et 14/4,6 ms avant modification ; atlas/tableau de textures/matériau commun, qualité et compatibilité GPU.
+- [ ] (IA/M/Phys) **NG-25 — Streaming France** — packs régionaux, relief grossier national, détail à la demande, préchargement directionnel, caches LRU et quotas, aucune I/O bloquante image.
+- [ ] (IA/M/Phys) **NG-26 — Instanciation/LOD** — arbres/bâtiments/planeurs, culling, imposteurs, transitions sans popping, profils anciens GPU.
+- [ ] (IA/M/Phys) **NG-27 — Textures et mémoire** — KTX2/BC selon support, mipmaps, atlas, budgets RAM/VRAM, préchauffage shaders, téléchargement différentiel.
+- [ ] (IA/M/Phys) **NG-28 — Rendu adaptatif** — résolution dynamique décor, lisibilité cockpit, ombres/nuages adaptatifs, cadence physique fixe, p99 suivi.
+- [ ] (IA/M/Phys) **NG-29 — France fidèle** — IGN BD ORTHO/RGE ALTI/BD TOPO ; données aérodromes et droits par couche, repères/altitudes ; métropole puis DROM selon disponibilité.
+- [ ] (IA/M/Phys) **NG-30 — Aérodromes vivants** — Corbas et Saint-Auban pilotes du pipeline ; hangars, remorques, manches à air, pistes, trafic ; approximation indiquée.
+- [ ] (IA/M/Phys) **NG-31 — Qualité visuelle** — verrière composite, PBR, ciel, nuages, herbe, montagnes, saisons, eau, sons ; avant/après sans régression de fluidité.
+- [ ] (IA/M/Phys) **NG-32 — Interface et accessibilité** — vol express, académie, hangar 3D, carte France, multijoueur, réglages, FR/EN, contraste et manette.
+- [ ] (IA/M/Phys) **NG-33 — Pipeline assets IA** — images licites/originales, Tripo sous droits vérifiés, Blender retopo et rig, provenance et revue avant import.
+
+### P3 — communauté
+- [ ] (IA/M/Phys) **NG-34 — Contributions ouvertes** — guide, modèles PR, DCO/accord approprié, CI licences/tests, issues good first issue, packs et sources éditables.
+- [ ] (IA/M/Phys) **NG-35 — Interopérabilité** — XCSoar NMEA/IGC, matériel, suivi tête, VR, multiprojection, profils calibration.
+- [ ] (IA/M/Phys) **NG-36 — Multijoueur** — LAN puis internet facultatif, rôles élève/instructeur/remorqueur/sol, état autoritaire, réseau dégradé et replay.
+- [ ] (IA/M/Phys) **NG-37 — Expansion** — 15–25 types et 5–8 remorqueurs seulement après validation interne de fidélité, treuil, motoplaneur, compétition, vache.
+- [ ] (IA/M/Phys) **NG-38 — Distribution** — installateur Windows, packs manifestés, checksums, sources correspondantes, crédits et mode offline ; publication après NG-01.
+
+
 ## Images & Textures à générer (`image-generator`, suivi des quotas)
 - [x] `assets/menu/logo.png` — Emblème vectoriel Flight Glider (256×256 RGBA)
 - [x] `assets/menu/scene_alpes.jpg` — Scène grand angle planeur dans les Alpes

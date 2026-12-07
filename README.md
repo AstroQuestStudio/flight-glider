@@ -1,6 +1,6 @@
 # flight-glider (nom provisoire : Gliderium)
 
-Simulateur de vol à voile **nouvelle génération** d'**IPSA Flight** (Lyon), en **Rust** et **Bevy**. Dépôt **privé**, réservé aux membres actifs de l'association.
+Simulateur de vol à voile **nouvelle génération** développé et dirigé par **AstroQuestStudio**, en **Rust** et **Bevy**, à destination de la communauté vélivole ouverte (clubs, écoles, associations dont IPSA Flight, salons et passionnés). Voir [GOVERNANCE.md](GOVERNANCE.md) et [docs/NEXT-GENERATION.md](docs/NEXT-GENERATION.md).
 Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en tournant sur un PC modeste. Cible : Windows.
 
 > **Honnêteté d'abord.** Tout ce qui est chiffré ici est **mesuré ou sourcé**. Ce qui est provisoire est dit « provisoire », ce qui n'est pas vérifié est dit « NON VÉRIFIÉ ». Aucune comparaison avec Condor n'a encore été mesurée : on ne prétend donc pas faire mieux, on le **démontrera**.
@@ -859,5 +859,5 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 4. Aucun identifiant, jeton ou donnée personnelle (traces de vol de tiers sans consentement).
 5. Planeurs et cockpits : d'après la réalité et des références, jamais inventés ni générés par IA.
 
-## Licence et confidentialité
-Tous droits réservés tant que la convention avec l'association n'est pas signée (voir `LICENSE`). Ne pas partager ce dépôt ni son contenu en dehors des membres actifs.
+## Licence et gouvernance
+Flight Glider est dirigé par **AstroQuestStudio** de manière indépendante (voir [GOVERNANCE.md](GOVERNANCE.md) et l'[audit de publication](docs/AUDIT-PUBLICATION.md)). Licence open source cible proposée : `GPL-3.0-or-later` après levée complète des contrôles `NG-02` et `NG-38` ; voir [`LICENSE`](LICENSE) et [`assets/REGISTRE.md`](assets/REGISTRE.md).

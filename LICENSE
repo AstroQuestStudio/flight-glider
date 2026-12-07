@@ -1,11 +1,16 @@
-Copyright (c) 2026 IPSA Flight. Tous droits réservés.
+Copyright (c) 2026 Mathis / AstroQuestStudio. Tous droits réservés.
 
-Ce dépôt est privé et confidentiel. Aucune licence d'utilisation, de copie, de modification
-ni de diffusion n'est accordée, sauf aux membres actifs de l'association IPSA Flight pour
-travailler sur le projet, sur invitation du chef de projet.
+Statut provisoire avant publication open source (chantiers NG-01 / NG-02 / NG-38) :
+- L'audit complet de l'historique Git (docs/AUDIT-PUBLICATION.md) établit que
+  l'ensemble des commits à date émane d'AstroQuestStudio (astroqueststudio@gmail.com).
+- Note historique : une version provisoire antérieure mentionnait IPSA Flight dans
+  l'attente d'une convention associative (Q8) ; IPSA Flight est un utilisateur
+  potentiel parmi d'autres associations et ne détient aucune exclusivité.
+- Licence cible visée pour la publication ouverte du code : GNU GPL-3.0-or-later,
+  activée après levée de la quarantaine des assets tiers (NG-02) et validation
+  finale par AstroQuestStudio. Aucune licence de diffusion publique n'est encore
+  accordée tant que le dépôt reste en pré-publication privée.
 
-Les assets tiers (Fab, jeux de données ouverts, plans) restent soumis à leur propre licence,
-indiquée dans assets/REGISTRE.md et docs/recherche/.
-
-Ce texte est provisoire : une convention écrite entre IPSA Flight et les contributeurs
-(propriété, licence, vente éventuelle, bénévoles) le remplacera. Voir BIBLE.md, question Q8.
+Les assets tiers (ambientCG CC0, polices Barlow OFL-1.1, modèles FlightGear GPLv2+,
+données IGN Licence Ouverte Etalab 2.0, OurAirports domaine public) restent soumis à
+leurs licences respectives, inventoriées dans assets/REGISTRE.md.

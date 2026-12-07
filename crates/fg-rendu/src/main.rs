@@ -46,6 +46,7 @@ mod ortho;
 mod pause;
 mod power_view;
 mod prof;
+mod salon;
 mod scene;
 mod session;
 mod sky;
@@ -332,9 +333,13 @@ pub struct Args {
     pub prepass: bool,
     /// `--vario generique|xcsoar|aucun` : profil sonore du variomètre (`aucun` = variomètre pneumatique sans son).
     pub vario: Option<String>,
-    /// `--remorqueur-pilote` : le joueur pilote le **remorqueur** (A/D virage, L largage), le planeur à IA le suit au bout
-    /// du câble ; vue depuis le remorqueur. Implique le remorquage (Commodore 180 sauf autre `--remorque`).
+    /// `--assistance-remorquage` / `--expert` / `--salon` / `--salon-duree <s>` / `--lecon <nom>` (NG-19/20/21).
     pub tug_pilot: bool,
+    pub expert: bool,
+    pub salon: bool,
+    pub salon_duration_s: Option<f64>,
+    pub tow_assist: bool,
+    pub lesson: Option<String>,
 }
 
 fn parse_args() -> Args {
@@ -387,6 +392,11 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         prepass: false,
         vario: None,
         tug_pilot: false,
+        expert: false,
+        salon: false,
+        salon_duration_s: None,
+        tow_assist: false,
+        lesson: None,
         no_trees: false,
         tree_detail_radius: None,
         no_water: false,
@@ -588,6 +598,14 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
                 }
             }
             "--remorqueur-6ddl" => a.tug_6dof = true,
+            "--expert" => a.expert = true,
+            "--salon" => a.salon = true,
+            "--salon-duree" => {
+                a.salon = true;
+                a.salon_duration_s = it.next().and_then(|v| v.parse().ok());
+            }
+            "--aide-remorquage" => a.tow_assist = true,
+            "--lecon" => a.lesson = it.next(),
             "--rayon-bati" => a.bati_radius = it.next().and_then(|v| v.parse().ok()),
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());
@@ -972,7 +990,15 @@ fn flight_plugin(app: &mut App) {
                 views::spawn_blend,
             )
                 .chain(),
-            (hud::update, hud::update_hover_banner, hud::update_help, fai_task::update, inflight_stream_tick).chain(),
+            (
+                salon::update_academy_and_salon,
+                hud::update,
+                hud::update_hover_banner,
+                hud::update_help,
+                fai_task::update,
+                inflight_stream_tick,
+            )
+                .chain(),
             scene::capture,
             scene::bench,
         )
@@ -1038,6 +1064,7 @@ fn advance_sim(
     mut events: ResMut<TrainingEvents>,
     mut lan: ResMut<lan_play::Lan>,
     keys: Res<ButtonInput<KeyCode>>,
+    assists: Option<Res<salon::RuntimeAssists>>,
 ) {
     let _prof = crate::prof::scope("main::advance_sim");
     const MAX_STEPS: u32 = 256;
@@ -1100,6 +1127,11 @@ fn advance_sim(
     // Hôte LAN : les commandes du remorqueur viennent du client (s'il y en a un), celles du planeur du joueur local.
     if let lan_play::Lan::Host(h) = &*lan {
         c = h.merge(&c);
+    }
+    if !args.tug_pilot
+        && let Some(a) = &assists
+    {
+        c = a.0.apply_runtime(c, clock.cur.pitch, clock.cur.tow, clock.cur.pos);
     }
     clock.sim.set_controls(c);
     let mut n = 0;

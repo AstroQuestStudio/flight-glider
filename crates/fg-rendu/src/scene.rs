@@ -537,6 +537,8 @@ pub fn input(
     mut stats: ResMut<crate::bilan::FlightStats>,
     mut training: ResMut<crate::TowTraining>,
     keybinds: Res<crate::keybinds::Keybinds>,
+    mut salon: Option<ResMut<crate::salon::SalonMode>>,
+    mut academy: Option<ResMut<crate::salon::AcademyState>>,
 ) {
     use crate::keybinds::{AxisSettings, BindAction};
     let _prof = crate::prof::scope("scene::input");
@@ -738,6 +740,12 @@ pub fn input(
     if keys.just_pressed(keybinds.key(BindAction::Restart)) {
         // Cœur neuf sur le sol réel du vol (et non le terrain d'essai de `Sim::new`).
         crate::bilan::restart(&mut clock, ts.ground.clone(), &mut stats, &mut training);
+        if let Some(s) = &mut salon {
+            s.reset();
+        }
+        if let Some(a) = &mut academy {
+            a.checklist = Default::default();
+        }
     }
     if keys.just_pressed(keybinds.key(BindAction::Hud)) {
         hud.visible = !hud.visible;

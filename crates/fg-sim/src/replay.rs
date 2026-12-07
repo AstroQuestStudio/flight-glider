@@ -210,6 +210,7 @@ impl Replay {
                     ground_start: r.u8()? != 0,
                     ground_cycle: r.u8()? != 0,
                     tug_6dof: r.u8()? != 0,
+                    separation: None,
                     heading: start_heading,
                 })
             }

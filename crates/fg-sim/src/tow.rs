@@ -12,7 +12,7 @@
 use fg_base::{DQuat, DT, DVec3, Ground};
 use fg_vol::cable::{Cable, CableLoad, CableParams};
 use fg_vol::rigid::{Airframe, RigidGlider, RigidState};
-use fg_vol::tug::{Tug6Dof, TugAi, TugKind, TugPhase};
+use fg_vol::tug::{SeparationConfig, Tug6Dof, TugAi, TugKind, TugPhase};
 
 /// Nombre de nœuds du câble (16 segments + 1).
 pub const TOW_NODES: usize = 17;
@@ -37,6 +37,8 @@ pub struct TowSetup {
     pub ground_cycle: bool,
     /// Active le modèle rigide 6 DDL du remorqueur (NG-14) en vol.
     pub tug_6dof: bool,
+    /// Règles configurables de séparation et retour circuit (NG-17) ; `None` conserve l'ancien dégagement pour les empreintes d'origine.
+    pub separation: Option<SeparationConfig>,
     /// Cap de la piste et du remorquage (rad, repère du cœur : 0 = est, π/2 = nord). Fixé par `Scenario::start_heading`.
     pub heading: f64,
 }
@@ -53,6 +55,7 @@ impl TowSetup {
             ground_start: false,
             ground_cycle: false,
             tug_6dof: false,
+            separation: None,
             heading: 0.0,
         }
     }
@@ -592,7 +595,31 @@ impl Tow {
             self.release(t);
         }
         let on_tug = load.on_a;
-        self.tug.step(DT, on_tug, tug_ground, t);
+        if let Some(sep) = self.setup.separation {
+            let ahead_x = self.tug.pos.x + 150.0 * self.tug.heading.cos();
+            let ahead_y = self.tug.pos.y + 150.0 * self.tug.heading.sin();
+            let ahead_ground = ground.height(ahead_x, ahead_y);
+            match self.tug.phase {
+                TugPhase::Released { .. } => {
+                    self.tug
+                        .step_separation_safe(DT, sep, tug_ground, ahead_ground, rg.state.pos);
+                }
+                TugPhase::Return { target, altitude_m } => {
+                    self.tug.step_return_safe(
+                        DT,
+                        sep,
+                        target,
+                        altitude_m,
+                        tug_ground,
+                        ahead_ground,
+                        self.setup.heading,
+                    );
+                }
+                _ => self.tug.step(DT, on_tug, tug_ground, t),
+            }
+        } else {
+            self.tug.step(DT, on_tug, tug_ground, t);
+        }
         if let Some(d6) = &mut self.tug_6dof {
             if self.phase.is_ground() || self.tug.on_runway() {
                 d6.pos = self.tug.pos;

@@ -108,35 +108,48 @@ pub struct GliderAcMeshes {
     pub wingspan_m: f32,
 }
 
-/// Chemin relatif du fichier `.ac` correspondant à un planeur du simulateur.
-pub fn glider_ac_path(kind: GliderKind) -> &'static str {
+/// Chemin relatif du fichier `.ac` uniquement si un vrai maillage correspondant au type exact existe.
+/// NG-03 : aucun remplacement silencieux (`ASH31 != ASW20`, `DG500 != DG101G`).
+pub fn glider_ac_path(kind: GliderKind) -> Option<&'static str> {
     match kind {
-        GliderKind::Dg500 => "assets/models/planeurs/dg101g.ac",
-        GliderKind::Discus2c => "assets/models/planeurs/asw20.ac",
-        GliderKind::Ash31Mi => "assets/models/planeurs/asw20.ac",
-        GliderKind::Ask21 => "assets/models/planeurs/ask21.ac",
+        GliderKind::Ask21 => Some("assets/models/planeurs/ask21.ac"),
+        GliderKind::Dg101g => Some("assets/models/planeurs/dg101g.ac"),
+        GliderKind::Asw20 => Some("assets/models/planeurs/asw20.ac"),
+        GliderKind::Ash31Mi => None,
     }
 }
 
 /// Envergure cible (m) pour mettre le maillage `.ac` à la vraie cote du planeur choisi.
 pub fn target_wingspan_m(kind: GliderKind) -> f32 {
     match kind {
-        GliderKind::Dg500 => 22.0,
-        GliderKind::Discus2c => 15.0,
-        GliderKind::Ash31Mi => 21.0,
         GliderKind::Ask21 => 17.0,
+        GliderKind::Dg101g => 15.0,
+        GliderKind::Asw20 => 15.0,
+        GliderKind::Ash31Mi => 21.0,
     }
 }
 
-/// Charge le modèle `.ac` du planeur sélectionné s'il existe sur disque.
+/// Charge le modèle `.ac` du planeur sélectionné uniquement s'il correspond au type exact.
 pub fn load_glider_ac(kind: GliderKind) -> Option<GliderAcMeshes> {
-    let src = read_asset_text(glider_ac_path(kind))?;
+    let path = glider_ac_path(kind)?;
+    let src = read_asset_text(path)?;
     parse_ac3d_glider(&src, target_wingspan_m(kind))
 }
 
-/// Charge le vrai remorqueur WT9 Dynamic (`wt9_dynamic.ac`, envergure 9,0 m).
-pub fn load_towplane_ac() -> Option<GliderAcMeshes> {
-    let src = read_asset_text("assets/models/remorqueur/wt9_dynamic.ac")?;
+/// Chemin du maillage `.ac` du remorqueur uniquement si un modèle exact correspond (WT9 Dynamic uniquement).
+pub fn towplane_ac_path(kind: fg_sim::fg_vol::tug::TugKind) -> Option<&'static str> {
+    match kind {
+        fg_sim::fg_vol::tug::TugKind::Wt9Dynamic => {
+            Some("assets/models/remorqueur/wt9_dynamic.ac")
+        }
+        _ => None,
+    }
+}
+
+/// Charge le maillage `.ac` du remorqueur uniquement si son type réel est disponible (`wt9_dynamic.ac` pour WT-9).
+pub fn load_towplane_ac(kind: fg_sim::fg_vol::tug::TugKind) -> Option<GliderAcMeshes> {
+    let path = towplane_ac_path(kind)?;
+    let src = read_asset_text(path)?;
     parse_ac3d_glider(&src, 9.0)
 }
 
@@ -777,7 +790,7 @@ kids 0
 
     #[test]
     fn loads_real_flightgear_glider_models() {
-        for kind in [GliderKind::Dg500, GliderKind::Discus2c, GliderKind::Ask21] {
+        for kind in [GliderKind::Ask21, GliderKind::Dg101g, GliderKind::Asw20] {
             let meshes = load_glider_ac(kind)
                 .unwrap_or_else(|| panic!("échec chargement .ac pour {:?}", kind));
             assert!(
@@ -791,8 +804,17 @@ kids 0
                 kind
             );
         }
-        let tow = load_towplane_ac().expect("wt9_dynamic.ac doit charger");
-        assert!(mesh_vertex_count(&tow.body) > 500);
+        assert!(
+            load_glider_ac(GliderKind::Ash31Mi).is_none(),
+            "NG-03 : ASH 31 Mi ne doit jamais substituer silencieusement asw20.ac"
+        );
+        let wt9 = load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Wt9Dynamic)
+            .expect("wt9_dynamic.ac doit charger pour Wt9Dynamic");
+        assert!(mesh_vertex_count(&wt9.body) > 500);
+        assert!(
+            load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Commodore180).is_none(),
+            "NG-03 : Rallye Commodore ne doit pas utiliser wt9_dynamic.ac"
+        );
         let cockpit = load_ac_raw("assets/models/cockpit/interior.ac")
             .expect("interior.ac doit charger");
         assert!(mesh_vertex_count(&cockpit.body) > 500);
@@ -800,7 +822,7 @@ kids 0
 
     #[test]
     fn wing_flex_bends_outer_tips_and_keeps_fuselage_fixed() {
-        let mut meshes = load_glider_ac(GliderKind::Dg500).unwrap();
+        let mut meshes = load_glider_ac(GliderKind::Ask21).unwrap();
         let base = match meshes.body.attribute(Mesh::ATTRIBUTE_POSITION) {
             Some(VertexAttributeValues::Float32x3(v)) => v.clone(),
             _ => panic!("positions manquantes"),

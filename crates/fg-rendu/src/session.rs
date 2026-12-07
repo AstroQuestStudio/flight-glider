@@ -64,6 +64,14 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         );
     }
     if let Some(ts) = training {
+        let g = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("ask21"));
+        if g.is_prototype() {
+            eprintln!(
+                "NG-03 : appareil '{}' [PROTOTYPE] interdit en formation validée ; bascule forcée sur ASK 21.",
+                g.label()
+            );
+            args.glider = Some("ask21".into());
+        }
         sc = ts.scenario();
         sc.model = fg_sim::FlightModel::Rigid;
         eprintln!("formation : {} — {}", ts.nom(), ts.description());

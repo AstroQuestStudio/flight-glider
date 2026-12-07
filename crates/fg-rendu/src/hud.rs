@@ -499,9 +499,21 @@ pub fn update(
     }
 
     // Ligne d'état.
+    let glider_kind =
+        crate::menu_data::GliderKind::parse(env.args.glider.as_deref().unwrap_or("ask21"));
+    let proto_badge = if glider_kind.is_prototype()
+        || env
+            .args
+            .tow
+            .is_some_and(|t| crate::ac3d::towplane_ac_path(t).is_none())
+    {
+        "   ·   [PROTOTYPE]"
+    } else {
+        ""
+    };
     let secs = s.time as u64;
     let line = format!(
-        "{:02}:{:02}:{:02}   ·   ×{}{}   ·   {:.0} i/s   ·   caméra {}   ·   volets {}   ·   train {}   ·   masse {:.0} kg{}   ·   variomètre sonore : {}",
+        "{:02}:{:02}:{:02}   ·   ×{}{}   ·   {:.0} i/s   ·   caméra {}   ·   volets {}   ·   train {}   ·   masse {:.0} kg{}   ·   variomètre sonore : {}{}",
         secs / 3600 % 24,
         secs / 60 % 60,
         secs % 60,
@@ -514,6 +526,7 @@ pub fn update(
         s.mass_kg,
         if s.mass_kg > 540.0 { " (eau)" } else { "" },
         audio.label(),
+        proto_badge,
     );
     for mut t in &mut status {
         if t.0 != line {

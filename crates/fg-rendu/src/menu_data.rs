@@ -39,15 +39,16 @@ pub const MODES: [(Mode, &str, &str); 4] = [
 ];
 
 /// Remorqueurs proposés : (argument de `--remorque`, libellé).
-pub const TUGS: [(&str, &str); 8] = [
-    ("commodore180", "Rallye Commodore 180"),
-    ("commodore150", "Rallye Commodore 150"),
-    ("dr400", "Robin DR400 180R"),
-    ("pawnee", "Piper Pawnee 235"),
-    ("supercub", "Piper Super Cub 150"),
-    ("wilga", "PZL Wilga 35A"),
-    ("husky", "Aviat Husky 180"),
-    ("do27", "Dornier Do 27A"),
+pub const TUGS: [(&str, &str); 9] = [
+    ("commodore180", "Rallye Commodore 180 [PROTOTYPE 3D]"),
+    ("commodore150", "Rallye Commodore 150 [PROTOTYPE 3D]"),
+    ("dr400", "Robin DR400 180R [PROTOTYPE 3D]"),
+    ("pawnee", "Piper Pawnee 235 [PROTOTYPE 3D]"),
+    ("supercub", "Piper Super Cub 150 [PROTOTYPE 3D]"),
+    ("wilga", "PZL Wilga 35A [PROTOTYPE 3D]"),
+    ("husky", "Aviat Husky 180 [PROTOTYPE 3D]"),
+    ("do27", "Dornier Do 27A [PROTOTYPE 3D]"),
+    ("wt9", "Aerospool WT-9 Dynamic (maillage .ac réel · perf estimées)"),
 ];
 
 /// Scénarios de formation : (argument de `--formation`, libellé).
@@ -87,65 +88,97 @@ pub const DAYS: [(&str, &str); 4] = [
 pub const FIRST_HOUR: u32 = 7;
 pub const LAST_HOUR: u32 = 19;
 
-/// Planeurs jouables : (code CLI, nom affiché, envergure m, finesse max, teinte dérive RGB).
+/// Planeurs du catalogue NG-03 : aucun faux alias silencieux (DG500 != DG101G, Discus/ASH31 != ASW20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GliderKind {
-    Dg500,
-    Discus2c,
-    Ash31Mi,
+    /// Référence ouverte ASK 21 (`ask21.ac`, cockpit `interior.ac`, GPL-2.0-or-later).
     Ask21,
+    /// DG-101G réel (`dg101g.ac` en quarantaine licence, modèle de vol provisoire).
+    Dg101g,
+    /// ASW 20 réel (`asw20.ac` en quarantaine licence, modèle de vol provisoire).
+    Asw20,
+    /// ASH 31 Mi (polaire 21 m provisoire, repli 3D procédural — jamais substitué par `asw20.ac`).
+    Ash31Mi,
 }
 
 impl GliderKind {
     pub const ALL: [GliderKind; 4] = [
-        GliderKind::Dg500,
-        GliderKind::Discus2c,
-        GliderKind::Ash31Mi,
         GliderKind::Ask21,
+        GliderKind::Dg101g,
+        GliderKind::Asw20,
+        GliderKind::Ash31Mi,
     ];
 
     pub fn code(self) -> &'static str {
         match self {
-            GliderKind::Dg500 => "dg500",
-            GliderKind::Discus2c => "discus2c",
-            GliderKind::Ash31Mi => "ash31",
             GliderKind::Ask21 => "ask21",
+            GliderKind::Dg101g => "dg101g",
+            GliderKind::Asw20 => "asw20",
+            GliderKind::Ash31Mi => "ash31",
         }
     }
 
     pub fn parse(s: &str) -> Self {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "dg500" | "dg-500" => GliderKind::Dg500,
-            "ash31" | "ash31mi" => GliderKind::Ash31Mi,
-            "ask21" => GliderKind::Ask21,
-            _ => GliderKind::Discus2c,
+        let norm = s.trim().to_ascii_lowercase();
+        match norm.as_str() {
+            "ask21" | "ask-21" => GliderKind::Ask21,
+            "dg101" | "dg101g" | "dg-101g" => GliderKind::Dg101g,
+            "asw20" | "asw-20" => GliderKind::Asw20,
+            "ash31" | "ash31mi" | "ash-31" => GliderKind::Ash31Mi,
+            "dg500" | "dg-500" | "discus2c" | "discus-2c" => {
+                eprintln!(
+                    "AVERTISSEMENT NG-03 : '{norm}' n'a pas de modèle dédié et n'est plus substitué silencieusement ; bascule sur prototype générique."
+                );
+                GliderKind::Ash31Mi
+            }
+            _ => GliderKind::Ask21,
+        }
+    }
+
+    /// Vrai si cet appareil est un prototype / repli non validé (interdit en formation validée).
+    pub fn is_prototype(self) -> bool {
+        !matches!(self, GliderKind::Ask21)
+    }
+
+    pub fn prototype_reason(self) -> Option<&'static str> {
+        match self {
+            GliderKind::Ask21 => None,
+            GliderKind::Dg101g => {
+                Some("PROTOTYPE : maillage dg101g.ac (licence en quarantaine), physique provisoire")
+            }
+            GliderKind::Asw20 => {
+                Some("PROTOTYPE : maillage asw20.ac (licence en quarantaine), physique provisoire")
+            }
+            GliderKind::Ash31Mi => {
+                Some("PROTOTYPE : géométrie 3D générique provisoire (pas de modèle 3D dédié)")
+            }
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            GliderKind::Dg500 => "DG-500 / 22m (Biplace perf · Finesse 47)",
-            GliderKind::Discus2c => "Discus-2c (18 m · Finesse 45)",
-            GliderKind::Ash31Mi => "ASH 31 Mi (21 m · Classe Libre)",
-            GliderKind::Ask21 => "ASK 21 (17 m · Biplace école)",
+            GliderKind::Ask21 => "ASK 21 (17 m · Référence biplace école)",
+            GliderKind::Dg101g => "DG-101G [PROTOTYPE] (15 m · maillage réel)",
+            GliderKind::Asw20 => "ASW 20 [PROTOTYPE] (15 m · maillage réel)",
+            GliderKind::Ash31Mi => "ASH 31 Mi [PROTOTYPE] (21 m · 3D générique)",
         }
     }
 
     pub fn span_scale(self) -> f32 {
         match self {
-            GliderKind::Dg500 => 1.20,
-            GliderKind::Discus2c => 1.00,
-            GliderKind::Ash31Mi => 1.16,
             GliderKind::Ask21 => 0.94,
+            GliderKind::Dg101g => 0.88,
+            GliderKind::Asw20 => 0.88,
+            GliderKind::Ash31Mi => 1.16,
         }
     }
 
     pub fn fin_color(self) -> [f32; 3] {
         match self {
-            GliderKind::Dg500 => [0.12, 0.44, 0.85],
-            GliderKind::Discus2c => [0.85, 0.14, 0.14],
-            GliderKind::Ash31Mi => [0.10, 0.36, 0.82],
             GliderKind::Ask21 => [0.95, 0.45, 0.08],
+            GliderKind::Dg101g => [0.12, 0.44, 0.85],
+            GliderKind::Asw20 => [0.85, 0.14, 0.14],
+            GliderKind::Ash31Mi => [0.10, 0.36, 0.82],
         }
     }
 }
@@ -273,6 +306,14 @@ impl Loadout {
         BALLAST_OPTIONS_KG[self.ballast_idx % BALLAST_OPTIONS_KG.len()]
     }
 
+    /// Refuse un appareil prototype en mode Formation validée (NG-03).
+    pub fn validated_training_allowed(&self) -> Result<(), &'static str> {
+        if self.mode() == Mode::Training && self.glider_kind().is_prototype() {
+            return Err("Appareil [PROTOTYPE] interdit en formation validée : choisissez l'ASK 21.");
+        }
+        Ok(())
+    }
+
     /// Arguments du simulateur pour ce vol (`data` : les données IGN sont présentes, on demande `--lyon`).
     pub fn args(&self, data: bool) -> Vec<String> {
         let mut v: Vec<String> = Vec::new();
@@ -317,7 +358,7 @@ impl Loadout {
             v.push(t.code().into());
         }
         let g = self.glider_kind();
-        if g != GliderKind::Dg500 {
+        if g != GliderKind::Ask21 {
             v.push("--planeur".into());
             v.push(g.code().into());
         }
@@ -674,5 +715,26 @@ mod tests {
         assert!(rows.iter().any(|r| r.0.contains("Climat")));
         // Un dossier inexistant : tout est absent.
         assert!(data_rows(Path::new("inexistant-xyz")).iter().all(|r| !r.1));
+    }
+
+    #[test]
+    fn ng03_aucune_substitution_silencieuse_et_interdiction_en_formation() {
+        assert_eq!(GliderKind::parse("dg500"), GliderKind::Ash31Mi);
+        assert_eq!(GliderKind::parse("discus2c"), GliderKind::Ash31Mi);
+        assert!(!GliderKind::Ask21.is_prototype());
+        assert!(GliderKind::Dg101g.is_prototype());
+        assert!(GliderKind::Asw20.is_prototype());
+        assert!(GliderKind::Ash31Mi.is_prototype());
+
+        let mut l = Loadout {
+            mode: 1, // Mode::Training
+            glider: 0, // Ask21
+            ..Default::default()
+        };
+        assert_eq!(l.glider_kind(), GliderKind::Ask21);
+        assert!(l.validated_training_allowed().is_ok());
+
+        l.glider = 1; // Dg101g [PROTOTYPE]
+        assert!(l.validated_training_allowed().is_err());
     }
 }

@@ -276,7 +276,7 @@ pub struct Args {
     pub stream_site: Option<(String, f64, f64)>,
     /// `--circuit <libre|ar40|tri60|tri100>` : circuit FAI chronométré.
     pub circuit: Option<String>,
-    /// `--planeur <dg500|discus2c|ash31|ask21>` : modèle de planeur.
+    /// `--planeur <ask21|dg101g|asw20|ash31>` : modèle de planeur.
     pub glider: Option<String>,
     /// `--livree <rouge|bleu|orange|carbone>` : livrée du planeur.
     pub livery: Option<String>,
@@ -584,6 +584,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
                     Some("wilga") => TugKind::Wilga35A,
                     Some("husky") => TugKind::Husky180,
                     Some("do27") => TugKind::Do27A,
+                    Some("wt9") | Some("wt9dynamic") => TugKind::Wt9Dynamic,
                     _ => TugKind::Commodore180,
                 };
                 a.tow = Some(kind);

@@ -884,7 +884,9 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
             }
             v.push(e(
                 format!("Planeur : {}", l.glider_kind().label()),
-                "DG-500 22m, Discus-2c, ASH 31 Mi ou ASK 21",
+                l.glider_kind()
+                    .prototype_reason()
+                    .unwrap_or("Maillage & cockpit FlightGear ASK 21 (GPL-2.0-or-later)"),
                 Action::CycleGlider,
                 false,
             ));
@@ -962,21 +964,32 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
             ),
             e("Retour".into(), "", Action::Back, false),
         ],
-        Screen::Briefing => vec![
-            e(
-                "PRÊT À VOLER".into(),
-                "Charger le monde et décoller",
-                Action::Takeoff,
-                true,
-            ),
-            e(
-                "Modifier le vol".into(),
-                "",
-                Action::Goto(Screen::Vol),
-                false,
-            ),
-            e("Retour".into(), "", Action::Back, false),
-        ],
+        Screen::Briefing => {
+            let blocked = l.validated_training_allowed().err();
+            vec![
+                e(
+                    if blocked.is_some() {
+                        "DÉCOLLAGE REFUSÉ (PROTOTYPE)".into()
+                    } else {
+                        "PRÊT À VOLER".into()
+                    },
+                    blocked.unwrap_or("Charger le monde et décoller"),
+                    if blocked.is_some() {
+                        Action::Disabled
+                    } else {
+                        Action::Takeoff
+                    },
+                    true,
+                ),
+                e(
+                    "Modifier le vol".into(),
+                    "",
+                    Action::Goto(Screen::Vol),
+                    false,
+                ),
+                e("Retour".into(), "", Action::Back, false),
+            ]
+        }
         _ => Vec::new(),
     }
 }
@@ -2231,18 +2244,23 @@ fn apply(state: &mut MenuState, action: &Action) {
             state.loadout.live_weather = !state.loadout.live_weather;
         }
         Action::Takeoff => {
-            let site = state.site().clone();
-            let use_lyon = site.ident == "LFHJ" && state.data_present;
-            let mut args = state.loadout.args(use_lyon);
-            if !use_lyon {
-                args.extend([
-                    "--zone-ign".into(),
-                    site.ident.clone(),
-                    format!("{:.5}", site.lat),
-                    format!("{:.5}", site.lon),
-                ]);
+            if let Err(msg) = state.loadout.validated_training_allowed() {
+                eprintln!("NG-03 : {msg}");
+                changed = false;
+            } else {
+                let site = state.site().clone();
+                let use_lyon = site.ident == "LFHJ" && state.data_present;
+                let mut args = state.loadout.args(use_lyon);
+                if !use_lyon {
+                    args.extend([
+                        "--zone-ign".into(),
+                        site.ident.clone(),
+                        format!("{:.5}", site.lat),
+                        format!("{:.5}", site.lon),
+                    ]);
+                }
+                launch(state, args);
             }
-            launch(state, args);
         }
         Action::Quit => state.quit = true,
         Action::Disabled => changed = false,

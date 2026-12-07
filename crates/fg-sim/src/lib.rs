@@ -29,8 +29,8 @@ pub use fg_zone;
 pub use tow::{TOW_NODES, Tow, TowSetup, TowSnapshot, TowStatus};
 
 /// Version du format d'instantané (ADR 0003 : tout format porte un champ `schema`).
-/// Schéma 2 : ajout de l'orientation exacte (quaternion), de l'incidence, du facteur de charge et de l'écoulement attaché.
-pub const SNAPSHOT_SCHEMA: u32 = 2;
+/// Schéma 3 : ajout du vecteur vent local `wind` (m/s) et de la vitesse angulaire corps `omega` (rad/s).
+pub const SNAPSHOT_SCHEMA: u32 = 3;
 
 /// Modèle de vol utilisé par la simulation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +91,10 @@ pub struct Snapshot {
     pub te_vario: f64,
     /// Vitesse verticale de l'air sous le planeur (m/s).
     pub air_w: f64,
+    /// Vecteur vent local (est, nord, haut) en m/s.
+    pub wind: DVec3,
+    /// Vitesse de rotation dans le repère corps `(p, q, r)` en rad/s.
+    pub omega: DVec3,
     /// Hauteur au-dessus du sol (m).
     pub agl: f64,
     pub status: Status,
@@ -469,6 +473,8 @@ impl Sim {
                     vario: rg.state.vel.z,
                     te_vario: self.te_vario,
                     air_w: self.last_air.wind.z,
+                    wind: self.last_air.wind,
+                    omega: rg.state.omega,
                     agl: rg.state.pos.z - self.ground.height(rg.state.pos.x, rg.state.pos.y),
                     status: rg.status,
                     failure: rg.failure,
@@ -502,6 +508,8 @@ impl Sim {
                     vario: g.climb_rate(),
                     te_vario: g.te_vario(),
                     air_w: g.air_w,
+                    wind: self.last_air.wind,
+                    omega: DVec3::ZERO,
                     agl: g.pos.z - self.ground.height(g.pos.x, g.pos.y),
                     status: g.status,
                     failure: None,
@@ -690,7 +698,7 @@ mod tests {
         assert!((s.airspeed - 29.0).abs() < 3.0, "vitesse {}", s.airspeed);
         assert!(s.vario < 0.0 && s.vario > -1.5, "vario {}", s.vario);
         assert!(s.attached > 0.9 && s.alpha > 0.0 && (0.8..1.2).contains(&s.load_factor));
-        assert_eq!(s.schema, 2);
+        assert_eq!(s.schema, SNAPSHOT_SCHEMA);
     }
 
     #[test]
@@ -1988,6 +1996,29 @@ mod tests {
         let rec = vol_scripte(60.0);
         let sc = Scenario::rigid();
         assert_eq!(rec.replay(sc), rec.replay(sc));
+    }
+
+    #[test]
+    fn ng07_snapshot_expose_le_vent_local_en_corps_rigide_avec_vent_traversier() {
+        let mut sc = Scenario::rigid();
+        sc.conditions.wind = (0.0, 12.0);
+        sc.conditions.turbulence = 0.0;
+        let mut sim = Sim::new(sc);
+        vol(&mut sim, Controls::default(), 15.0);
+        let s = sim.snapshot();
+        assert!(
+            (10.0..15.0).contains(&s.wind.y),
+            "le snapshot doit exposer le vent traversier local : {:?}",
+            s.wind
+        );
+        let v_air_body = s.quat.conjugate() * (s.vel - s.wind);
+        let v_ground_body = s.quat.conjugate() * s.vel;
+        assert!(
+            v_air_body.y.abs() < v_ground_body.y.abs() * 0.25,
+            "vitesse air corps ({:.2}) bien plus faible que vitesse sol corps ({:.2}) sous vent traversier",
+            v_air_body.y,
+            v_ground_body.y
+        );
     }
 
     #[test]

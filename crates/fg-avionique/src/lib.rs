@@ -7,6 +7,7 @@ pub mod audio;
 pub mod cable;
 pub mod fleet;
 pub mod wav;
+pub mod yaw_string;
 
 use std::collections::VecDeque;
 

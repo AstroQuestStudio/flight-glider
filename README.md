@@ -22,11 +22,23 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 | | |
 |---|---|
+#### Phase 4 — Vrais Cockpits 3D, Remorqueur WT9, Aérodromes 3D & 87 i/s sur Iris Xe (PRs #222 à #227)
+
+| | |
+|---|---|
+| ![Cockpit 3D réel FlightGear ASK-21 avec cadrans Winter et fil de laine à 88 i/s](docs/images/118-cockpit-3d-winter.jpg) | ![ASK-21 réel en remorquage derrière le WT9 Dynamic à 89 i/s](docs/images/119-remorqueur-wt9-3d.jpg) |
+| **Cockpit 3D réel (`interior.ac`, `panelF.ac`, cadrans Winter) à 88 i/s** (PR #223) | **Remorqueur WT9 Dynamic (`wt9_dynamic.ac`) & `ask21.ac` à 89 i/s** (PR #223) |
+
+- **PR #222 — Vrais planeurs 3D open-source (parseur AC3D pur Rust)** (`ac3d.rs`, `assets/models/planeurs/`, `scene.rs`, `hangar_3d.rs`) : chargement de vrais maillages FlightGear GPLv2+ (`FGMEMBERS/DG-101G`, `FGMEMBERS/asw20`, `viktorradnai/flightgear-ask21`) avec séparation fuselage/livrée/cockpit/verrière en vol et dans le Hangar 3D.
+- **PR #223 — Cockpits 3D réels, Cadrans Winter, Wing-Flex & Remorqueur WT9 Dynamic** (`ac3d.rs`, `cockpit_view.rs`, `tow_view.rs`, `scene.rs`) : intégration de `interior.ac`, `panelF.ac`, `winter-4110.ac`, `winter-vario-5stv5.ac`, `winter-asi-6221.ac`, `ball.ac`, `57mm_compass.ac`, `wool-thread.ac` et `wt9_dynamic.ac` avec flexion parabolique des ailes `.ac` (`apply_wing_flex`).
+- **PR #224 — Aérodromes 3D vivants** (`airfield_view.rs`) : marquages peints sur piste revêtue (axe central discontinu, peignes de seuil), hangar principal ouvert côté piste, 3 vrais planeurs `.ac` parqués et véhicule de piste jaune.
+- **PR #225 — Optimisation FPS GPU (87 i/s en `--release` sur Iris Xe)** (`terrain.rs`, `gfx.rs`) : `NotShadowCaster` sur les anneaux terrain lointains (`level >= 2`) et shadow map PCSS à `2048 px`, faisant passer `per_view_shadow_pass` de `6,15 ms` à `1,48 ms` (87 i/s mesurés sur 1 306 images).
+- **PR #226 — Hangar 3D interactif (orbite & zoom souris)** (`hangar_3d.rs`, `menu.rs`) : rotation libre à la souris et zoom à la molette dans le Hangar 3D.
+
 | ![DG-500 / 22m (modèle 3D réel FlightGear AC3D) en vol avec arbres corrigés](docs/images/117-vrais-planeurs-3d-github.jpg) | ![DG-500 / 22m en vol à Saint-Auban LFMX avec piste réelle 3D, guidage débutant et forêts texturées](docs/images/116-dg500-22m-saint-auban-piste-3d.jpg) |
 | **Vrais planeurs 3D GitHub (`dg101g.ac`, `asw20.ac`, `ask21.ac`) & arbres corrigés** (PRs #221–#222) | **DG-500 / 22m, piste réelle 3D & guidage débutant à Saint-Auban `LFMX`** (PRs #216–#220) |
 
 - **PR #221 — Arbres verts au premier plan** (`trees.wesl`, `trees_view.rs`) : normalisation de la teinte de sommet et UVs planaires de canopée pour supprimer l'assombrissement des houppiers proches.
-- **PR #222 — Vrais planeurs 3D open-source (parseur AC3D pur Rust)** (`ac3d.rs`, `assets/models/planeurs/`, `scene.rs`, `hangar_3d.rs`) : chargement de vrais maillages FlightGear GPLv2+ (`FGMEMBERS/DG-101G`, `FGMEMBERS/asw20`, `viktorradnai/flightgear-ask21`) avec séparation fuselage/livrée/cockpit/verrière en vol et dans le Hangar 3D.
 
 - **PR #215 — Menu zéro latence souris & Carrousel 17 scènes HD** (`main.rs`, `menu.rs`) : passage en `PresentMode::AutoNoVsync` pour supprimer la latence du pointeur souris dans l'UI, survol instantané sans écritures redondantes et 17 scènes HD dans le carrousel d'accueil (`assets/menu/scene6..15.jpg`).
 - **PR #216 — Hangar 3D interactif, DG-500 / 22m, livrées & ballast eau** (`hangar_3d.rs`, `menu_data.rs`, `menu.rs`, `scene.rs`) : ajout du `DG-500 / 22m` (biplace perf), du sélecteur de livrée (`Compétition Rouge`, `Alpin Bleu`, `École Orange`, `Carbone & Argent`) et de ballast eau (`0 / 80 / 160 L`), avec vue Hangar 3D interactive dans `Screen::Vol`.

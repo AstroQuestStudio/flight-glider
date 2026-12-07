@@ -1079,4 +1079,38 @@ mod tests {
         assert_eq!(found.as_deref(), Some(base.as_path()));
         let _ = std::fs::remove_dir_all(&base);
     }
+
+    #[test]
+    fn assets_manifest_and_notices_cover_core_files() {
+        let root = [
+            std::path::PathBuf::from("."),
+            std::path::PathBuf::from("../.."),
+        ]
+        .into_iter()
+        .find(|p| p.join("assets/manifest.json").exists())
+        .expect("racine du projet introuvable pour vérifier assets/manifest.json");
+        let manifest = std::fs::read_to_string(root.join("assets/manifest.json"))
+            .expect("lecture assets/manifest.json");
+        assert!(manifest.contains("\"schema_version\": 1"));
+        for required in [
+            "assets/models/planeurs/ask21.ac",
+            "assets/models/cockpit/interior.ac",
+            "assets/carte/aerodromes.csv",
+            "assets/carte/pistes_fr.csv",
+            "assets/carte/france_contour.txt",
+        ] {
+            assert!(
+                manifest.contains(required),
+                "asset manquant dans assets/manifest.json : {required}"
+            );
+        }
+        let notices = std::fs::read_to_string(root.join("THIRD_PARTY_NOTICES.md"))
+            .expect("lecture THIRD_PARTY_NOTICES.md");
+        for lic in ["GPL-2.0-or-later", "CC0-1.0", "OFL-1.1", "Etalab-2.0"] {
+            assert!(
+                notices.contains(lic),
+                "licence tierce manquante dans THIRD_PARTY_NOTICES.md : {lic}"
+            );
+        }
+    }
 }

@@ -10,7 +10,7 @@ AstroQuestStudio dirige le simulateur indépendamment de ses utilisateurs associ
 
 ### P0 — socle et exactitude
 - [x] (IA/M/Phys) **NG-01 — Clarifier gouvernance et publication** — Vérifié le 07/12/2026 (`docs/AUDIT-PUBLICATION.md`, `GOVERNANCE.md`, `LICENSE`, `README.md`, `CONTRIBUTING.md`) : historique Git 100 % `astroqueststudio@gmail.com`, 0 secret, gouvernance AstroQuestStudio clarifiée, `GPL-3.0-or-later` proposée après levée de quarantaine `NG-02` et décision finale de bascule publique (`NG-38`).
-- [ ] (IA/M/Phys) **NG-02 — Inventaire des dépôts et assets ouverts** — version/commit, licence par fichier, sources éditables, attribution, droits de redistribution et niveau de fidélité ; ne jamais déduire une licence de la visibilité publique.
+- [x] (IA/M/Phys) **NG-02 — Inventaire des dépôts et assets ouverts** — Vérifié le 07/12/2026 (`assets/manifest.json`, `THIRD_PARTY_NOTICES.md`, `tools/audit_assets.py`) : 100 assets suivis hachés en SHA-256, commits amont vérifiés (`ask21` `fa350ab5` GPL-2.0-or-later, `france-geojson` `5d34ee6d` Etalab, `DG-101G`/`asw20`/`textures/gen/` en quarantaine documentée).
 - [ ] (IA/M/Phys) **NG-03 — Supprimer les faux appareils** — DG500 ≠ DG101G, Discus/ASH31 ≠ ASW20, WT9 ≠ tous les remorqueurs ; fallback clairement marqué prototype, interdit en formation validée.
 - [ ] (IA/M/Phys) **NG-04 — Aircraft SDK et validateur** — manifestes, unités SI, masses, pivots, crochets, instruments, LOD, tests d'import, sources et licences ; préserver les hiérarchies.
 - [ ] (IA/M/Phys) **NG-05 — ASK21 de référence** — réutiliser les sources licites complètes, rig, cockpit avant/arrière, polaires, manuel, validation documentaire ; inconnues visibles.

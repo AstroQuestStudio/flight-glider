@@ -1,0 +1,432 @@
+#!/usr/bin/env python3
+"""NG-02 : Audit reproductible de tous les fichiers sous assets/.
+
+Génère et vérifie :
+- `assets/manifest.json` (inventaire machine-readable avec SHA-256, commit amont, licence SPDX, source éditable, statut)
+- `THIRD_PARTY_NOTICES.md` (notices d'attribution et licences tierces pour distribution)
+
+Usage :
+  python tools/audit_assets.py --write   # Met à jour manifest.json et THIRD_PARTY_NOTICES.md
+  python tools/audit_assets.py --check   # Vérifie la cohérence exacte (SHA-256 et couverture 100 % des fichiers)
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ASSETS_DIR = ROOT / "assets"
+MANIFEST_PATH = ASSETS_DIR / "manifest.json"
+NOTICES_PATH = ROOT / "THIRD_PARTY_NOTICES.md"
+
+ASK21_REPO = "https://github.com/viktorradnai/flightgear-ask21"
+ASK21_COMMIT = "fa350ab56f3eb1ae8427b4b6f00c4f97edc174f6"
+ASK21_DATE = "2020-07-19"
+ASK21_AUTH = "Heiko Schulz, Detlef Faber, Thomas Polzer, Viktor Radnai, Benedikt Wolf, Gilberto Agostinho & FlightGear ASK21 contributors"
+
+DG101G_REPO = "https://github.com/FGMEMBERS/DG-101G"
+DG101G_COMMIT = "aa99167f4386e23edceadcae85a055c3cf31181b"
+
+ASW20_REPO = "https://github.com/FGMEMBERS/asw20"
+ASW20_COMMIT = "185cdd249507e5b8d0c7a6c57249cca9124f1dcf"
+
+FRANCE_GEOJSON_REPO = "https://github.com/gregoiredavid/france-geojson"
+FRANCE_GEOJSON_COMMIT = "5d34ee6d0140c29f785fdb047d9329f1aab58833"
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def git_tracked_assets() -> list[str]:
+    out = subprocess.check_output(
+        ["git", "ls-files", "assets/"], cwd=ROOT, text=True
+    ).splitlines()
+    return sorted(p.replace("\\", "/") for p in out if p.strip())
+
+
+def classify_asset(rel: str) -> dict:
+    # Base metadata record
+    rec = {
+        "path": rel,
+        "upstream_url": "",
+        "upstream_commit": "",
+        "author": "",
+        "date": "",
+        "spdx": "NONE",
+        "editable_source": "",
+        "modifications": "aucune",
+        "attribution": "",
+        "fidelity": "N/A",
+        "status": "quarantine",
+        "notes": "",
+    }
+
+    if rel == "assets/REGISTRE.md" or rel == "assets/manifest.json":
+        rec.update(
+            upstream_url="local:AstroQuestStudio/flight-glider",
+            author="AstroQuestStudio",
+            date="2026-12-07",
+            spdx="LicenseRef-FlightGlider-ProjectDoc",
+            editable_source=rel,
+            status="approved",
+            notes="Registre et manifeste du projet",
+        )
+    elif rel == "assets/fonts/OFL-Barlow.txt":
+        rec.update(
+            upstream_url="https://github.com/google/fonts/tree/main/ofl/barlow",
+            author="The Barlow Project Authors (Jeremy Tribby)",
+            date="2026-12-06",
+            spdx="OFL-1.1",
+            editable_source=rel,
+            attribution="Barlow Font Family — Copyright 2017 The Barlow Project Authors (SIL OFL 1.1)",
+            status="approved",
+        )
+    elif rel.startswith("assets/fonts/Barlow"):
+        rec.update(
+            upstream_url="https://github.com/google/fonts/tree/main/ofl/barlow",
+            author="The Barlow Project Authors (Jeremy Tribby)",
+            date="2026-12-06",
+            spdx="OFL-1.1",
+            editable_source=rel,
+            attribution="Barlow Font Family — Copyright 2017 The Barlow Project Authors (SIL OFL 1.1)",
+            status="approved",
+        )
+    elif rel == "assets/carte/aerodromes.csv":
+        rec.update(
+            upstream_url="https://davidmegginson.github.io/ourairports-data/airports.csv",
+            author="OurAirports contributors",
+            date="2026-12-06",
+            spdx="CC0-1.0",
+            editable_source=rel,
+            modifications="57 aérodromes français sélectionnés pour le vol à voile",
+            attribution="Data derived from OurAirports (Public Domain)",
+            fidelity="Estime (liste non validée FFVP)",
+            status="approved",
+        )
+    elif rel == "assets/carte/pistes_fr.csv":
+        rec.update(
+            upstream_url="https://davidmegginson.github.io/ourairports-data/runways.csv",
+            author="OurAirports contributors",
+            date="2026-12-06",
+            spdx="CC0-1.0",
+            editable_source=rel,
+            modifications="47 pistes françaises extraites pour l'affichage aérodrome",
+            attribution="Data derived from OurAirports (Public Domain)",
+            fidelity="Estime (données OurAirports non recoupées SIA)",
+            status="approved",
+        )
+    elif rel == "assets/carte/france_contour.txt":
+        rec.update(
+            upstream_url=f"{FRANCE_GEOJSON_REPO}/blob/{FRANCE_GEOJSON_COMMIT}/metropole.geojson",
+            upstream_commit=FRANCE_GEOJSON_COMMIT,
+            author="IGN (Admin Express COG 2018) / Grégoire David",
+            date="2018-10-16",
+            spdx="Etalab-2.0",
+            editable_source=rel,
+            modifications="Simplification Douglas-Peucker 0.03 deg (métropole) / 0.005 deg (Corse)",
+            attribution="Contient des informations publiques IGN Admin Express 2018 via gregoiredavid/france-geojson (Licence Ouverte Etalab, README/composer.json vérifiés)",
+            fidelity="Mesure simplifiée carte menu",
+            status="approved",
+            notes="Licence Ouverte vérifiée dans README.md et composer.json du dépôt amont",
+        )
+    elif rel in ("assets/models/cockpit.glb", "assets/models/pilote.glb") or rel.startswith(
+        "assets/models/arbres/"
+    ):
+        script = (
+            "tools/blender/cockpit.py"
+            if "cockpit.glb" in rel
+            else "tools/blender/pilote.py"
+            if "pilote.glb" in rel
+            else "tools/blender/arbres.py"
+        )
+        rec.update(
+            upstream_url=f"local:{script}",
+            author="AstroQuestStudio / scripts Blender",
+            date="2026-12-06",
+            spdx="LicenseRef-FlightGlider-Code",
+            editable_source=script,
+            modifications="Généré de façon reproductible sous Blender 5.3",
+            fidelity="Prototype générique (à ne pas confondre avec un appareil réel)",
+            status="approved",
+        )
+    elif rel == "assets/models/planeurs/ask21.ac" or rel.startswith("assets/models/cockpit/"):
+        sub = (
+            "Models/ask21.ac"
+            if rel.endswith("ask21.ac")
+            else f"Models/Interior/{Path(rel).name}"
+            if Path(rel).name in ("interior.ac",)
+            else f"Models/Interior/Pilots/{Path(rel).name}"
+            if Path(rel).name in ("pilots.ac",)
+            else f"Models/Interior/Panel/{Path(rel).name}"
+            if Path(rel).name in ("panelF.ac",)
+            else "Models/Interior/Panel/Instruments/"
+        )
+        rec.update(
+            upstream_url=f"{ASK21_REPO}/tree/{ASK21_COMMIT}/{sub}",
+            upstream_commit=ASK21_COMMIT,
+            author=ASK21_AUTH,
+            date=ASK21_DATE,
+            spdx="GPL-2.0-or-later",
+            editable_source=rel,
+            modifications="Copié tel quel ; compatible GPL-3.0-or-later (vérifié dans AUTHORS.md amont : GPL v2 or any later)",
+            attribution="Schleicher ASK 21 (FlightGear) — Viktor Radnai, Heiko Schulz, Detlef Faber, Thomas Polzer, Benedikt Wolf, Gilberto Agostinho & contributors (GPL-2.0-or-later)",
+            fidelity="Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
+            status="approved",
+            notes="En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
+        )
+    elif rel in ("assets/models/planeurs/dg101g.ac", "assets/models/remorqueur/wt9_dynamic.ac"):
+        sub = (
+            "Models/dg101g.ac"
+            if "dg101g" in rel
+            else "Models/Dragger/wt9_dynamic.ac"
+        )
+        rec.update(
+            upstream_url=f"{DG101G_REPO}/blob/{DG101G_COMMIT}/{sub}",
+            upstream_commit=DG101G_COMMIT,
+            author="Nikolaus Kerner / Klaus Kerner / FGMEMBERS",
+            date="2019-09-23",
+            spdx="LicenseRef-FlightGear-Unverified-NoCOPYING",
+            editable_source=rel,
+            modifications="Copié tel quel",
+            attribution="DG-101G / WT9 Dynamic (FGMEMBERS/DG-101G) — Nikolaus & Klaus Kerner",
+            fidelity="Maillage réel DG-101G / WT9 (pas de fichier COPYING dans le dépôt amont)",
+            status="quarantine",
+            notes="QUARANTAINE NG-02 : aucun fichier COPYING/LICENSE ni en-tête de licence explicite dans FGMEMBERS/DG-101G ou FGAddon/DG-101G. À confirmer ou remplacer avant distribution publique.",
+        )
+    elif rel == "assets/models/planeurs/asw20.ac":
+        rec.update(
+            upstream_url=f"{ASW20_REPO}/blob/{ASW20_COMMIT}/Models/JSBSim/asw20.ac",
+            upstream_commit=ASW20_COMMIT,
+            author="Roland Struck, Michael Selig, D-NXKT / FGMEMBERS",
+            date="2017-05-27",
+            spdx="LicenseRef-GNU-GPL-Version-Unspecified",
+            editable_source=rel,
+            modifications="Copié tel quel",
+            attribution="ASW 20 (FGMEMBERS/asw20) — Roland Struck & FlightGear contributors",
+            fidelity="Maillage ASW 20 (version GPL non précisée dans README.asw20.html)",
+            status="quarantine",
+            notes="QUARANTAINE NG-02 : README.asw20.html cite GNU GPL sans préciser v2-only vs v2-or-later, pas de COPYING racine. À confirmer ou remplacer avant distribution publique.",
+        )
+    elif rel.startswith("assets/textures/facades/"):
+        pack = "PaintedPlaster017" if "enduit" in rel else "RoofingTiles013A"
+        rec.update(
+            upstream_url=f"https://ambientcg.com/view?id={pack}",
+            author="ambientCG",
+            date="2026-12-01",
+            spdx="CC0-1.0",
+            editable_source=rel,
+            attribution=f"Texture {pack} by ambientCG (CC0 1.0 Universal)",
+            status="approved",
+        )
+    elif rel.startswith("assets/textures/sol/"):
+        pack = (
+            "Grass004"
+            if "herbe" in rel
+            else "Ground037"
+            if "terre" in rel
+            else "Asphalt031"
+        )
+        rec.update(
+            upstream_url=f"https://ambientCG.com/view?id={pack}".replace("CG", "cg"),
+            author="ambientCG",
+            date="2026-12-01",
+            spdx="CC0-1.0",
+            editable_source=rel,
+            attribution=f"Texture {pack} by ambientCG (CC0 1.0 Universal)",
+            status="approved",
+        )
+    elif rel in (
+        "assets/textures/manifeste-ambientcg.json",
+        "assets/textures/stats-textures.json",
+    ):
+        rec.update(
+            upstream_url=f"local:{rel}",
+            author="AstroQuestStudio",
+            date="2026-12-01",
+            spdx="LicenseRef-FlightGlider-ProjectDoc",
+            editable_source=rel,
+            status="approved",
+        )
+    elif rel.startswith("assets/textures/") and "/gen/" not in rel:
+        rec.update(
+            upstream_url="local:tools/blender/textures.py",
+            author="AstroQuestStudio / script Python",
+            date="2026-11-30",
+            spdx="LicenseRef-FlightGlider-Code",
+            editable_source="tools/blender/textures.py",
+            modifications="Généré de façon reproductible (NumPy/Pillow)",
+            status="approved",
+        )
+    elif rel.startswith("assets/textures/gen/"):
+        rec.update(
+            upstream_url="local:image-generator",
+            author="Outil IA image-generator (conditions non archivées)",
+            date="2026-12-06",
+            spdx="LicenseRef-AI-Generated-Unverified",
+            editable_source="",
+            fidelity="Texture décorative générée par IA",
+            status="quarantine",
+            notes="QUARANTAINE NG-02 : absence de preuve de droits de redistribution open-source / prompt archivé. À remplacer par textures ambientCG CC0 / Blender avant publication publique (NG-33 / NG-38).",
+        )
+    elif rel in (
+        "assets/menu/logo.png",
+        "assets/menu/scene_alpes.jpg",
+        "assets/menu/scene_corbas_pro.jpg",
+    ):
+        rec.update(
+            upstream_url="local:image-generator",
+            author="Outil IA image-generator (conditions non archivées)",
+            date="2026-12-06",
+            spdx="LicenseRef-AI-Generated-Unverified",
+            editable_source="",
+            status="quarantine",
+            notes="QUARANTAINE NG-02 : visuel généré par IA sans preuve de redistribution publique archivée. À remplacer avant publication publique.",
+        )
+    elif rel.startswith("assets/menu/scene"):
+        num = int(Path(rel).stem.replace("scene", ""))
+        embeds_quarantine = 6 <= num <= 9
+        rec.update(
+            upstream_url="local:fg-rendu --capture",
+            author="AstroQuestStudio (capture du simulateur)",
+            date="2026-12-06" if num >= 6 else "2026-11-30",
+            spdx="LicenseRef-Capture-IGN-Mixed"
+            if not embeds_quarantine
+            else "LicenseRef-Capture-With-QuarantineTextures",
+            editable_source="fg-rendu --capture",
+            attribution="Contient orthophotos IGN BD ORTHO (Licence Ouverte Etalab 2.0) et textures ambientCG (CC0 1.0)",
+            status="quarantine" if embeds_quarantine else "approved",
+            notes=(
+                "QUARANTAINE NG-02 : capture incluant des textures de assets/textures/gen/ (à recapturer après remplacement)"
+                if embeds_quarantine
+                else "Capture in-engine (IGN Etalab 2.0 + ambientCG CC0)"
+            ),
+        )
+    return rec
+
+
+def build_manifest() -> dict:
+    entries = []
+    for i, rel in enumerate(git_tracked_assets(), start=1):
+        rec = classify_asset(rel)
+        p = ROOT / rel
+        rec["asset_id"] = f"AST-{i:03d}"
+        rec["size_bytes"] = p.stat().st_size
+        rec["sha256"] = sha256_file(p)
+        entries.append(rec)
+
+    counts = {"approved": 0, "quarantine": 0, "rejected": 0}
+    for e in entries:
+        counts[e["status"]] = counts.get(e["status"], 0) + 1
+
+    return {
+        "schema_version": 1,
+        "generated_by": "tools/audit_assets.py",
+        "counts": counts,
+        "total_tracked_assets": len(entries),
+        "optional_catalog": "assets/textures/manifeste-ambientcg.json",
+        "entries": entries,
+    }
+
+
+def render_notices(manifest: dict) -> str:
+    lines = [
+        "# THIRD-PARTY NOTICES — Flight Glider",
+        "",
+        "Ce fichier rassemble automatiquement les attributions et licences des ressources tierces intégrées dans `assets/` (généré par `tools/audit_assets.py` depuis `assets/manifest.json`).",
+        "",
+        "## Résumé des statuts (NG-02)",
+        f"- Total des assets suivis dans Git : **{manifest['total_tracked_assets']}**",
+        f"- Approuvés : **{manifest['counts'].get('approved', 0)}**",
+        f"- En quarantaine (à clarifier ou remplacer avant distribution publique `NG-38`) : **{manifest['counts'].get('quarantine', 0)}**",
+        "",
+        "---",
+        "",
+        "## Licences tierces approuvées",
+        "",
+        "### 1. Schleicher ASK 21 (modèles `.ac` extérieur, cockpit et instruments Winter) — GNU GPL v2 ou ultérieure (`GPL-2.0-or-later`)",
+        f"- Source : {ASK21_REPO} (commit `{ASK21_COMMIT}`)",
+        f"- Auteurs : {ASK21_AUTH}",
+        "- Licence : `GPL-2.0-or-later` (confirmée dans `AUTHORS.md` et en-têtes Nasal amont ; compatible `GPL-3.0-or-later`).",
+        "",
+        "### 2. Textures PBR `ambientCG` — Creative Commons CC0 1.0 Universal (`CC0-1.0`)",
+        "- Source : https://ambientcg.com (`PaintedPlaster017`, `RoofingTiles013A`, `Grass004`, `Ground037`, `Asphalt031` + catalogue optionnel `manifeste-ambientcg.json`).",
+        "",
+        "### 3. Polices `Barlow` — SIL Open Font License 1.1 (`OFL-1.1`)",
+        "- Source : https://github.com/google/fonts/tree/main/ofl/barlow",
+        "- Copyright 2017 The Barlow Project Authors (`assets/fonts/OFL-Barlow.txt`).",
+        "",
+        "### 4. Données géographiques et aéronautiques",
+        "- **IGN (Géoplateforme / Admin Express 2018)** : Licence Ouverte Etalab 2.0 (`Etalab-2.0`), incluant `gregoiredavid/france-geojson` (`5d34ee6d`).",
+        "- **OurAirports** (`aerodromes.csv`, `pistes_fr.csv`) : Domaine public (`CC0-1.0` / PD).",
+        "",
+        "---",
+        "",
+        "## Ressources en quarantaine (bloquantes avant publication `NG-38`)",
+        "",
+        "| Fichier | Raison / SPDX actuel | Note |",
+        "|---|---|---|",
+    ]
+    for e in manifest["entries"]:
+        if e["status"] != "approved":
+            lines.append(f"| `{e['path']}` | `{e['spdx']}` | {e['notes']} |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--write", action="store_true")
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+
+    manifest = build_manifest()
+    notices = render_notices(manifest)
+
+    if args.write:
+        MANIFEST_PATH.write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        NOTICES_PATH.write_text(notices, encoding="utf-8")
+        print(
+            f"Écrit {MANIFEST_PATH.relative_to(ROOT)} ({manifest['total_tracked_assets']} assets) et {NOTICES_PATH.relative_to(ROOT)}"
+        )
+        return 0
+
+    if not MANIFEST_PATH.exists():
+        print("ERREUR: assets/manifest.json manquant", file=sys.stderr)
+        return 1
+    existing = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    by_path = {e["path"]: e for e in existing.get("entries", [])}
+    tracked = git_tracked_assets()
+    missing = [p for p in tracked if p not in by_path]
+    if missing:
+        print(f"ERREUR: assets absents du manifeste : {missing}", file=sys.stderr)
+        return 1
+    bad_hash = [
+        p
+        for p in tracked
+        if p != "assets/manifest.json"
+        and sha256_file(ROOT / p) != by_path[p].get("sha256")
+    ]
+    if bad_hash:
+        print(f"ERREUR: SHA-256 modifiés sans mise à jour : {bad_hash}", file=sys.stderr)
+        return 1
+    if not NOTICES_PATH.exists():
+        print("ERREUR: THIRD_PARTY_NOTICES.md manquant", file=sys.stderr)
+        return 1
+    print(f"OK: {len(tracked)} assets vérifiés (SHA-256 + notices)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -321,4 +321,4 @@ Remarque : toutes ces PR sont anciennes (2023 à 2025), non approuvées, avec co
 - Les 5 meilleures : #16789 (far culling), #11647 (batching ombres), #10188 (biais ombres), #19063 ou #19096 (colonnes ECS), #19064 (crash matériaux).
 - Aucune PR n'est approuvée ; #18207 a des modifications demandées ; toutes portent `S-Merge-Conflicts`.
 - Aucune PR n'a été compilée ni testée sur 0.20.1 ; les mesures sont celles des auteurs.
-- Fichier : `C:\Users\mathi\Documents\planeur\docs\recherche\19-bevy-prs-4.md`.
+- Fichier : `<racine-du-depot>/docs/recherche/19-bevy-prs-4.md`.

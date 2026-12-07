@@ -1,0 +1,26 @@
+name: CI Flight Glider
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  audit:
+    name: Audit licences, SDK & physique cœur
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Audit des assets (SHA-256 + 0 quarantaine)
+        run: |
+          python tools/audit_assets.py --check
+          python -c "import json; d=json.load(open('assets/manifest.json')); assert d['counts'].get('quarantine', 0) == 0, d['counts']"
+      - name: Validateur Aircraft SDK (SI)
+        run: python tools/validate_aircraft.py
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests crates sans rendu GPU
+        run: cargo test -j 2 --workspace --exclude fg-rendu

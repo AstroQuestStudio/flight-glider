@@ -1,16 +1,20 @@
-Copyright (c) 2026 Mathis / AstroQuestStudio. Tous droits réservés.
+Flight Glider Next Generation
+Copyright (c) 2026 Mathis / AstroQuestStudio
 
-Statut provisoire avant publication open source (chantiers NG-01 / NG-02 / NG-38) :
-- L'audit complet de l'historique Git (docs/AUDIT-PUBLICATION.md) établit que
-  l'ensemble des commits à date émane d'AstroQuestStudio (astroqueststudio@gmail.com).
-- Note historique : une version provisoire antérieure mentionnait IPSA Flight dans
-  l'attente d'une convention associative (Q8) ; IPSA Flight est un utilisateur
-  potentiel parmi d'autres associations et ne détient aucune exclusivité.
-- Licence cible visée pour la publication ouverte du code : GNU GPL-3.0-or-later,
-  activée après levée de la quarantaine des assets tiers (NG-02) et validation
-  finale par AstroQuestStudio. Aucune licence de diffusion publique n'est encore
-  accordée tant que le dépôt reste en pré-publication privée.
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version (SPDX: GPL-3.0-or-later).
 
-Les assets tiers (ambientCG CC0, polices Barlow OFL-1.1, modèles FlightGear GPLv2+,
-données IGN Licence Ouverte Etalab 2.0, OurAirports domaine public) restent soumis à
-leurs licences respectives, inventoriées dans assets/REGISTRE.md.
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+General Public License at <https://www.gnu.org/licenses/gpl-3.0.html>
+for full details.
+
+Gouvernance et contributeurs :
+- Tout le code source Rust et Python du projet est publié sous `GPL-3.0-or-later`.
+- Les assets tiers (ASK 21 FlightGear GPL-2.0-or-later, textures ambientCG CC0-1.0,
+  textures procédurales AstroQuestStudio CC0-1.0, polices Barlow OFL-1.1,
+  données IGN Licence Ouverte Etalab 2.0, OurAirports domaine public) restent soumis
+  à leurs licences respectives, inventoriées dans `assets/manifest.json` et `THIRD_PARTY_NOTICES.md`.

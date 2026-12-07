@@ -48,7 +48,7 @@ AstroQuestStudio dirige le simulateur indépendamment de ses utilisateurs associ
 - [ ] (IA/M/Phys) **NG-33 — Pipeline assets IA** — images licites/originales, Tripo sous droits vérifiés, Blender retopo et rig, provenance et revue avant import.
 
 ### P3 — communauté
-- [ ] (IA/M/Phys) **NG-34 — Contributions ouvertes** — guide, modèles PR, DCO/accord approprié, CI licences/tests, issues good first issue, packs et sources éditables.
+- [x] (IA/M/Phys) **NG-34 — Contributions ouvertes** — Vérifié le 07/12/2026 (`LICENSE`, `Cargo.toml` `GPL-3.0-or-later`, `.github/ISSUE_TEMPLATE/`, `.github/PULL_REQUEST_TEMPLATE.md`, `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `tools/audit_assets.py` 0 quarantaine) : gouvernance ouverte AstroQuestStudio, audit licences/SDK automatisé et gabarits de PR/issues en place.
 - [ ] (IA/M/Phys) **NG-35 — Interopérabilité** — XCSoar NMEA/IGC, matériel, suivi tête, VR, multiprojection, profils calibration.
 - [ ] (IA/M/Phys) **NG-36 — Multijoueur** — LAN puis internet facultatif, rôles élève/instructeur/remorqueur/sol, état autoritaire, réseau dégradé et replay.
 - [ ] (IA/M/Phys) **NG-37 — Expansion** — 15–25 types et 5–8 remorqueurs seulement après validation interne de fidélité, treuil, motoplaneur, compétition, vache.

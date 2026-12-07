@@ -2,7 +2,7 @@
 
 Date : 2026-12-06. Recherche sur les sources locales (registre Cargo) ; aucun `cargo` lancé.
 
-Base des chemins Bevy et gilrs (registre) : `C:\Users\mathi\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\`.
+Base des chemins Bevy et gilrs (registre Cargo) : `<cargo-registry>/`.
 Chemins courts ci-dessous : `bevy_input/…` = `bevy_input-0.20.1/…`, `bevy_gilrs/…` = `bevy_gilrs-0.20.1/…`, `gilrs/…` = `gilrs-0.11.2/…`, `gilrs-core/…` = `gilrs-core-0.6.8/…`.
 
 ## Résumé

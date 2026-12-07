@@ -1,6 +1,6 @@
 # Plan de données Jalon 1 : région de Lyon (terrain et climatologie 30 ans)
 
-*Document rédigé le 18/11/2026 pour `flight-glider` ([règles projet](file:///C:/Users/trufa/Documents/flight-glider/CLAUDE.md), [synthèse](file:///C:/Users/trufa/Documents/flight-glider/docs/recherche/00-SYNTHESE.md)). Balises : **[Fait]** = donné/source vérifiée le 18/11/2026 ; **[Estimation]** = calcul ou ordre de grandeur ; **[Hypothèse]** = choix proposé. Chaque jeu retenu est évalué pour un **usage commercial futur**.*
+*Document rédigé le 18/11/2026 pour `flight-glider` ([règles projet](../../CLAUDE.md), [synthèse](../../docs/recherche/00-SYNTHESE.md)). Balises : **[Fait]** = donné/source vérifiée le 18/11/2026 ; **[Estimation]** = calcul ou ordre de grandeur ; **[Hypothèse]** = choix proposé. Chaque jeu retenu est évalué pour un **usage commercial futur**.*
 
 ---
 

@@ -144,10 +144,10 @@ impl GliderKind {
         match self {
             GliderKind::Ask21 => None,
             GliderKind::Dg101g => {
-                Some("PROTOTYPE : maillage dg101g.ac (licence en quarantaine), physique provisoire")
+                Some("PROTOTYPE : géométrie 3D générique provisoire (pas de maillage tiers redistribué)")
             }
             GliderKind::Asw20 => {
-                Some("PROTOTYPE : maillage asw20.ac (licence en quarantaine), physique provisoire")
+                Some("PROTOTYPE : géométrie 3D générique provisoire (pas de maillage tiers redistribué)")
             }
             GliderKind::Ash31Mi => {
                 Some("PROTOTYPE : géométrie 3D générique provisoire (pas de modèle 3D dédié)")
@@ -158,8 +158,8 @@ impl GliderKind {
     pub fn label(self) -> &'static str {
         match self {
             GliderKind::Ask21 => "ASK 21 (17 m · Référence biplace école)",
-            GliderKind::Dg101g => "DG-101G [PROTOTYPE] (15 m · maillage réel)",
-            GliderKind::Asw20 => "ASW 20 [PROTOTYPE] (15 m · maillage réel)",
+            GliderKind::Dg101g => "DG-101G [PROTOTYPE] (15 m · 3D générique)",
+            GliderKind::Asw20 => "ASW 20 [PROTOTYPE] (15 m · 3D générique)",
             GliderKind::Ash31Mi => "ASH 31 Mi [PROTOTYPE] (21 m · 3D générique)",
         }
     }

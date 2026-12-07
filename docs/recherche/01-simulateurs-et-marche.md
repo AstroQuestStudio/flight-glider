@@ -1,6 +1,6 @@
 # Marché des simulateurs de vol à voile et écosystème (2026)
 
-*Synthèse réalisée le 18/11/2026 en appui à [00-BRIEF-PROJET.md](file:///C:/Users/trufa/Documents/flight-glider/docs/00-BRIEF-PROJET.md). Chaque affirmation distingue **[Fait]** (sourcé avec date), **[Estimation]** ou **[Hypothèse]**.*
+*Synthèse réalisée le 18/11/2026 en appui à [00-BRIEF-PROJET.md](../../docs/00-BRIEF-PROJET.md). Chaque affirmation distingue **[Fait]** (sourcé avec date), **[Estimation]** ou **[Hypothèse]**.*
 
 ---
 

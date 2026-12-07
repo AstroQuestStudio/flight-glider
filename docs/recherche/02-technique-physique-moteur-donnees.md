@@ -1,12 +1,12 @@
 # Recherche technique : physique, atmosphère, données, moteur, réseau et VR
 
-*Synthèse réalisée le 18/11/2026 pour `flight-glider` ([brief](file:///C:/Users/trufa/Documents/flight-glider/docs/00-BRIEF-PROJET.md)). Chaque donnée chiffrée est accompagnée de sa source et date de référence. Conventions : **[Fait]** = donnée sourcée ; **[Estimation]** = ordre de grandeur calculé ou fourchette marché ; **[Hypothèse]** = choix d'architecture proposé.*
+*Synthèse réalisée le 18/11/2026 pour `flight-glider` ([brief](../../docs/00-BRIEF-PROJET.md)). Chaque donnée chiffrée est accompagnée de sa source et date de référence. Conventions : **[Fait]** = donnée sourcée ; **[Estimation]** = ordre de grandeur calculé ou fourchette marché ; **[Hypothèse]** = choix d'architecture proposé.*
 
 ---
 
 ## Synthèse exécutive et recommandation
 
-**[Hypothèse]** L'architecture retenue sépare strictement un **cœur physique/météo en Rust pur** (déterministe, sans dépendance graphique, pas fixe 240–400 Hz, validé sur traces IGC) d'une couche **rendu/ECS sous Bevy `0.20.1`** dotée d'un **renderer de terrain quadtree/clipmap dédié sur `wgpu`**. Ce choix capitalise sur l'acquis Bevy/Rust/Cortex du porteur ([brief](file:///C:/Users/trufa/Documents/flight-glider/docs/00-BRIEF-PROJET.md)), respecte le plafond de **8 Go de VRAM** (RTX 3080 Laptop) et évite les licences propriétaires, tout en contournant l'absence de moteur de terrain natif dans Bevy.
+**[Hypothèse]** L'architecture retenue sépare strictement un **cœur physique/météo en Rust pur** (déterministe, sans dépendance graphique, pas fixe 240–400 Hz, validé sur traces IGC) d'une couche **rendu/ECS sous Bevy `0.20.1`** dotée d'un **renderer de terrain quadtree/clipmap dédié sur `wgpu`**. Ce choix capitalise sur l'acquis Bevy/Rust/Cortex du porteur ([brief](../../docs/00-BRIEF-PROJET.md)), respecte le plafond de **8 Go de VRAM** (RTX 3080 Laptop) et évite les licences propriétaires, tout en contournant l'absence de moteur de terrain natif dans Bevy.
 
 ---
 
@@ -121,20 +121,20 @@
 1. **Algorithmes internes exacts de Condor 3** (code propriétaire fermé : formulation exacte de son modèle de thermiques/convergences et protocole réseau interne non documentés publiquement).
 2. **Compatibilité effective de `bevy_mod_openxr` `0.6.0` avec Bevy `0.20.1`** sans test de compilation local (la crate publiée le 20/06/2026 ciblait Bevy 0.19).
 3. **Coûts exacts TTC en Europe au 18/11/2026** pour certains matériels spécialisés (VPforce Rhino selon kit/douane, scanners EinScan professionnels sur devis) et disponibilité exacte de données LiDAR HD IGN sur la future zone cible du porteur.
-4. **Paramètres physiques du planeur à découper** (grandeur nature vs modèle réduit, référence exacte, masse, profils d'aile) — en attente des réponses du porteur aux questions de [00-BRIEF-PROJET.md](file:///C:/Users/trufa/Documents/flight-glider/docs/00-BRIEF-PROJET.md).
+4. **Paramètres physiques du planeur à découper** (grandeur nature vs modèle réduit, référence exacte, masse, profils d'aile) — en attente des réponses du porteur aux questions de [00-BRIEF-PROJET.md](../../docs/00-BRIEF-PROJET.md).
 
 ---
 
 ## 10. Cadre corrigé : Fauconnet + cockpit réel
 
-*Mise à jour du 18/11/2026 intégrant [00-BRIEF-PROJET.md §2](file:///C:/Users/trufa/Documents/flight-glider/docs/00-BRIEF-PROJET.md#L10-L17) et `docs/sources/` : l'appareil est un **Avialsa A60 Fauconnet** réel découpé pour devenir un poste de pilotage physique pilotant **notre propre simulateur Rust/Bevy** (X-Plane restant uniquement un outil de validation).*
+*Mise à jour du 18/11/2026 intégrant [00-BRIEF-PROJET.md §2](../../docs/00-BRIEF-PROJET.md#L10-L17) et `docs/sources/` : l'appareil est un **Avialsa A60 Fauconnet** réel découpé pour devenir un poste de pilotage physique pilotant **notre propre simulateur Rust/Bevy** (X-Plane restant uniquement un outil de validation).*
 
 ### (a) Modèle de vol fiable à partir de peu de données
-* **[Fait]** **Socle connu** : envergure **15 m**, surface **11,7 m²**, allongement **19**, masse **152 kg** à vide / **265 kg** max, finesse **~29 à 73 km/h**, chute mini **~0,58 m/s à 64 km/h**, décrochage **~55 km/h**, VNE **180 km/h**, **+4/−2 g** ([A60-plans-et-simulateur.md](file:///C:/Users/trufa/Documents/flight-glider/docs/sources/A60-plans-et-simulateur.md)). Profil **Mü 14 %** (corde **104 cm** relevée à l'emplanture) évoluant vers **MU** symétrique en saumon, référencé « Clark Y (Mu 14) » dans l'[UIUC](https://m-selig.ae.illinois.edu/ads/aircraft.html). Géométrie complétée par le 3-vues *Les Planeurs* (1962), le plan RC L-Spatz 55 ([Outerzone oz11421](https://outerzone.co.uk/plan_details.asp?ID=11421)), le TCDS [EASA.A.099](https://www.caa.co.uk/Documents/Download/9066/506d9764-ac69-46f9-8b5c-ee898596e214/2692) et l'éventuelle liasse d'Angers ([A60-recherche-plans-archives.md](file:///C:/Users/trufa/Documents/flight-glider/docs/sources/A60-recherche-plans-archives.md)).
+* **[Fait]** **Socle connu** : envergure **15 m**, surface **11,7 m²**, allongement **19**, masse **152 kg** à vide / **265 kg** max, finesse **~29 à 73 km/h**, chute mini **~0,58 m/s à 64 km/h**, décrochage **~55 km/h**, VNE **180 km/h**, **+4/−2 g** ([A60-plans-et-simulateur.md](../../docs/sources/A60-plans-et-simulateur.md)). Profil **Mü 14 %** (corde **104 cm** relevée à l'emplanture) évoluant vers **MU** symétrique en saumon, référencé « Clark Y (Mu 14) » dans l'[UIUC](https://m-selig.ae.illinois.edu/ads/aircraft.html). Géométrie complétée par le 3-vues *Les Planeurs* (1962), le plan RC L-Spatz 55 ([Outerzone oz11421](https://outerzone.co.uk/plan_details.asp?ID=11421)), le TCDS [EASA.A.099](https://www.caa.co.uk/Documents/Download/9066/506d9764-ac69-46f9-8b5c-ee898596e214/2692) et l'éventuelle liasse d'Angers ([A60-recherche-plans-archives.md](../../docs/sources/A60-recherche-plans-archives.md)).
 * **[Hypothèse]** **Chaîne de reconstruction et calage** : (1) reconstruire la géométrie 3D depuis les mesures avant découpe + 3-vues ; (2) calculer les polaires 2D par segment (`Re` ~0,6–2,5 M) sous XFOIL et la répartition 3D sous AVL ; (3) calibrer $C_{D_0}$ fuselage, efficacité modérée des aérofreins DFS et courbe de décrochage pour coller aux points publiés (64 et 73 km/h) ; (4) **valider** contre des traces IGC réelles de Fauconnet/L-Spatz 55 (paliers, spirales à 60 km/h / 60°) et un modèle de contrôle dans X-Plane 12.
 
 ### (b) Physique d'un planeur léger bois-toile
-* **[Fait]** Charge alaire très faible (**12,7–22,65 kg/m²**), aile bois-toile monolongeron réputée **très souple en flexion**, fuselage treillis acier à tendance centrage arrière, roue fixe non freinée et patin avant en frêne ([A60-plans-et-simulateur.md](file:///C:/Users/trufa/Documents/flight-glider/docs/sources/A60-plans-et-simulateur.md)).
+* **[Fait]** Charge alaire très faible (**12,7–22,65 kg/m²**), aile bois-toile monolongeron réputée **très souple en flexion**, fuselage treillis acier à tendance centrage arrière, roue fixe non freinée et patin avant en frêne ([A60-plans-et-simulateur.md](../../docs/sources/A60-plans-et-simulateur.md)).
 * **[Hypothèse]** **Effets critiques à simuler** : (1) **sensibilité aux rafales et ascendances étroites** (faibles inerties + 15 m d'envergure → BET à 12–16 segments/aile) ; (2) **aéroélasticité** (2 modes flexion/torsion par aile modulant le dièdre effectif et le roulis) + **déformation de toile** entre nervures sous facteur de charge ; (3) **lacet inverse marqué** à 60 km/h imposant une vraie coordination manche-palonnier ; (4) modèle de **basculement sur patin en frêne** au roulage/posé.
 
 ### (c) Interface logiciel ↔ cockpit matériel
@@ -143,7 +143,7 @@
 * **[Hypothèse]** **Bass shakers sur le treillis acier** : signal audio **20–60 Hz** généré depuis la télémétrie physique : buffeting pré-décrochage ($\alpha \to \alpha_{\text{crit}}$), entrée en thermique / turbulence ($dG_z/dt$), traînée des aérofreins DFS ($\propto \delta_{\text{AF}} \cdot q$) et roulement / frottement du patin en frêne au sol.
 
 ### (d) Quoi mesurer sur la cellule AVANT de la découper
-* **[Fait]** **Sécurité** : poser d'abord un **berceau sous le patin avant** (la cellule bascule sur le nez dès que le pilote s'assied, [A60-plans-et-simulateur.md](file:///C:/Users/trufa/Documents/flight-glider/docs/sources/A60-plans-et-simulateur.md)).
+* **[Fait]** **Sécurité** : poser d'abord un **berceau sous le patin avant** (la cellule bascule sur le nez dès que le pilote s'assied, [A60-plans-et-simulateur.md](../../docs/sources/A60-plans-et-simulateur.md)).
 * **[Estimation]** **Liste de relevés avant toute découpe** :
   1. **Masses & centrage** : pesée 3 points (roue, patin, queue) à vide et avec pilote ; pesée séparée ailes, empennages, verrière.
   2. **Inerties ($I_{xx}, I_{yy}, I_{zz}$)** : pendule bifilaire sur planeur complet puis ailes seules.

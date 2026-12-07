@@ -81,6 +81,9 @@ pub struct Cable {
     b_attached: bool,
     broken: bool,
     released: bool,
+    /// Indice du segment rompu (rupture localisée NG-15 : `0..segments`), `None` si intact.
+    broken_at: Option<usize>,
+    decouple_midspan: bool,
 }
 
 impl Cable {
@@ -109,6 +112,8 @@ impl Cable {
             b_attached: true,
             broken: false,
             released: false,
+            broken_at: None,
+            decouple_midspan: false,
         }
     }
 
@@ -130,6 +135,21 @@ impl Cable {
     }
     pub fn is_broken(&self) -> bool {
         self.broken
+    }
+    pub fn break_segment(&self) -> Option<usize> {
+        self.broken_at
+    }
+
+    /// Sépare mécaniquement le câble au segment `seg` (rupture en plein brin avec brin B libre).
+    pub fn decouple_at(&mut self, seg: usize) {
+        self.broken = true;
+        self.broken_at = Some(seg.min(self.p.segments.saturating_sub(1)));
+        self.decouple_midspan = true;
+        self.b_attached = false;
+    }
+    /// Nombre de segments encore solidaires de l'extrémité A (utile après rupture localisée).
+    pub fn a_segments(&self) -> usize {
+        self.broken_at.unwrap_or(self.p.segments)
     }
     pub fn is_released(&self) -> bool {
         self.released
@@ -229,8 +249,12 @@ impl Cable {
             }
 
             let mut max_t: f64 = 0.0;
-            // Ressorts-amortisseurs unilatéraux.
+            let mut max_seg: usize = n - 1;
+            // Ressorts-amortisseurs unilatéraux (le découplage mécanique en plein brin n'est actif que sur `decouple_midspan`).
             for i in 0..n {
+                if self.decouple_midspan && self.broken_at == Some(i) {
+                    continue;
+                }
                 let d = self.nodes[i + 1].pos - self.nodes[i].pos;
                 let len = d.length();
                 if len < 1e-12 {
@@ -241,13 +265,17 @@ impl Cable {
                 if stretch > 0.0 {
                     let rel_v = (self.nodes[i + 1].vel - self.nodes[i].vel).dot(dir);
                     let tension = (self.k * stretch + self.c * rel_v).max(0.0);
-                    max_t = max_t.max(tension);
+                    if tension > max_t {
+                        max_t = tension;
+                        max_seg = i;
+                    }
                     self.forces[i] += dir * tension;
                     self.forces[i + 1] -= dir * tension;
                 }
             }
             if max_t > self.p.weak_link && self.is_attached() {
                 self.broken = true;
+                self.broken_at = Some(max_seg);
                 self.b_attached = false;
             }
 
@@ -651,5 +679,29 @@ mod tests {
             total_a.length() > 10.0,
             "la corde restée côté remorqueur doit exercer une force sur A : {total_a:?}"
         );
+    }
+
+    #[test]
+    fn ng15_rupture_localisee_decouple_les_deux_brins_et_garde_charge_a() {
+        struct Flat;
+        impl Ground for Flat {
+            fn height(&self, _x: f64, _y: f64) -> f64 {
+                0.0
+            }
+        }
+        let mut p = CableParams::default();
+        p.weak_link = 2_000.0;
+        let a = DVec3::new(0.0, 0.0, 300.0);
+        // Étire excessivement pour déclencher la rupture localisée du faible maillon.
+        let b = DVec3::new(p.length + 3.0, 0.0, 300.0);
+        let mut c = Cable::between(a, b, p);
+        let _ = c.step_on_ground(1.0 / 240.0, (a, DVec3::ZERO), (b, DVec3::ZERO), DVec3::ZERO, &Flat);
+        assert!(c.is_broken());
+        let brk = c.break_segment().expect("segment rompu enregistré");
+        assert!(brk < p.segments);
+        assert!(c.a_segments() <= p.segments);
+        c.decouple_at(4);
+        let next_load = c.step_on_ground(1.0 / 240.0, (a, DVec3::ZERO), (b, DVec3::ZERO), DVec3::ZERO, &Flat);
+        assert_eq!(next_load.on_b, DVec3::ZERO, "B est libéré après la rupture");
     }
 }

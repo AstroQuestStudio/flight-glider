@@ -194,6 +194,8 @@ pub struct Args {
     pub ground: bool,
     /// `--cycle-sol` : cycle d'attelage complet au sol (parking, mise en place, câble libre, vérification crochet, reprise du mou, départ).
     pub ground_cycle: bool,
+    /// `--remorqueur-6ddl` : active la dynamique rigide 6 DDL complète du remorqueur (NG-14).
+    pub tug_6dof: bool,
     /// `--lyon [dossier]` : relief réel de la région Lyon-Pilat (RGE ALTI de l'IGN) au lieu du terrain d'essai.
     pub lyon: Option<String>,
     /// --pos x y : départ à cette position (m, repère local : x est, y nord ; (0, 0) = l'aérodrome).
@@ -360,6 +362,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
         tow: None,
         ground: false,
         ground_cycle: false,
+        tug_6dof: false,
         lyon: None,
         pos: None,
         month: None,
@@ -584,6 +587,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
                     a.tow = Some(fg_sim::fg_vol::tug::TugKind::Commodore180);
                 }
             }
+            "--remorqueur-6ddl" => a.tug_6dof = true,
             "--rayon-bati" => a.bati_radius = it.next().and_then(|v| v.parse().ok()),
             "--pos" => {
                 let x = it.next().and_then(|v| v.parse().ok());

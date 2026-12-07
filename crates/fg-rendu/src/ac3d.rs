@@ -94,7 +94,34 @@ impl GeoAccum {
     }
 }
 
-/// Maillages 3D extraits d'un fichier `.ac` et prêts à être instanciés dans Bevy.
+/// Nœud de hiérarchie AC3D conservé (nom, type `world/group/poly`, transform, sous-objets).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AcObjectNode {
+    pub name: String,
+    pub object_type: String,
+    pub world_origin: Vec3,
+    pub vertex_count: usize,
+    pub triangle_count: usize,
+    pub children: Vec<AcObjectNode>,
+}
+
+impl AcObjectNode {
+    /// Cherche un nœud nommé dans l'arborescence.
+    pub fn find(&self, target: &str) -> Option<&AcObjectNode> {
+        if self.name == target {
+            return Some(self);
+        }
+        self.children.iter().find_map(|c| c.find(target))
+    }
+
+    /// Compte total de nœuds dans l'arbre.
+    pub fn total_nodes(&self) -> usize {
+        1 + self.children.iter().map(Self::total_nodes).sum::<usize>()
+    }
+}
+
+/// Maillages 3D extraits d'un fichier `.ac` et prêts à être instanciés dans Bevy,
+/// accompagnés de l'arborescence d'objets préservée (NG-04).
 pub struct GliderAcMeshes {
     /// Coque / fuselage / ailes principales (reçoit la couleur de livrée).
     pub body: Mesh,
@@ -106,6 +133,8 @@ pub struct GliderAcMeshes {
     pub canopy: Option<Mesh>,
     /// Envergure réelle après normalisation (m).
     pub wingspan_m: f32,
+    /// Arborescence AC3D complète (hiérarchie + noms des gouvernes/pièces).
+    pub hierarchy: Vec<AcObjectNode>,
 }
 
 /// Chemin relatif du fichier `.ac` uniquement si un vrai maillage correspondant au type exact existe.
@@ -129,11 +158,30 @@ pub fn target_wingspan_m(kind: GliderKind) -> f32 {
     }
 }
 
+/// Sous-objets du kit moteur `-mi` présents dans `ask21.ac`, à masquer en configuration planeur pur.
+const ASK21_MI_PARTS: &[&str] = &[
+    "fuselage-mi",
+    "gearfairing1mi",
+    "engine",
+    "engine_attach",
+    "engdoorL",
+    "engdoorR",
+    "propeller",
+    "propeller.na",
+    "propblur",
+    "propdisc",
+];
+
 /// Charge le modèle `.ac` du planeur sélectionné uniquement s'il correspond au type exact.
 pub fn load_glider_ac(kind: GliderKind) -> Option<GliderAcMeshes> {
     let path = glider_ac_path(kind)?;
     let src = read_asset_text(path)?;
-    parse_ac3d_glider(&src, target_wingspan_m(kind))
+    let exclude = if kind == GliderKind::Ask21 {
+        ASK21_MI_PARTS
+    } else {
+        &[]
+    };
+    parse_ac3d_glider_filtered(&src, target_wingspan_m(kind), exclude)
 }
 
 /// Chemin du maillage `.ac` du remorqueur uniquement si un modèle exact correspond (WT9 Dynamic uniquement).
@@ -291,14 +339,54 @@ impl NodeTransform {
 
 struct ObjectFrame {
     name: String,
+    object_type: String,
     world_xf: NodeTransform,
     local_xf: NodeTransform,
     verts: Vec<Vec3>,
+    triangle_count: usize,
     remaining_kids: usize,
+    children: Vec<AcObjectNode>,
 }
 
-/// Parse un texte AC3D complet et retourne les sous-maillages normalisés pour Bevy.
-pub fn parse_ac3d_glider(src: &str, target_span_m: f32) -> Option<GliderAcMeshes> {
+impl ObjectFrame {
+    fn into_node(self) -> AcObjectNode {
+        let loc = self.world_xf.loc;
+        AcObjectNode {
+            name: self.name,
+            object_type: self.object_type,
+            world_origin: Vec3::new(-loc.z, loc.y, loc.x),
+            vertex_count: self.verts.len(),
+            triangle_count: self.triangle_count,
+            children: self.children,
+        }
+    }
+}
+
+fn close_completed_frames(stack: &mut Vec<ObjectFrame>, roots: &mut Vec<AcObjectNode>) {
+    while let Some(top) = stack.last() {
+        if top.remaining_kids == 0 {
+            let done = stack.pop().unwrap().into_node();
+            if let Some(parent) = stack.last_mut() {
+                parent.children.push(done);
+                parent.remaining_kids = parent.remaining_kids.saturating_sub(1);
+            } else {
+                roots.push(done);
+            }
+        } else {
+            break;
+        }
+    }
+}
+
+struct AcParsedCore {
+    body: GeoAccum,
+    trim: GeoAccum,
+    dark: GeoAccum,
+    canopy: GeoAccum,
+    hierarchy: Vec<AcObjectNode>,
+}
+
+fn parse_ac3d_core(src: &str, exclude: &[&str]) -> Option<AcParsedCore> {
     let mut lines = src.lines().peekable();
     let header = lines.next()?.trim();
     if !header.starts_with("AC3D") {
@@ -307,6 +395,7 @@ pub fn parse_ac3d_glider(src: &str, target_span_m: f32) -> Option<GliderAcMeshes
 
     let mut materials: Vec<AcMaterial> = Vec::new();
     let mut stack: Vec<ObjectFrame> = Vec::new();
+    let mut roots: Vec<AcObjectNode> = Vec::new();
 
     let mut body = GeoAccum::default();
     let mut trim = GeoAccum::default();
@@ -324,14 +413,17 @@ pub fn parse_ac3d_glider(src: &str, target_span_m: f32) -> Option<GliderAcMeshes
             }
             continue;
         }
-        if line.starts_with("OBJECT ") {
+        if let Some(obj_ty) = line.strip_prefix("OBJECT ") {
             let parent_xf = stack.last().map(|f| f.world_xf).unwrap_or_default();
             stack.push(ObjectFrame {
                 name: String::new(),
+                object_type: obj_ty.trim().to_string(),
                 world_xf: parent_xf,
                 local_xf: NodeTransform::default(),
                 verts: Vec::new(),
+                triangle_count: 0,
                 remaining_kids: 0,
+                children: Vec::new(),
             });
             continue;
         }
@@ -354,7 +446,8 @@ pub fn parse_ac3d_glider(src: &str, target_span_m: f32) -> Option<GliderAcMeshes
                 } else {
                     NodeTransform::default()
                 };
-                stack.last_mut().unwrap().world_xf = parent_xf.combine(&stack.last().unwrap().local_xf);
+                stack.last_mut().unwrap().world_xf =
+                    parent_xf.combine(&stack.last().unwrap().local_xf);
             }
         } else if let Some(rest) = line.strip_prefix("rot ") {
             let nums: Vec<f32> = rest
@@ -370,7 +463,8 @@ pub fn parse_ac3d_glider(src: &str, target_span_m: f32) -> Option<GliderAcMeshes
                 } else {
                     NodeTransform::default()
                 };
-                stack.last_mut().unwrap().world_xf = parent_xf.combine(&stack.last().unwrap().local_xf);
+                stack.last_mut().unwrap().world_xf =
+                    parent_xf.combine(&stack.last().unwrap().local_xf);
             }
         } else if let Some(rest) = line.strip_prefix("numvert ") {
             let count: usize = rest.trim().parse().unwrap_or(0);
@@ -394,7 +488,9 @@ pub fn parse_ac3d_glider(src: &str, target_span_m: f32) -> Option<GliderAcMeshes
         } else if let Some(rest) = line.strip_prefix("numsurf ") {
             let count: usize = rest.trim().parse().unwrap_or(0);
             let obj_name = frame.name.clone();
+            let excluded = exclude.iter().any(|ex| *ex == obj_name);
             let verts = &frame.verts;
+            let mut tris_added = 0usize;
             for _ in 0..count {
                 let mut surf_flags: u32 = 0;
                 let mut mat_idx: usize = 0;
@@ -421,8 +517,7 @@ pub fn parse_ac3d_glider(src: &str, target_span_m: f32) -> Option<GliderAcMeshes
                         poly.push((idx, [u, v]));
                     }
                 }
-                // Ignorer les lignes/polylignes (surf_flags & 0x0F != 0 -> 1 = closed line, 2 = line)
-                if (surf_flags & 0x0F) != 0 || poly.len() < 3 {
+                if excluded || (surf_flags & 0x0F) != 0 || poly.len() < 3 {
                     continue;
                 }
                 let mat = materials.get(mat_idx).cloned().unwrap_or_default();
@@ -447,33 +542,58 @@ pub fn parse_ac3d_glider(src: &str, target_span_m: f32) -> Option<GliderAcMeshes
                             uv1,
                             uv2,
                         );
+                        tris_added += 1;
                     }
                 }
+            }
+            if let Some(f) = stack.last_mut() {
+                f.triangle_count += tris_added;
             }
         } else if let Some(rest) = line.strip_prefix("kids ") {
             let kids: usize = rest.trim().parse().unwrap_or(0);
             frame.remaining_kids = kids;
-            while let Some(top) = stack.last() {
-                if top.remaining_kids == 0 {
-                    stack.pop();
-                    if let Some(parent) = stack.last_mut() {
-                        parent.remaining_kids = parent.remaining_kids.saturating_sub(1);
-                    }
-                } else {
-                    break;
-                }
-            }
+            close_completed_frames(&mut stack, &mut roots);
+        }
+    }
+    while let Some(mut top) = stack.pop() {
+        top.remaining_kids = 0;
+        let node = top.into_node();
+        if let Some(parent) = stack.last_mut() {
+            parent.children.push(node);
+        } else {
+            roots.push(node);
         }
     }
 
-    if body.positions.is_empty() {
+    Some(AcParsedCore {
+        body,
+        trim,
+        dark,
+        canopy,
+        hierarchy: roots,
+    })
+}
+
+/// Parse un texte AC3D complet et retourne les sous-maillages normalisés pour Bevy (sans filtrage).
+pub fn parse_ac3d_glider(src: &str, target_span_m: f32) -> Option<GliderAcMeshes> {
+    parse_ac3d_glider_filtered(src, target_span_m, &[])
+}
+
+/// Parse un texte AC3D complet avec filtrage optionnel des sous-objets exclus (ex: kit moteur `-mi`).
+pub fn parse_ac3d_glider_filtered(
+    src: &str,
+    target_span_m: f32,
+    exclude: &[&str],
+) -> Option<GliderAcMeshes> {
+    let mut parsed = parse_ac3d_core(src, exclude)?;
+    if parsed.body.positions.is_empty() {
         return None;
     }
 
     // Calculer la boîte englobante globale pour centrer et mettre à l'échelle selon l'envergure cible.
     let mut min_v = Vec3::splat(f32::MAX);
     let mut max_v = Vec3::splat(f32::MIN);
-    for acc in [&body, &trim, &dark, &canopy] {
+    for acc in [&parsed.body, &parsed.trim, &parsed.dark, &parsed.canopy] {
         for p in &acc.positions {
             let v = Vec3::from(*p);
             min_v = min_v.min(v);
@@ -493,35 +613,37 @@ pub fn parse_ac3d_glider(src: &str, target_span_m: f32) -> Option<GliderAcMeshes
             *p = v.to_array();
         }
     };
-    transform_acc(&mut body);
-    transform_acc(&mut trim);
-    transform_acc(&mut dark);
-    transform_acc(&mut canopy);
+    transform_acc(&mut parsed.body);
+    transform_acc(&mut parsed.trim);
+    transform_acc(&mut parsed.dark);
+    transform_acc(&mut parsed.canopy);
 
-    let body_mesh = body.into_mesh()?;
+    let body_mesh = parsed.body.into_mesh()?;
     Some(GliderAcMeshes {
         body: body_mesh,
-        trim: trim.into_mesh(),
-        dark: dark.into_mesh(),
-        canopy: canopy.into_mesh(),
+        trim: parsed.trim.into_mesh(),
+        dark: parsed.dark.into_mesh(),
+        canopy: parsed.canopy.into_mesh(),
         wingspan_m: target_span_m,
+        hierarchy: parsed.hierarchy,
     })
 }
 
 /// Parse un fichier `.ac` sans normalisation (garde les cotes d'origine pour cockpit et instruments).
 pub fn parse_ac3d_raw(src: &str) -> Option<GliderAcMeshes> {
-    let parsed = parse_ac3d_buckets(src)?;
-    let (body, trim, dark, canopy) = parsed;
-    let body_mesh = body
+    let parsed = parse_ac3d_core(src, &[])?;
+    let body_mesh = parsed
+        .body
         .into_mesh()
-        .or_else(|| dark.clone_fallback())?;
+        .or_else(|| parsed.dark.clone_fallback())?;
     let span = span_of_mesh(&body_mesh);
     Some(GliderAcMeshes {
         body: body_mesh,
-        trim: trim.into_mesh(),
-        dark: dark.into_mesh(),
-        canopy: canopy.into_mesh(),
+        trim: parsed.trim.into_mesh(),
+        dark: parsed.dark.into_mesh(),
+        canopy: parsed.canopy.into_mesh(),
         wingspan_m: span,
+        hierarchy: parsed.hierarchy,
     })
 }
 
@@ -555,174 +677,6 @@ impl GeoAccum {
         mesh.insert_indices(Indices::U32(self.indices.clone()));
         Some(mesh)
     }
-}
-
-fn parse_ac3d_buckets(src: &str) -> Option<(GeoAccum, GeoAccum, GeoAccum, GeoAccum)> {
-    let mut lines = src.lines().peekable();
-    let header = lines.next()?.trim();
-    if !header.starts_with("AC3D") {
-        return None;
-    }
-
-    let mut materials: Vec<AcMaterial> = Vec::new();
-    let mut stack: Vec<ObjectFrame> = Vec::new();
-
-    let mut body = GeoAccum::default();
-    let mut trim = GeoAccum::default();
-    let mut dark = GeoAccum::default();
-    let mut canopy = GeoAccum::default();
-
-    while let Some(raw_line) = lines.next() {
-        let line = raw_line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with("MATERIAL ") {
-            if let Some(m) = parse_material_line(line) {
-                materials.push(m);
-            }
-            continue;
-        }
-        if line.starts_with("OBJECT ") {
-            let parent_xf = stack.last().map(|f| f.world_xf).unwrap_or_default();
-            stack.push(ObjectFrame {
-                name: String::new(),
-                world_xf: parent_xf,
-                local_xf: NodeTransform::default(),
-                verts: Vec::new(),
-                remaining_kids: 0,
-            });
-            continue;
-        }
-
-        let Some(frame) = stack.last_mut() else {
-            continue;
-        };
-
-        if let Some(rest) = line.strip_prefix("name ") {
-            frame.name = parse_quoted_or_token(rest);
-        } else if let Some(rest) = line.strip_prefix("loc ") {
-            let nums: Vec<f32> = rest
-                .split_whitespace()
-                .filter_map(|t| t.parse::<f32>().ok())
-                .collect();
-            if nums.len() >= 3 {
-                frame.local_xf.loc = Vec3::new(nums[0], nums[1], nums[2]);
-                let parent_xf = if stack.len() >= 2 {
-                    stack[stack.len() - 2].world_xf
-                } else {
-                    NodeTransform::default()
-                };
-                stack.last_mut().unwrap().world_xf = parent_xf.combine(&stack.last().unwrap().local_xf);
-            }
-        } else if let Some(rest) = line.strip_prefix("rot ") {
-            let nums: Vec<f32> = rest
-                .split_whitespace()
-                .filter_map(|t| t.parse::<f32>().ok())
-                .collect();
-            if nums.len() >= 9 {
-                frame.local_xf.rot = Mat3::from_cols_array(&[
-                    nums[0], nums[3], nums[6], nums[1], nums[4], nums[7], nums[2], nums[5], nums[8],
-                ]);
-                let parent_xf = if stack.len() >= 2 {
-                    stack[stack.len() - 2].world_xf
-                } else {
-                    NodeTransform::default()
-                };
-                stack.last_mut().unwrap().world_xf = parent_xf.combine(&stack.last().unwrap().local_xf);
-            }
-        } else if let Some(rest) = line.strip_prefix("numvert ") {
-            let count: usize = rest.trim().parse().unwrap_or(0);
-            frame.verts.reserve(count);
-            for _ in 0..count {
-                if let Some(vl) = lines.next() {
-                    let nums: Vec<f32> = vl
-                        .split_whitespace()
-                        .filter_map(|t| t.parse::<f32>().ok())
-                        .collect();
-                    if nums.len() >= 3 {
-                        let local = Vec3::new(nums[0], nums[1], nums[2]);
-                        let world = frame.world_xf.mul_point(local);
-                        frame.verts.push(Vec3::new(-world.z, world.y, world.x));
-                    } else {
-                        frame.verts.push(Vec3::ZERO);
-                    }
-                }
-            }
-        } else if let Some(rest) = line.strip_prefix("numsurf ") {
-            let count: usize = rest.trim().parse().unwrap_or(0);
-            let obj_name = frame.name.clone();
-            let verts = &frame.verts;
-            for _ in 0..count {
-                let mut surf_flags: u32 = 0;
-                let mut mat_idx: usize = 0;
-                let mut refs_count: usize = 0;
-                while let Some(sl) = lines.next() {
-                    let st = sl.trim();
-                    if let Some(r) = st.strip_prefix("SURF ") {
-                        let hex = r.trim().trim_start_matches("0x").trim_start_matches("0X");
-                        surf_flags = u32::from_str_radix(hex, 16).unwrap_or(0);
-                    } else if let Some(r) = st.strip_prefix("mat ") {
-                        mat_idx = r.trim().parse().unwrap_or(0);
-                    } else if let Some(r) = st.strip_prefix("refs ") {
-                        refs_count = r.trim().parse().unwrap_or(0);
-                        break;
-                    }
-                }
-                let mut poly: Vec<(usize, [f32; 2])> = Vec::with_capacity(refs_count);
-                for _ in 0..refs_count {
-                    if let Some(rl) = lines.next() {
-                        let mut parts = rl.split_whitespace();
-                        let idx = parts.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-                        let u = parts.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
-                        let v = parts.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
-                        poly.push((idx, [u, v]));
-                    }
-                }
-                if (surf_flags & 0x0F) != 0 || poly.len() < 3 {
-                    continue;
-                }
-                let mat = materials.get(mat_idx).cloned().unwrap_or_default();
-                let target = match classify_bucket(&obj_name, &mat) {
-                    Bucket::Body => &mut body,
-                    Bucket::Trim => &mut trim,
-                    Bucket::Dark => &mut dark,
-                    Bucket::Canopy => &mut canopy,
-                };
-                for i in 1..(poly.len() - 1) {
-                    let (i0, uv0) = poly[0];
-                    let (i1, uv1) = poly[i];
-                    let (i2, uv2) = poly[i + 1];
-                    if let (Some(&p0), Some(&p1), Some(&p2)) =
-                        (verts.get(i0), verts.get(i1), verts.get(i2))
-                    {
-                        target.push_triangle(
-                            p0.to_array(),
-                            p1.to_array(),
-                            p2.to_array(),
-                            uv0,
-                            uv1,
-                            uv2,
-                        );
-                    }
-                }
-            }
-        } else if let Some(rest) = line.strip_prefix("kids ") {
-            let kids: usize = rest.trim().parse().unwrap_or(0);
-            frame.remaining_kids = kids;
-            while let Some(top) = stack.last() {
-                if top.remaining_kids == 0 {
-                    stack.pop();
-                    if let Some(parent) = stack.last_mut() {
-                        parent.remaining_kids = parent.remaining_kids.saturating_sub(1);
-                    }
-                } else {
-                    break;
-                }
-            }
-        }
-    }
-    Some((body, trim, dark, canopy))
 }
 
 /// Retourne le nombre de sommets d'un `Mesh` (utile pour les tests et journaux).
@@ -818,6 +772,15 @@ kids 0
         let cockpit = load_ac_raw("assets/models/cockpit/interior.ac")
             .expect("interior.ac doit charger");
         assert!(mesh_vertex_count(&cockpit.body) > 500);
+        // NG-04 : la hiérarchie AC3D est préservée et les pièces moteur -mi sont filtrées sur ASK 21 pur.
+        let ask21 = load_glider_ac(GliderKind::Ask21).unwrap();
+        let root = &ask21.hierarchy[0];
+        assert!(root.find("aileronL").is_some());
+        assert!(root.find("elevator").is_some());
+        assert!(root.find("rudder").is_some());
+        assert_eq!(root.find("engine").unwrap().triangle_count, 0);
+        assert!(cockpit.hierarchy[0].find("stick-front").is_some());
+        assert!(cockpit.hierarchy[0].find("releasecable-front").is_some());
     }
 
     #[test]

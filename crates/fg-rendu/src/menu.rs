@@ -1166,6 +1166,11 @@ fn briefing_rows(state: &MenuState) -> Vec<Row> {
         ));
     }
     v.push((
+        "Fidélité".into(),
+        "Outil pédagogique non homologué (voir docs/REGISTRE-FIDELITE.md)".into(),
+        ACCENT,
+    ));
+    v.push((
         "Commandes".into(),
         "A/D inclinaison, W/S tangage, Q/E palonnier, Espace aérofreins, L largage, C caméra, P pause, Échap menu".into(),
         SOFT,

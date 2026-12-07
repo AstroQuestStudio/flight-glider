@@ -13,6 +13,7 @@ use fg_base::{DT, DVec3, Fingerprint, G, Ground};
 pub mod cable;
 pub mod powerplant;
 pub mod rigid;
+pub mod sdk;
 pub mod tug;
 
 /// Vitesse de chute mini visée (m/s) et finesse max visée.

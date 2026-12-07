@@ -1,0 +1,9 @@
+asset_id,lot,priority,description,source_url,input_license,tool,model_version,generated_at,output_license,attribution,sha256,source_path,glb_path,lod_status,rig_status,qa_status,notes
+TRIPO-001,A,P0,,,,,,,,,,,,,,pending,
+TRIPO-002,B,P0,,,,,,,,,,,,,,pending,
+TRIPO-003,C,P0,,,,,,,,,,,,,,pending,
+TRIPO-004,D,P0,,,,,,,,,,,,,,pending,
+TRIPO-005,E,P0,,,,,,,,,,,,,,pending,
+TRIPO-006,F,P1,,,,,,,,,,,,,,pending,
+TRIPO-007,G,P1,,,,,,,,,,,,,,pending,
+TRIPO-008,H,P1,,,,,,,,,,,,,,pending,

@@ -1,0 +1,88 @@
+{
+  "label": "corbas-sol-froid",
+  "run_kind": "cold",
+  "seed": 20261207,
+  "glider": "ask21",
+  "site": "data/mnt",
+  "resolution": [1280, 720],
+  "quality": "moyen",
+  "aa": "smaa-haut",
+  "load": {
+    "prepare_ms": 710.832,
+    "first_frame_ms": 2746.124,
+    "terrain_ready_ms": 15111.182
+  },
+  "frames": {
+    "count": 791,
+    "duration_s": 8.000,
+    "mean_ms": 10.129,
+    "avg_fps": 98.73,
+    "low_1pct_ms": 26.279,
+    "low_1pct_fps": 38.05,
+    "p50_ms": 9.690,
+    "p95_ms": 12.186,
+    "p99_ms": 22.138,
+    "max_ms": 38.788
+  },
+  "memory": {
+    "rss_mib": 2257.84,
+    "peak_rss_mib": 2373.25,
+    "assets_images_mib": 24.00,
+    "assets_meshes_mib": 10.11,
+    "image_count": 54,
+    "mesh_count": 1014,
+    "terrain_chunks": 228,
+    "world_entities": 2160
+  },
+  "gpu": {
+    "name": "Intel(R) Iris(R) Xe Graphics",
+    "backend": "Vulkan",
+    "type": "IntegratedGpu",
+    "driver": "101.7026"
+  },
+  "cpu_scopes_ms_per_frame": [
+    {"name": "terrain::build_chunk (tâches de fond)", "ms_per_frame": 19.7025, "calls": 22},
+    {"name": "sky::update (nuages)", "ms_per_frame": 0.4071, "calls": 790},
+    {"name": "terrain::stream_terrain", "ms_per_frame": 0.1945, "calls": 790},
+    {"name": "main::advance_sim", "ms_per_frame": 0.1730, "calls": 790},
+    {"name": "bati_view::update", "ms_per_frame": 0.1579, "calls": 790},
+    {"name": "trees_view::update", "ms_per_frame": 0.1415, "calls": 790},
+    {"name": "eau_view::update", "ms_per_frame": 0.0843, "calls": 790},
+    {"name": "hud::update", "ms_per_frame": 0.0431, "calls": 790},
+    {"name": "herbe_view::update", "ms_per_frame": 0.0198, "calls": 790},
+    {"name": "cockpit_view::animate", "ms_per_frame": 0.0101, "calls": 790},
+    {"name": "scene::update_glider", "ms_per_frame": 0.0097, "calls": 790},
+    {"name": "scene::input", "ms_per_frame": 0.0076, "calls": 790},
+    {"name": "crew_view::update", "ms_per_frame": 0.0066, "calls": 790},
+    {"name": "scene::update_camera", "ms_per_frame": 0.0063, "calls": 790}
+  ],
+  "render_cpu_passes_ms": [
+    {"name": "render/main_transparent_pass_3d/elapsed_cpu", "ms": 0.1351},
+    {"name": "render/bloom/elapsed_cpu", "ms": 0.0882},
+    {"name": "render/main_opaque_pass_3d/elapsed_cpu", "ms": 0.0756},
+    {"name": "render/smaa/elapsed_cpu", "ms": 0.0419},
+    {"name": "render/clustering/elapsed_cpu", "ms": 0.0353},
+    {"name": "render/ui/elapsed_cpu", "ms": 0.0174},
+    {"name": "render/uniform_allocation/elapsed_cpu", "ms": 0.0107},
+    {"name": "render/bin_unpacking/elapsed_cpu", "ms": 0.0085},
+    {"name": "render/auxiliary_views/elapsed_cpu", "ms": 0.0064},
+    {"name": "render/tonemapping/elapsed_cpu", "ms": 0.0053},
+    {"name": "render/upscaling/elapsed_cpu", "ms": 0.0048},
+    {"name": "render/early_mesh_preprocessing/elapsed_cpu", "ms": 0.0046}
+  ],
+  "gpu_passes_ms": [
+    {"name": "render/main_opaque_pass_3d/elapsed_gpu", "ms": 3.6256},
+    {"name": "render/main_transparent_pass_3d/elapsed_gpu", "ms": 2.7100},
+    {"name": "render/bloom/elapsed_gpu", "ms": 0.9153},
+    {"name": "render/smaa/elapsed_gpu", "ms": 0.4941},
+    {"name": "render/tonemapping/elapsed_gpu", "ms": 0.3427},
+    {"name": "render/clustering/elapsed_gpu", "ms": 0.1643},
+    {"name": "render/ui/elapsed_gpu", "ms": 0.1469},
+    {"name": "render/upscaling/elapsed_gpu", "ms": 0.1310},
+    {"name": "render/uniform_allocation/elapsed_gpu", "ms": 0.0985},
+    {"name": "render/bin_unpacking/elapsed_gpu", "ms": 0.0537},
+    {"name": "render/early_mesh_preprocessing/elapsed_gpu", "ms": 0.0181},
+    {"name": "render/auxiliary_views/elapsed_gpu", "ms": 0.0025},
+    {"name": "render/per_view_shadow_pass/elapsed_gpu", "ms": 0.0000}
+  ]
+}

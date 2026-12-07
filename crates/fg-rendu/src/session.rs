@@ -35,6 +35,9 @@ pub struct Prepared {
     data_out: Option<data_out::DataOut>,
     stream: StreamContext,
     load_timing: bench::LoadTiming,
+    salon: salon::SalonMode,
+    assists: salon::RuntimeAssists,
+    academy: salon::AcademyState,
 }
 
 /// Charge tout ce qu'il faut au vol décrit par `args`. `progress(part, texte)` signale l'avancement (0 à 1).
@@ -57,6 +60,15 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     };
     // Scénario de formation : remplace le scénario de base (remorquage, vent, turbulence, faible maillon) ; ses
     // événements scriptés (largage prématuré, baisse de gaz) sont appliqués dans `advance_sim`.
+    let lesson = args
+        .lesson
+        .as_deref()
+        .and_then(fg_sim::training::AcademyLesson::parse);
+    if let Some(l) = lesson {
+        sc = l.scenario();
+        sc.model = fg_sim::FlightModel::Rigid;
+        eprintln!("académie : {} ({})", l.title(), fg_sim::training::PreFlightChecklist::DISCLAIMER);
+    }
     let training = args.training.as_deref().and_then(training_scenario);
     if let Some(name) = args.training.as_deref()
         && training.is_none()
@@ -100,6 +112,35 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     if args.assist {
         sc.difficulty = fg_sim::Difficulty::decouverte();
     }
+    if args.salon {
+        sc.difficulty = fg_sim::Difficulty::salon();
+    } else if args.expert {
+        sc.difficulty = fg_sim::Difficulty::expert();
+    }
+    let assists = salon::RuntimeAssists(if args.salon {
+        fg_sim::difficulty::ModularAssists::salon()
+    } else if args.expert {
+        fg_sim::difficulty::ModularAssists::expert()
+    } else if args.assist {
+        fg_sim::difficulty::ModularAssists {
+            tow_follow_assist: args.tow_assist,
+            ..fg_sim::difficulty::ModularAssists::decouverte()
+        }
+    } else {
+        fg_sim::difficulty::ModularAssists {
+            tow_follow_assist: args.tow_assist,
+            ..fg_sim::difficulty::ModularAssists::expert()
+        }
+    });
+    let salon = if args.salon {
+        salon::SalonMode::enabled(args.salon_duration_s)
+    } else {
+        salon::SalonMode::default()
+    };
+    let academy = salon::AcademyState {
+        checklist: fg_sim::training::PreFlightChecklist::default(),
+        lesson,
+    };
     if let Some(seed) = args.seed {
         sc.seed = seed;
     }
@@ -421,7 +462,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         }
         None => Vec::new(),
     };
-    let show_thermals = args.show_thermals;
+    let show_thermals = args.show_thermals || assists.0.show_trajectory_thermals;
     // Réglages graphiques : fichier, puis options de la ligne de commande ; sans les deux, choix d'après la carte graphique.
     let mut gfx_settings = gfx::GfxSettings::load(gfx::GfxSettings::preset(gfx::Quality::Medium));
     if let Some(q) = args.quality.as_deref().and_then(gfx::Quality::parse) {
@@ -524,6 +565,9 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             site: bench_site,
             ..Default::default()
         },
+        salon,
+        assists,
+        academy,
     }
 }
 
@@ -573,6 +617,9 @@ impl Prepared {
         world.insert_resource(self.water);
         world.insert_resource(self.trees);
         world.insert_resource(self.terrain);
+        world.insert_resource(self.salon);
+        world.insert_resource(self.assists);
+        world.insert_resource(self.academy);
         let mut timing = self.load_timing;
         timing.flight_enter = Some(std::time::Instant::now());
         world.insert_resource(timing);
@@ -624,6 +671,9 @@ pub fn teardown(world: &mut World) {
     world.remove_resource::<trees_view::TreesData>();
     world.remove_resource::<eau_view::WaterData>();
     world.remove_resource::<chargement::FlightIntro>();
+    world.remove_resource::<salon::SalonMode>();
+    world.remove_resource::<salon::RuntimeAssists>();
+    world.remove_resource::<salon::AcademyState>();
     eprintln!("vol : {n} entités retirées, retour au menu");
 }
 

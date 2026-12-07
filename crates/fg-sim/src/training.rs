@@ -1149,6 +1149,192 @@ impl TrainingScenario {
     }
 }
 
+/// État d'un point de checklist d'avant-vol (NG-21).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChecklistItemState {
+    Pending,
+    Checked,
+    Fault,
+}
+
+/// Checklist réelle d'avant-vol / pré-décollage pilotée par l'état du simulateur (NG-21).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreFlightChecklist {
+    pub harness_and_controls: ChecklistItemState,
+    pub airbrakes_locked: ChecklistItemState,
+    pub altimeter_qnh_checked: ChecklistItemState,
+    pub radio_master_on: ChecklistItemState,
+    pub tow_hook_checked: ChecklistItemState,
+    pub any_control_moved: bool,
+    pub qnh_adjusted: bool,
+}
+
+impl Default for PreFlightChecklist {
+    fn default() -> Self {
+        Self {
+            harness_and_controls: ChecklistItemState::Pending,
+            airbrakes_locked: ChecklistItemState::Pending,
+            altimeter_qnh_checked: ChecklistItemState::Pending,
+            radio_master_on: ChecklistItemState::Pending,
+            tow_hook_checked: ChecklistItemState::Pending,
+            any_control_moved: false,
+            qnh_adjusted: false,
+        }
+    }
+}
+
+impl PreFlightChecklist {
+    pub const DISCLAIMER: &'static str =
+        "Académie non certifiante : outil de formation simulée ne remplaçant pas un instructeur.";
+
+    pub fn update_from_state(
+        &mut self,
+        snap: &Snapshot,
+        ctrl: &Controls,
+        master_on: bool,
+        qnh_touched: bool,
+    ) {
+        if ctrl.roll.abs() > 0.12 || ctrl.pitch.abs() > 0.12 || ctrl.rudder.abs() > 0.12 {
+            self.any_control_moved = true;
+        }
+        if qnh_touched {
+            self.qnh_adjusted = true;
+        }
+        self.harness_and_controls = if self.any_control_moved {
+            ChecklistItemState::Checked
+        } else {
+            ChecklistItemState::Pending
+        };
+        self.airbrakes_locked = if snap.controls.airbrake <= 0.05 && ctrl.airbrake <= 0.05 {
+            ChecklistItemState::Checked
+        } else {
+            ChecklistItemState::Fault
+        };
+        self.altimeter_qnh_checked = if self.qnh_adjusted || snap.agl > 1.5 {
+            ChecklistItemState::Checked
+        } else {
+            ChecklistItemState::Pending
+        };
+        self.radio_master_on = if master_on {
+            ChecklistItemState::Checked
+        } else {
+            ChecklistItemState::Fault
+        };
+        self.tow_hook_checked = match snap.tow {
+            Some(t) => match t.phase {
+                crate::TowPhase::Broken | crate::TowPhase::Aborted => ChecklistItemState::Fault,
+                crate::TowPhase::HookCheck
+                | crate::TowPhase::SlackTakeup
+                | crate::TowPhase::ReadyForTakeoff
+                | crate::TowPhase::TakeoffRoll
+                | crate::TowPhase::Climb => ChecklistItemState::Checked,
+                _ => ChecklistItemState::Pending,
+            },
+            None => ChecklistItemState::Checked,
+        };
+    }
+
+    pub fn counts(&self) -> (usize, usize) {
+        let items = [
+            self.harness_and_controls,
+            self.airbrakes_locked,
+            self.altimeter_qnh_checked,
+            self.radio_master_on,
+            self.tow_hook_checked,
+        ];
+        let done = items
+            .iter()
+            .filter(|s| **s == ChecklistItemState::Checked)
+            .count();
+        (done, items.len())
+    }
+
+    pub fn is_complete(&self) -> bool {
+        let (done, total) = self.counts();
+        done == total
+    }
+
+    pub fn next_item_label(&self) -> &'static str {
+        if self.harness_and_controls != ChecklistItemState::Checked {
+            "C · Vérifier débattement gouvernes"
+        } else if self.airbrakes_locked != ChecklistItemState::Checked {
+            "A · Rentrer et verrouiller les aérofreins"
+        } else if self.altimeter_qnh_checked != ChecklistItemState::Checked {
+            "B · Régler altimètre / QNH"
+        } else if self.radio_master_on != ChecklistItemState::Checked {
+            "R · Allumer maître avionique & VHF"
+        } else if self.tow_hook_checked != ChecklistItemState::Checked {
+            "L · Attelage et essai crochet"
+        } else {
+            "Checklist avant-vol complète"
+        }
+    }
+}
+
+/// Leçon structurée de l'Académie avec panne reproductible éventuelle (NG-21).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcademyLesson {
+    PreFlightAndTow,
+    CableBreakLow,
+    StallRecovery,
+    OutlandingCircuit,
+}
+
+impl AcademyLesson {
+    pub const ALL: [AcademyLesson; 4] = [
+        Self::PreFlightAndTow,
+        Self::CableBreakLow,
+        Self::StallRecovery,
+        Self::OutlandingCircuit,
+    ];
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "prevol" | "remorquage" => Some(Self::PreFlightAndTow),
+            "rupture" | "panne-basse" => Some(Self::CableBreakLow),
+            "decrochage" => Some(Self::StallRecovery),
+            "vache" | "circuit" => Some(Self::OutlandingCircuit),
+            _ => None,
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::PreFlightAndTow => "Leçon 1 · Visite prévol et remorquage",
+            Self::CableBreakLow => "Leçon 2 · Rupture câble basse altitude (panne reproductible)",
+            Self::StallRecovery => "Leçon 3 · Décèlement et sortie du décrochage",
+            Self::OutlandingCircuit => "Leçon 4 · Prise de terrain et circuit",
+        }
+    }
+
+    pub fn scenario(self) -> Scenario {
+        match self {
+            Self::PreFlightAndTow => Scenario {
+                difficulty: Difficulty::decouverte(),
+                ..Scenario::remorque()
+            },
+            Self::CableBreakLow => Scenario {
+                start_agl: 0.0,
+                tow: Some(TowSetup {
+                    ground_start: true,
+                    weak_link_n: 3_500.0,
+                    tug_failure_at_s: Some(18.0),
+                    ..TowSetup::commodore()
+                }),
+                ..Scenario::remorque()
+            },
+            Self::StallRecovery => Scenario {
+                start_agl: 900.0,
+                ..Scenario::ask21()
+            },
+            Self::OutlandingCircuit => Scenario {
+                start_agl: 450.0,
+                ..Scenario::ask21()
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1215,5 +1401,35 @@ mod tests {
         assert!(texte.contains("Largage propre à 410 m"), "{texte}");
         assert!(texte.contains("pas une évaluation officielle"));
         assert!((0.0..=100.0).contains(&r.note));
+    }
+
+    #[test]
+    fn ng21_checklist_progression_reelle_par_etat() {
+        let sc = Scenario::remorque();
+        let sim = Sim::new(sc);
+        let snap = sim.snapshot();
+        let mut chk = PreFlightChecklist::default();
+        let mut ctrl = Controls::default();
+        chk.update_from_state(&snap, &ctrl, false, false);
+        assert!(!chk.is_complete());
+        assert_eq!(chk.radio_master_on, ChecklistItemState::Fault);
+
+        ctrl.roll = 0.4;
+        chk.update_from_state(&snap, &ctrl, true, true);
+        assert_eq!(chk.harness_and_controls, ChecklistItemState::Checked);
+        assert_eq!(chk.airbrakes_locked, ChecklistItemState::Checked);
+        assert_eq!(chk.radio_master_on, ChecklistItemState::Checked);
+    }
+
+    #[test]
+    fn ng21_lecon_rupture_cable_reproductible_et_mention_non_certifiante() {
+        assert!(PreFlightChecklist::DISCLAIMER.contains("non certifiante"));
+        let sc1 = AcademyLesson::CableBreakLow.scenario();
+        let sc2 = AcademyLesson::CableBreakLow.scenario();
+        assert_eq!(sc1.seed, sc2.seed);
+        assert_eq!(
+            sc1.tow.unwrap().tug_failure_at_s,
+            sc2.tow.unwrap().tug_failure_at_s
+        );
     }
 }

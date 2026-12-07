@@ -53,6 +53,17 @@ impl Difficulty {
     pub fn competition() -> Self {
         Self::pilote()
     }
+    /// Mode Expert (NG-19) : strictement aucune aide au pilotage, physique pure.
+    pub fn expert() -> Self {
+        Self::pilote()
+    }
+    /// Mode Salon (NG-20) : toutes les aides activées, thermiques généreux et tolérance atterrissage.
+    pub fn salon() -> Self {
+        Self {
+            thermal_scale: 1.2,
+            ..Self::decouverte()
+        }
+    }
     /// Instructeur : pas d'aide, conditions sévères (thermiques serrés et vifs).
     pub fn instructeur() -> Self {
         Self {
@@ -131,6 +142,85 @@ impl Difficulty {
 impl Default for Difficulty {
     fn default() -> Self {
         Self::pilote()
+    }
+}
+
+/// Aides modulaires optionnelles appliquées sans modifier les lois physiques de base (NG-19).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModularAssists {
+    /// Conjugaison douce ailerons/palonnier.
+    pub coordinated_rudder: bool,
+    /// Stabilité et rappel doux du compensateur longitudinal.
+    pub pitch_stability_trim: bool,
+    /// Assistance de maintien dans l'axe derrière le remorqueur.
+    pub tow_follow_assist: bool,
+    /// Affichage des marqueurs visuels de trajectoire et d'ascendances.
+    pub show_trajectory_thermals: bool,
+}
+
+impl Default for ModularAssists {
+    fn default() -> Self {
+        Self::expert()
+    }
+}
+
+impl ModularAssists {
+    pub const fn expert() -> Self {
+        Self {
+            coordinated_rudder: false,
+            pitch_stability_trim: false,
+            tow_follow_assist: false,
+            show_trajectory_thermals: false,
+        }
+    }
+
+    pub const fn salon() -> Self {
+        Self {
+            coordinated_rudder: true,
+            pitch_stability_trim: true,
+            tow_follow_assist: true,
+            show_trajectory_thermals: true,
+        }
+    }
+
+    pub const fn decouverte() -> Self {
+        Self {
+            coordinated_rudder: true,
+            pitch_stability_trim: true,
+            tow_follow_assist: false,
+            show_trajectory_thermals: true,
+        }
+    }
+
+    /// Applique les aides actives de façon bornée, sans toucher en mode Expert.
+    pub fn apply_runtime(
+        &self,
+        raw: Controls,
+        pitch_rad: f64,
+        tow: Option<crate::TowSnapshot>,
+        glider_pos: fg_base::DVec3,
+    ) -> Controls {
+        let mut c = raw;
+        if self.coordinated_rudder {
+            c.rudder = (c.rudder + 0.22 * c.roll).clamp(-1.0, 1.0);
+        }
+        if self.pitch_stability_trim {
+            let trim_assist = (-0.28 * (pitch_rad - 0.02)).clamp(-0.20, 0.20);
+            c.pitch = (c.pitch + trim_assist * (1.0 - c.pitch.abs())).clamp(-1.0, 1.0);
+        }
+        if self.tow_follow_assist
+            && let Some(t) = tow
+            && t.status == crate::TowStatus::Attached
+            && !t.phase.is_ground()
+        {
+            let rel = t.tug_pos - glider_pos;
+            let right = fg_base::DVec3::new(t.tug_heading.sin(), -t.tug_heading.cos(), 0.0);
+            let lat_err = rel.dot(right);
+            let vert_err = rel.z - 1.0;
+            c.roll = (c.roll + (lat_err * 0.025).clamp(-0.25, 0.25)).clamp(-1.0, 1.0);
+            c.pitch = (c.pitch + (vert_err * 0.03).clamp(-0.20, 0.20)).clamp(-1.0, 1.0);
+        }
+        c
     }
 }
 
@@ -293,5 +383,22 @@ mod tests {
             vmin = vmin.min(sim.snapshot().airspeed);
         }
         assert!(vmin >= V_STALL - 1e-9, "vmin={vmin}");
+    }
+
+    #[test]
+    fn ng19_aides_modulaires_expert_nul_et_salon_borne() {
+        let raw = Controls {
+            roll: 0.4,
+            pitch: 0.1,
+            rudder: -0.05,
+            ..Default::default()
+        };
+        let exp = ModularAssists::expert().apply_runtime(raw, 0.25, None, fg_base::DVec3::ZERO);
+        assert_eq!(exp, raw, "mode expert ne modifie aucune commande");
+
+        let sal = ModularAssists::salon().apply_runtime(raw, 0.25, None, fg_base::DVec3::ZERO);
+        assert!(sal.rudder > raw.rudder, "conjugaison active en salon");
+        assert!(sal.pitch < raw.pitch, "rappel longitudinal doux quand nez haut");
+        assert_eq!(Difficulty::expert(), Difficulty::pilote());
     }
 }

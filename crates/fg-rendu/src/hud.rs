@@ -280,6 +280,8 @@ pub struct HudEnv<'w> {
     pub fai: Option<Res<'w, crate::fai_task::FaiTask>>,
     pub keybinds: Res<'w, crate::keybinds::Keybinds>,
     pub inst: Option<Res<'w, crate::Instruments>>,
+    pub salon: Option<Res<'w, crate::salon::SalonMode>>,
+    pub academy: Option<Res<'w, crate::salon::AcademyState>>,
 }
 
 pub fn update(
@@ -579,6 +581,28 @@ pub fn update(
                 lines.push(format!("  – {}", x.texte));
             }
         }
+    }
+    if let Some(salon) = &env.salon
+        && salon.active
+    {
+        let rem = salon.remaining_s().ceil() as u64;
+        let tow_att = s.tow.is_some_and(|t| t.status == fg_sim::TowStatus::Attached);
+        lines.push(format!(
+            "SALON {:02}:{:02} · {}",
+            rem / 60,
+            rem % 60,
+            salon.tutorial_hint(s.agl, tow_att)
+        ));
+    }
+    if let Some(ac) = &env.academy
+        && (ac.lesson.is_some() || (s.agl < 1.5 && !ac.checklist.is_complete()))
+    {
+        let (done, total) = ac.checklist.counts();
+        let title = ac.lesson.map_or("Prévol", |l| l.title());
+        lines.push(format!(
+            "ACADÉMIE ({title}) · checklist {done}/{total} · {}",
+            ac.checklist.next_item_label()
+        ));
     }
     for mut v in &mut panel {
         *v = if hud.visible && !lines.is_empty() {

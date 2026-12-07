@@ -11,6 +11,9 @@ use crate::{Clock, RenderOrigin, scene::quat_to_render, to_render};
 #[derive(Component)]
 pub struct TugRoot;
 
+#[derive(Component)]
+pub struct TugProp;
+
 pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -33,39 +36,82 @@ pub fn setup(
         ..default()
     });
 
-    // Maillages procéduraux (voir `models.rs`) : nez vers -Z, origine au centre de gravité approximatif.
-    let fuselage = meshes.add(crate::models::tug_fuselage());
-    let wing = meshes.add(crate::models::tug_wing());
-    let tailplane = meshes.add(crate::models::tug_tailplane());
-    let fin = meshes.add(crate::models::tug_fin());
-    let canopy = meshes.add(crate::models::tug_canopy());
+    let dark = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.14, 0.15, 0.17),
+        perceptual_roughness: 0.7,
+        metallic: 0.25,
+        ..default()
+    });
     let prop = meshes.add(crate::models::tug_propeller());
+    let ac_tow = crate::ac3d::load_towplane_ac();
 
     commands
         .spawn((Transform::default(), Visibility::Hidden, TugRoot))
         .with_children(|p| {
-            p.spawn((
-                Mesh3d(fuselage),
-                MeshMaterial3d(body.clone()),
-                Transform::default(),
-            ));
-            p.spawn((
-                Mesh3d(wing),
-                MeshMaterial3d(body.clone()),
-                Transform::default(),
-            ));
-            p.spawn((
-                Mesh3d(tailplane),
-                MeshMaterial3d(body.clone()),
-                Transform::default(),
-            ));
-            p.spawn((Mesh3d(fin), MeshMaterial3d(accent), Transform::default()));
-            p.spawn((Mesh3d(canopy), MeshMaterial3d(glass), Transform::default()));
-            p.spawn((
-                Mesh3d(prop),
-                MeshMaterial3d(body),
-                Transform::from_xyz(0.0, 0.02, -3.32),
-            ));
+            if let Some(ac) = ac_tow {
+                p.spawn((
+                    Mesh3d(meshes.add(ac.body)),
+                    MeshMaterial3d(body.clone()),
+                    Transform::default(),
+                ));
+                if let Some(trim_m) = ac.trim {
+                    p.spawn((
+                        Mesh3d(meshes.add(trim_m)),
+                        MeshMaterial3d(accent),
+                        Transform::default(),
+                    ));
+                }
+                if let Some(dark_m) = ac.dark {
+                    p.spawn((
+                        Mesh3d(meshes.add(dark_m)),
+                        MeshMaterial3d(dark),
+                        Transform::default(),
+                    ));
+                }
+                if let Some(canopy_m) = ac.canopy {
+                    p.spawn((
+                        Mesh3d(meshes.add(canopy_m)),
+                        MeshMaterial3d(glass),
+                        Transform::default(),
+                    ));
+                }
+                p.spawn((
+                    Mesh3d(prop),
+                    MeshMaterial3d(body),
+                    Transform::from_xyz(0.0, 0.04, -2.35),
+                    TugProp,
+                ));
+            } else {
+                // Repli procédural si le fichier `.ac` est absent.
+                let fuselage = meshes.add(crate::models::tug_fuselage());
+                let wing = meshes.add(crate::models::tug_wing());
+                let tailplane = meshes.add(crate::models::tug_tailplane());
+                let fin = meshes.add(crate::models::tug_fin());
+                let canopy = meshes.add(crate::models::tug_canopy());
+                p.spawn((
+                    Mesh3d(fuselage),
+                    MeshMaterial3d(body.clone()),
+                    Transform::default(),
+                ));
+                p.spawn((
+                    Mesh3d(wing),
+                    MeshMaterial3d(body.clone()),
+                    Transform::default(),
+                ));
+                p.spawn((
+                    Mesh3d(tailplane),
+                    MeshMaterial3d(body.clone()),
+                    Transform::default(),
+                ));
+                p.spawn((Mesh3d(fin), MeshMaterial3d(accent), Transform::default()));
+                p.spawn((Mesh3d(canopy), MeshMaterial3d(glass), Transform::default()));
+                p.spawn((
+                    Mesh3d(prop),
+                    MeshMaterial3d(body),
+                    Transform::from_xyz(0.0, 0.02, -3.32),
+                    TugProp,
+                ));
+            }
         });
 }
 /// Couleur du câble selon sa tension : vert (peu tendu), jaune, rouge (près du faible maillon).
@@ -79,13 +125,18 @@ fn tension_color(tension: f32, weak_link: f32) -> Color {
 }
 
 pub fn update(
+    time: Res<Time>,
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
     mode: Res<crate::scene::CamMode>,
     mut tug: Query<(&mut Transform, &mut Visibility), With<TugRoot>>,
+    mut props: Query<&mut Transform, (With<TugProp>, Without<TugRoot>)>,
     mut gizmos: Gizmos,
 ) {
     let _prof = crate::prof::scope("tow_view::update");
+    for mut pt in &mut props {
+        pt.rotate_z(time.delta_secs() * 32.0);
+    }
     let Ok((mut t, mut vis)) = tug.single_mut() else {
         return;
     };

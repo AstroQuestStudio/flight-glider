@@ -295,7 +295,7 @@ fn start(
     assets: Res<AssetServer>,
     fonts: Res<UiFonts>,
 ) {
-    let args = crate::parse_args_from(pending.0.clone());
+    let args = pending.0.clone();
     let progress = Arc::new(Mutex::new((0.0f32, String::from("Démarrage"))));
     let (tx, rx) = mpsc::channel();
     let shared = progress.clone();

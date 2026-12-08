@@ -1,0 +1,65 @@
+# Source : DGAC / Service de l'Information Aéronautique, Atlas VAC et eAIP France AD 1.3, AIRAC 12/26 (2026-11-26).
+# Licence Ouverte du SIA : https://www.sia.aviation-civile.gouv.fr/pub/media/news/file/l/i/licenceopendata-vf_2.pdf
+# eAIP AD 1.3 (coordonnées de référence et données de pistes recoupées) : https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/FRANCE/AIRAC-2026-11-26/html/eAIP/FR-AD-1.3-fr-FR.html
+# Relevé du 2026-12-08. Données de simulation, ne pas utiliser pour la navigation réelle.
+# Canaux locaux : TWR, AFIS ou A/A ; service principal en premier, A/A de remplacement en l'absence d'ATS si publié.
+# Les canaux sont des désignateurs en millièmes de MHz. Les champs vides indiquent une donnée inconnue.
+# LFHZ et FR-1254 sont absents de l'AD 1.3 et de l'Atlas VAC du cycle ; liens vers les arrêtés de fermeture.
+ident;nom;altitude_ft;latitude_wgs84;longitude_wgs84;canaux;airac;source
+LFLE;Chambery Challes Les Eaux;973;45.56055556;5.97583333;A/A:118405;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFLE.pdf
+LFMX;Saint-Auban;1507;44.05861111;5.99083333;A/A:122305;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFMX.pdf
+LFNF;Vinon;903;43.73638889;5.78305556;A/A:118155;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFNF.pdf
+LFMF;Fayence;738;43.60805556;6.70166667;A/A:119055;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFMF.pdf
+LFNA;Gap Tallard;1966;44.45388889;6.03666667;AFIS:119105|A/A:119105;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFNA.pdf
+LFNC;Mont Dauphin Saint Crepin;2963;44.70055556;6.59916667;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFNC.pdf
+LFNS;Sisteron Vaumeilh;1778;44.28666667;5.92916667;A/A:120055;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFNS.pdf
+LFMR;Barcelonnette Saint Pons;3714;44.38722222;6.60916667;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFMR.pdf
+LFTP;Puimoisson;2469;43.86888889;6.16277778;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFTP.pdf
+LFNJ;Aspres Sur Buech;2727;44.51777778;5.73611111;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFNJ.pdf
+LFTM;Serres La Batie Montsaleon;2328;44.45722222;5.72722222;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFTM.pdf
+LFKA;Albertville General Pierre Delachenal;1035;45.62638889;6.32888889;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFKA.pdf
+LFKD;Sollieres Sardieres;4255;45.25388889;6.80111111;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFKD.pdf
+LFLG;Grenoble Le Versoud;724;45.21805556;5.84861111;TWR:121000|A/A:121000;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFLG.pdf
+LFKR;Saint Remy De Maurienne;1399;45.375;6.27777778;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFKR.pdf
+LFHZ;Sallanches Mont-Blanc;;;;;2026-11-26;https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000042164862
+LFCG;Saint Girons Antichan;1376;43.00777778;1.10305556;A/A:118255;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFCG.pdf
+LFCB;Bagneres De Luchon;2028;42.80055556;0.60111111;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFCB.pdf
+LFCO;Oloron Herrere;984;43.16472222;-0.56027778;A/A:118780;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFCO.pdf
+LFMG;Montagne Noire;1468;43.40638889;1.98916667;A/A:134155;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFMG.pdf
+LFCN;Nogaro;304;43.76888889;-0.03472222;A/A:119505;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFCN.pdf
+LFCH;Arcachon La Teste De Buch;52;44.59694444;-1.11388889;AFIS:119080|A/A:119080;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFCH.pdf
+LFHA;Issoire Le Broc;1240;45.51388889;3.26611111;A/A:118155;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFHA.pdf
+LFHT;Ambert Le Poyet;1848;45.51555556;3.745;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFHT.pdf
+LFHQ;Saint Flour Coltines;3218;45.075;2.9925;A/A:120055;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFHQ.pdf
+LFLN;Saint Yan;797;46.40666667;4.02111111;TWR:122300|A/A:122300;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFLN.pdf
+LFBK;Montlucon Gueret;1367;46.22611111;2.36277778;AFIS:118405|A/A:118405;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFBK.pdf
+LFHJ;Corbas;652;45.65277778;4.91222222;A/A:119055;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFHJ.pdf
+LFHE;Romans Saint Paul;595;45.06472222;5.10138889;A/A:118805;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFHE.pdf
+LFHO;Aubenas Ardeche Meridionale;923;44.53944444;4.37166667;A/A:119855;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFHO.pdf
+LFLO;Roanne;1106;46.05277778;3.99972222;AFIS:120905;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFLO.pdf
+LFSP;Pontarlier;2683;46.90833333;6.32916667;A/A:135705;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFSP.pdf
+LFHN;Bellegarde Vouvray;1626;46.12333333;5.80472222;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFHN.pdf
+LFHS;Bourg Ceyzeriat;857;46.20555556;5.29166667;A/A:118455;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFHS.pdf
+LFQM;Besancon La Veze;1270;47.20527778;6.08055556;AFIS:122205|A/A:122205;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFQM.pdf
+LFGA;Colmar Houssen;627;48.11027778;7.35916667;TWR:119000|AFIS:119000|A/A:119000;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFGA.pdf
+LFSH;Haguenau;491;48.79694444;7.81916667;A/A:120630;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFSH.pdf
+LFSV;Pont Saint Vincent;1339;48.6;6.05638889;A/A:119785;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFSV.pdf
+LFSJ;Sedan Douzy;513;49.65888889;5.03666667;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFSJ.pdf
+LFFB;Buno Bonnevaux;419;48.35027778;2.42444444;A/A:123155;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFFB.pdf
+LFPF;Beynes Thiverval;371;48.84277778;1.9075;A/A:120430;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFPF.pdf
+LFFC;Mantes Cherence;485;49.07805556;1.68833333;A/A:134155;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFFC.pdf
+LFXU;Les Mureaux;91;48.99861111;1.94166667;A/A:122955;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFXU.pdf
+LFOR;Chartres Metropole;509;48.45888889;1.52388889;A/A:119205;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFOR.pdf
+LFOZ;Orleans Saint Denis De L'Hotel;397;47.8975;2.16416667;AFIS:122405|A/A:122405;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFOZ.pdf
+LFEK;Issoudun Le Fay;531;46.88861111;2.04138889;A/A:119885;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFEK.pdf
+LFEL;Le Blanc;382;46.62;1.08583333;A/A:123355;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFEL.pdf
+LFFK;Fontenay Le Comte;80;46.44083333;-0.79388889;A/A:119765;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFFK.pdf
+LFRP;Ploermel Loyat;237;48.00194444;-2.37861111;A/A:118255;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFRP.pdf
+LFAU;Vauville;458;49.62277778;-1.83;A/A:122505;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFAU.pdf
+LFOI;Abbeville;220;50.14222222;1.83111111;A/A:120060;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFOI.pdf
+LFYG;Cambrai Niergnies;324;50.14138889;3.26361111;A/A:122930;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFYG.pdf
+LFJS;Soissons Courmelles;518;49.345;3.28305556;A/A:120380;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFJS.pdf
+LFKG;Ghisonaccia Alzitone;177;42.05444444;9.40027778;TWR:118350|A/A:118350;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFKG.pdf
+LFKT;Corte;1130;42.29027778;9.1925;A/A:123500;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFKT.pdf
+FR-1254;Angers-Avrillé;;;;;2026-11-26;https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000000374684
+LFYR;Romorantin Pruniers;289;47.32083333;1.68888889;A/A:119075;2026-11-26;https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/Atlas-VAC/PDF_AIPparSSection/VAC/AD/AD-2.LFYR.pdf

@@ -17,12 +17,15 @@ import hashlib
 import json
 import subprocess
 import sys
+from functools import cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS_DIR = ROOT / "assets"
 MANIFEST_PATH = ASSETS_DIR / "manifest.json"
 NOTICES_PATH = ROOT / "THIRD_PARTY_NOTICES.md"
+PBR_DIR = "assets/textures/pbr-fr"
+PBR_INDEX = f"{PBR_DIR}/index.json"
 
 ASK21_REPO = "https://github.com/viktorradnai/flightgear-ask21"
 ASK21_COMMIT = "fa350ab56f3eb1ae8427b4b6f00c4f97edc174f6"
@@ -52,6 +55,17 @@ def git_tracked_assets() -> list[str]:
         ["git", "ls-files", "assets/"], cwd=ROOT, text=True
     ).splitlines()
     return sorted(p.replace("\\", "/") for p in out if p.strip())
+
+
+@cache
+def pbr_provenance() -> tuple[dict, dict]:
+    index = json.loads((ROOT / PBR_INDEX).read_text(encoding="utf-8"))
+    maps = {
+        f"{PBR_DIR}/{card['fichier']}": (material["materiau"], card["sha256"])
+        for material in index["materiaux"]
+        for card in material["cartes"].values()
+    }
+    return index, maps
 
 
 def classify_asset(rel: str) -> dict:
@@ -285,6 +299,30 @@ def classify_asset(rel: str) -> dict:
             editable_source=rel,
             status="approved",
         )
+    elif rel == PBR_INDEX:
+        rec.update(
+            author="AstroQuestStudio",
+            spdx="LicenseRef-FlightGlider-ProjectDoc",
+            editable_source=PBR_INDEX,
+            status="approved",
+            notes="Provenance du pack PBR France",
+        )
+    elif rel.startswith(f"{PBR_DIR}/"):
+        index, maps = pbr_provenance()
+        material, expected_hash = maps[rel]
+        if sha256_file(ROOT / rel) != expected_hash:
+            raise ValueError(f"{rel} : empreinte différente de {PBR_INDEX}")
+        rec.update(
+            upstream_url=f"local:{PBR_INDEX}",
+            author=index["auteur"],
+            date=index["date"],
+            spdx=index["licence"],
+            editable_source="tools/gen_pbr_textures.py",
+            modifications="Raccord et cartes dérivées avec NumPy et Pillow",
+            attribution=f"Flight Glider, {material} · {index['auteur']} · {index['licence']} · {index['licence_url']}",
+            status="approved",
+            notes=f"Prompt et SHA-256 de la source dans {PBR_INDEX}. Outil : {index['outil']}.",
+        )
     elif rel.startswith("assets/textures/") and "/gen/" not in rel:
         rec.update(
             upstream_url="local:tools/blender/textures.py",
@@ -388,6 +426,10 @@ def render_notices(manifest: dict) -> str:
         "### 4. Données géographiques et aéronautiques",
         "- **IGN (Géoplateforme / Admin Express 2018)** : Licence Ouverte Etalab 2.0 (`Etalab-2.0`), incluant `gregoiredavid/france-geojson` (`5d34ee6d`).",
         "- **OurAirports** (`aerodromes.csv`, `pistes_fr.csv`) : Domaine public (`CC0-1.0` / PD).",
+        "",
+        "### 5. Textures PBR France — Creative Commons Attribution 4.0 (`CC-BY-4.0`)",
+        f"- Attribution : AstroQuestStudio. Sources et modifications : [{PBR_INDEX}]({PBR_INDEX}).",
+        "- Licence : https://creativecommons.org/licenses/by/4.0/.",
         "",
         "---",
         "",

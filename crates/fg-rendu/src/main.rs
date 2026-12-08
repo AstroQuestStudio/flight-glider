@@ -48,6 +48,7 @@ mod ortho;
 mod pause;
 mod power_view;
 mod prof;
+mod radio_audio;
 mod salon;
 mod scene;
 mod session;
@@ -875,6 +876,7 @@ fn main() {
         AppState::Flight
     })
     .add_plugins(vario_audio::plugin)
+    .add_plugins(radio_audio::plugin)
     .add_plugins(cloud_vol::plugin)
     .add_plugins(sky_dome::plugin)
     .add_plugins(ground_detail::plugin)
@@ -917,6 +919,7 @@ fn flight_plugin(app: &mut App) {
                 tow_view::setup,
                 session::stamp("après tow_view::setup"),
                 vario_audio::setup,
+                radio_audio::setup,
                 session::stamp("après vario_audio::setup"),
                 bati_view::setup,
                 session::stamp("après bati_view::setup"),
@@ -966,7 +969,7 @@ fn flight_plugin(app: &mut App) {
             (sky::update_sun, sky::update).chain(),
             tow_view::update,
             power_view::update,
-            vario_audio::update,
+            (vario_audio::update, radio_audio::update).chain(),
             terrain::stream_terrain,
             (
                 gfx::auto_detect,

@@ -153,6 +153,8 @@ pub struct Sim {
     pub tow: Option<Tow>,
     /// Groupe motopropulseur (corps rigide seulement).
     pub power: Option<Powerplant>,
+    /// Active le gradient de vent, le sillage remorqueur et l'effet de sol NG-23.
+    aerology_v2: bool,
 }
 
 /// Réglages d'un scénario.
@@ -353,6 +355,7 @@ impl Sim {
             te_vario: 0.0,
             tow,
             power: (sc.model == FlightModel::Rigid && sc.powered).then(Powerplant::ash31mi),
+            aerology_v2: false,
         };
         sim.tick = (sc.start_time / DT).round() as u64;
         sim
@@ -361,6 +364,10 @@ impl Sim {
     /// Temps de simulation (s). Dérivé du compteur de pas : jamais d'horloge murale, jamais de dérive cumulée.
     pub fn time(&self) -> f64 {
         self.tick as f64 * DT
+    }
+
+    pub fn set_aerology_v2(&mut self, enabled: bool) {
+        self.aerology_v2 = enabled;
     }
 
     pub fn set_controls(&mut self, c: Controls) {
@@ -458,7 +465,33 @@ impl Sim {
                 t,
             );
         }
-        let flow = Airflow::sample(&rg.frame, &rg.state, &|p| atmo.air(p, t, ground).wind);
+        let tow_wake_src = self.tow.as_ref().and_then(|tw| {
+            matches!(tw.status, TowStatus::Attached).then(|| {
+                tw.tug_6dof
+                    .as_ref()
+                    .filter(|_| !tw.phase.is_ground())
+                    .map_or((tw.tug.pos, tw.tug.velocity()), |d6| (d6.pos, d6.vel))
+            })
+        });
+        let aero_v2 = self.aerology_v2;
+        let flow = Airflow::sample(&rg.frame, &rg.state, &|p| {
+            let mut w = atmo.air(p, t, ground).wind;
+            if aero_v2 {
+                let p_agl = (p.z - ground.height(p.x, p.y)).max(0.0);
+                let g_k = fg_atmo::wake::wind_gradient_factor(p_agl);
+                w.x *= g_k;
+                w.y *= g_k;
+                if let Some((tp, tv)) = tow_wake_src {
+                    w += fg_atmo::wake::tug_wake_field(p, tp, tv, 8.72).wind_delta;
+                }
+                let ge = fg_atmo::wake::ground_effect_factor(p_agl, rg.frame.span);
+                if ge < 0.99 {
+                    // Coussin d'effet de sol : réduit la vitesse induite vers le bas près de la piste.
+                    w.z += (1.0 - ge) * 1.15;
+                }
+            }
+            w
+        });
         rg.step_flow(&c6, &flow, ground);
         // Niveaux sans conséquence (Découverte) : un impact violent ne détruit pas la machine.
         if rg.status == Status::Crashed
@@ -2178,6 +2211,21 @@ mod tests {
         assert_eq!(tow.status, TowStatus::Released);
         assert!(tow.tug_vel.length() < 0.2, "remorqueur freiné : {:?}", tow.tug_vel);
         assert!(s.vel.length() < 0.5, "planeur arrêté en sécurité : {:?}", s.vel);
+    }
+
+    #[test]
+    fn ng23_aerologie_v2_gradient_effet_de_sol_et_sillage() {
+        let mut base_sim = Sim::new(Scenario::remorque());
+        let mut v2_sim = Sim::new(Scenario::remorque());
+        v2_sim.set_aerology_v2(true);
+        for _ in 0..480 {
+            base_sim.step();
+            v2_sim.step();
+        }
+        let s0 = base_sim.snapshot();
+        let s1 = v2_sim.snapshot();
+        assert!(s0.pos.is_finite() && s1.pos.is_finite());
+        assert!((s1.pos - s0.pos).length() > 0.01);
     }
 
     #[test]

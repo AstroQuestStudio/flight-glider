@@ -2,14 +2,16 @@
 
 schema = 1
 id = "dr400_180r"
+simulated_airframe = "remorqueur"
 name = "Robin DR400-180R Remorqueur"
+short_name = "DR400-180R"
 category = "Towplane"
 units = "SI"
 axis_convention = "body: +X forward, +Y right, +Z down"
 certified = false
 allow_validated_training = false
 fidelity = "Estime"
-unknowns = ["Coefficients dynamiques Lycoming O-360 / hélice estimés"]
+unknowns = ["Coefficients dynamiques Lycoming O-360 / hélice estimés", "Masse à vide certifiée du 180R non publiée (592 kg = estimation)", "Charges utiles des sièges et polaire non applicables ou non publiées"]
 
 [provenance]
 source_url = "local:tools/blender/build_fleet_glb.py"
@@ -22,15 +24,15 @@ status = "approved"
 exterior = "assets/models/remorqueur/dr400_180r.glb"
 
 [masses]
-empty_kg = 600.0
+empty_kg = 592.0
 pilot_min_kg = 70.0
 pilot_max_kg = 110.0
-mtow_kg = 1100.0
+mtow_kg = 1000.0
 water_ballast_max_kg = 0.0
 
 [geometry]
 wingspan_m = 8.72
-wing_area_m2 = 14.2
+wing_area_m2 = 13.6
 mac_m = 1.65
 cg_ref_m = [0.0, 0.0, 0.0]
 
@@ -52,3 +54,42 @@ max_deg = 25.0
 level = 0
 max_distance_m = 450.0
 target_triangles = 6000
+
+# Capacités et configurations (CA-04, CA-05, CA-38). Format d'une donnée : "valeur unité | statut | source".
+# TCDS = fiche EASA.A.367 issue 05 (DR 200, DR 300 et DR 400), section AA : DR 400/180 R.
+[capabilities]
+gear = "fixe | source | https://www.easa.europa.eu/en/downloads/7170/en (AA.III.2, p. 111 : fixed tricycle landing gear)"
+flaps = "oui | source | https://www.easa.europa.eu/en/downloads/7170/en (AA.III.21, p. 114 : 1er cran 15°, 2e cran 60°)"
+airbrakes = "non | estime | https://www.easa.europa.eu/en/downloads/7170/en (AA.III : aucun aérofrein décrit)"
+water_ballast = "non | estime | https://www.easa.europa.eu/en/downloads/7170/en (aucun ballast décrit pour cet avion)"
+tail_ballast = "non | estime | https://www.easa.europa.eu/en/downloads/7170/en (aucun lest de queue décrit)"
+engine = "piston | source | https://www.easa.europa.eu/en/downloads/7170/en (AA.III.5, p. 112 : Lycoming O-360-A3A ou O-360-A1P)"
+nose_hook = "| inconnu | position du crochet de remorquage du 180R non précisée dans le TCDS (renvoi au manuel de vol approuvé)"
+cg_hook = "| inconnu | position du crochet de remorquage du 180R non précisée dans le TCDS (renvoi au manuel de vol approuvé)"
+
+[[configurations]]
+id = "180r"
+label = "8,72 m"
+default = true
+wingspan = "8.72 m | source | https://www.easa.europa.eu/en/downloads/7170/en (AA.III.4, p. 112)"
+wing_area = "13.60 m2 | source | https://www.easa.europa.eu/en/downloads/7170/en (AA.III.4, p. 112)"
+winglets = "| inconnu | non documenté"
+empty_mass = "592 kg | estime | https://en.wikipedia.org/wiki/Robin_DR400 (tableau comparatif « Remo 180 » ; valeur certifiée non publiée par l'EASA ni par Robin)"
+max_mass = "1000 kg | source | https://www.easa.europa.eu/en/downloads/7170/en (AA.III.12, p. 113 : catégorie Normale)"
+pilot_min = "| inconnu | charge utile des sièges non publiée dans le TCDS"
+pilot_max = "| inconnu | charge utile des sièges non publiée dans le TCDS"
+water_ballast_max = "0 kg | estime | aucun ballast (voir capacité water_ballast)"
+tail_ballast_max = "0 kg | estime | aucun lest de queue (voir capacité tail_ballast)"
+cg_front = "205 mm | source | https://www.easa.europa.eu/en/downloads/7170/en (AA.III.13, p. 113 : limite avant à 750 kg ; 428 mm à 1000 kg)"
+cg_rear = "564 mm | source | https://www.easa.europa.eu/en/downloads/7170/en (AA.III.13, p. 113 : limite arrière à 1000 kg)"
+cg_datum = "bord d'attaque de la partie rectangulaire de l'aile (TCDS EASA.A.367, AA.III.14)"
+v_ne = "308 km/h | source | https://www.easa.europa.eu/en/downloads/7170/en (AA.III.9, p. 113)"
+v_a = "215 km/h | source | https://www.easa.europa.eu/en/downloads/7170/en (AA.III.9, p. 113)"
+v_t = "| inconnu | vitesse de remorquage : renvoi du TCDS au manuel de vol approuvé (AA.V.3), non public"
+v_w = "| inconnu | sans objet pour un avion remorqueur"
+best_glide_ratio = "| inconnu | polaire de planeur sans objet pour un avion remorqueur"
+best_glide_speed = "| inconnu | polaire de planeur sans objet pour un avion remorqueur"
+min_sink = "| inconnu | polaire de planeur sans objet pour un avion remorqueur"
+min_sink_speed = "| inconnu | polaire de planeur sans objet pour un avion remorqueur"
+v_stall = "| inconnu | décrochage du 180R non publié dans le TCDS"
+polar_mass = "| inconnu | sans objet"

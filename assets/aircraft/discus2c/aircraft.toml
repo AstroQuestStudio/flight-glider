@@ -2,7 +2,9 @@
 
 schema = 1
 id = "discus2c"
+simulated_airframe = "ash31"
 name = "Schempp-Hirth Discus-2c"
+short_name = "Discus-2c"
 category = "Glider"
 units = "SI"
 axis_convention = "body: +X forward, +Y right, +Z down"
@@ -52,3 +54,70 @@ max_deg = 16.0
 level = 0
 max_distance_m = 500.0
 target_triangles = 7000
+
+# Capacités et configurations (CA-04, CA-05, CA-38). Format d'une donnée : "valeur unité | statut | source".
+# Statut : source (publié, URL), estime (déduit ou source secondaire), inconnu (introuvable : aucune valeur).
+# TCDS = fiche EASA.A.049 issue 03 (23/02/2017), section E : Discus-2c. Brochure constructeur : Discus-2c.pdf (valeurs « environ »).
+# Écart publié : surface 18 m = 11,39 m2 (TCDS) contre 11,36 m2 (brochure) ; surface 15 m = 10,58 m2 (TCDS) contre 10,16 m2 (brochure).
+[capabilities]
+gear = "rentrant | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.2, p. 30 : retractable main wheel with brake)"
+flaps = "non | estime | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.2, p. 30 : aérofreins d'extrados seulement, aucun volet décrit)"
+airbrakes = "oui | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.2, p. 30 : Schempp-Hirth type airbrakes on upper wing surface)"
+water_ballast = "oui | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.2, p. 30 : water ballast tanks in wing)"
+tail_ballast = "oui | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.2, p. 30 : water ballast tank in fin, on request)"
+engine = "aucun | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.2, p. 30 : sailplane ; le Discus-2cT et le 2c FES relèvent d'une autre fiche, EASA.A.050)"
+nose_hook = "oui | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.5, p. 31 : crochet de nez E 85)"
+cg_hook = "oui | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.5, p. 31 : crochet de sécurité Europa G 88)"
+
+[[configurations]]
+id = "18m"
+label = "18 m"
+default = true
+wingspan = "18.0 m | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.4, p. 31)"
+wing_area = "11.39 m2 | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.4, p. 31)"
+winglets = "oui | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.2, p. 30 : bouts d'aile avec winglets) ; brochure : winglets Maughmer"
+empty_mass = "275 kg | source | https://www.schempp-hirth.com/fileadmin/schempp-hirth/Resources/Documents/Prospekte/Discus-2c.pdf (Technical Data : environ 275 kg)"
+max_mass = "565 kg | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.9, p. 32)"
+pilot_min = "| inconnu | charge minimale du siège non publiée (manuel de vol non public)"
+pilot_max = "| inconnu | charge maximale du siège non publiée (manuel de vol non public)"
+water_ballast_max = "| inconnu | capacité d'eau d'aile non publiée dans la TCDS ni dans la brochure"
+tail_ballast_max = "| inconnu | capacité du réservoir de dérive non publiée"
+cg_front = "280 mm | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.10, p. 32)"
+cg_rear = "420 mm | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.10, p. 32)"
+cg_datum = "bord d'attaque de la nervure d'emplanture intérieure (TCDS EASA.A.049, E.III.10)"
+v_ne = "280 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32)"
+v_a = "190 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.7, p. 31)"
+v_t = "180 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32 : remorquage par avion ; ordre de lecture des valeurs VNE, VRA, VT, VW, VLO)"
+v_w = "150 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32 : treuil ; ordre de lecture des valeurs VNE, VRA, VT, VW, VLO)"
+best_glide_ratio = "48.7 | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « Discus 2c (18m) », 377 kg ; ajustement quadratique des 3 points ; XCSoar GPL-2.0-or-later, identique chez LK8000)"
+best_glide_speed = "100 km/h | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « Discus 2c (18m) », 377 kg ; ajustement quadratique : 48,7 à 100 km/h ; XCSoar GPL-2.0-or-later)"
+min_sink = "0.53 m/s | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « Discus 2c (18m) », 377 kg ; ajustement quadratique ; XCSoar GPL-2.0-or-later)"
+min_sink_speed = "85 km/h | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « Discus 2c (18m) », 377 kg ; ajustement quadratique ; XCSoar GPL-2.0-or-later)"
+v_stall = "| inconnu | non publiée"
+polar_mass = "377 kg | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (masse de référence de la polaire « Discus 2c (18m) » ; XCSoar GPL-2.0-or-later)"
+
+[[configurations]]
+id = "15m"
+label = "15 m"
+wingspan = "15.0 m | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.4, p. 31)"
+wing_area = "10.58 m2 | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.4, p. 31)"
+winglets = "oui | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.2, p. 30 : bouts d'aile 15 m optionnels avec winglets)"
+empty_mass = "265 kg | source | https://www.schempp-hirth.com/fileadmin/schempp-hirth/Resources/Documents/Prospekte/Discus-2c.pdf (Technical Data : environ 265 kg)"
+max_mass = "525 kg | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.9, p. 32)"
+pilot_min = "| inconnu | charge minimale du siège non publiée (manuel de vol non public)"
+pilot_max = "| inconnu | charge maximale du siège non publiée (manuel de vol non public)"
+water_ballast_max = "| inconnu | capacité d'eau d'aile non publiée dans la TCDS ni dans la brochure"
+tail_ballast_max = "| inconnu | capacité du réservoir de dérive non publiée"
+cg_front = "280 mm | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.10, p. 32)"
+cg_rear = "420 mm | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.10, p. 32)"
+cg_datum = "bord d'attaque de la nervure d'emplanture intérieure (TCDS EASA.A.049, E.III.10)"
+v_ne = "280 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32)"
+v_a = "190 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.7, p. 31)"
+v_t = "180 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32 : remorquage par avion)"
+v_w = "150 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32 : treuil)"
+best_glide_ratio = "| inconnu | non publiée dans les sources consultées"
+best_glide_speed = "| inconnu | non publiée"
+min_sink = "| inconnu | non publiée dans les sources consultées"
+min_sink_speed = "| inconnu | non publiée"
+v_stall = "| inconnu | non publiée"
+polar_mass = "| inconnu | non publiée"

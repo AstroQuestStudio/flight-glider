@@ -2,7 +2,9 @@
 
 schema = 1
 id = "ash31"
+simulated_airframe = "ash31"
 name = "Schleicher ASH 31 Mi"
+short_name = "ASH 31 Mi"
 category = "Glider"
 units = "SI"
 axis_convention = "body: +X forward, +Y right, +Z down"
@@ -52,3 +54,69 @@ max_deg = 16.0
 level = 0
 max_distance_m = 550.0
 target_triangles = 8000
+
+# Capacités et configurations (CA-04, CA-05, CA-38). Format d'une donnée : "valeur unité | statut | source".
+# Statut : source (publié, URL), estime (déduit ou source secondaire), inconnu (introuvable : aucune valeur).
+# TCDS = fiche de navigabilité EASA.A.538 issue 02 (11/08/2026), section ASH 31 Mi (le même document couvre l'AS 35 Mi : ne pas mélanger).
+[capabilities]
+gear = "rentrant | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.2, p. 5 : « Retractable landing gear with brake »)"
+flaps = "oui | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.12.3, p. 6 : crans 1 à 6 et L, VFE par cran)"
+airbrakes = "oui | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.2, p. 5 : aérofreins de type Schempp-Hirth sur l'extrados)"
+water_ballast = "oui | source | https://www.alexander-schleicher.de/en/flugzeuge/ash-31-mi/ (Technical Data : ballast d'eau d'aile 140 l / 120 l)"
+tail_ballast = "oui | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/310_TM02_E_HB.pdf (MM p. 6.20-6.21 : lest de trim fixe de dérive, 6 kg max, option ; pas de réservoir d'eau de dérive)"
+engine = "autonome | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.5, p. 5 : Austro Engine IAE50R-AA, 35,8 kW ; décollage autonome A.III.14)"
+nose_hook = "oui | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.9, p. 6 : crochet de nez Tost E 72 / E 75 / E 85)"
+cg_hook = "oui | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.9, p. 6 : crochet de sécurité Tost Europa G 72 / G 73 / G 88)"
+
+[[configurations]]
+id = "21m"
+label = "21 m"
+default = true
+wingspan = "21.0 m | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.4, p. 5)"
+wing_area = "13.16 m2 | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.4, p. 5 ; 13,2 m2 arrondi chez le constructeur)"
+winglets = "oui | source | https://www.alexander-schleicher.de/wp-content/uploads/2021/06/AS-Einzelprosp-31-de-15-04-k.pdf (p. 2 : winglets démontables, les mêmes en 18 m et 21 m ; hauteur 0,45 m)"
+empty_mass = "455 kg | source | https://www.alexander-schleicher.de/en/flugzeuge/ash-31-mi/ (Technical Data, valeur approximative ; pesée type 445 à 455 kg dans https://www.alexander-schleicher.de/wp-content/uploads/2015/02/310_TM02_E_HB.pdf)"
+max_mass = "700 kg | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.15.1, p. 7 ; 640 kg sans eau avec réservoirs d'aile carburant)"
+pilot_min = "70 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/310_TM02_E_HB.pdf (FM p. 7.39 : parachute compris, valeur de l'abaque ; le placard réel dépend de la pesée)"
+pilot_max = "115 kg | source | https://www.alexander-schleicher.de/en/flugzeuge/ash-31-mi/ (Technical Data « Useful load, max. » ; l'abaque du manuel d'entretien cite 120 kg)"
+water_ballast_max = "140 L | source | https://www.alexander-schleicher.de/en/flugzeuge/ash-31-mi/ (Technical Data ; sacs de série d'environ 2 x 45 L, système 140 L en option)"
+tail_ballast_max = "6 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/310_TM02_E_HB.pdf (MM p. 6.20-6.21, lest de trim de dérive)"
+cg_front = "290 mm | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.16, p. 7)"
+cg_rear = "380 mm | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.16, p. 7)"
+cg_datum = "bord d'attaque de l'aile à la nervure d'emplanture (TCDS EASA.A.538, A.III.17)"
+v_ne = "270 km/h | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.12.2, p. 6)"
+v_a = "200 km/h | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.12.1, p. 6)"
+v_t = "160 km/h | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.12.3, p. 6 : remorquage par avion)"
+v_w = "130 km/h | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.12.3, p. 6 : treuil)"
+best_glide_ratio = "56 | source | https://www.alexander-schleicher.de/en/flugzeuge/ash-31-mi/ (Technical Data « Best glide ratio » ; vitesse et masse non publiées)"
+best_glide_speed = "| inconnu | manuel de vol section 5 non public"
+min_sink = "0.47 m/s | source | https://www.alexander-schleicher.de/wp-content/uploads/2021/06/AS-Einzelprosp-31-de-15-04-k.pdf (p. 1 Technical data : 0,47 m/s à 540 kg)"
+min_sink_speed = "| inconnu | manuel de vol section 5 non public"
+v_stall = "90 km/h | estime | https://www.alexander-schleicher.de/wp-content/uploads/2015/07/310_TM04_E_HB.pdf (FM § 2.3, p. 2.5 : limite basse de l'arc vert 99 km/h divisée par 1,1, règle de marquage reprise d'un autre manuel, non confirmée pour l'ASH 31 Mi ; masse maximale)"
+polar_mass = "540 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2021/06/AS-Einzelprosp-31-de-15-04-k.pdf (p. 1 Technical data : masse associée au taux de chute minimal 0,47 m/s)"
+
+[[configurations]]
+id = "18m"
+label = "18 m"
+wingspan = "18.0 m | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.4, p. 5)"
+wing_area = "11.83 m2 | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.4, p. 5 ; 11,9 m2 arrondi chez le constructeur)"
+winglets = "oui | source | https://www.alexander-schleicher.de/wp-content/uploads/2021/06/AS-Einzelprosp-31-de-15-04-k.pdf (p. 2 : winglets démontables, les mêmes en 18 m et 21 m ; hauteur 0,45 m)"
+empty_mass = "445 kg | source | https://www.alexander-schleicher.de/en/flugzeuge/ash-31-mi/ (Technical Data, valeur approximative ; pesée 439 kg dans https://www.alexander-schleicher.de/wp-content/uploads/2015/02/310_TM02_E_HB.pdf)"
+max_mass = "630 kg | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.15.1, p. 7)"
+pilot_min = "70 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/310_TM02_E_HB.pdf (FM p. 7.39 : parachute compris, valeur de l'abaque)"
+pilot_max = "115 kg | source | https://www.alexander-schleicher.de/en/flugzeuge/ash-31-mi/ (Technical Data « Useful load, max. »)"
+water_ballast_max = "120 L | source | https://www.alexander-schleicher.de/en/flugzeuge/ash-31-mi/ (Technical Data)"
+tail_ballast_max = "6 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/310_TM02_E_HB.pdf (MM p. 6.20-6.21, lest de trim de dérive)"
+cg_front = "290 mm | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.16, p. 7)"
+cg_rear = "410 mm | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.16, p. 7)"
+cg_datum = "bord d'attaque de l'aile à la nervure d'emplanture (TCDS EASA.A.538, A.III.17)"
+v_ne = "270 km/h | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.12.2, p. 6)"
+v_a = "200 km/h | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.12.1, p. 6)"
+v_t = "160 km/h | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.12.3, p. 6 : remorquage par avion)"
+v_w = "130 km/h | source | https://www.easa.europa.eu/en/downloads/7088/en (A.III.12.3, p. 6 : treuil)"
+best_glide_ratio = "50 | estime | https://www.alexander-schleicher.de/en/flugzeuge/ash-31-mi/ (Technical Data : « > 50 », borne basse publiée, valeur exacte non publiée)"
+best_glide_speed = "| inconnu | manuel de vol section 5 non public"
+min_sink = "0.55 m/s | source | https://www.alexander-schleicher.de/wp-content/uploads/2021/06/AS-Einzelprosp-31-de-15-04-k.pdf (p. 1 Technical data : 0,55 m/s à 530 kg)"
+min_sink_speed = "| inconnu | manuel de vol section 5 non public"
+v_stall = "90 km/h | estime | https://www.alexander-schleicher.de/wp-content/uploads/2015/07/310_TM04_E_HB.pdf (FM § 2.3, p. 2.5 : limite basse de l'arc vert 99 km/h divisée par 1,1, règle de marquage reprise d'un autre manuel, non confirmée pour l'ASH 31 Mi ; masse maximale)"
+polar_mass = "530 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2021/06/AS-Einzelprosp-31-de-15-04-k.pdf (p. 1 Technical data : masse associée au taux de chute minimal 0,55 m/s)"

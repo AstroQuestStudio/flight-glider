@@ -97,7 +97,7 @@ pub fn setup(
     mut commands: Commands,
     mut tones: ResMut<Assets<RadioTone>>,
     args: Res<Args>,
-    inst: Res<Instruments>,
+    mut inst: ResMut<Instruments>,
 ) {
     let trigger_seq = Arc::new(AtomicU32::new(0));
     if args.capture.is_none() && args.bench.is_none() {
@@ -112,11 +112,16 @@ pub fn setup(
         .as_ref()
         .map(|z| z.0.clone())
         .unwrap_or_else(|| "Corbas".to_string());
-    let glider_type = args
-        .glider
-        .as_deref()
-        .unwrap_or("ASK 21")
-        .to_string();
+    let terrain = args
+        .stream_site
+        .as_ref()
+        .map(|site| site.0.as_str())
+        .or_else(|| args.lyon.as_ref().map(|_| "LFHJ"))
+        .and_then(fg_avionique::terrains::terrain);
+    if let Some(canal) = terrain.and_then(|terrain| terrain.canaux.first()) {
+        inst.radio.active_khz = canal.khz;
+    }
+    let glider_type = args.glider.as_deref().unwrap_or("ASK 21").to_string();
 
     commands.insert_resource(RadioState {
         callsign: RadioCallsign {

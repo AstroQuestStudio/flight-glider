@@ -272,8 +272,8 @@ struct MenuState {
 pub struct PendingFlight(pub Vec<String>);
 
 /// Écran du menu à l'ouverture (`--reglages`, `--carte`, sinon l'accueil).
-#[derive(Resource, Clone, Copy)]
-struct StartScreen(Screen);
+#[derive(Resource)]
+struct StartScreen(Screen, Option<String>);
 
 /// Entités du menu : détruites en quittant l'état `Menu`.
 #[derive(Component)]
@@ -373,7 +373,12 @@ pub fn plugin(app: &mut App) {
         _ if args.iter().any(|a| a == "--carte") => Screen::Zone,
         _ => Screen::Main,
     };
-    app.insert_resource(StartScreen(screen))
+    // Sélection initiale reproductible avec --carte --menu-terrain <OACI>.
+    let terrain = args
+        .windows(2)
+        .find(|pair| pair[0] == "--menu-terrain")
+        .map(|pair| pair[1].clone());
+    app.insert_resource(StartScreen(screen, terrain))
         .add_observer(on_ui_over)
         .add_observer(on_ui_out)
         .add_observer(on_ui_click)
@@ -483,9 +488,15 @@ fn setup(
     seen: Option<Res<MenuSeen>>,
 ) {
     let sites = menu_map::parse_sites(menu_map::AERODROMES);
-    let default_site = sites
-        .iter()
-        .position(|s| s.ident == "LFMX")
+    let default_site = start
+        .1
+        .as_ref()
+        .and_then(|ident| {
+            sites
+                .iter()
+                .position(|s| s.ident.eq_ignore_ascii_case(ident))
+        })
+        .or_else(|| sites.iter().position(|s| s.ident == "LFMX"))
         .or_else(|| sites.iter().position(|s| s.playable()))
         .unwrap_or(0);
     commands.insert_resource(MenuState {
@@ -1822,7 +1833,12 @@ fn rebuild(
         Screen::Zone | Screen::Vol | Screen::Meteo | Screen::Briefing => {
             if state.screen == Screen::Zone {
                 let site = state.site().clone();
-                let elev = crate::globe_3d::france_elevation_m(site.lat, site.lon);
+                let altitude = fg_avionique::terrains::terrain(&site.ident)
+                    .and_then(|terrain| terrain.altitude_ft.zip(terrain.altitude_m()))
+                    .map_or_else(
+                        || "Altitude inconnue".to_owned(),
+                        |(ft, m)| format!("Altitude AD {ft} ft ({m:.0} m)"),
+                    );
                 let head = text(
                     &mut commands,
                     format!("GLOBE FRANCE 3D · {}", site.region().label().to_uppercase()),
@@ -1833,10 +1849,9 @@ fn rebuild(
                 let ident = text(
                     &mut commands,
                     format!(
-                        "{}  ·  {}  ·  Altitude ~{:.0} m",
+                        "{}  ·  {}  ·  {altitude}",
                         site.ident,
-                        coord_text(site.lat, site.lon),
-                        elev
+                        coord_text(site.lat, site.lon)
                     ),
                     15.0,
                     ICE,
@@ -1920,7 +1935,21 @@ fn rebuild(
                     commands.entity(regions_row).add_child(pill);
                 }
 
-                kids.extend([head, name, ident, meteo_preview, status, regions_row]);
+                let navigation = text(
+                    &mut commands,
+                    "Ne pas utiliser pour la navigation réelle",
+                    12.0,
+                    GREY,
+                );
+                kids.extend([
+                    head,
+                    name,
+                    ident,
+                    navigation,
+                    meteo_preview,
+                    status,
+                    regions_row,
+                ]);
             } else {
                 let title = match state.screen {
                     Screen::Vol => "VOTRE VOL",

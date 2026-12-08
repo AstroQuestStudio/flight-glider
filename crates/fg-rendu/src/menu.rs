@@ -9,10 +9,6 @@
 //! Honnêteté : seul Corbas a ses données ; les autres aérodromes de la carte ne sont pas simulés (le menu le dit). Les
 //! scènes sont des captures réelles du simulateur (planeur et cockpit provisoires), pas des images de synthèse.
 
-// `Interaction` est marquée obsolète dans Bevy 0.20 mais reste le suivi de survol/clic de l'interface sans picking ; elle
-// doit être insérée à la main (le composant `Button` a disparu).
-#![allow(deprecated)]
-
 use bevy::{prelude::*, window::PrimaryWindow};
 
 use crate::AppState;
@@ -21,7 +17,14 @@ use crate::gfx::{GfxSettings, Quality};
 use crate::menu_data::{self, DAYS, Loadout, MODES, MONTHS, Mode, TRAININGS, TUGS};
 use crate::menu_map::{self, Site};
 use crate::ui::{ACCENT, BG, GREEN, GREY, ICE, face};
+use crate::ui_glass::{GlassPanelMaterial, glass_node, polar_preview, shadow_depth};
 use crate::window_cfg::WindowCfg;
+
+#[derive(Component, Default, Clone, Copy, PartialEq, Eq)]
+struct UiHover(bool);
+
+#[derive(Component, Clone)]
+struct GlassHandle(Handle<GlassPanelMaterial>);
 
 const TEXT_DIM: [f32; 3] = [0.78, 0.85, 0.93];
 
@@ -171,6 +174,7 @@ const STEPS: [&str; 4] = ["ZONE", "VOL", "MÉTÉO", "BRIEFING"];
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Quick {
     Tow,
+    Salon,
     Training,
     Scenery,
 }
@@ -370,13 +374,15 @@ pub fn plugin(app: &mut App) {
         _ => Screen::Main,
     };
     app.insert_resource(StartScreen(screen))
+        .add_observer(on_ui_over)
+        .add_observer(on_ui_out)
+        .add_observer(on_ui_click)
         .add_systems(OnEnter(AppState::Menu), setup)
         .add_systems(OnExit(AppState::Menu), teardown)
         .add_systems(
             Update,
             (
                 rebuild,
-                interact,
                 keyboard,
                 sync_keybinds,
                 start_flight,
@@ -654,28 +660,33 @@ fn setup(
 fn main_entries() -> Vec<(&'static str, &'static str, Action)> {
     vec![
         (
-            "VOLER",
-            "Zone, vol, météo, briefing, puis décollage",
-            Action::Play,
-        ),
-        (
-            "VOL RAPIDE",
-            "Remorquage à Corbas, en vol tout de suite",
+            "VOL EXPRESS",
+            "Décollage immédiat · ASK 21 remorqué à Corbas (60+ i/s)",
             Action::Quick(Quick::Tow),
         ),
         (
-            "FORMATION",
-            "Piloter le remorqueur, séance notée",
+            "PRÉPARER UN VOL",
+            "Carte France 3D, Hangar PBR, météo ERA5 & briefing",
+            Action::Play,
+        ),
+        (
+            "MODE SALON / DÉCOUVERTE",
+            "Aides douces, tutoriel 30 s, sessions 5 min · R pour relancer",
+            Action::Quick(Quick::Salon),
+        ),
+        (
+            "ACADÉMIE REMORQUAGE",
+            "Piloter le remorqueur en séance notée avec incidents",
             Action::Quick(Quick::Training),
         ),
         (
-            "POSTE DE PILOTAGE",
-            "Décor seul, pour un cockpit réel",
+            "DÉCOR COCKPIT RÉEL",
+            "Vue paysage seule pour simulateur matériel",
             Action::Quick(Quick::Scenery),
         ),
         (
             "RÉGLAGES",
-            "Graphismes, anticrénelage, qualité",
+            "Qualité graphique, anticrénelage, audio & touches",
             Action::Settings,
         ),
         ("QUITTER", "", Action::Quit),
@@ -689,7 +700,8 @@ fn quick_args(q: Quick, data: bool) -> Vec<String> {
         v.push("--lyon".into());
     }
     let extra: &[&str] = match q {
-        Quick::Tow => &["--remorque", "--cap", "0"],
+        Quick::Tow => &["--remorque", "--cap", "0", "--adaptatif"],
+        Quick::Salon => &["--remorque", "--sol", "--salon", "--adaptatif"],
         Quick::Training => &["--formation", "standard", "--cap", "0"],
         Quick::Scenery => &["--remorque", "--cap", "0", "--view", "decor"],
     };
@@ -1179,7 +1191,12 @@ fn briefing_rows(state: &MenuState) -> Vec<Row> {
 }
 
 /// Fiche à droite de l'écran : titre et lignes (étiquette en petit, valeur en grand).
-fn spawn_card(commands: &mut Commands, title: &str, rows: &[Row]) {
+fn spawn_card(
+    commands: &mut Commands,
+    glass_mats: &mut Assets<GlassPanelMaterial>,
+    title: &str,
+    rows: &[Row],
+) {
     let t = text(commands, title, 15.0, ACCENT);
     commands.entity(t).insert(Node {
         margin: UiRect::bottom(px(16)),
@@ -1200,15 +1217,18 @@ fn spawn_card(commands: &mut Commands, title: &str, rows: &[Row]) {
             .id();
         kids.push(row);
     }
+    let (mat_node, _) = glass_node(glass_mats, GlassPanelMaterial::card());
     let panel = commands
         .spawn((
             Node {
                 width: px(560),
                 flex_direction: FlexDirection::Column,
                 padding: UiRect::all(px(34)),
+                border_radius: BorderRadius::all(px(12)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.78)),
+            mat_node,
+            shadow_depth(false),
         ))
         .add_children(&kids)
         .id();
@@ -1280,11 +1300,15 @@ fn spawn_controls_card(
         };
         let k_color = if listening { ACCENT } else { Color::WHITE };
         let k = text(commands, key_str, 15.0, k_color);
-        commands.entity(k).insert(Node {
-            width: px(230),
-            ..default()
-        });
+        commands.entity(k).insert((
+            Pickable::IGNORE,
+            Node {
+                width: px(230),
+                ..default()
+            },
+        ));
         let act = text(commands, a.label(), 15.0, SOFT);
+        commands.entity(act).insert(Pickable::IGNORE);
         let row_bg = if listening {
             Color::srgba(0.95, 0.62, 0.14, 0.16)
         } else {
@@ -1292,11 +1316,12 @@ fn spawn_controls_card(
         };
         let row = commands
             .spawn((
-                Interaction::None,
+                UiHover::default(),
                 Action::RemapKey(a),
                 Node {
                     padding: UiRect::axes(px(8), px(3)),
                     margin: UiRect::bottom(px(2)),
+                    border_radius: BorderRadius::all(px(5)),
                     ..default()
                 },
                 BackgroundColor(row_bg),
@@ -1394,14 +1419,16 @@ fn spawn_step_bar(commands: &mut Commands, current: usize, reached: usize) {
             GREY.with_alpha(0.55)
         };
         let label = text(commands, format!("{}  {name}", i + 1), 15.0, color);
+        commands.entity(label).insert(Pickable::IGNORE);
         let chip = commands
             .spawn((
                 StepChip(i),
-                Interaction::None,
+                UiHover::default(),
                 action,
                 Node {
                     padding: UiRect::axes(px(18), px(9)),
                     margin: UiRect::right(px(8)),
+                    border_radius: BorderRadius::all(px(7)),
                     ..default()
                 },
                 BackgroundColor(if i == current {
@@ -1452,6 +1479,7 @@ fn text(commands: &mut Commands, s: impl Into<String>, size: f32, color: Color) 
 #[allow(clippy::too_many_arguments)]
 fn spawn_button(
     commands: &mut Commands,
+    glass_mats: &mut Assets<GlassPanelMaterial>,
     index: usize,
     label: &str,
     hint: &str,
@@ -1465,6 +1493,7 @@ fn spawn_button(
     let bar = commands
         .spawn((
             AccentBar,
+            Pickable::IGNORE,
             Node {
                 position_type: PositionType::Absolute,
                 left: px(0),
@@ -1479,25 +1508,35 @@ fn spawn_button(
     let label_e = text(
         commands,
         label.to_string(),
-        if accent { 24.0 } else { 23.0 },
+        if accent { 24.0 } else { 22.0 },
         Color::WHITE,
     );
-    let hint_e = (!hint.is_empty()).then(|| text(commands, hint.to_string(), 15.0, ICE));
+    commands.entity(label_e).insert(Pickable::IGNORE);
+    let hint_e = (!hint.is_empty()).then(|| {
+        let e = text(commands, hint.to_string(), 14.5, ICE);
+        commands.entity(e).insert(Pickable::IGNORE);
+        e
+    });
     let column = commands
-        .spawn(Node {
-            flex_direction: FlexDirection::Column,
-            row_gap: px(2),
-            ..default()
-        })
+        .spawn((
+            Pickable::IGNORE,
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(2),
+                ..default()
+            },
+        ))
         .id();
     commands.entity(column).add_child(label_e);
     if let Some(h) = hint_e {
         commands.entity(column).add_child(h);
     }
+    let (mat_node, mat_handle) = glass_node(glass_mats, GlassPanelMaterial::panel(accent));
     let btn = commands
         .spawn((
-            Interaction::None,
+            UiHover::default(),
             MenuButton(index),
+            GlassHandle(mat_handle),
             action,
             ButtonAnim {
                 delay,
@@ -1514,13 +1553,12 @@ fn spawn_button(
                 height: px(height),
                 align_items: AlignItems::Center,
                 padding: UiRect::left(px(26)),
-                margin: UiRect::bottom(px(6)),
-                border: UiRect::all(px(1)),
-                border_radius: BorderRadius::all(px(6)),
+                margin: UiRect::bottom(px(7)),
+                border_radius: BorderRadius::all(px(10)),
                 ..default()
             },
-            BorderColor::all(Color::srgba(0.62, 0.90, 1.0, 0.08)),
-            BackgroundColor(Color::srgba(0.06, 0.10, 0.17, 0.35)),
+            mat_node,
+            shadow_depth(accent),
         ))
         .id();
     commands.entity(btn).add_children(&[bar, column]);
@@ -1534,6 +1572,7 @@ fn rebuild(
     old: Query<Entity, (With<MenuContent>, Without<ChildOf>)>,
     _map: Res<MapImage>,
     logo_img: Res<MenuLogo>,
+    mut glass_mats: ResMut<Assets<GlassPanelMaterial>>,
 ) {
     if !state.dirty {
         return;
@@ -1621,53 +1660,65 @@ fn rebuild(
     kids.push(tagline);
 
     if big {
-        // Carte d'état en haut à droite : qualité active, commandes et raccourcis.
+        // Carte d'état & polaire en verre dépoli en haut à droite (sur Hangar 3D).
+        let glider = state.loadout.glider_kind();
+        let (polar_pts, best_ld, vmin_sink) = polar_preview(glider);
+        let best_pt = polar_pts
+            .iter()
+            .max_by(|a, b| a.glide_ratio.total_cmp(&b.glide_ratio))
+            .copied()
+            .unwrap_or(polar_pts[1]);
+        let (card_mat, _) = glass_node(&mut glass_mats, GlassPanelMaterial::card());
         let card = commands
             .spawn((
                 MenuContent,
                 Node {
                     position_type: PositionType::Absolute,
                     right: px(56),
-                    top: px(42),
-                    width: px(320),
-                    padding: UiRect::all(px(16)),
+                    top: px(38),
+                    width: px(375),
+                    padding: UiRect::all(px(18)),
                     flex_direction: FlexDirection::Column,
-                    row_gap: px(6),
-                    border: UiRect::all(px(1)),
-                    border_radius: BorderRadius::all(px(8)),
+                    row_gap: px(7),
+                    border_radius: BorderRadius::all(px(12)),
                     ..default()
                 },
-                BorderColor::all(Color::srgba(0.62, 0.90, 1.0, 0.22)),
-                BackgroundColor(Color::srgba(0.03, 0.06, 0.11, 0.78)),
+                card_mat,
+                shadow_depth(false),
                 GlobalZIndex(0),
             ))
             .id();
-        let h = text(&mut commands, "ÉTAT DU SIMULATEUR", 13.5, ACCENT);
+        let h = text(&mut commands, "APPAREIL & ÉTAT SIMULATEUR", 13.0, ACCENT);
+        let g_line = text(&mut commands, glider.label(), 15.0, Color::WHITE);
+        let p_line = text(
+            &mut commands,
+            format!(
+                "Finesse {best_ld:.0}:1 à {:.0} km/h · Vz min {vmin_sink:.2} m/s",
+                best_pt.speed_kmh
+            ),
+            13.5,
+            GREEN,
+        );
         let q_line = text(
             &mut commands,
             format!(
-                "Graphismes : {} · AA {}",
+                "Rendu : {} · AA {} · {}",
                 state.settings.quality.name(),
-                state.settings.aa.name()
+                state.settings.aa.name(),
+                state.keybinds.preset.display()
             ),
-            14.5,
-            Color::WHITE,
-        );
-        let c_line = text(
-            &mut commands,
-            format!("Commandes : {}", state.keybinds.preset.display()),
-            14.5,
+            13.5,
             ICE,
         );
         let k_line = text(
             &mut commands,
-            "En vol : F1 Aide · 1-5 Vues · M Carte",
-            13.0,
+            "Souris : orbiter · Molette : zoom · 1-5 Vues · M Carte",
+            12.5,
             GREY,
         );
         commands
             .entity(card)
-            .add_children(&[h, q_line, c_line, k_line]);
+            .add_children(&[h, g_line, p_line, q_line, k_line]);
     }
 
     match state.screen {
@@ -1675,13 +1726,14 @@ fn rebuild(
             for (i, (label, hint, action)) in main_entries().into_iter().enumerate() {
                 kids.push(spawn_button(
                     &mut commands,
+                    &mut glass_mats,
                     i,
                     label,
                     hint,
                     action,
                     intro + 0.10 + 0.07 * i as f32,
                     cascade,
-                    false,
+                    i == 0,
                     64.0,
                 ));
             }
@@ -1700,6 +1752,7 @@ fn rebuild(
             {
                 kids.push(spawn_button(
                     &mut commands,
+                    &mut glass_mats,
                     i,
                     &label,
                     hint,
@@ -1734,6 +1787,7 @@ fn rebuild(
             {
                 kids.push(spawn_button(
                     &mut commands,
+                    &mut glass_mats,
                     idx,
                     &label,
                     &sub,
@@ -1835,7 +1889,7 @@ fn rebuild(
                     let active = state.region_filter == reg;
                     let pill = commands
                         .spawn((
-                            Interaction::None,
+                            UiHover::default(),
                             Action::FilterRegion(reg),
                             Node {
                                 padding: UiRect::axes(px(10), px(5)),
@@ -1861,6 +1915,7 @@ fn rebuild(
                         13.0,
                         if active { Color::WHITE } else { ICE },
                     );
+                    commands.entity(lbl).insert(Pickable::IGNORE);
                     commands.entity(pill).add_child(lbl);
                     commands.entity(regions_row).add_child(pill);
                 }
@@ -1882,6 +1937,7 @@ fn rebuild(
             for (i, (label, hint, action, accent)) in step_entries(&state).into_iter().enumerate() {
                 kids.push(spawn_button(
                     &mut commands,
+                    &mut glass_mats,
                     i,
                     &label,
                     &hint,
@@ -1945,15 +2001,22 @@ fn rebuild(
     match state.screen {
         Screen::Vol => spawn_card(
             &mut commands,
+            &mut glass_mats,
             "VOTRE PLANEUR ET VOTRE VOL",
             &vol_rows(&state),
         ),
         Screen::Meteo => spawn_card(
             &mut commands,
+            &mut glass_mats,
             "CONDITIONS MÉTÉO DU SITE",
             &meteo_rows(&state),
         ),
-        Screen::Briefing => spawn_card(&mut commands, "AVANT DE DÉCOLLER", &briefing_rows(&state)),
+        Screen::Briefing => spawn_card(
+            &mut commands,
+            &mut glass_mats,
+            "AVANT DE DÉCOLLER",
+            &briefing_rows(&state),
+        ),
         _ => {}
     }
 
@@ -2031,10 +2094,11 @@ fn rebuild(
                 ));
                 t
             };
+            commands.entity(label).insert(Pickable::IGNORE);
             let marker = commands
                 .spawn((
                     MapMarker(i),
-                    Interaction::None,
+                    UiHover::default(),
                     Action::SelectSite(i),
                     Node {
                         position_type: PositionType::Absolute,
@@ -2275,30 +2339,49 @@ fn apply(state: &mut MenuState, action: &Action) {
     }
 }
 
-fn interact(
-    mut state: ResMut<MenuState>,
-    mut globe: ResMut<crate::globe_3d::GlobeView>,
-    q: Query<(&Interaction, &Action, Option<&MenuButton>), Changed<Interaction>>,
+fn on_ui_over(
+    mut ev: On<PointerOver>,
+    mut q: Query<(&mut UiHover, Option<&MenuButton>)>,
+    mut state: Option<ResMut<MenuState>>,
 ) {
-    for (i, a, button) in &q {
-        match i {
-            Interaction::Pressed => {
-                let a = a.clone();
-                apply(&mut state, &a);
-                if matches!(a, Action::SelectSite(_) | Action::FilterRegion(_)) {
-                    let s = state.site();
-                    globe.focus_on(s.lat, s.lon);
-                }
-            }
-            Interaction::Hovered => {
-                if let Some(b) = button
-                    && state.selected != b.0
-                {
-                    state.selected = b.0;
-                }
-            }
-            Interaction::None => {}
+    if let Ok((mut h, button)) = q.get_mut(ev.entity) {
+        h.0 = true;
+        if let (Some(b), Some(st)) = (button, state.as_deref_mut())
+            && st.selected != b.0
+        {
+            st.selected = b.0;
         }
+        ev.propagate(false);
+    }
+}
+
+fn on_ui_out(mut ev: On<PointerOut>, mut q: Query<&mut UiHover>) {
+    if let Ok(mut h) = q.get_mut(ev.entity) {
+        h.0 = false;
+        ev.propagate(false);
+    }
+}
+
+fn on_ui_click(
+    mut ev: On<PointerClick>,
+    q: Query<&Action>,
+    state: Option<ResMut<MenuState>>,
+    globe: Option<ResMut<crate::globe_3d::GlobeView>>,
+) {
+    let Ok(a) = q.get(ev.entity) else {
+        return;
+    };
+    let a = a.clone();
+    ev.propagate(false);
+    let Some(mut state) = state else {
+        return;
+    };
+    apply(&mut state, &a);
+    if matches!(a, Action::SelectSite(_) | Action::FilterRegion(_))
+        && let Some(mut globe) = globe
+    {
+        let s = state.site();
+        globe.focus_on(s.lat, s.lon);
     }
 }
 
@@ -2470,30 +2553,29 @@ fn ease_out(x: f32) -> f32 {
 fn animate_buttons(
     time: Res<Time>,
     state: Res<MenuState>,
-    mut buttons: Query<
-        (
-            &MenuButton,
-            &Interaction,
-            &mut ButtonAnim,
-            &mut UiTransform,
-            &mut BackgroundColor,
-        ),
-        Without<AccentBar>,
-    >,
+    mut glass_mats: ResMut<Assets<GlassPanelMaterial>>,
+    mut buttons: Query<(
+        &MenuButton,
+        &UiHover,
+        &GlassHandle,
+        &mut ButtonAnim,
+        &mut UiTransform,
+    )>,
     mut texts: Query<&mut TextColor>,
     mut bars: Query<(&mut Node, &mut BackgroundColor), With<AccentBar>>,
 ) {
-    if matches!(state.screen, Screen::Zone | Screen::Vol) {
+    if matches!(state.screen, Screen::Zone) {
         return;
     }
     let dt = time.delta_secs();
-    let beat = 0.5 + 0.5 * (time.elapsed_secs() * 2.6).sin();
-    for (idx, inter, mut a, mut tr, mut bg) in &mut buttons {
+    let t = time.elapsed_secs();
+    let beat = 0.5 + 0.5 * (t * 2.6).sin();
+    for (idx, hover, glass, mut a, mut tr) in &mut buttons {
         a.age += dt;
         let appear = ease_out((a.age - a.delay) / 0.45);
         let prev_hover = a.hover;
         let prev_appear = ease_out((a.age - dt - a.delay) / 0.45);
-        let target = if a.enabled && (*inter == Interaction::Hovered || state.selected == idx.0) {
+        let target = if a.enabled && (hover.0 || state.selected == idx.0) {
             1.0
         } else {
             0.0
@@ -2508,16 +2590,15 @@ fn animate_buttons(
         let alpha = appear * if a.enabled { 1.0 } else { 0.42 };
         tr.translation = Val2::px(-(1.0 - appear) * 70.0 + a.hover * 12.0, 0.0);
         let h = a.hover;
-        *bg = if a.accent {
-            BackgroundColor(Color::srgba(
-                1.0,
-                0.62 + 0.2 * h,
-                0.15 + 0.2 * h,
-                alpha * (0.80 + 0.12 * beat + 0.08 * h),
-            ))
-        } else {
-            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, alpha * 0.11 * h))
-        };
+        if let Some(mut mat) = glass_mats.get_mut(&glass.0) {
+            mat.state = Vec4::new(
+                h,
+                t,
+                if a.accent { 1.0 } else { 0.0 },
+                if a.accent { 0.35 + 0.65 * beat } else { 0.0 },
+            );
+            mat.tint.alpha = alpha * if a.accent { 0.88 } else { 0.72 + 0.16 * h };
+        }
         if let Ok(mut c) = texts.get_mut(a.label) {
             let base = if a.accent {
                 [0.05, 0.07, 0.10]
@@ -2561,7 +2642,7 @@ fn animate_markers(
     state: Res<MenuState>,
     mut markers: Query<(
         &MapMarker,
-        &Interaction,
+        &UiHover,
         &mut UiTransform,
         &mut BackgroundColor,
     )>,
@@ -2569,7 +2650,7 @@ fn animate_markers(
     let t = time.elapsed_secs();
     for (m, inter, mut tr, mut bg) in &mut markers {
         let s = &state.sites[m.0.min(state.sites.len() - 1)];
-        let hovered = *inter == Interaction::Hovered;
+        let hovered = inter.0;
         let selected = m.0 == state.site;
         let pulse = if selected {
             1.0 + 0.16 * (t * 3.2).sin()
@@ -2593,14 +2674,14 @@ fn animate_markers(
 
 /// Puces d'étapes : un peu plus claires au survol quand elles sont cliquables.
 fn animate_chips(
-    mut chips: Query<(&StepChip, &Interaction, &Action, &mut BackgroundColor)>,
+    mut chips: Query<(&StepChip, &UiHover, &Action, &mut BackgroundColor)>,
     state: Res<MenuState>,
 ) {
     for (chip, inter, action, mut bg) in &mut chips {
         if state.screen.step() == Some(chip.0) {
             continue;
         }
-        let hot = *inter == Interaction::Hovered && *action != Action::Disabled;
+        let hot = inter.0 && *action != Action::Disabled;
         *bg = BackgroundColor(Color::srgba(1.0, 1.0, 1.0, if hot { 0.20 } else { 0.07 }));
     }
 }
@@ -2673,7 +2754,7 @@ fn cinema_tick(
     mut title: Query<(&mut Text, &mut TextColor), (With<CaptionTitle>, Without<CaptionSub>)>,
     mut sub: Query<(&mut Text, &mut TextColor), (With<CaptionSub>, Without<CaptionTitle>)>,
 ) {
-    if matches!(state.screen, Screen::Zone | Screen::Vol) {
+    if matches!(state.screen, Screen::Main | Screen::Zone | Screen::Vol) {
         return;
     }
     let dt = time.delta_secs();
@@ -2744,8 +2825,8 @@ fn cinema_tick(
         *c = TextColor(Color::srgba(0.62, 0.90, 1.0, a * 0.9));
     }
 
-    // Assombrissement : fort sur les fiches, transparent sur la carte 3D (Camera3d dessous).
-    let is_3d_stage = matches!(state.screen, Screen::Zone | Screen::Vol);
+    // Assombrissement : fort sur les fiches, transparent sur la scène 3D (Camera3d dessous).
+    let is_3d_stage = matches!(state.screen, Screen::Main | Screen::Zone | Screen::Vol);
     let target = match state.screen {
         Screen::Main => 0.0,
         Screen::Settings => 0.22,
@@ -2802,7 +2883,8 @@ fn hangar_system(
     let dragging = mouse_btn.pressed(MouseButton::Right) || mouse_btn.pressed(MouseButton::Left);
     crate::hangar_3d::hangar_tick(
         time,
-        state.screen == Screen::Vol,
+        matches!(state.screen, Screen::Main | Screen::Vol),
+        state.screen == Screen::Main,
         state.loadout.glider_kind(),
         state.loadout.livery_kind(),
         drag_delta,
@@ -2837,7 +2919,7 @@ fn globe_tick(
     mut markers: Query<(&MapMarker, &mut Node)>,
 ) {
     let in_zone = state.screen == Screen::Zone;
-    let in_3d = matches!(state.screen, Screen::Zone | Screen::Vol);
+    let in_3d = matches!(state.screen, Screen::Main | Screen::Zone | Screen::Vol);
     for mut vis in &mut cinema_imgs {
         *vis = if in_3d {
             Visibility::Hidden

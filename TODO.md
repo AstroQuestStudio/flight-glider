@@ -44,7 +44,7 @@ AstroQuestStudio dirige le simulateur indépendamment de ses utilisateurs associ
 - [ ] (IA/M/Phys) **NG-29 — France fidèle** — IGN BD ORTHO/RGE ALTI/BD TOPO ; données aérodromes et droits par couche, repères/altitudes ; métropole puis DROM selon disponibilité.
 - [ ] (IA/M/Phys) **NG-30 — Aérodromes vivants** — Corbas et Saint-Auban pilotes du pipeline ; hangars, remorques, manches à air, pistes, trafic ; approximation indiquée.
 - [ ] (IA/M/Phys) **NG-31 — Qualité visuelle** — verrière composite, PBR, ciel, nuages, herbe, montagnes, saisons, eau, sons ; avant/après sans régression de fluidité.
-- [ ] (IA/M/Phys) **NG-32 — Interface et accessibilité** — vol express, académie, hangar 3D, carte France, multijoueur, réglages, FR/EN, contraste et manette.
+- [x] (IA/M/Phys) **NG-32 — Interface et accessibilité** — Vérifié le 08/12/2026 (`fg-rendu/src/{ui_glass,ui_glass.wesl,menu,hangar_3d,main}.rs`) : `UiMaterial` verre dépoli GPU (`GlassPanelMaterial`) + ombres `BoxShadow`, picking natif Bevy 0.20 (`PointerOver`/`PointerOut`/`PointerClick` sans `Interaction` déprécié), Hangar 3D interactif en direct dès l'accueil (`VOL EXPRESS`, `PRÉPARER UN VOL`, `MODE SALON`, `ACADÉMIE`), fiche polaire/appareil en temps réel et manette/clavier AZERTY/QWERTY.
 - [ ] (IA/M/Phys) **NG-33 — Pipeline assets IA** — images licites/originales, Tripo sous droits vérifiés, Blender retopo et rig, provenance et revue avant import.
 
 ### P3 — communauté

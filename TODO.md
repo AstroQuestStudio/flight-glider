@@ -8,9 +8,36 @@ La liste détaillée des 25 actions fusionnées est dans `docs/recherche/10-conf
 
 Voir [rapport de contre-audit](docs/CONTRE-AUDIT-NG-V2.md) et [protocole de recette](docs/RECETTE-NG-V2.md). Base auditée `2addbf0`. Les cases historiques NG ne sont pas effacées : elles attestent des implémentations déclarées, pas de la validation produit. CA-01 à CA-10 bloquent les annonces de formation réaliste ; CA-09/10/35 bloquent une vitrine publique sans réserve.
 
+### Définition de « fait » (arbitrage de Mathis, 08/12/2026), valable pour CA, NG, R et toute nouvelle tâche
+1. L'auteur ouvre une PR avec : identifiants, état initial reproduit, cause, correctif, essai automatique **et** preuve en jeu (capture, vidéo ou rejeu `FGR1`, accompagnés de commit, graine, arguments, carte graphique, profil et statut nominal ou incident).
+2. Un relecteur **différent de l'auteur** rejoue la preuve et coche `[x]` en citant la PR. Des tests unitaires verts ne suffisent jamais à cocher.
+3. Le mot **« Vérifié »** est réservé à Mathis, après contrôle en jeu. Le libellé « formation validée » est remplacé par « entraînement non certifiant ».
+
+### Arbitrages du 08/12/2026
+- **Pas de gel** : la tranche ASK 21 + Corbas + Saint-Auban est prioritaire, mais rendu, interface, assets, voix et R&D moteur avancent en parallèle sur leurs propres branches.
+- **Windows uniquement** : Linux n'est plus visé (CA-33, CA-35 et le lot K de la recette se limitent à Windows).
+- **Données de terrain réelles** : altitude AD, fréquence, type de service (A/A ou AFIS) et pistes viennent du SIA, avec le cycle AIRAC et la source, et un bandeau « ne pas utiliser pour la navigation réelle ». Les cartes VAC ne sont jamais embarquées.
+- **Premier lancement** (nouvelle tâche CA-45) : un nouvel utilisateur télécharge un installateur, lance le jeu, et les données nécessaires se téléchargent dans le jeu avec une progression visible, sans PowerShell, sans `curl.exe` et sans commande à taper.
+
+### Organisation en lots (fichiers exclusifs, pour éviter les conflits)
+| Lot | CA | Fichiers possédés | Dépend de |
+|---|---|---|---|
+| L0 Intégration | prérequis 04, 06 | `fg-rendu/src/{main,session,scene}.rs`, nouveau `cli.rs` (analyse CLI + profil de lancement unique menu/CLI/salon/académie) | — |
+| L1 Données aéro | 01, 02 (données), 19 (données) | `assets/carte/*`, nouveau `fg-avionique/src/terrains.rs`, bloc altitude de `menu.rs` | — |
+| L2 Radio et entrées | 02 (sémantique), 03, 23 | `fg-avionique/src/radio_fr.rs`, `fg-rendu/src/{radio_audio,keybinds}.rs` | L1 |
+| L3 Identité appareil | 04, 05, 38 | `fg-vol/src/{sdk,rigid}.rs`, `fg-sim/src/lib.rs`, `fg-rendu/src/menu_data.rs`, `docs/REGISTRE-FIDELITE.md` | L0 |
+| L4 Remorquage vrai | 06, 07, 08, 22 | `fg-sim/src/{tow,training,replay}.rs`, `fg-vol/src/{tug,cable}.rs`, `fg-sim/tests/*` | L0, L3 |
+| L5 Cockpit lisible | 09, 13, 14, 21 | `fg-rendu/src/{cockpit_view,cockpit_dials,hud,lx9000,tow_view}.rs` | L3 |
+| L6 Banc et CI | 10, 27, 28, 30, 35, 37 | `tools/bench_ng09.py`, `fg-rendu/src/bench.rs`, `.github/workflows/*`, `docs/mesures/*` | — |
+| L7 Cache, téléchargement et premier lancement | 31, 33, 45 | `fg-rendu/src/ign_stream.rs`, nouveaux modules de téléchargement et d'installation | — |
+| L8 Chaîne ASK 21 | 11, 12, 41 | `fg-rendu/src/{glb_aircraft,ac3d,models,hangar_3d}.rs`, `tools/blender/*`, `assets/aircraft/ask21/*` | L3 |
+| L9 Sites vitrines | 15, 19 | `fg-rendu/src/{airfield_view,bati_view}.rs` | L1 |
+| L10 Droits | 39 | `LICENSE`, `COPYING`, `LICENSES/`, `THIRD_PARTY_NOTICES.md`, `assets/manifest.json` | — |
+CA-43 et CA-44 deviennent des règles et non des tâches. CA-28 et CA-37 sont des critères de CA-27. Avis d'expert détaillé et vérification ligne à ligne : voir la section « Amendements » de `docs/CONTRE-AUDIT-NG-V2.md`.
+
 ### P0 — vérité des données, physique et usage
 - [ ] (IA/M/Phys) **CA-01 — Géodonnées officielles** — menu.rs:1823 et globe_3d.rs:80–109 : altitude synthétique affichée comme altitude terrain ; LFMX 2415 m contre 1507 ft/459 m VAC SIA. Ajouter altitude AD sourcée séparée du DEM et du relief décoratif ; test LFMX/LFHJ et tous sites, date AIRAC, unités et coordonnées ; afficher inconnu si absent.
-- [ ] (IA/M/Phys) **CA-02 — Radio : données et sémantique** — radio_fr.rs:45–100 : LFMX 118.150 incorrect (VAC 122.305), circuit deviné de l'AGL, immats fixes ; base terrain versionnée, vrais états de circuit, pas d'annonce de secteur dégagé sans observation, scénarios simulés validés.
+- [ ] (IA/M/Phys) **CA-02 — Radio : données et sémantique** — radio_fr.rs:45–100 : LFMX 118.150 incorrect (VAC 122.305) ; LFHJ 121.250 incorrect aussi (VAC : A/A 119.055, ALT AD 652 ft), libellés « Info »/« Trafic » inventés alors que les deux terrains sont en A/A, aucune piste LFHJ dans `assets/carte/pistes_fr.csv` ; circuit deviné de l'AGL, immats fixes ; base terrain versionnée, vrais états de circuit, pas d'annonce de secteur dégagé sans observation, scénarios simulés validés.
 - [ ] (IA/M/Phys) **CA-03 — PTT et pause** — radio_audio.rs:230 et keybinds.rs:256 partagent P ; router PTT via BindAction distinct, press/release, rebind, focus menu, pas de pause simultanée ; test intégration.
 - [ ] (IA/M/Phys) **CA-04 — Matrice identité aéronef** — fg-sim/lib.rs:48–60,296–300 et session.rs:161 : seulement Ask21/Ash31Mi physiques ; tous les autres explicitement prototypes avec cellule réelle affichée ; refuser combinaison non supportée, source unique ID variante pour modèle/cockpit/masse/polaire/limites ; CLI/menu/LAN/replay.
 - [ ] (IA/M/Phys) **CA-05 — ASK21 fixe et systèmes par variante** — constructeur confirme train fixe ; bannir train rétractable/volets/ballasts/moteur/consignes génériques sur appareil non équipé ; tester contrôles, HUD, cockpit et rejet commandes incompatibles.
@@ -58,6 +85,7 @@ Voir [rapport de contre-audit](docs/CONTRE-AUDIT-NG-V2.md) et [protocole de rece
 - [ ] (IA/M/Phys) **CA-41 — Pipeline qualité** — import asynchrone/bevy assets, meshoptimizer/LOD/atlas, Blender contrôles dimensions/rig/UV/texture, tests matériaux et compatibilité ; éviter nouvelle réécriture moteur sans benchmark.
 - [ ] (IA/M/Phys) **CA-42 — Release testable** — build reproductible, installateur et packs versionnés, manifestes/signatures/checksums, mode offline complet, crash logs sans données perso, accessibilité clavier/manette ; test machine vierge.
 - [ ] (IA/M/Phys) **CA-43 — Expansion contrôlée** — uniquement après deux appareils et deux terrains satisfaisants : DG1000, ASK13, LS4, Discus, ASH31, remorqueurs, treuil, motoplaneur, compétition, vache ; critères mesurables par type.
+- [ ] (IA/M) **CA-45 — Premier lancement sans friction** — installateur Windows publié sur GitHub Releases, raccourci, données utilisateur dans `%LOCALAPPDATA%`, détection du matériel et choix du préréglage graphique, téléchargement des données du premier terrain dans le jeu (progression, reprise, sommes de contrôle, hors ligne ensuite), aucune commande PowerShell ; critère : machine Windows vierge → premier vol à Corbas sans lire le README.
 - [ ] (IA/M/Phys) **CA-44 — Dette de clôture NG/R** — ne pas effacer l'historique, NG-03/05/08/11–26/28/30–34 marqués implémentation partielle selon CA ; conserver cases fusionnées comme historique, statut produit distinct ; empêcher clôture par tests unitaires seuls.
 
 

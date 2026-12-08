@@ -734,6 +734,8 @@ pub enum AppState {
     Menu,
     Loading,
     Flight,
+    /// Nouvelle interface (`--interface`) : accueil, hangar, carte, réglages, briefing.
+    Interface,
 }
 
 fn find_project_root(exe_path: &std::path::Path) -> Option<std::path::PathBuf> {
@@ -804,7 +806,8 @@ fn main() {
         return;
     }
     // Sans argument (ou avec `--menu`) : on démarre sur le menu, dans la même fenêtre que le vol ; sinon directement en vol.
-    let in_menu = menu::wanted();
+    let nouvelle_interface = ui::shell::voulue();
+    let in_menu = menu::wanted() || nouvelle_interface;
     // Capture et banc tournent sans synchronisation verticale : on veut mesurer la machine, pas l'écran.
     let capture_mode = args.capture.is_some() || args.bench.is_some();
     let res = args.res;
@@ -870,7 +873,9 @@ fn main() {
     if profile {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);
     }
-    app.insert_state(if in_menu {
+    app.insert_state(if nouvelle_interface {
+        AppState::Interface
+    } else if in_menu {
         AppState::Menu
     } else {
         AppState::Flight

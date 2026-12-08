@@ -3,7 +3,21 @@
 //! Polices : Barlow (SIL Open Font License, voir `assets/fonts/OFL-Barlow.txt`), qui contient les lettres accentuées du
 //! français, contrairement à la police intégrée de Bevy.
 
-use bevy::prelude::*;
+use bevy::{ecs::system::SystemParam, prelude::*};
+
+pub mod accueil;
+pub mod briefing;
+pub mod carte;
+pub mod globe;
+pub mod hangar;
+pub mod icones;
+pub mod monde;
+pub mod options_appareil;
+pub mod reglages;
+pub mod scene_hangar;
+pub mod shell;
+pub mod theme;
+pub mod widgets;
 
 pub const BG: Color = Color::srgb(0.03, 0.05, 0.09);
 pub const ACCENT: Color = Color::srgb(1.0, 0.62, 0.15);
@@ -70,7 +84,54 @@ pub fn plugin(app: &mut App) {
     };
     let _ = FONTS.set(fonts.clone());
     app.insert_resource(fonts)
-        .add_systems(Update, ecran_capture);
+        .add_systems(Update, ecran_capture)
+        .add_plugins((
+            widgets::plugin,
+            shell::plugin,
+            globe::plugin,
+            nouvelle_interface,
+        ));
+}
+
+/// État partagé que les écrans de la nouvelle interface lisent pour se construire.
+#[derive(SystemParam)]
+pub struct Ecrans<'w> {
+    pub prep: Res<'w, shell::Preparation>,
+    pub etat_carte: Res<'w, carte::EtatCarte>,
+    pub etat_reglages: Res<'w, reglages::EtatReglages>,
+    pub gfx: Res<'w, reglages::GfxMenu>,
+    pub touches: Res<'w, crate::keybinds::Keybinds>,
+    pub audio: Res<'w, crate::audio_cfg::AudioCfg>,
+    pub pref: Res<'w, reglages::PrefInterface>,
+    pub etat_briefing: Res<'w, briefing::EtatBriefing>,
+    pub images: ResMut<'w, Assets<Image>>,
+}
+
+/// Branche les écrans de la nouvelle interface (état `AppState::Interface`).
+fn nouvelle_interface(app: &mut App) {
+    use crate::AppState;
+    use shell::Gestion;
+    app.add_systems(
+        OnEnter(AppState::Interface),
+        scene_hangar::creer.after(shell::entrer),
+    )
+    .add_systems(
+        Update,
+        (
+            accueil::gerer,
+            carte::gerer,
+            hangar::gerer,
+            reglages::gerer,
+            reglages::capturer_touche,
+            briefing::gerer,
+            hangar::rotation_souris,
+            carte::saisie_clavier,
+            scene_hangar::appliquer_preparation,
+            scene_hangar::piloter_vue,
+        )
+            .in_set(Gestion)
+            .run_if(in_state(AppState::Interface)),
+    );
 }
 
 /// Essai : `--ecran-capture <fichier> <secondes>` photographie la fenêtre (menu, chargement, pause… quel que soit l'état)

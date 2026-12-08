@@ -1,0 +1,431 @@
+//! Décor 3D du hangar : le planeur posé au sol (les roues touchent le sol), éclairage à trois points (clé avec ombres,
+//! remplissage, contre-jour), caméra orbitale. Sert d'arrière-plan à l'accueil, au hangar, aux réglages et au briefing.
+//!
+//! Le modèle affiché est celui du jeu (maillages `ac3d` ou `glb`) : un substitut tant que les vrais modèles ne sont pas
+//! livrés. Le sol s'estompe dans l'obscurité (brouillard), sans mur.
+
+use bevy::{
+    camera::visibility::RenderLayers,
+    core_pipeline::tonemapping::Tonemapping,
+    light::{CascadeShadowConfigBuilder, ShadowFilteringMethod},
+    mesh::VertexAttributeValues,
+    pbr::{DistanceFog, FogFalloff},
+    prelude::*,
+};
+
+use crate::menu_data::{GliderKind, GliderLivery};
+
+use super::shell::{Ecran, EntiteShell, Nav, Preparation};
+use crate::ui::approach as approche;
+
+/// Couche de rendu du décor du hangar.
+pub const COUCHE: usize = 1;
+
+/// Couleur du fond et du brouillard : le sol s'y fond.
+const HORIZON: Color = Color::srgb(0.035, 0.045, 0.062);
+
+#[derive(Component)]
+pub struct CameraHangar;
+
+/// Racine du planeur : tourne autour de l'axe vertical.
+#[derive(Component)]
+pub struct PlaneurRacine;
+
+#[derive(Component)]
+pub struct PlaneurAppareil(pub GliderKind);
+
+/// Matériaux modifiables du planeur (livrée).
+#[derive(Resource)]
+pub struct MateriauxPlaneur {
+    pub coque: Handle<StandardMaterial>,
+    pub liseré: Handle<StandardMaterial>,
+}
+
+/// Vue orbitale : angles, distance, décalage horizontal du sujet à l'écran, inertie de la rotation.
+#[derive(Resource)]
+pub struct VueHangar {
+    pub yaw: f32,
+    pub pitch: f32,
+    pub dist: f32,
+    /// Décalage du sujet à l'écran, en mètres le long de l'axe horizontal de la caméra (positif : le planeur passe à droite).
+    pub decalage: f32,
+    pub vitesse_yaw: f32,
+    pub temps: f32,
+    /// L'utilisateur a pris la main : l'auto-rotation attend avant de reprendre.
+    pub repos: f32,
+}
+
+impl Default for VueHangar {
+    fn default() -> Self {
+        Self {
+            yaw: 0.55,
+            pitch: 0.20,
+            dist: 19.0,
+            decalage: 0.0,
+            vitesse_yaw: 0.0,
+            temps: 0.0,
+            repos: 0.0,
+        }
+    }
+}
+
+/// Hauteur la plus basse d'un maillage (pour poser les roues au sol).
+pub fn y_min(m: &Mesh) -> Option<f32> {
+    match m.attribute(Mesh::ATTRIBUTE_POSITION)? {
+        VertexAttributeValues::Float32x3(v) => v.iter().map(|p| p[1]).reduce(f32::min),
+        _ => None,
+    }
+}
+
+fn materiau_peinture(c: Color) -> StandardMaterial {
+    StandardMaterial {
+        base_color: c,
+        perceptual_roughness: 0.16,
+        reflectance: 0.7,
+        clearcoat: 0.9,
+        clearcoat_perceptual_roughness: 0.07,
+        ..default()
+    }
+}
+
+pub fn creer(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    prep: Res<Preparation>,
+) {
+    let couche = RenderLayers::layer(COUCHE);
+    let liv = prep.loadout.livery_kind();
+    let (b, t) = (liv.body_color(), liv.trim_color());
+
+    // Caméra : en dessous de l'interface (ordre 0), active seulement sur les écrans qui montrent le hangar.
+    commands.spawn((
+        EntiteShell,
+        CameraHangar,
+        Camera3d::default(),
+        Camera {
+            order: 0,
+            clear_color: ClearColorConfig::Custom(HORIZON),
+            ..default()
+        },
+        Msaa::Sample4,
+        Tonemapping::AgX,
+        ShadowFilteringMethod::Gaussian,
+        DistanceFog {
+            color: HORIZON,
+            falloff: FogFalloff::Linear {
+                start: 20.0,
+                end: 62.0,
+            },
+            ..default()
+        },
+        crate::env_lighting::make_generated_env(
+            &mut images,
+            Vec3::new(-0.3, 0.85, 0.4).normalize(),
+            true,
+            620.0,
+        ),
+        Transform::from_xyz(0.0, 3.0, 15.0).looking_at(Vec3::new(0.0, 1.0, 0.0), Vec3::Y),
+        couche.clone(),
+    ));
+
+    // Sol : béton ciré sombre.
+    commands.spawn((
+        EntiteShell,
+        Mesh3d(meshes.add(Plane3d::default().mesh().size(160.0, 160.0))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(0.085, 0.095, 0.11),
+            perceptual_roughness: 0.38,
+            reflectance: 0.45,
+            ..default()
+        })),
+        Transform::from_xyz(0.0, 0.0, 0.0),
+        couche.clone(),
+    ));
+
+    // Éclairage à trois points : clé (ombres douces), remplissage froid, contre-jour.
+    commands.spawn((
+        EntiteShell,
+        DirectionalLight {
+            illuminance: 15_000.0,
+            color: Color::srgb(1.0, 0.96, 0.90),
+            shadow_maps_enabled: true,
+            soft_shadow_size: Some(1.2),
+            shadow_depth_bias: 0.02,
+            shadow_normal_bias: 1.2,
+            ..default()
+        },
+        CascadeShadowConfigBuilder {
+            num_cascades: 2,
+            minimum_distance: 0.5,
+            first_cascade_far_bound: 18.0,
+            maximum_distance: 60.0,
+            overlap_proportion: 0.3,
+        }
+        .build(),
+        Transform::from_xyz(-8.0, 12.0, 9.0).looking_at(Vec3::new(0.0, 0.5, 0.0), Vec3::Y),
+        couche.clone(),
+    ));
+    commands.spawn((
+        EntiteShell,
+        DirectionalLight {
+            illuminance: 3_200.0,
+            color: Color::srgb(0.70, 0.82, 1.0),
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_xyz(10.0, 5.0, 7.0).looking_at(Vec3::new(0.0, 1.0, 0.0), Vec3::Y),
+        couche.clone(),
+    ));
+    commands.spawn((
+        EntiteShell,
+        PointLight {
+            intensity: 900_000.0,
+            range: 40.0,
+            color: Color::srgb(0.85, 0.92, 1.0),
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_xyz(4.0, 6.5, -11.0),
+        couche.clone(),
+    ));
+
+    let coque = materials.add(materiau_peinture(Color::srgb(b[0], b[1], b[2])));
+    let lisere = materials.add(materiau_peinture(Color::srgb(t[0], t[1], t[2])));
+    let verre = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.08, 0.13, 0.20, 0.82),
+        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 0.05,
+        reflectance: 0.95,
+        clearcoat: 1.0,
+        clearcoat_perceptual_roughness: 0.04,
+        ..default()
+    });
+    let sombre = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.10, 0.105, 0.12),
+        perceptual_roughness: 0.7,
+        metallic: 0.2,
+        ..default()
+    });
+
+    let racine = commands
+        .spawn((
+            EntiteShell,
+            PlaneurRacine,
+            Transform::default(),
+            Visibility::Inherited,
+            couche.clone(),
+        ))
+        .id();
+    for &kind in GliderKind::ALL.iter() {
+        let visible = kind == prep.loadout.glider_kind();
+        let vis = if visible {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        let Some(ac) = crate::ac3d::load_glider_ac(kind) else {
+            continue;
+        };
+        // Les roues touchent le sol : le point le plus bas du modèle est posé à y = 0.
+        let bas = [Some(&ac.body), ac.dark.as_ref(), ac.trim.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter_map(y_min)
+            .reduce(f32::min)
+            .unwrap_or(0.0);
+        let slot = commands
+            .spawn((
+                PlaneurAppareil(kind),
+                Transform::from_xyz(0.0, -bas, 0.0),
+                vis,
+                couche.clone(),
+            ))
+            .id();
+        let mut kids = vec![
+            commands
+                .spawn((
+                    Mesh3d(meshes.add(ac.body)),
+                    MeshMaterial3d(coque.clone()),
+                    couche.clone(),
+                ))
+                .id(),
+        ];
+        if let Some(m) = ac.trim {
+            kids.push(
+                commands
+                    .spawn((
+                        Mesh3d(meshes.add(m)),
+                        MeshMaterial3d(lisere.clone()),
+                        couche.clone(),
+                    ))
+                    .id(),
+            );
+        }
+        if let Some(m) = ac.dark {
+            kids.push(
+                commands
+                    .spawn((
+                        Mesh3d(meshes.add(m)),
+                        MeshMaterial3d(sombre.clone()),
+                        couche.clone(),
+                    ))
+                    .id(),
+            );
+        }
+        if let Some(m) = ac.canopy {
+            kids.push(
+                commands
+                    .spawn((
+                        Mesh3d(meshes.add(m)),
+                        MeshMaterial3d(verre.clone()),
+                        bevy::light::NotShadowCaster,
+                        couche.clone(),
+                    ))
+                    .id(),
+            );
+        }
+        for part in ac.articulated {
+            let mat = match part.material {
+                crate::ac3d::AcMaterialKind::Body => coque.clone(),
+                crate::ac3d::AcMaterialKind::Trim => lisere.clone(),
+                crate::ac3d::AcMaterialKind::Dark => sombre.clone(),
+                crate::ac3d::AcMaterialKind::Canopy => verre.clone(),
+            };
+            kids.push(
+                commands
+                    .spawn((
+                        Mesh3d(meshes.add(part.mesh)),
+                        MeshMaterial3d(mat),
+                        Transform::from_translation(part.pivot),
+                        couche.clone(),
+                    ))
+                    .id(),
+            );
+        }
+        commands.entity(slot).add_children(&kids);
+        commands.entity(racine).add_child(slot);
+    }
+    commands.insert_resource(MateriauxPlaneur {
+        coque,
+        liseré: lisere,
+    });
+    commands.insert_resource(VueHangar::default());
+}
+
+/// Livrée et appareil choisis : couleurs des matériaux, appareil visible.
+pub fn appliquer_preparation(
+    prep: Res<Preparation>,
+    mats: Option<Res<MateriauxPlaneur>>,
+    mut materiaux: ResMut<Assets<StandardMaterial>>,
+    mut slots: Query<(&PlaneurAppareil, &mut Visibility)>,
+) {
+    let Some(mats) = mats else {
+        return;
+    };
+    if !prep.is_changed() {
+        return;
+    }
+    let liv: GliderLivery = prep.loadout.livery_kind();
+    if let Some(mut m) = materiaux.get_mut(&mats.coque) {
+        let b = liv.body_color();
+        m.base_color = Color::srgb(b[0], b[1], b[2]);
+    }
+    if let Some(mut m) = materiaux.get_mut(&mats.liseré) {
+        let t = liv.trim_color();
+        m.base_color = Color::srgb(t[0], t[1], t[2]);
+    }
+    let kind = prep.loadout.glider_kind();
+    for (a, mut v) in &mut slots {
+        *v = if a.0 == kind {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
+}
+
+/// Pose de la caméra selon l'écran : l'accueil laisse tourner doucement le planeur à droite du panneau, le hangar donne
+/// la main à l'utilisateur (le décor se cale à gauche du panneau de configuration).
+#[allow(clippy::too_many_arguments)]
+pub fn piloter_vue(
+    temps: Res<Time>,
+    nav: Option<Res<Nav>>,
+    vue: Option<ResMut<VueHangar>>,
+    mut cam: Query<(&mut Camera, &mut Transform), With<CameraHangar>>,
+    mut racine: Query<&mut Transform, (With<PlaneurRacine>, Without<CameraHangar>)>,
+    pref: Res<super::reglages::PrefInterface>,
+) {
+    let (Some(nav), Some(mut vue)) = (nav, vue) else {
+        return;
+    };
+    let Ok((mut camera, mut tf)) = cam.single_mut() else {
+        return;
+    };
+    let actif = nav.ecran != Ecran::Carte;
+    if camera.is_active != actif {
+        camera.is_active = actif;
+    }
+    if !actif {
+        return;
+    }
+    let dt = temps.delta_secs().min(0.1);
+    vue.temps += dt;
+    vue.repos = (vue.repos - dt).max(0.0);
+    // Inertie douce de la rotation lancée à la souris.
+    let v = vue.vitesse_yaw;
+    vue.yaw += v * dt;
+    vue.vitesse_yaw = approche(v, 0.0, 3.0, dt);
+    let (decalage, pitch, dist, auto) = match nav.ecran {
+        Ecran::Accueil => (-4.4, 0.17, 15.5, true),
+        Ecran::Hangar => (3.2, vue.pitch, vue.dist, false),
+        _ => (0.0, 0.2, 17.0, true),
+    };
+    if auto && vue.repos <= 0.0 && !pref.animations_reduites {
+        vue.yaw += dt * 0.12;
+    }
+    vue.decalage = approche(vue.decalage, decalage, 4.0, dt);
+    if nav.ecran != Ecran::Hangar {
+        vue.pitch = approche(vue.pitch, pitch, 3.0, dt);
+        vue.dist = approche(vue.dist, dist, 3.0, dt);
+    }
+    for mut r in &mut racine {
+        r.rotation = Quat::from_rotation_y(vue.yaw);
+    }
+    let cible = Vec3::new(0.0, 1.0, 0.0);
+    let position = cible + Vec3::new(0.0, vue.dist * vue.pitch.sin(), vue.dist * vue.pitch.cos());
+    let droite = Vec3::X;
+    *tf = Transform::from_translation(position + droite * vue.decalage * 0.0)
+        .looking_at(cible + droite * vue.decalage, Vec3::Y);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn y_min_trouve_le_point_le_plus_bas() {
+        let mut m = Mesh::new(
+            bevy::mesh::PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::default(),
+        );
+        m.insert_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            vec![[0.0, 1.5, 0.0], [1.0, -0.4, 0.0], [0.0, 0.3, 1.0]],
+        );
+        assert_eq!(y_min(&m), Some(-0.4));
+        let vide = Mesh::new(
+            bevy::mesh::PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::default(),
+        );
+        assert_eq!(y_min(&vide), None);
+    }
+
+    #[test]
+    fn la_vue_par_defaut_regarde_le_planeur_de_trois_quarts() {
+        let v = VueHangar::default();
+        assert!(v.pitch > 0.05 && v.pitch < 0.6);
+        assert!(v.dist > 8.0);
+    }
+}

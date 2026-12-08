@@ -48,7 +48,10 @@ pub const TUGS: [(&str, &str); 9] = [
     ("wilga", "PZL Wilga 35A [PROTOTYPE 3D]"),
     ("husky", "Aviat Husky 180 [PROTOTYPE 3D]"),
     ("do27", "Dornier Do 27A [PROTOTYPE 3D]"),
-    ("wt9", "Aerospool WT-9 Dynamic (maillage .ac réel · perf estimées)"),
+    (
+        "wt9",
+        "Aerospool WT-9 Dynamic (maillage .ac réel · perf estimées)",
+    ),
 ];
 
 /// Scénarios de formation : (argument de `--formation`, libellé).
@@ -93,11 +96,11 @@ pub const LAST_HOUR: u32 = 19;
 pub enum GliderKind {
     /// Référence ouverte ASK 21 (`ask21.ac`, cockpit `interior.ac`, GPL-2.0-or-later).
     Ask21,
-    /// DG-101G réel (`dg101g.ac` en quarantaine licence, modèle de vol provisoire).
+    /// DG-101G (maillage Blender `dg101g.glb`, prototype : vole avec la cellule ASH 31 Mi).
     Dg101g,
-    /// ASW 20 réel (`asw20.ac` en quarantaine licence, modèle de vol provisoire).
+    /// ASW 20 (maillage Blender `asw20.glb`, prototype : vole avec la cellule ASH 31 Mi).
     Asw20,
-    /// ASH 31 Mi (polaire 21 m provisoire, repli 3D procédural — jamais substitué par `asw20.ac`).
+    /// ASH 31 Mi (cellule propre, polaire 21 m provisoire, maillage Blender `ash31mi.glb`).
     Ash31Mi,
 }
 
@@ -140,28 +143,101 @@ impl GliderKind {
         !matches!(self, GliderKind::Ask21)
     }
 
-    pub fn prototype_reason(self) -> Option<&'static str> {
-        match self {
-            GliderKind::Ask21 => None,
-            GliderKind::Dg101g => {
-                Some("PROTOTYPE : maillage Blender .glb PBR (polaire estimée)")
-            }
-            GliderKind::Asw20 => {
-                Some("PROTOTYPE : maillage Blender .glb PBR (polaire estimée)")
-            }
-            GliderKind::Ash31Mi => {
-                Some("PROTOTYPE : maillage Blender .glb PBR (polaire estimée)")
-            }
+    /// Identité SDK de l'appareil (manifeste `assets/aircraft/<code>/aircraft.toml`).
+    pub fn identite(self) -> &'static fg_sim::fg_vol::sdk::Appareil {
+        fg_sim::fg_vol::sdk::appareil(self.code()).expect("manifeste SDK de l'appareil embarqué")
+    }
+
+    /// Capacités DÉCLARÉES de l'appareil (ce que le vrai planeur possède).
+    pub fn capacites(self) -> &'static fg_sim::Capacites {
+        &self.identite().capacites
+    }
+
+    /// Capacités réellement simulées : celles de la cellule qui vole (un prototype vole en ASH 31 Mi).
+    pub fn capacites_simulees(self) -> &'static fg_sim::Capacites {
+        fg_sim::capacites_simulees(self.code())
+    }
+
+    /// Nom court de la cellule réellement simulée (« ASK 21 », « ASH 31 Mi »).
+    pub fn cellule_simulee(self) -> &'static str {
+        let cellule = fg_sim::AirframeKind::pour_appareil(self.code());
+        fg_sim::fg_vol::sdk::appareil(cellule.manifest_id())
+            .map_or("cellule inconnue", |a| a.nom_court.as_str())
+    }
+
+    /// Capacité maximale de ballast d'eau (kg) d'après le SDK : toutes configurations, 0 sans ballast. Le ballast
+    /// proposé n'excède jamais la capacité de la cellule réellement simulée (le cœur borne l'eau à celle-ci).
+    pub fn ballast_max_kg(self) -> u32 {
+        let declare = self.identite().configurations.ballast_eau_max_kg();
+        let cellule = fg_sim::AirframeKind::pour_appareil(self.code());
+        let simule = fg_sim::fg_vol::sdk::configurations(cellule.manifest_id())
+            .map_or(0.0, |c| c.ballast_eau_max_kg());
+        if self.capacites_simulees().a_ballast_eau() {
+            declare.min(simule).max(0.0) as u32
+        } else {
+            0
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            GliderKind::Ask21 => "ASK 21 (17 m · Référence biplace école)",
-            GliderKind::Dg101g => "DG-101G [PROTOTYPE] (15 m · Blender .glb PBR)",
-            GliderKind::Asw20 => "ASW 20 [PROTOTYPE] (15 m · Blender .glb PBR)",
-            GliderKind::Ash31Mi => "ASH 31 Mi [PROTOTYPE] (21 m · Blender .glb PBR)",
+    /// Envergure (m) de la configuration par défaut d'après le SDK.
+    pub fn envergure_m(self) -> Option<f64> {
+        self.identite()
+            .configurations
+            .par_defaut()
+            .envergure_m
+            .connue()
+    }
+
+    pub fn prototype_reason(self) -> Option<&'static str> {
+        if !self.is_prototype() {
+            return None;
         }
+        static RAISONS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+        let raisons = RAISONS.get_or_init(|| {
+            GliderKind::ALL
+                .iter()
+                .map(|g| {
+                    format!(
+                        "PROTOTYPE : cellule simulée {} (maillage Blender .glb PBR, polaire estimée)",
+                        g.cellule_simulee()
+                    )
+                })
+                .collect()
+        });
+        GliderKind::ALL
+            .iter()
+            .position(|g| *g == self)
+            .map(|i| raisons[i].as_str())
+    }
+
+    /// Libellé du menu, tiré du SDK : un prototype annonce la cellule qu'il simule réellement.
+    pub fn label(self) -> &'static str {
+        static LIBELLES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+        let libelles = LIBELLES.get_or_init(|| {
+            GliderKind::ALL
+                .iter()
+                .map(|g| {
+                    let nom = &g.identite().nom_court;
+                    let env = g
+                        .envergure_m()
+                        .map_or("envergure inconnue".to_string(), |e| {
+                            format!("{} m", e).replace('.', ",")
+                        });
+                    if g.is_prototype() {
+                        format!(
+                            "{nom} [PROTOTYPE : cellule {}] ({env})",
+                            g.cellule_simulee()
+                        )
+                    } else {
+                        format!("{nom} ({env} · Référence biplace école)")
+                    }
+                })
+                .collect()
+        });
+        GliderKind::ALL
+            .iter()
+            .position(|g| *g == self)
+            .map_or("appareil", |i| libelles[i].as_str())
     }
 
     pub fn span_scale(self) -> f32 {
@@ -302,14 +378,18 @@ impl Loadout {
         GliderLivery::ALL[self.livery % GliderLivery::ALL.len()]
     }
 
+    /// Ballast d'eau demandé (L), borné à la capacité de l'appareil choisi d'après le SDK (0 sans ballast : ASK 21).
     pub fn ballast_kg(&self) -> u32 {
         BALLAST_OPTIONS_KG[self.ballast_idx % BALLAST_OPTIONS_KG.len()]
+            .min(self.glider_kind().ballast_max_kg())
     }
 
     /// Refuse un appareil prototype en mode Formation validée (NG-03).
     pub fn validated_training_allowed(&self) -> Result<(), &'static str> {
         if self.mode() == Mode::Training && self.glider_kind().is_prototype() {
-            return Err("Appareil [PROTOTYPE] interdit en formation validée : choisissez l'ASK 21.");
+            return Err(
+                "Appareil [PROTOTYPE] interdit en formation validée : choisissez l'ASK 21.",
+            );
         }
         Ok(())
     }
@@ -727,7 +807,7 @@ mod tests {
         assert!(GliderKind::Ash31Mi.is_prototype());
 
         let mut l = Loadout {
-            mode: 1, // Mode::Training
+            mode: 1,   // Mode::Training
             glider: 0, // Ask21
             ..Default::default()
         };

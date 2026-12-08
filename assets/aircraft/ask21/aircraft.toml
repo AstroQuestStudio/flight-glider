@@ -3,7 +3,9 @@
 
 schema = 1
 id = "ask21"
+simulated_airframe = "ask21"
 name = "Schleicher ASK 21"
+short_name = "ASK 21"
 category = "Glider"
 units = "SI"
 axis_convention = "body: +X forward, +Y right, +Z down"
@@ -145,3 +147,43 @@ scale_max = 360.0
 level = 0
 max_dist_m = 200.0
 source_mesh = "assets/models/planeurs/ask21.ac"
+
+# Capacités et configurations (CA-04, CA-05, CA-38). Format d'une donnée : "valeur unité | statut | source".
+# Statut : source (publié, URL), estime (déduit ou source secondaire), inconnu (introuvable : aucune valeur).
+# TCDS = fiche de navigabilité EASA.A.221 issue 06 (section A : ASK 21 pur ; l'ASK 21 Mi et l'ASK 21 B ne sont pas couverts).
+[capabilities]
+gear = "fixe | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.2 : « non-retractable landing gear with nose wheel and shock-absorbing, braked main wheel »)"
+flaps = "non | estime | https://www.easa.europa.eu/en/downloads/7234/en (A.III.2 ne décrit que des aérofreins sur l'extrados, aucun volet de courbure)"
+airbrakes = "oui | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.2 : airbrakes on the upper wing side)"
+water_ballast = "non | estime | aucun réservoir d'eau dans la description du TCDS https://www.easa.europa.eu/en/downloads/7234/en ni dans l'équipement constructeur https://www.alexander-schleicher.de/en/flugzeuge/ask-21/"
+tail_ballast = "oui | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (lest de vrille : jusqu'à 12 plaques de 1 kg sur la dérive, option, non vidangeable)"
+engine = "aucun | source | https://www.easa.europa.eu/en/downloads/7234/en (ASK 21 pur ; l'ASK 21 Mi motorisé est une variante distincte)"
+nose_hook = "oui | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.5 : crochet de nez E 72 / E 75 / E 85)"
+cg_hook = "oui | estime | https://www.easa.europa.eu/en/downloads/7234/en (A.III.5 : crochet de sécurité Europa G 72 / G 73 / G 88 ; position non publiée)"
+
+[[configurations]]
+id = "17m"
+label = "17 m"
+default = true
+wingspan = "17.0 m | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.4)"
+wing_area = "17.95 m2 | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.4)"
+winglets = "| inconnu | aucune mention de winglets dans le TCDS ni chez le constructeur"
+empty_mass = "360 kg | source | https://www.alexander-schleicher.de/en/flugzeuge/ask-21/ (Technical data ; ~365 kg dans le prospectus https://www.alexander-schleicher.de/wp-content/uploads/2015/04/AS-Einzelprosp-ASK-21-2015-k.pdf)"
+max_mass = "600 kg | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.9)"
+pilot_min = "70 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (siège avant, pilote et parachute ; manuel d'entretien p. 32)"
+pilot_max = "110 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (pour chacun des deux sièges)"
+water_ballast_max = "0 kg | estime | aucun réservoir d'eau publié (voir capacité water_ballast)"
+tail_ballast_max = "12 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (12 plaques de 1 kg, vols à deux pilotes)"
+cg_front = "234 mm | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.10)"
+cg_rear = "469 mm | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.10)"
+cg_datum = "bord d'attaque de l'aile à la nervure d'emplanture (TCDS EASA.A.221, A.III.10)"
+v_ne = "280 km/h | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.7)"
+v_a = "180 km/h | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.7)"
+v_t = "180 km/h | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.7)"
+v_w = "150 km/h | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.7)"
+best_glide_ratio = "34 | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/04/AS-Einzelprosp-ASK-21-2015-k.pdf (Technical data)"
+best_glide_speed = "90 km/h | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/04/AS-Einzelprosp-ASK-21-2015-k.pdf (Technical data, « bei ~90 km/h »)"
+min_sink = "0.65 m/s | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/04/AS-Einzelprosp-ASK-21-2015-k.pdf (Technical data, un pilote)"
+min_sink_speed = "67 km/h | estime | https://en.wikipedia.org/wiki/Schleicher_ASK_21 (d'après Jane's All the World's Aircraft 1988-89 ; aucun chiffre constructeur)"
+v_stall = "74 km/h | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (manuel de vol p. 26, biplace 600 kg sans aérofreins)"
+polar_mass = "| inconnu | masse de la polaire non publiée (finesse et chute mini : « un pilote » ; décrochage : 600 kg)"

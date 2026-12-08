@@ -5,6 +5,14 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = ["moteur-vey"]
+# Interfaces propres au moteur modifié de `vendor/` (clipmap d'ombres, froxels, cache de pipelines). Sans elle et sans le bloc
+# `[patch.crates-io]` du Cargo.toml racine : Bevy 0.20.1 tel que publié.
+moteur-vey = []
+# Outil de développement : les shaders du moteur sont lus sur disque et rechargés à chaud (vendor/bevy_asset). Exige `moteur-vey`.
+dev-shaders = ["moteur-vey", "bevy/embedded_watcher"]
+
 [dependencies]
 fg-sim.workspace = true
 fg-net.workspace = true

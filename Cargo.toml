@@ -47,3 +47,12 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+# Moteur : cinq crates de Bevy 0.20.1 reprises du dépôt Veystralis (voir vendor/PROVENANCE.md, licence MIT OR Apache-2.0).
+# Chaque correctif est inactif ou identique à Bevy sans réglage de Flight Glider, sauf mention contraire dans vendor/PROVENANCE.md.
+[patch.crates-io]
+bevy_pbr = { path = "vendor/bevy_pbr" }
+bevy_render = { path = "vendor/bevy_render" }
+bevy_asset = { path = "vendor/bevy_asset" }
+bevy_light = { path = "vendor/bevy_light" }
+wesl = { path = "vendor/wesl" }

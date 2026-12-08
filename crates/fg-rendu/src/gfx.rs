@@ -23,6 +23,9 @@ use crate::{
     trees_view::TreesData,
 };
 
+/// Correctifs du moteur repris de Veystralis : clipmap d'ombres, cache de pipelines, brouillard en froxels.
+pub mod moteur;
+
 /// Fichier de réglages (relatif au dossier de lancement).
 pub const CONFIG_FILE: &str = "config/graphismes.txt";
 

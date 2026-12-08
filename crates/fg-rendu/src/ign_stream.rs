@@ -324,9 +324,11 @@ fn scheduler() -> &'static StreamScheduler {
             in_flight: std::sync::Mutex::new(std::collections::HashSet::new()),
             cond: std::sync::Condvar::new(),
         };
-        for _ in 0..4 {
-            std::thread::spawn(|| {
+        for worker_idx in 0..4 {
+            let check_quota = worker_idx == 0;
+            std::thread::spawn(move || {
                 let s = scheduler();
+                let mut done_since_gc = 0u32;
                 loop {
                     let job = {
                         let mut q = s.queue.lock().unwrap();
@@ -339,6 +341,14 @@ fn scheduler() -> &'static StreamScheduler {
                         let _ = download_curl(&j.url, &j.dest, j.min_bytes, j.exact_bytes);
                         if let Ok(mut set) = s.in_flight.lock() {
                             set.remove(&j.dest);
+                        }
+                        done_since_gc += 1;
+                        if check_quota && done_since_gc >= 32 {
+                            done_since_gc = 0;
+                            let _ = evict_cache_lru_if_needed(
+                                &PathBuf::from("data").join("cache"),
+                                MAX_CACHE_BYTES,
+                            );
                         }
                     }
                 }
@@ -505,24 +515,64 @@ pub struct RegionPackProgress {
     pub total: AtomicUsize,
 }
 
+/// Calcule la taille totale occupée par un dossier en octets.
+pub fn dir_size_bytes(p: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(p) else {
+        return 0;
+    };
+    let mut sum = 0u64;
+    for e in rd.flatten() {
+        let path = e.path();
+        if path.is_dir() {
+            sum += dir_size_bytes(&path);
+        } else if let Ok(m) = e.metadata() {
+            sum += m.len();
+        }
+    }
+    sum
+}
+
 /// Calcule la taille totale occupée par le cache IGN (`data/cache/`) en octets.
 pub fn total_cache_bytes() -> u64 {
-    fn dir_size(p: &Path) -> u64 {
-        let Ok(rd) = std::fs::read_dir(p) else {
-            return 0;
-        };
-        let mut sum = 0u64;
+    dir_size_bytes(&PathBuf::from("data").join("cache"))
+}
+
+/// Évince en arrière-plan les tuiles les plus anciennes (LRU par mtime) si le dossier dépasse `max_bytes`
+/// jusqu'à descendre sous 85 % du quota, sans jamais bloquer la boucle de rendu.
+pub fn evict_cache_lru_if_needed(dir: &Path, max_bytes: u64) -> usize {
+    fn collect(p: &Path, out: &mut Vec<(std::time::SystemTime, u64, PathBuf)>, total: &mut u64) {
+        let Ok(rd) = std::fs::read_dir(p) else { return };
         for e in rd.flatten() {
             let path = e.path();
             if path.is_dir() {
-                sum += dir_size(&path);
+                collect(&path, out, total);
             } else if let Ok(m) = e.metadata() {
-                sum += m.len();
+                let len = m.len();
+                *total += len;
+                let t = m.modified().unwrap_or(std::time::UNIX_EPOCH);
+                out.push((t, len, path));
             }
         }
-        sum
     }
-    dir_size(&PathBuf::from("data").join("cache"))
+    let mut entries = Vec::new();
+    let mut total = 0u64;
+    collect(dir, &mut entries, &mut total);
+    if total <= max_bytes {
+        return 0;
+    }
+    entries.sort_by_key(|e| e.0);
+    let target = (max_bytes as f64 * 0.85) as u64;
+    let mut evicted = 0usize;
+    for (_, len, path) in entries {
+        if total <= target {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(len);
+            evicted += 1;
+        }
+    }
+    evicted
 }
 
 /// Lance en arrière-plan le téléchargement d'un pack régional pour une liste de sites `(ident, lat, lon)`.
@@ -537,6 +587,10 @@ pub fn start_region_pack(
     progress.total.store(sites.len(), Ordering::Relaxed);
     std::thread::spawn(move || {
         for (ident, lat, lon) in sites {
+            let _ = evict_cache_lru_if_needed(
+                &PathBuf::from("data").join("cache"),
+                MAX_CACHE_BYTES,
+            );
             let _ = ensure_site(&ident, lat, lon, &|_, _| {});
             progress.done.fetch_add(1, Ordering::Relaxed);
         }
@@ -559,5 +613,21 @@ mod tests {
     fn cache_dir_nettoie_ident() {
         let p = cache_dir("LFLB/../test");
         assert!(p.ends_with("LFLBtest"));
+    }
+
+    #[test]
+    fn ng25_lru_evince_fichiers_anciens_sous_quota_et_priorite_avant() {
+        assert!(tile_priority(0.0, 0.0, 0.0, 30.0, 0.0, 2600.0) > tile_priority(0.0, 0.0, 0.0, 30.0, 0.0, -2600.0));
+        let dir = std::env::temp_dir().join("fg_ng25_lru_test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for i in 0..4 {
+            std::fs::write(dir.join(format!("t{i}.bil")), vec![0u8; 256]).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(15));
+        }
+        let evicted = evict_cache_lru_if_needed(&dir, 600);
+        assert!(evicted >= 2, "doit évincer >=2 tuiles au-delà de 600 o: {evicted}");
+        assert!(dir_size_bytes(&dir) <= 600);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

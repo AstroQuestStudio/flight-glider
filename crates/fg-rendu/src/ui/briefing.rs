@@ -292,7 +292,8 @@ pub fn construire(c: &mut Commands, ic: &Icones, e: &mut super::Ecrans) -> Entit
         let boite_d = boite(
             c,
             Node {
-                width: px(420),
+                width: px(340),
+                flex_shrink: 0.0,
                 ..default()
             },
         );

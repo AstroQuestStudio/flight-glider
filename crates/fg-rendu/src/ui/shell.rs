@@ -171,6 +171,39 @@ impl Default for Preparation {
 }
 
 impl Preparation {
+    /// Essais et captures : `--planeur <code>`, `--livree <code>`, `--interface-vol` (départ en vol).
+    pub fn depuis_args() -> Self {
+        let a: Vec<String> = std::env::args().collect();
+        let valeur = |nom: &str| {
+            a.iter()
+                .position(|x| x == nom)
+                .and_then(|i| a.get(i + 1))
+                .cloned()
+        };
+        let mut p = Self::default();
+        if let Some(code) = valeur("--planeur") {
+            let k = crate::menu_data::GliderKind::parse(&code);
+            p.loadout.glider = crate::menu_data::GliderKind::ALL
+                .iter()
+                .position(|x| *x == k)
+                .unwrap_or(0);
+        }
+        if let Some(code) = valeur("--livree") {
+            let l = crate::menu_data::GliderLivery::parse(&code);
+            p.loadout.livery = crate::menu_data::GliderLivery::ALL
+                .iter()
+                .position(|x| *x == l)
+                .unwrap_or(p.loadout.livery);
+        }
+        if a.iter().any(|x| x == "--interface-vol") {
+            p.depart = Depart::Vol {
+                agl_m: 900.0,
+                cap_deg: 0.0,
+            };
+        }
+        p
+    }
+
     /// Arguments du simulateur pour le vol préparé (même chaîne que l'ancien menu : `--zone-ign` hors Corbas).
     pub fn arguments(&self) -> Vec<String> {
         let lyon = self.terrain.ident == "LFHJ" && self.donnees_lyon;
@@ -560,9 +593,9 @@ fn navigation(
             // Tab : ordre de lecture (ligne puis colonne).
             if tab {
                 let lecture = (v.y > 6.0) || (v.y.abs() <= 6.0 && v.x > 0.0);
-                return lecture.then(|| (*e, v.y.abs() * 8.0 + v.x.abs()));
+                return lecture.then_some((*e, v.y.abs() * 8.0 + v.x.abs()));
             }
-            (le_long > 4.0).then(|| (*e, le_long + travers * 2.5))
+            (le_long > 4.0).then_some((*e, le_long + travers * 2.5))
         })
         .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
         .map(|p| p.0);
@@ -633,9 +666,9 @@ fn bulles(
 pub fn plugin(app: &mut App) {
     let initial = ecran_demande();
     app.init_resource::<DemandeVol>()
-        .init_resource::<Preparation>()
+        .insert_resource(Preparation::depuis_args())
         .insert_resource(super::carte::EtatCarte::depuis_args())
-        .init_resource::<super::reglages::EtatReglages>()
+        .insert_resource(super::reglages::EtatReglages::depuis_args())
         .init_resource::<super::reglages::GfxMenu>()
         .init_resource::<super::briefing::EtatBriefing>()
         .insert_resource(super::reglages::PrefInterface::charger())
@@ -717,8 +750,10 @@ mod tests {
 
     #[test]
     fn un_vol_hors_corbas_demande_la_zone_ign() {
-        let mut p = Preparation::default();
-        p.donnees_lyon = false;
+        let p = Preparation {
+            donnees_lyon: false,
+            ..Default::default()
+        };
         let a = p.arguments();
         let i = a.iter().position(|x| x == "--zone-ign").expect("zone");
         assert_eq!(a[i + 1], "LFMX");

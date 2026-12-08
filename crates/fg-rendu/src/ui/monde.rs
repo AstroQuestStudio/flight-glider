@@ -570,8 +570,7 @@ pub fn marqueurs(
     let mut premier: HashMap<(i32, i32), usize> = HashMap::new();
     let marge = 40.0;
     for (i, a) in base.liste.iter().enumerate() {
-        let affiche =
-            a.taille >= mini || (a.jouable() && alt_km < 6000.0 && a.taille >= Taille::Moyen);
+        let affiche = a.taille >= mini || (a.jouable() && alt_km < 6000.0);
         if !affiche || !visible(r, a.pos) {
             continue;
         }
@@ -647,7 +646,7 @@ mod tests {
         assert!((eq[0] - 6378.137).abs() < 1e-6 && eq[1].abs() < 1e-9);
         let pole = ecef_km(90.0, 0.0, 0.0);
         // Demi-petit axe WGS84 : 6 356 752,314 m.
-        assert!((pole[1] - 6356.752_314).abs() < 1e-3, "{pole:?}");
+        assert!((pole[1] - 6_356.752_314).abs() < 1e-3, "{pole:?}");
     }
 
     #[test]

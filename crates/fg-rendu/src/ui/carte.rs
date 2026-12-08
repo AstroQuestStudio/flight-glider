@@ -239,14 +239,13 @@ pub fn construire(c: &mut Commands, ic: &Icones, e: &mut super::Ecrans) -> Entit
                 ..default()
             },
         );
+        // Liste opaque : les marqueurs du globe ne doivent pas transparaître derrière le texte.
+        c.entity(liste)
+            .insert(BackgroundColor(Color::srgba(0.03, 0.04, 0.06, 0.99)));
         let mut lignes = Vec::new();
         for (n, &i) in etat.resultats.iter().enumerate() {
             let a = &base().liste[i];
-            let detail = if a.commune.is_empty() {
-                format!("{} · {}", a.ident, pays_lisible(&a.pays))
-            } else {
-                format!("{} · {}, {}", a.ident, a.commune, pays_lisible(&a.pays))
-            };
+            let detail = format!("{} · {}", a.ident, pays_lisible(&a.pays));
             lignes.push(ligne_liste(
                 c,
                 ic,

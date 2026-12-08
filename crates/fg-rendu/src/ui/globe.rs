@@ -646,7 +646,8 @@ pub fn maj_tuiles(
         && let Some(h) = tex.as_ref().and_then(|t| t.image.clone())
         && let Some(mut m) = materiaux.get_mut(&g.materiau)
     {
-        m.base_color = Color::WHITE;
+        // Teinte légèrement assombrie : les textes de l'interface restent lisibles sur la Terre claire.
+        m.base_color = Color::srgb(0.66, 0.70, 0.76);
         m.base_color_texture = Some(h);
         g.materiau_a_texture = true;
     }
@@ -753,7 +754,7 @@ pub fn creer_marqueurs(
                     display: Display::None,
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
-                    border: UiRect::all(px(1.5)),
+                    border: UiRect::all(px(2.5)),
                     ..default()
                 },
                 BackgroundColor(Color::NONE),
@@ -832,7 +833,25 @@ pub fn maj_marqueurs(
     g.derniers_marqueurs = Some(courant);
     let (l, h) = (g.taille.x as f64, g.taille.y as f64);
     let r = g.vue.repere();
-    let mut liste = marqueurs(base(), &r, g.vue.alt_km, l, h, 54.0, POOL - 1);
+    let cellule = if g.vue.alt_km > 5000.0 { 86.0 } else { 56.0 };
+    let mut liste = marqueurs(base(), &r, g.vue.alt_km, l, h, cellule, POOL - 2);
+    // Le terrain sélectionné est toujours montré, seul.
+    if let Some(i) = g.selection {
+        liste.retain(|m| !matches!(m, Marqueur::Seul { idx, .. } if *idx == i));
+        let p = base().liste[i].pos;
+        if visible(&r, p)
+            && let Some((x, y)) = projeter(&r, p, l, h)
+        {
+            liste.insert(
+                0,
+                Marqueur::Seul {
+                    idx: i,
+                    x: x as f32,
+                    y: y as f32,
+                },
+            );
+        }
+    }
     if let Some((la, lo)) = g.point_vol {
         let p = ecef_km(la, lo, 0.0);
         if visible(&r, p)
@@ -864,12 +883,12 @@ pub fn maj_marqueurs(
                 let choisi = g.selection == Some(*idx);
                 let (fond, bord) = if a.jouable() {
                     (
+                        if choisi { Color::WHITE } else { ACCENT },
                         if choisi {
                             ACCENT
                         } else {
-                            Color::srgba(0.04, 0.10, 0.18, 0.88)
+                            Color::srgba(1.0, 1.0, 1.0, 0.85)
                         },
-                        if choisi { Color::WHITE } else { ACCENT },
                     )
                 } else {
                     (
@@ -878,9 +897,9 @@ pub fn maj_marqueurs(
                     )
                 };
                 let t = if choisi {
-                    22.0
+                    26.0
                 } else if a.jouable() {
-                    16.0
+                    17.0
                 } else {
                     11.0
                 };

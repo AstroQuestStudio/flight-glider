@@ -9,7 +9,6 @@
 //! Le jour où L3 est là, seul le corps de `pour` change : le hangar lit uniquement `OptionsAppareil`.
 
 use crate::menu_data::{GliderKind, GliderLivery};
-use fg_sim::fg_vol::sdk::{AircraftManifest, parse_manifest_toml};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plage {
@@ -67,14 +66,40 @@ impl OptionsAppareil {
     }
 }
 
-fn manifeste(kind: GliderKind) -> Option<AircraftManifest> {
-    let src = match kind {
+fn manifeste(kind: GliderKind) -> &'static str {
+    match kind {
         GliderKind::Ask21 => include_str!("../../../../assets/aircraft/ask21/aircraft.toml"),
         GliderKind::Dg101g => include_str!("../../../../assets/aircraft/dg101g/aircraft.toml"),
         GliderKind::Asw20 => include_str!("../../../../assets/aircraft/asw20/aircraft.toml"),
         GliderKind::Ash31Mi => include_str!("../../../../assets/aircraft/ash31/aircraft.toml"),
-    };
-    parse_manifest_toml(src).ok()
+    }
+}
+
+/// Valeur d'une clé d'une section d'un manifeste (`section` vide : racine). Lecture tolérante : les manifestes de
+/// prototypes n'ont pas tous les champs du SDK complet, et le hangar ne doit pas échouer pour autant.
+pub fn lire(src: &str, section: &str, cle: &str) -> Option<String> {
+    let mut courante = String::new();
+    for l in src.lines() {
+        let l = l.split('#').next().unwrap_or("").trim();
+        if let Some(sec) = l.strip_prefix('[') {
+            courante = sec
+                .trim_matches(|c| c == '[' || c == ']')
+                .trim()
+                .to_string();
+            continue;
+        }
+        if courante == section
+            && let Some((k, v)) = l.split_once('=')
+            && k.trim() == cle
+        {
+            return Some(v.trim().trim_matches('"').to_string());
+        }
+    }
+    None
+}
+
+fn nombre(src: &str, section: &str, cle: &str) -> Option<f64> {
+    lire(src, section, cle)?.parse().ok()
 }
 
 fn type_de(kind: GliderKind) -> &'static str {
@@ -100,25 +125,24 @@ pub fn pour(kind: GliderKind) -> OptionsAppareil {
         provisoire: kind.is_prototype(),
         ..Default::default()
     };
-    if let Some(m) = manifeste(kind) {
-        o.nom = m
-            .name
+    let m = manifeste(kind);
+    if let Some(nom) = lire(m, "", "name") {
+        o.nom = nom
             .strip_prefix("Schleicher ")
-            .or_else(|| m.name.strip_prefix("Glaser-Dirks "))
-            .unwrap_or(&m.name)
+            .or_else(|| nom.strip_prefix("Glaser-Dirks "))
+            .unwrap_or(&nom)
             .to_string();
-        o.envergure_m = Some(m.wingspan_m);
-        o.masse_max_kg = Some(m.mtow_kg);
-        o.finesse_max = (m.best_glide_ratio > 0.0).then_some(m.best_glide_ratio);
-        o.ballast_eau_max_kg =
-            (m.water_ballast_max_kg > 0.0).then_some(m.water_ballast_max_kg as f32);
-        o.source = format!(
-            "Manifeste d'appareil du dépôt ({:?}) · {}",
-            m.fidelity, m.polar_source
-        );
-    } else {
-        o.source = "inconnu".into();
     }
+    o.envergure_m = nombre(m, "geometry", "wingspan_m");
+    o.masse_max_kg = nombre(m, "masses", "mtow_kg");
+    o.finesse_max = nombre(m, "polars", "best_glide_ratio").filter(|f| *f > 0.0);
+    o.ballast_eau_max_kg = nombre(m, "masses", "water_ballast_max_kg")
+        .filter(|b| *b > 0.0)
+        .map(|b| b as f32);
+    o.source = format!(
+        "manifeste d'appareil du dépôt, fidélité {}",
+        lire(m, "", "fidelity").unwrap_or_else(|| "inconnue".into())
+    );
     o
 }
 
@@ -141,8 +165,8 @@ mod tests {
         for k in GliderKind::ALL {
             let o = pour(k);
             assert!(!o.nom.is_empty());
-            assert!(o.envergure_m.is_some());
-            assert!(o.winglets == false && o.envergures.is_empty());
+            assert!(o.envergure_m.is_some() && o.masse_max_kg.is_some());
+            assert!(!o.winglets && o.envergures.is_empty());
             assert!(o.centrage.is_none() && o.masse_pilote.is_none());
             assert!(!o.immatriculation && o.tableaux_de_bord.is_empty());
         }
@@ -153,7 +177,7 @@ mod tests {
         let o = pour(GliderKind::Ask21);
         assert_eq!(o.envergure_m, Some(17.0));
         assert_eq!(o.masse_max_kg, Some(600.0));
-        assert!(o.provisoire == false);
+        assert!(!o.provisoire);
         assert!(pour(GliderKind::Asw20).provisoire);
     }
 }

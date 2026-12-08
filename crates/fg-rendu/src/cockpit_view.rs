@@ -399,20 +399,20 @@ pub fn setup(
                     let dial_mat = materials.add(StandardMaterial {
                         base_color: Color::WHITE,
                         base_color_texture: Some(dial_tex.clone()),
-                        emissive: LinearRgba::rgb(0.14, 0.14, 0.15),
+                        emissive: LinearRgba::rgb(0.32, 0.32, 0.34),
                         emissive_texture: Some(dial_tex),
-                        perceptual_roughness: 0.35,
+                        perceptual_roughness: 0.30,
                         ..default()
                     });
                     p.spawn((
                         Mesh3d(dial_face_mesh.clone()),
                         MeshMaterial3d(dial_mat),
-                        Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.024)),
+                        Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.034)),
                     ));
                     p.spawn((
                         Mesh3d(bezel_mesh.clone()),
                         MeshMaterial3d(bezel_mat.clone()),
-                        Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.025))
+                        Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.035))
                             .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
                     ));
                     for (idx, &(n_name, long)) in needles.iter().enumerate() {
@@ -430,7 +430,7 @@ pub fn setup(
                             Name::new(n_name),
                             Mesh3d(m),
                             MeshMaterial3d(mat),
-                            Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.028)),
+                            Transform::from_translation(*pos + Vec3::new(0.0, 0.0, 0.038)),
                         ));
                     }
                 }

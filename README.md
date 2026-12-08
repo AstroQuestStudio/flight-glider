@@ -16,6 +16,29 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 | ![Menu principal](docs/images/89-menu-accueil.jpg) | ![Briefing avant le vol](docs/images/93-menu-briefing.jpg) | ![HUD en vol](docs/images/95-hud-v2-remorquage.jpg) |
 | **Menu** | **Briefing, « Prêt à voler »** | **HUD en vol** |
 
+### Flight Glider Next Generation — 08/12/2026 (dépôt public `GPL-3.0-or-later`, PRs #244 à #254)
+
+| | |
+|---|---|
+| ![Menu principal verre dépoli UiMaterial & Hangar 3D interactif en direct](docs/images/121-menu-verre-hangar-3d.jpg) | ![Globe 3D France IGN satellite & filtres régionaux en verre dépoli](docs/images/125-globe-3d-france-verre.jpg) |
+| **Accueil UI verre dépoli `UiMaterial` & Hangar 3D en direct** (NG-32, PR #249) | **Globe France 3D satellite IGN (`57` terrains, cache 80 Go LRU)** (NG-25, PR #253) |
+| ![Cockpit ASK 21 avec IBL cubemap HDR, cadrans Winter et LX9000](docs/images/122-cockpit-pbr-ibl.jpg) | ![DG-101G Blender .glb PBR en remorqué derrière le Robin DR400-180R](docs/images/123-flotte-glb-dr400-remorque.jpg) |
+| **Cockpit ASK 21 (`EnvironmentMapLight` HDR, ombres 0,12 m, LX9000)** (NG-31, PR #250) | **Flotte Blender 5.3 `.glb` PBR (`DG-101G` + `DR400-180R`) & IBL ciel alpin** (NG-22, PR #251) |
+
+![Aérodrome vivant de Lyon-Corbas LFHJ : piste, hangar ouvert, planeurs parqués, remorques et trafic IA](docs/images/124-aerodrome-vivant-corbas.jpg)
+*Aérodrome vivant de Lyon-Corbas (`LFHJ`) : hangar ouvert, planeurs parqués avec gouvernes, 4 remorques, véhicule de piste, manche à air au vent réel et trafic IA local en circuit séparé (NG-30, PR #253).*
+
+- **UI Nouvelle Génération Bevy 0.20 (`NG-32`)** (`ui_glass.rs`, `ui_glass.wesl`, `menu.rs`, `hangar_3d.rs`) : panneaux verre dépoli GPU (`UiMaterial` SDF) et ombres portées `BoxShadow`, observers de picking Bevy 0.20 (`PointerOver`/`PointerOut`/`PointerClick`), Hangar 3D interactif dès l'écran d'accueil avec fiche polaire temps réel (`VOL EXPRESS`, `MODE SALON`, `ACADÉMIE`).
+- **Rendu PBR & Sillage (`NG-31`)** (`env_lighting.rs`, `vortex_view.rs`, `scene.rs`, `herbe_view.rs`, `eau_surface.wesl`) : cubemap HDR `EnvironmentMapLight` statique pré-filtrée sur CPU (0 ms de passe compute récurrente sur GPU), cascade d'ombre cockpit serrée (`minimum_distance: 0,12 m`, `first_cascade_far_bound: 14 m`), rubans 3D alpha-fondus aux saumons et couchement radial de l'herbe au souffle d'hélice.
+- **Flotte Blender 5.3 `.glb` CC0-1.0 & SDK (`NG-22` / `NG-33`)** (`tools/blender/build_fleet_glb.py`, `glb_aircraft.rs`, `assets/aircraft/*/aircraft.toml`) : 5 modèles PBR loftés (`dg101g.glb`, `asw20.glb`, `discus2c.glb`, `ash31mi.glb`, `dr400_180r.glb`) à gouvernes articulées + ASK 21 de référence (`ask21.ac`) ; 109 assets audités SHA-256 à **0 quarantaine** (`audit_assets.py --check`, `validate_aircraft.py` 6/6).
+- **Radio VHF FR hors ligne & Aérologie/Sillage (`NG-18` / `NG-23`)** (`fg-avionique/src/radio_fr.rs`, `radio_audio.rs`, `vario_audio.rs`, `fg-atmo/src/wake.rs`, `fg-sim/src/lib.rs`) : phraséologie auto-info FR (`123.500`/`118.150`/`121.250` MHz), PTT `P`, squelch passe-bande sans allocation et bandeau HUD ; sillage tourbillonnaire Burnham-Hallock + souffle d'hélice du remorqueur, gradient de vent logarithmique et effet de sol Prandtl ; sons aérofreins/buffeting/roulage.
+- **Aérodromes vivants & Streaming LRU (`NG-25` / `NG-30`)** (`airfield_view.rs`, `ign_stream.rs`) : raquettes de demi-tour, rangées de remorques, trafic IA local à séparation verticale sur Corbas et Saint-Auban (`LFMX`) et éviction LRU bornée sous quota (`80 Go`).
+- **Mesures `--release` (`Intel(R) Iris(R) Xe Graphics`, `Vulkan`, `1280×720`, graine `20261207`)** (`docs/mesures/banc-ng-09.md`) :
+  - `corbas-sol-froid` (moyen + SMAA haut) : **101,9 i/s** (`9,81 ms`, 1 % min `47,2 i/s`)
+  - `corbas-sol-chaud` (moyen + SMAA haut) : **99,8 i/s** (`10,02 ms`, 1 % min `39,0 i/s`)
+  - `corbas-vol-eleve` (élevé + TAA + PCSS) : **63,7 i/s** (`15,70 ms`)
+  - `proc-vol-leger` (léger + SMAA moyen) : **129,7 i/s** (`7,71 ms`, 1 % min `45,7 i/s`)
+
 ### Ce qui a changé le 06/12/2026 (tout est dans `main`)
 
 #### Phase 3 — Menu Zéro Latence, Hangar 3D DG-500 22m, Pilote Animé, Aérodromes Réels France & Streaming FS2024 (PRs #215 à #220)

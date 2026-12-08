@@ -2852,6 +2852,13 @@ fn hangar_system(
     mut view: ResMut<crate::hangar_3d::HangarView>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut cam_q: Query<(&mut Camera, &mut Transform), With<crate::hangar_3d::HangarCamera>>,
+    mut stage_q: Query<
+        &mut Visibility,
+        (
+            With<crate::hangar_3d::HangarStageVis>,
+            Without<crate::hangar_3d::HangarAcSlot>,
+        ),
+    >,
     mut root_q: Query<
         &mut Transform,
         (
@@ -2867,7 +2874,10 @@ fn hangar_system(
             Without<crate::hangar_3d::HangarCamera>,
         ),
     >,
-    mut slot_q: Query<(&crate::hangar_3d::HangarAcSlot, &mut Visibility)>,
+    mut slot_q: Query<
+        (&crate::hangar_3d::HangarAcSlot, &mut Visibility),
+        Without<crate::hangar_3d::HangarStageVis>,
+    >,
     mouse_btn: Res<ButtonInput<MouseButton>>,
     mut motion: MessageReader<bevy::input::mouse::MouseMotion>,
     mut wheel: MessageReader<bevy::input::mouse::MouseWheel>,
@@ -2893,6 +2903,7 @@ fn hangar_system(
         &mut view,
         &mut materials,
         &mut cam_q,
+        &mut stage_q,
         &mut root_q,
         &mut wing_q,
         &mut slot_q,
@@ -2915,7 +2926,18 @@ fn globe_tick(
         (With<crate::globe_3d::GlobeCamera>, Without<Camera2d>),
     >,
     mut cam_2d: Query<&mut Camera, (With<Camera2d>, Without<crate::globe_3d::GlobeCamera>)>,
-    mut cinema_imgs: Query<&mut Visibility, With<CinemaLayer>>,
+    mut cinema_imgs: Query<
+        &mut Visibility,
+        (With<CinemaLayer>, Without<crate::globe_3d::GlobeEntity>),
+    >,
+    mut globe_meshes: Query<
+        &mut Visibility,
+        (
+            With<crate::globe_3d::GlobeEntity>,
+            Without<crate::globe_3d::GlobeCamera>,
+            Without<CinemaLayer>,
+        ),
+    >,
     mut markers: Query<(&MapMarker, &mut Node)>,
 ) {
     let in_zone = state.screen == Screen::Zone;
@@ -2925,6 +2947,13 @@ fn globe_tick(
             Visibility::Hidden
         } else {
             Visibility::Inherited
+        };
+    }
+    for mut vis in &mut globe_meshes {
+        *vis = if in_zone {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
         };
     }
     if let Ok(mut c2) = cam_2d.single_mut() {

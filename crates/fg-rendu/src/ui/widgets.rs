@@ -1189,8 +1189,9 @@ pub fn plugin(app: &mut App) {
                 glisser,
                 afficher_curseurs,
                 afficher_interrupteurs,
-                appliquer_teintes,
-                anneau_simple,
+                // `Focus` n'existe que dans l'état Interface : un vol lancé en direct ne doit pas les exécuter.
+                appliquer_teintes.run_if(resource_exists::<super::shell::Focus>),
+                anneau_simple.run_if(resource_exists::<super::shell::Focus>),
                 defiler,
             )
                 .chain(),

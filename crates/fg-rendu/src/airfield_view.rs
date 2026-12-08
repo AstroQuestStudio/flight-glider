@@ -23,6 +23,43 @@ pub struct AirfieldProp {
     pub local_pos: DVec3,
 }
 
+#[derive(Component, Clone, Copy)]
+pub struct AiTrafficGlider {
+    pub center_xy: (f64, f64),
+    pub ground_z: f64,
+    pub radius_m: f64,
+    pub speed_ms: f64,
+    pub alt_agl: f64,
+    pub phase_off: f64,
+}
+
+/// Position et orientation d'un planeur IA en circuit/spirale d'attente à bonne séparation verticale.
+pub fn ai_circuit_pose(
+    time_s: f64,
+    center_xy: (f64, f64),
+    ground_z: f64,
+    radius_m: f64,
+    speed_ms: f64,
+    alt_agl: f64,
+    phase_off: f64,
+) -> (DVec3, Quat) {
+    let r = radius_m.max(300.0);
+    let omega = speed_ms / r;
+    let theta = phase_off + time_s * omega;
+    let px = center_xy.0 + r * theta.cos();
+    let py = center_xy.1 + r * theta.sin();
+    let pz = ground_z + alt_agl.max(250.0) + 18.0 * (theta * 2.0).sin();
+
+    // Vecteur vitesse tangentiel en coordonnées locales (+X est, +Y nord) -> repère rendu (+X, +Y, -Z).
+    let vx = -speed_ms * theta.sin();
+    let vy = speed_ms * theta.cos();
+    let fwd = Vec3::new(vx as f32, 0.0, (-vy) as f32).normalize_or(Vec3::NEG_Z);
+    let yaw = (-fwd.x).atan2(-fwd.z);
+    let bank = (speed_ms * speed_ms / (r * 9.81)).atan().clamp(0.18, 0.62) as f32;
+    let rot = Quat::from_rotation_y(yaw) * Quat::from_rotation_z(-bank);
+    (DVec3::new(px, py, pz), rot)
+}
+
 #[derive(Clone, Debug)]
 pub struct RunwaySpec {
     pub ident: String,
@@ -320,9 +357,21 @@ pub fn setup(
                 }
                 let bar_mesh = meshes.add(Cuboid::new(1.3, 0.02, 24.0));
                 let bar_count = ((wid * 0.36) as i32).clamp(2, 5);
+                let pad_mesh = meshes.add(Cuboid::new(wid as f32 * 1.35, 0.08, 28.0));
                 for end_frac in [0.025_f64, 0.975_f64] {
                     let ex = p0x + dx * end_frac;
                     let ey = p0y + dy * end_frac;
+                    // Raquette de demi-tour pavée au seuil de piste (NG-30 Saint-Auban / Corbas).
+                    let (px, py) = (ex + nx * (wid * 0.25), ey + ny * (wid * 0.25));
+                    let pz = ts.ground.height(px, py);
+                    commands.spawn((
+                        Mesh3d(pad_mesh.clone()),
+                        MeshMaterial3d(paved_mat.clone()),
+                        Transform::from_rotation(rot),
+                        AirfieldProp {
+                            local_pos: DVec3::new(px, py, pz + 0.045),
+                        },
+                    ));
                     for b in -bar_count..=bar_count {
                         if b == 0 {
                             continue;
@@ -484,6 +533,86 @@ pub fn setup(
                     if let Some(cm) = ac.canopy {
                         p.spawn((Mesh3d(meshes.add(cm)), MeshMaterial3d(glass_mat.clone()), Transform::default()));
                     }
+                    for part in ac.articulated {
+                        let mat = match part.material {
+                            crate::ac3d::AcMaterialKind::Body => park_white.clone(),
+                            crate::ac3d::AcMaterialKind::Trim => park_trim.clone(),
+                            crate::ac3d::AcMaterialKind::Dark => park_dark.clone(),
+                            crate::ac3d::AcMaterialKind::Canopy => glass_mat.clone(),
+                        };
+                        p.spawn((
+                            Mesh3d(meshes.add(part.mesh)),
+                            MeshMaterial3d(mat),
+                            Transform::from_translation(part.pivot),
+                        ));
+                    }
+                } else {
+                    p.spawn((Mesh3d(park_fus.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+                    p.spawn((Mesh3d(park_wr.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+                    p.spawn((Mesh3d(park_wl.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+                }
+            });
+    }
+
+    // Rangée de 4 remorques à planeur blanches à côté du hangar (NG-30).
+    let trailer_box = meshes.add(Cuboid::new(1.6, 1.35, 8.8));
+    for tr_i in 0..4 {
+        let off_u = -24.0 + tr_i as f64 * 4.2;
+        let (trx, try_) = (hx + nx * 16.0 + ux * off_u, hy + ny * 16.0 + uy * off_u);
+        let trz = ts.ground.height(trx, try_);
+        commands.spawn((
+            Mesh3d(trailer_box.clone()),
+            MeshMaterial3d(park_white.clone()),
+            Transform::from_rotation(club_rot),
+            AirfieldProp {
+                local_pos: DVec3::new(trx, try_, trz + 0.85),
+            },
+        ));
+    }
+
+    // Deux planeurs du club en spirale locale au-dessus du terrain (trafic IA à séparation verticale).
+    let ground_center_z = ts.ground.height(primary_center.0, primary_center.1);
+    for (ai_idx, (alt_agl, r_m, speed_ms, phase_off, gl_kind)) in [
+        (380.0, 950.0, 27.5, 0.0, crate::menu_data::GliderKind::Dg101g),
+        (540.0, 1250.0, 30.0, 2.6, crate::menu_data::GliderKind::Asw20),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let ai_ac = crate::ac3d::load_glider_ac(gl_kind);
+        let traffic_comp = AiTrafficGlider {
+            center_xy: primary_center,
+            ground_z: ground_center_z,
+            radius_m: r_m,
+            speed_ms,
+            alt_agl,
+            phase_off,
+        };
+        let _ = ai_idx;
+        commands
+            .spawn((Transform::default(), Visibility::default(), traffic_comp))
+            .with_children(|p| {
+                if let Some(ac) = ai_ac {
+                    p.spawn((Mesh3d(meshes.add(ac.body)), MeshMaterial3d(park_white.clone()), Transform::default()));
+                    if let Some(tm) = ac.trim {
+                        p.spawn((Mesh3d(meshes.add(tm)), MeshMaterial3d(park_trim.clone()), Transform::default()));
+                    }
+                    if let Some(cm) = ac.canopy {
+                        p.spawn((Mesh3d(meshes.add(cm)), MeshMaterial3d(glass_mat.clone()), Transform::default()));
+                    }
+                    for part in ac.articulated {
+                        let mat = match part.material {
+                            crate::ac3d::AcMaterialKind::Body => park_white.clone(),
+                            crate::ac3d::AcMaterialKind::Trim => park_trim.clone(),
+                            crate::ac3d::AcMaterialKind::Dark => park_dark.clone(),
+                            crate::ac3d::AcMaterialKind::Canopy => glass_mat.clone(),
+                        };
+                        p.spawn((
+                            Mesh3d(meshes.add(part.mesh)),
+                            MeshMaterial3d(mat),
+                            Transform::from_translation(part.pivot),
+                        ));
+                    }
                 } else {
                     p.spawn((Mesh3d(park_fus.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
                     p.spawn((Mesh3d(park_wr.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
@@ -545,11 +674,35 @@ pub fn update(
     time: Res<Time>,
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
-    mut props: Query<(&AirfieldProp, &mut Transform), Without<WindsockPivot>>,
-    mut socks: Query<(&WindsockPivot, &mut Transform), Without<AirfieldProp>>,
+    mut props: Query<
+        (&AirfieldProp, &mut Transform),
+        (Without<WindsockPivot>, Without<AiTrafficGlider>),
+    >,
+    mut socks: Query<
+        (&WindsockPivot, &mut Transform),
+        (Without<AirfieldProp>, Without<AiTrafficGlider>),
+    >,
+    mut traffic: Query<
+        (&AiTrafficGlider, &mut Transform),
+        (Without<AirfieldProp>, Without<WindsockPivot>),
+    >,
 ) {
     for (p, mut tf) in &mut props {
         tf.translation = to_render(p.local_pos, origin.0);
+    }
+    let t_sim = clock.cur.time;
+    for (ai, mut tf) in &mut traffic {
+        let (pos, rot) = ai_circuit_pose(
+            t_sim,
+            ai.center_xy,
+            ai.ground_z,
+            ai.radius_m,
+            ai.speed_ms,
+            ai.alt_agl,
+            ai.phase_off,
+        );
+        tf.translation = to_render(pos, origin.0);
+        tf.rotation = rot;
     }
     let (we, wn) = clock.sim.atmo.mean_wind(10.0);
     let rot = windsock_rotation(we as f32, wn as f32, time.elapsed_secs());
@@ -581,5 +734,16 @@ mod tests {
         let r = parse_runways("LFMX");
         assert!(!r.is_empty(), "Saint-Auban doit avoir sa piste réelle");
         assert!(r[0].length_m > 500.0);
+        let r_challes = parse_runways("LFLE");
+        assert!(!r_challes.is_empty() && r_challes[0].paved, "Challes-les-Eaux LFLE doit avoir une piste en dur");
+    }
+
+    #[test]
+    fn ng30_trafic_local_ia_determine_et_separe_verticalement() {
+        let (p1, rot1) = ai_circuit_pose(12.0, (0.0, 0.0), 200.0, 950.0, 27.5, 380.0, 0.0);
+        let (p2, _) = ai_circuit_pose(12.0, (0.0, 0.0), 200.0, 1250.0, 30.0, 540.0, 2.6);
+        assert!(p1.z >= 200.0 + 350.0);
+        assert!(p2.z - p1.z > 100.0, "séparation verticale attendue");
+        assert!(rot1.is_finite());
     }
 }

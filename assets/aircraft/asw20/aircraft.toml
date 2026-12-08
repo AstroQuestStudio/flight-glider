@@ -2,7 +2,9 @@
 
 schema = 1
 id = "asw20"
+simulated_airframe = "ash31"
 name = "Schleicher ASW 20"
+short_name = "ASW 20"
 category = "Glider"
 units = "SI"
 axis_convention = "body: +X forward, +Y right, +Z down"
@@ -52,3 +54,70 @@ max_deg = 16.0
 level = 0
 max_distance_m = 450.0
 target_triangles = 6000
+
+# Capacités et configurations (CA-04, CA-05, CA-38). Format d'une donnée : "valeur unité | statut | source".
+# Statut : source (publié, URL), estime (déduit ou source secondaire), inconnu (introuvable : aucune valeur).
+# TCDS = fiche EASA.A.603 issue 01 (27/01/2023, planeurs motorisés TOP) : seules les valeurs « Without TOP » décrivent le planeur ;
+# la fiche de la cellule seule (LBA n° 314) n'est pas publiée en PDF chez l'EASA. Configurations : ASW 20 (15 m) et ASW 20 L (rallonges de bout d'aile).
+[capabilities]
+gear = "rentrant | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/201_TM15_E_HB.pdf (FM p. 7 I.6 : sprung retractable landing gear with hydraulic brake)"
+flaps = "oui | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/201_TM35_E_HB.pdf (MM p. 7 : volets -12°, -6°, 0°, +9°, +38° ; manuel de l'ASW 20 B)"
+airbrakes = "oui | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/201_TM35_E_HB.pdf (MM p. 8 : aérofreins Schempp-Hirth sur l'extrados seulement)"
+water_ballast = "oui | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data : ballast d'eau d'aile 120 l pour l'ASW 20)"
+tail_ballast = "non | estime | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/201_TM35_E_HB.pdf (FM p. 15 : eau citée seulement dans les réservoirs d'aile ; lest de trim fixe, non vidangeable)"
+engine = "aucun | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 7 : planeur, groupe motopropulseur TOP rapporté en option, hors périmètre)"
+nose_hook = "oui | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/04/200_TM_UE_E.pdf (feuille 2, TN 16 : crochet de nez, option)"
+cg_hook = "oui | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 9 : crochet de sécurité Europa G 72 / G 73 / G 88 près du centre de gravité)"
+
+[[configurations]]
+id = "15m"
+label = "15 m"
+default = true
+wingspan = "15.0 m | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 7, Dimensions)"
+wing_area = "10.5 m2 | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/201_TM35_E_HB.pdf (MM p. 7, 1.3 Specification : 10,50 m2)"
+winglets = "non | estime | https://www.easa.europa.eu/en/downloads/137512/en (p. 7 : aucune mention de winglets de série ; kit tiers Lindner en option, TN 37)"
+empty_mass = "255 kg | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data, ASW 20)"
+max_mass = "454 kg | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 9, Maximum Masses Without TOP)"
+pilot_min = "| inconnu | abaque de charge minimale du siège propre à l'ASW 20 non retrouvé"
+pilot_max = "115 kg | estime | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/201_TM35_E_HB.pdf (FM p. 19 : 115 kg pour l'ASW 20 B ; fiche BGA ASW 20 non relue)"
+water_ballast_max = "120 L | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data, ASW 20)"
+tail_ballast_max = "| inconnu | masse du lest de trim non publiée"
+cg_front = "240 mm | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 9)"
+cg_rear = "360 mm | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 9)"
+cg_datum = "bord d'attaque de la nervure d'emplanture (TCDS EASA.A.603, p. 9)"
+v_ne = "265 km/h | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 8)"
+v_a = "175 km/h | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 8)"
+v_t = "175 km/h | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 8 : remorquage par avion)"
+v_w = "120 km/h | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 8 : treuil)"
+best_glide_ratio = "42 | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data ; vitesse et masse non publiées)"
+best_glide_speed = "100 km/h | estime | https://en.wikipedia.org/wiki/Schleicher_ASW_20 (ASW 20 B sans ballast, d'après Jane's 1988-89)"
+min_sink = "0.59 m/s | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data ; vitesse et masse non publiées)"
+min_sink_speed = "84 km/h | estime | https://en.wikipedia.org/wiki/Schleicher_ASW_20 (ASW 20 B sans ballast, d'après Jane's 1988-89)"
+v_stall = "65 km/h | estime | https://en.wikipedia.org/wiki/Schleicher_ASW_20 (ASW 20 B sans ballast, masse non précisée)"
+polar_mass = "| inconnu | masse de la polaire constructeur non publiée"
+
+[[configurations]]
+id = "16m59"
+label = "16,59 m (ASW 20 L)"
+wingspan = "16.59 m | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 13, ASW 20 L)"
+wing_area = "11.05 m2 | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data, ASW 20 L)"
+winglets = "| inconnu | non documenté sur l'ASW 20 L (les rallonges de bout d'aile ne sont pas des winglets)"
+empty_mass = "260 kg | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data, ASW 20 L)"
+max_mass = "380 kg | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 16, ASW 20 L, 16,59 m, sans TOP)"
+pilot_min = "| inconnu | abaque de charge minimale du siège propre à l'ASW 20 L non retrouvé"
+pilot_max = "115 kg | estime | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/201_TM35_E_HB.pdf (FM p. 19 : 115 kg pour l'ASW 20 B ; ASW 20 L non lu)"
+water_ballast_max = "0 L | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data : pas de ballast d'eau en 16,59 m sur l'ASW 20 L)"
+tail_ballast_max = "| inconnu | masse du lest de trim non publiée"
+cg_front = "240 mm | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 16)"
+cg_rear = "360 mm | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 16)"
+cg_datum = "bord d'attaque de la nervure d'emplanture (TCDS EASA.A.603, p. 9)"
+v_ne = "250 km/h | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 15, ASW 20 L 16,59 m)"
+v_a = "160 km/h | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 15)"
+v_t = "160 km/h | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 15 : remorquage par avion)"
+v_w = "120 km/h | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 15 : treuil)"
+best_glide_ratio = "45.5 | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data, ASW 20 L)"
+best_glide_speed = "| inconnu | non publiée"
+min_sink = "0.55 m/s | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data, ASW 20 L)"
+min_sink_speed = "| inconnu | non publiée"
+v_stall = "| inconnu | non publiée pour l'ASW 20 L"
+polar_mass = "| inconnu | masse de la polaire constructeur non publiée"

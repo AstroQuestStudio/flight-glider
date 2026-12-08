@@ -3,7 +3,9 @@
 
 schema = 1
 id = "dg101g"
+simulated_airframe = "ash31"
 name = "Glaser-Dirks DG-101G"
+short_name = "DG-101G"
 category = "Glider"
 units = "SI"
 axis_convention = "body: +X forward, +Y right, +Z down"
@@ -77,3 +79,44 @@ max_deg = 30.0
 level = 0
 max_distance_m = 450.0
 target_triangles = 6000
+
+# Capacités et configurations (CA-04, CA-05, CA-38). Format d'une donnée : "valeur unité | statut | source".
+# Statut : source (publié, URL), estime (déduit ou source secondaire), inconnu (introuvable : aucune valeur).
+# TCDS = EASA.A.239 issue 11 (20/11/2025). Elle ne connaît pas « DG-101G Elan » : la ligne de référence retenue est la section D,
+# DG-100G ELAN (p. 18-22), rapprochement par déduction. Masse à vide, finesse, chute mini et décrochage = DG-100 d'origine (Jane's 1982-83).
+[capabilities]
+gear = "rentrant | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 19, section D : fuselage with retractable main wheel)"
+flaps = "non | estime | https://www.easa.europa.eu/en/downloads/7220/en (p. 5-20 : aérofreins d'extrados seulement, aucun volet ni VFE)"
+airbrakes = "oui | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 19, section D : airbrakes on the upper wing surface)"
+water_ballast = "oui | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 19, section D : water ballast)"
+tail_ballast = "| inconnu | aucun ballast de queue ni lest de trim mentionné"
+engine = "aucun | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 19, section D : sailplane sans section moteur ; le « G » désigne l'empennage)"
+nose_hook = "oui | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 19, section D : crochet de nez E 85)"
+cg_hook = "oui | estime | https://www.easa.europa.eu/en/downloads/7220/en (p. 19, section D : crochet spécial SH 72, position non précisée)"
+
+[[configurations]]
+id = "15m"
+label = "15 m"
+default = true
+wingspan = "15.0 m | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 19, section D ; seule envergure certifiée)"
+wing_area = "11 m2 | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 19, section D ; valeur arrondie publiée)"
+winglets = "| inconnu | winglets non documentés pour le DG-100 / DG-101"
+empty_mass = "230 kg | estime | https://en.wikipedia.org/wiki/Glaser-Dirks_DG-100 (DG-100 d'origine, d'après Jane's 1982-83 ; pas la série G Elan)"
+max_mass = "418 kg | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 20, section D : avec ballast d'eau ; 385 kg sans ballast)"
+pilot_min = "| inconnu | charge minimale du siège non publiée (manuel de vol non public)"
+pilot_max = "| inconnu | charge maximale du siège non publiée (manuel de vol non public)"
+water_ballast_max = "100 L | estime | https://en.wikipedia.org/wiki/Glaser-Dirks_DG-100 (DG-100 d'origine : 100 kg d'après Jane's 1982-83 ; capacité de la série G Elan non publiée)"
+tail_ballast_max = "| inconnu | aucun ballast de queue publié"
+cg_front = "220 mm | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 20, section D)"
+cg_rear = "357 mm | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 20, section D)"
+cg_datum = "bord d'attaque de l'aile à la nervure d'emplanture (TCDS EASA.A.239, p. 20)"
+v_ne = "260 km/h | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 20, section D)"
+v_a = "165 km/h | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 20, section D)"
+v_t = "165 km/h | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 20, section D : remorquage par avion)"
+v_w = "130 km/h | source | https://www.easa.europa.eu/en/downloads/7220/en (p. 20, section D : treuil)"
+best_glide_ratio = "39 | estime | https://en.wikipedia.org/wiki/Glaser-Dirks_DG-100 (DG-100 d'origine, Jane's 1982-83 ; d'autres sources donnent 36 à 91 km/h)"
+best_glide_speed = "| inconnu | sources secondaires incohérentes"
+min_sink = "0.59 m/s | estime | https://en.wikipedia.org/wiki/Glaser-Dirks_DG-100 (DG-100 d'origine, Jane's 1982-83)"
+min_sink_speed = "| inconnu | non publiée"
+v_stall = "60 km/h | estime | https://all-aero.com/2025/01/08/glaser-dirks-dg-100-dg-101-elan-dg-100-dg-101 (DG-100, masse non précisée)"
+polar_mass = "| inconnu | masse de la polaire non publiée"

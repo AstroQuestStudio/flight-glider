@@ -24,6 +24,7 @@ pub use difficulty::Difficulty;
 pub use fg_atmo;
 pub use fg_base;
 pub use fg_vol;
+pub use fg_vol::sdk::Capacites;
 pub use fg_vol::{Controls, Status};
 pub use fg_zone;
 pub use tow::{TOW_NODES, Tow, TowPhase, TowSetup, TowSnapshot, TowStatus};
@@ -61,6 +62,41 @@ impl AirframeKind {
             _ => None,
         }
     }
+
+    /// Identifiant du manifeste SDK (`assets/aircraft/<id>/aircraft.toml`) de la cellule réellement simulée.
+    pub fn manifest_id(self) -> &'static str {
+        match self {
+            Self::Ash31Mi => "ash31",
+            Self::Ask21 => "ask21",
+        }
+    }
+
+    /// Capacités de la cellule simulée : le cœur refuse toute commande qu'elles ne couvrent pas (CA-05).
+    pub fn capacites(self) -> &'static Capacites {
+        fg_vol::sdk::capacites(self.manifest_id()).expect("manifeste SDK de la cellule embarqué")
+    }
+
+    /// Cellule qui fait voler l'appareil `id` du SDK, lue dans son manifeste (`simulated_airframe`) : l'ASK 21 et
+    /// l'ASH 31 Mi ont la leur, les autres appareils (prototypes) empruntent celle de l'ASH 31 Mi et ne diffèrent que
+    /// par leur modèle 3D. Un appareil inconnu du SDK vole aussi en ASH 31 Mi.
+    pub fn pour_appareil(id: &str) -> Self {
+        match fg_vol::sdk::appareil(id).map(|a| a.cellule_simulee.as_str()) {
+            Some("ask21") => Self::Ask21,
+            _ => Self::Ash31Mi,
+        }
+    }
+}
+
+/// Capacités DÉCLARÉES de l'appareil `id` (SDK) : ce que le vrai appareil possède. `None` si inconnu du SDK.
+pub fn capacites(id: &str) -> Option<&'static Capacites> {
+    fg_vol::sdk::capacites(id)
+}
+
+/// Capacités RÉELLEMENT SIMULÉES pour l'appareil `id` : celles de sa cellule (voir [`AirframeKind::pour_appareil`]).
+/// C'est ce qu'une interface doit interroger avant d'afficher un levier ou un conseil : un prototype affiche la
+/// cellule qui vole, pas celle de l'appareil dont il emprunte le maillage.
+pub fn capacites_simulees(id: &str) -> &'static Capacites {
+    AirframeKind::pour_appareil(id).capacites()
 }
 
 /// Ce que le monde extérieur (rendu, instruments, réseau) a le droit de voir du cœur.
@@ -143,6 +179,8 @@ pub struct Sim {
     pub difficulty: Difficulty,
     pub model: FlightModel,
     controls: Controls,
+    /// Capacités de la cellule : filtre des commandes (train fixe, pas de volets ni de ballast, pas de moteur).
+    caps: &'static Capacites,
     /// Manche de compensation (−1..1) qui tient le vol d'équilibre du corps rigide.
     trim_pull: f64,
     last_air: Air,
@@ -348,6 +386,7 @@ impl Sim {
             difficulty: sc.difficulty,
             model: sc.model,
             controls: Controls::default(),
+            caps: sc.airframe.capacites(),
             trim_pull,
             last_air: Air::default(),
             last_aero: Aero::default(),
@@ -370,8 +409,10 @@ impl Sim {
         self.aerology_v2 = enabled;
     }
 
+    /// Pose les commandes du pilote ; celles que la cellule n'a pas sont refusées (train fixe toujours sorti,
+    /// volets neutres sans volets, robinet fermé sans ballast, moteur au repos sans groupe motopropulseur).
     pub fn set_controls(&mut self, c: Controls) {
-        self.controls = c;
+        self.controls = self.caps.filtrer_commandes(c);
     }
 
     /// Avance d'un pas fixe.

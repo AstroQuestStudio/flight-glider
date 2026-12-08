@@ -1,0 +1,54 @@
+# Pack Aircraft SDK : Schleicher ASW 20 (maillage Blender .glb CC0-1.0, NG-22/NG-33)
+
+schema = 1
+id = "asw20"
+name = "Schleicher ASW 20"
+category = "Glider"
+units = "SI"
+axis_convention = "body: +X forward, +Y right, +Z down"
+certified = false
+allow_validated_training = false
+fidelity = "Estime"
+unknowns = ["Polaire à volets estimée non validée en vol d'essai", "Modèle paramétrique CC0 Blender"]
+
+[provenance]
+source_url = "local:tools/blender/build_fleet_glb.py"
+upstream_commit = "HEAD"
+license_spdx = "CC0-1.0"
+attribution = "ASW 20 Paramétrique Blender — AstroQuestStudio (CC0 1.0 Universal)"
+status = "approved"
+
+[meshes]
+exterior = "assets/models/planeurs/asw20.glb"
+
+[masses]
+empty_kg = 260.0
+pilot_min_kg = 65.0
+pilot_max_kg = 110.0
+mtow_kg = 454.0
+water_ballast_max_kg = 120.0
+
+[geometry]
+wingspan_m = 15.0
+wing_area_m2 = 10.5
+mac_m = 0.72
+cg_ref_m = [0.0, 0.0, 0.0]
+
+[[pivots]]
+name = "aileronL"
+role = "AileronLeft"
+axis = [0.0, 1.0, 0.0]
+min_deg = -22.0
+max_deg = 16.0
+
+[[pivots]]
+name = "aileronR"
+role = "AileronRight"
+axis = [0.0, 1.0, 0.0]
+min_deg = -22.0
+max_deg = 16.0
+
+[[lods]]
+level = 0
+max_distance_m = 450.0
+target_triangles = 6000

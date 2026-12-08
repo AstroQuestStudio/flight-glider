@@ -228,7 +228,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     progress(0.04, "Relief du terrain (IGN)");
     // Relief : terrain d'essai, ou tuiles IGN de la région de Lyon si `--lyon` (et que les données sont là).
     let mut origin_l93: Option<(f64, f64)> = None;
-    let sim = match &args.lyon {
+    let mut sim = match &args.lyon {
         Some(dir) => match fg_sim::fg_zone::real::load_mosaic(std::path::Path::new(dir), 200.0) {
             Ok((mosaic, info)) => {
                 eprintln!(
@@ -253,6 +253,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         },
         None => Sim::new(sc),
     };
+    sim.set_aerology_v2(args.bench.is_none());
     progress(0.30, "Mise en route du simulateur");
     let training_events = training.map(|t| t.evenements());
     let trainer = if args.tug_pilot {

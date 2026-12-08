@@ -12,6 +12,7 @@ use fg_base::{DVec3, Ground, hash_cell, splitmix64, unit};
 pub mod climate;
 pub mod sun;
 pub mod turbulence;
+pub mod wake;
 
 /// Durée d'un créneau de naissance (s) et durée de vie maximale d'un thermique (s).
 const SLOT: f64 = 600.0;

@@ -122,11 +122,18 @@ impl Decodable for VarioTone {
 #[derive(Asset, TypePath, Clone)]
 pub struct WindTone {
     airspeed: Arc<AtomicU64>,
+    airbrake: Arc<AtomicU64>,
+    buffet: Arc<AtomicU64>,
+    rumble: Arc<AtomicU64>,
 }
 
 pub struct WindDecoder {
     airspeed: Arc<AtomicU64>,
+    airbrake: Arc<AtomicU64>,
+    buffet: Arc<AtomicU64>,
+    rumble: Arc<AtomicU64>,
     voice: WindVoice,
+    phase: f64,
 }
 
 impl Iterator for WindDecoder {
@@ -134,7 +141,21 @@ impl Iterator for WindDecoder {
 
     fn next(&mut self) -> Option<f32> {
         let v = f64::from_bits(self.airspeed.load(Ordering::Relaxed));
-        Some(self.voice.sample(v, SAMPLE_RATE as f64))
+        let ab = f64::from_bits(self.airbrake.load(Ordering::Relaxed)).clamp(0.0, 1.0);
+        let bf = f64::from_bits(self.buffet.load(Ordering::Relaxed)).clamp(0.0, 1.0);
+        let rb = f64::from_bits(self.rumble.load(Ordering::Relaxed)).clamp(0.0, 1.0);
+        // Aérofreins : augmente le souffle et module une turbulence haute fréquence sans allocation.
+        let base = self.voice.sample(v * (1.0 + 0.32 * ab), SAMPLE_RATE as f64);
+        self.phase += 1.0 / SAMPLE_RATE as f64;
+        if self.phase > 10.0 {
+            self.phase -= 10.0;
+        }
+        let stall_mod = (self.phase * std::f64::consts::TAU * 22.0).sin() as f32 * (bf as f32) * 0.085;
+        let wheel_roll = ((self.phase * std::f64::consts::TAU * 15.0).sin()
+            + 0.5 * (self.phase * std::f64::consts::TAU * 31.0).sin()) as f32
+            * (rb as f32)
+            * 0.065;
+        Some((base + stall_mod + wheel_roll).clamp(-1.0, 1.0))
     }
 }
 
@@ -159,7 +180,11 @@ impl Decodable for WindTone {
     fn decoder(&self) -> WindDecoder {
         WindDecoder {
             airspeed: self.airspeed.clone(),
+            airbrake: self.airbrake.clone(),
+            buffet: self.buffet.clone(),
+            rumble: self.rumble.clone(),
             voice: WindVoice::new(),
+            phase: 0.0,
         }
     }
 }
@@ -219,6 +244,9 @@ impl Decodable for CableTone {
 pub struct VarioAudio {
     vz: Arc<AtomicU64>,
     airspeed: Arc<AtomicU64>,
+    airbrake: Arc<AtomicU64>,
+    buffet: Arc<AtomicU64>,
+    rumble: Arc<AtomicU64>,
     target: Arc<AtomicU64>,
     mode: Arc<AtomicU64>,
     /// Tension du câble (N) et niveau d'à-coup (0 à 1) pour le son du câble.
@@ -256,6 +284,9 @@ pub fn setup(
 ) {
     let vz = Arc::new(AtomicU64::new(0f64.to_bits()));
     let airspeed = Arc::new(AtomicU64::new(0f64.to_bits()));
+    let airbrake = Arc::new(AtomicU64::new(0f64.to_bits()));
+    let buffet = Arc::new(AtomicU64::new(0f64.to_bits()));
+    let rumble = Arc::new(AtomicU64::new(0f64.to_bits()));
     let target = Arc::new(AtomicU64::new(0f64.to_bits()));
     let mode = Arc::new(AtomicU64::new(0));
     let tension = Arc::new(AtomicU64::new(0f64.to_bits()));
@@ -283,6 +314,9 @@ pub fn setup(
         ));
         let wind = winds.add(WindTone {
             airspeed: airspeed.clone(),
+            airbrake: airbrake.clone(),
+            buffet: buffet.clone(),
+            rumble: rumble.clone(),
         });
         commands.spawn((AudioPlayer::<WindTone>(wind), crate::session::FlightEntity));
         let cable = cables.add(CableTone {
@@ -297,6 +331,9 @@ pub fn setup(
     commands.insert_resource(VarioAudio {
         vz,
         airspeed,
+        airbrake,
+        buffet,
+        rumble,
         target,
         mode,
         tension,
@@ -328,12 +365,27 @@ pub fn update(
         0.0
     };
     audio.vz.store(vz.to_bits(), Ordering::Relaxed);
-    let air = if audio.on && !clock.paused && s.status == Status::Flying {
+    let active = audio.on && !clock.paused;
+    let air = if active && (s.status == Status::Flying || s.agl < 1.0) {
         s.airspeed
     } else {
         0.0
     };
     audio.airspeed.store(air.to_bits(), Ordering::Relaxed);
+    let ab = if active { s.controls.airbrake } else { 0.0 };
+    let bf = if active && s.status == Status::Flying && s.attached < 0.78 {
+        ((0.78 - s.attached) / 0.55).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let rb = if active && s.agl < 0.48 && s.vel.truncate().length() > 1.2 {
+        (s.vel.truncate().length() / 22.0).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    audio.airbrake.store(ab.to_bits(), Ordering::Relaxed);
+    audio.buffet.store(bf.to_bits(), Ordering::Relaxed);
+    audio.rumble.store(rb.to_bits(), Ordering::Relaxed);
     // Son du câble : tension câble tendu seulement, silence sinon (largué, rompu, mou, son coupé par V).
     let (tension, jerk) = match s.tow {
         Some(t) if audio.on && !clock.paused && matches!(t.status, fg_sim::TowStatus::Attached) => {

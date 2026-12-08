@@ -148,11 +148,6 @@ impl GliderKind {
         fg_sim::fg_vol::sdk::appareil(self.code()).expect("manifeste SDK de l'appareil embarqué")
     }
 
-    /// Capacités DÉCLARÉES de l'appareil (ce que le vrai planeur possède).
-    pub fn capacites(self) -> &'static fg_sim::Capacites {
-        &self.identite().capacites
-    }
-
     /// Capacités réellement simulées : celles de la cellule qui vole (un prototype vole en ASH 31 Mi).
     pub fn capacites_simulees(self) -> &'static fg_sim::Capacites {
         fg_sim::capacites_simulees(self.code())
@@ -816,5 +811,37 @@ mod tests {
 
         l.glider = 1; // Dg101g [PROTOTYPE]
         assert!(l.validated_training_allowed().is_err());
+    }
+
+    /// CA-04 / CA-05 : le menu lit le SDK ; l'ASK 21 n'a ni ballast ni train rentrant, un prototype affiche la cellule
+    /// réellement simulée.
+    #[test]
+    fn le_menu_lit_l_identite_du_sdk() {
+        let l = Loadout {
+            ballast_idx: BALLAST_OPTIONS_KG.len() - 1,
+            glider: 0, // Ask21
+            ..Default::default()
+        };
+        assert_eq!(l.glider_kind(), GliderKind::Ask21);
+        assert_eq!(l.ballast_kg(), 0, "pas de ballast d'eau sur l'ASK 21");
+        assert!(!GliderKind::Ask21.capacites_simulees().train_rentrant());
+        assert_eq!(GliderKind::Ask21.cellule_simulee(), "ASK 21");
+        assert_eq!(GliderKind::Ask21.envergure_m(), Some(17.0));
+
+        for g in [GliderKind::Dg101g, GliderKind::Asw20] {
+            assert_eq!(g.cellule_simulee(), "ASH 31 Mi", "{g:?}");
+            assert!(g.label().contains("cellule ASH 31 Mi"), "{}", g.label());
+            assert!(g.capacites_simulees().train_rentrant(), "{g:?}");
+        }
+        // Le ballast proposé n'excède jamais la capacité de l'appareil publiée.
+        let l = Loadout {
+            ballast_idx: BALLAST_OPTIONS_KG.len() - 1,
+            glider: GliderKind::ALL
+                .iter()
+                .position(|g| *g == GliderKind::Ash31Mi)
+                .unwrap(),
+            ..Default::default()
+        };
+        assert!(l.ballast_kg() <= 140, "ASH 31 Mi : {} L", l.ballast_kg());
     }
 }

@@ -97,7 +97,7 @@ pub fn setup(
     mut commands: Commands,
     mut tones: ResMut<Assets<RadioTone>>,
     args: Res<Args>,
-    inst: Res<Instruments>,
+    mut inst: ResMut<Instruments>,
 ) {
     let trigger_seq = Arc::new(AtomicU32::new(0));
     if args.capture.is_none() && args.bench.is_none() {
@@ -113,6 +113,16 @@ pub fn setup(
         .as_ref()
         .map(|z| z.0.clone())
         .unwrap_or_else(|| "Corbas".to_string());
+    let terrain = args
+        .lancement
+        .stream_site
+        .as_ref()
+        .map(|site| site.0.as_str())
+        .or_else(|| args.lancement.lyon.as_ref().map(|_| "LFHJ"))
+        .and_then(fg_avionique::terrains::terrain);
+    if let Some(canal) = terrain.and_then(|terrain| terrain.canaux.first()) {
+        inst.radio.active_khz = canal.khz;
+    }
     let glider_type = args
         .lancement
         .glider
@@ -208,7 +218,9 @@ pub fn update(
         if radio.last_phase != Some(t.phase) {
             radio.last_phase = Some(t.phase);
             match t.phase {
-                TowPhase::ReadyForTakeoff => emit(&mut radio, RadioEvent::HookupReady, powered, freq),
+                TowPhase::ReadyForTakeoff => {
+                    emit(&mut radio, RadioEvent::HookupReady, powered, freq)
+                }
                 TowPhase::TakeoffRoll => emit(&mut radio, RadioEvent::TakeoffRoll, powered, freq),
                 TowPhase::Released => emit(
                     &mut radio,
@@ -220,10 +232,7 @@ pub fn update(
                 _ => {}
             }
         }
-        if !radio.climb_announced
-            && matches!(t.phase, TowPhase::Climb)
-            && s.agl >= 150.0
-        {
+        if !radio.climb_announced && matches!(t.phase, TowPhase::Climb) && s.agl >= 150.0 {
             radio.climb_announced = true;
             emit(&mut radio, RadioEvent::AirborneClimb, powered, freq);
         }

@@ -82,15 +82,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
     let k = clamp(fresnel * water.params.z, 0.0, 1.0);
 
-    // Eau profonde teintée émeraude/bleu alpin + reflet du ciel et scintillement solaire.
+    // Eau profonde teintée émeraude/bleu alpin + variation hauts-fonds + reflet du ciel et scintillement solaire.
     let daylight = 0.35 + 0.65 * clamp(sun.y * 2.0, 0.0, 1.0);
-    let deep_tint = mix(base.rgb, vec3<f32>(0.025, 0.095, 0.135), 0.35);
+    let emerald = vec3<f32>(0.018, 0.092, 0.135);
+    let shallow = mix(base.rgb, vec3<f32>(0.09, 0.24, 0.26), 0.25);
+    let deep_tint = mix(shallow, emerald, smoothstep(0.02, 0.65, fresnel + (1.0 - daylight) * 0.25));
     let sun_tint = mix(vec3<f32>(1.0, 0.76, 0.50), vec3<f32>(1.0, 0.97, 0.88), clamp(sun.y * 3.0, 0.0, 1.0));
     var rgb = mix(deep_tint * daylight, sky(r, sun, up), k);
     let c = max(dot(r, sun), 0.0);
-    let glint = (pow(c, 720.0) * 7.5 + pow(c, 48.0) * 0.28) * up * water.params.z;
+    let glint = (pow(c, 840.0) * 8.2 + pow(c, 48.0) * 0.32) * up * water.params.z;
     rgb += sun_tint * glint;
-    let alpha = clamp(base.a + k * 0.55 + glint * 0.5, 0.0, 1.0);
+    let alpha = clamp(base.a + k * 0.58 + glint * 0.5, 0.0, 1.0);
 
     out.color = vec4<f32>(rgb, alpha);
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);

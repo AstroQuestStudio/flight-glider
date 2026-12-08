@@ -518,7 +518,7 @@ fn setup(
     commands.spawn((Camera2d, MenuEntity));
     commands.insert_resource(crate::globe_3d::GlobeView::default());
     crate::globe_3d::spawn_globe_scene(&mut commands, &mut meshes, &mut materials);
-    crate::hangar_3d::spawn_hangar_scene(&mut commands, &mut meshes, &mut materials);
+    crate::hangar_3d::spawn_hangar_scene(&mut commands, &mut meshes, &mut materials, &mut images);
     if seen.is_none() {
         // Première ouverture : on part du noir (le titre et les boutons arrivent ensuite en cascade).
         commands.insert_resource(MenuSeen);

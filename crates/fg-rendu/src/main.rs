@@ -24,6 +24,7 @@ mod crew_view;
 mod data_out;
 mod eau_surface;
 mod eau_view;
+mod env_lighting;
 mod fai_task;
 mod gfx;
 mod globe_3d;

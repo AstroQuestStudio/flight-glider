@@ -11,6 +11,8 @@ import bevy_pbr::render::{
 struct Wind {
     // x : temps (s), y : amplitude à la pointe (m), zw : réservé.
     tune: vec4<f32>,
+    // xy : source souffle remorqueur/planeur (XZ monde rendu), z : rayon efficace (m), w : amplitude couchement (m).
+    wash: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> wind: Wind;
 
@@ -29,6 +31,21 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
     let gust = sin(t * 1.6 + phase) + 0.5 * sin(t * 2.9 + phase * 2.1 + 1.3);
     world_position.x += wind.tune.y * weight * gust;
     world_position.z += wind.tune.y * weight * 0.6 * sin(t * 1.2 + phase * 0.8);
+
+    // Souffle d'hélice et sillage rasant : couche radialement les brins autour de l'aéronef proche du sol.
+    if wind.wash.w > 0.001 && wind.wash.z > 0.5 {
+        let dvec = world_position.xz - wind.wash.xy;
+        let dist = length(dvec);
+        if dist < wind.wash.z && dist > 0.05 {
+            let k = 1.0 - dist / wind.wash.z;
+            let push = (k * k) * weight * wind.wash.w;
+            let dir = dvec / dist;
+            world_position.x += dir.x * push;
+            world_position.z += dir.y * push;
+            world_position.y -= push * 0.35;
+        }
+    }
+
     out.world_position = world_position;
     out.position = position_world_to_clip(world_position.xyz);
     out.color = vertex.color;

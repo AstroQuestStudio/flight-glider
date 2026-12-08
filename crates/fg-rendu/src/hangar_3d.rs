@@ -230,6 +230,7 @@ pub fn spawn_hangar_scene(
 pub fn hangar_tick(
     time: Res<Time>,
     active: bool,
+    showcase_main: bool,
     kind: GliderKind,
     livery: GliderLivery,
     drag_delta: Vec2,
@@ -253,7 +254,7 @@ pub fn hangar_tick(
         view.yaw += drag_delta.x * 0.008;
         view.pitch = (view.pitch + drag_delta.y * 0.006).clamp(0.08, 1.10);
     } else {
-        view.yaw += time.delta_secs() * 0.22;
+        view.yaw += time.delta_secs() * if showcase_main { 0.16 } else { 0.22 };
     }
     if wheel_delta.abs() > 0.0 {
         view.zoom = (view.zoom - wheel_delta * 1.1).clamp(7.5, 28.0);
@@ -280,8 +281,16 @@ pub fn hangar_tick(
     for mut rt in root_q.iter_mut() {
         rt.rotation = Quat::from_rotation_y(view.yaw);
     }
-    let look_target = Vec3::new(-3.2, 0.2, 0.0);
-    let cam_dist = view.zoom;
+    let look_target = if showcase_main {
+        Vec3::new(-3.8, 0.3, 0.0)
+    } else {
+        Vec3::new(-3.2, 0.2, 0.0)
+    };
+    let cam_dist = if showcase_main {
+        (view.zoom * 0.94).clamp(11.0, 22.0)
+    } else {
+        view.zoom
+    };
     let cam_pos = look_target
         + Vec3::new(
             1.7,

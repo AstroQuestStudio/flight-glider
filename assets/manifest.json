@@ -3,10 +3,10 @@
   "generated_by": "tools/audit_assets.py",
   "counts": {
     "approved": 109,
-    "quarantine": 0,
+    "quarantine": 2,
     "rejected": 0
   },
-  "total_tracked_assets": 109,
+  "total_tracked_assets": 111,
   "optional_catalog": "assets/textures/manifeste-ambientcg.json",
   "entries": [
     {
@@ -23,8 +23,8 @@
       "status": "approved",
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-001",
-      "size_bytes": 42964,
-      "sha256": "9f835b1bd58de24639c36565e68989f0c3b9f6b4cd898500a4d350d44a8b9230"
+      "size_bytes": 44064,
+      "sha256": "5fd48e412b10ccdc5baf8a92bf7d7e293de7529a89bfcf0e4550bf2829a72aba"
     },
     {
       "path": "assets/aircraft/ash31/aircraft.toml",
@@ -146,6 +146,23 @@
       "sha256": "2d619849e0b03ab4f2c9492a09e6ab7567a413c6a2fe0c3e1db4f642fc01bf16"
     },
     {
+      "path": "assets/carte/aerodromes_monde.csv",
+      "upstream_url": "",
+      "upstream_commit": "",
+      "author": "",
+      "date": "",
+      "spdx": "NONE",
+      "editable_source": "",
+      "modifications": "aucune",
+      "attribution": "",
+      "fidelity": "N/A",
+      "status": "quarantine",
+      "notes": "",
+      "asset_id": "AST-009",
+      "size_bytes": 3166370,
+      "sha256": "a419d8704f2de1e4d6040893c3bdcdfbb152581c79b5218e64c8096bd5c54b33"
+    },
+    {
       "path": "assets/carte/france_contour.txt",
       "upstream_url": "https://github.com/gregoiredavid/france-geojson/blob/5d34ee6d0140c29f785fdb047d9329f1aab58833/metropole.geojson",
       "upstream_commit": "5d34ee6d0140c29f785fdb047d9329f1aab58833",
@@ -158,7 +175,7 @@
       "fidelity": "Mesure simplifiée carte menu",
       "status": "approved",
       "notes": "Licence Ouverte vérifiée dans README.md et composer.json du dépôt amont",
-      "asset_id": "AST-009",
+      "asset_id": "AST-010",
       "size_bytes": 13400,
       "sha256": "db2b3d155b151a8c8c42b61cad625c221da869135de88a7615aaad10dd7150ca"
     },
@@ -175,9 +192,26 @@
       "fidelity": "Estime (données OurAirports non recoupées SIA)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-010",
+      "asset_id": "AST-011",
       "size_bytes": 3366,
       "sha256": "c7ed6a1ad5ef750be2fb7ce08bc08364d5a4e0e7176de72dc46fdf87d1daf1a2"
+    },
+    {
+      "path": "assets/carte/terre_4096.jpg",
+      "upstream_url": "",
+      "upstream_commit": "",
+      "author": "",
+      "date": "",
+      "spdx": "NONE",
+      "editable_source": "",
+      "modifications": "aucune",
+      "attribution": "",
+      "fidelity": "N/A",
+      "status": "quarantine",
+      "notes": "",
+      "asset_id": "AST-012",
+      "size_bytes": 1220116,
+      "sha256": "e9e19b319469fdb0b3b02fe546ca94d21298c9c93f0cc42119b13697c6883f05"
     },
     {
       "path": "assets/fonts/Barlow-Bold.ttf",
@@ -192,7 +226,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-011",
+      "asset_id": "AST-013",
       "size_bytes": 108220,
       "sha256": "84e6a4d61e7c3e21f3c50ea6a4f7e5303a3467864c038be6ea3759bab8d547f9"
     },
@@ -209,7 +243,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-012",
+      "asset_id": "AST-014",
       "size_bytes": 103536,
       "sha256": "f8906f762cb73dca441da034bc363b2d8e2e68bc10d5c05e58717646c20cc4b4"
     },
@@ -226,7 +260,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-013",
+      "asset_id": "AST-015",
       "size_bytes": 104068,
       "sha256": "95aa02c7c43096e0dd44d787ba6216864a67157e402adab59b35572e0c1577ea"
     },
@@ -243,7 +277,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-014",
+      "asset_id": "AST-016",
       "size_bytes": 108348,
       "sha256": "86577cb32f8abe3673db53ca0f4221e6856751a4f6730c867e00f720f8bb1fc5"
     },
@@ -260,7 +294,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-015",
+      "asset_id": "AST-017",
       "size_bytes": 109428,
       "sha256": "7b619d14bc2327509a9ef32b0890f709626f7ecc9ff61191c2a4314c5499d2d9"
     },
@@ -277,7 +311,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-016",
+      "asset_id": "AST-018",
       "size_bytes": 4470,
       "sha256": "b4cc842153e834885f3f9385ce26de4e1213d3ffbe473a6c0519e5522a8e3608"
     },
@@ -294,9 +328,9 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Registre et manifeste du projet",
-      "asset_id": "AST-017",
-      "size_bytes": 84170,
-      "sha256": "09388600059daeb34d383efc8e503f87bed2c429820d25ea81830125c0be2412"
+      "asset_id": "AST-019",
+      "size_bytes": 84804,
+      "sha256": "30fdf5227f83ba58927b7acab33010c27e81458c0dcfd0f85fd6d8b29bcecce0"
     },
     {
       "path": "assets/menu/logo.png",
@@ -311,7 +345,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Logo généré hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-018",
+      "asset_id": "AST-020",
       "size_bytes": 3521,
       "sha256": "7ca6641e342a80ff007acbc7865f39d4621c9ed3e49ec24f1fb67a781932d258"
     },
@@ -328,7 +362,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-019",
+      "asset_id": "AST-021",
       "size_bytes": 112178,
       "sha256": "9f0aee5fd5bb2cc0d2307882898c613c9ff96751fca1179baa507b10ea58c1bf"
     },
@@ -345,7 +379,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-020",
+      "asset_id": "AST-022",
       "size_bytes": 114652,
       "sha256": "182e7c766d972190b1aa4841fa6b239afc2ada3f8f52ee1cf9d4022898d2996a"
     },
@@ -362,7 +396,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-021",
+      "asset_id": "AST-023",
       "size_bytes": 80270,
       "sha256": "4598899c19e4d647e02499c56a4646bd6a720aa29fd6f2a92a74393afbd74bc5"
     },
@@ -379,7 +413,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-022",
+      "asset_id": "AST-024",
       "size_bytes": 130647,
       "sha256": "0de1bbcc4dbc9f41fd8fe7260e85c58c41986b81b560ded6c78b2290ba886d4f"
     },
@@ -396,7 +430,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-023",
+      "asset_id": "AST-025",
       "size_bytes": 107715,
       "sha256": "e340a4254ed5935385f258ff16305400bda3aca2e4fef7d57afde977a6adaebd"
     },
@@ -413,7 +447,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-024",
+      "asset_id": "AST-026",
       "size_bytes": 113703,
       "sha256": "530fa4fa0d3bb2bbc703d4fa7fbb2faa628c350a40f056a93d4130e3e09df206"
     },
@@ -430,7 +464,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-025",
+      "asset_id": "AST-027",
       "size_bytes": 229995,
       "sha256": "692b9ecd153b1292d98e7eb2267ec614ff8d9b319bb86bc97937defeedafb929"
     },
@@ -447,7 +481,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-026",
+      "asset_id": "AST-028",
       "size_bytes": 160700,
       "sha256": "755ce17155cf0c03106199b80a2be8cdfe7a80605af8067e57896868be2b64f6"
     },
@@ -464,7 +498,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-027",
+      "asset_id": "AST-029",
       "size_bytes": 298917,
       "sha256": "47da9bb4fdb75fc8bb0f50e69639fe8a09271c8c11d3ca784dba6b4cb1e6c3f9"
     },
@@ -481,7 +515,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-028",
+      "asset_id": "AST-030",
       "size_bytes": 240124,
       "sha256": "4efd0b6367a67853f04ffd2c6e538e14c9c234e7e7f7799a708b8a1553a530a4"
     },
@@ -498,7 +532,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-029",
+      "asset_id": "AST-031",
       "size_bytes": 287576,
       "sha256": "92b54588937c814b5ce374d825c79924d20d362806bb69a5118edb752f0734b7"
     },
@@ -515,7 +549,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-030",
+      "asset_id": "AST-032",
       "size_bytes": 194201,
       "sha256": "8252c00f7b85c088d5544fe025b050e3bca065dd3f595b09b0649e873a2f5eaa"
     },
@@ -532,7 +566,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-031",
+      "asset_id": "AST-033",
       "size_bytes": 285922,
       "sha256": "b0876586acf4331abc83350172b9f0b14c8e1ce907b0f43b21a92e4f6c65e25f"
     },
@@ -549,7 +583,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-032",
+      "asset_id": "AST-034",
       "size_bytes": 167844,
       "sha256": "1c50dce2ae05baf3e6bad4b3bea3706c70b3165bed96656cfb0b18d044e2934a"
     },
@@ -566,7 +600,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-033",
+      "asset_id": "AST-035",
       "size_bytes": 271059,
       "sha256": "168c2c670a3f78f74d30b8b2d12704f3ca660b757c7d0e4ab9ad8d0baba8d1a8"
     },
@@ -583,7 +617,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-034",
+      "asset_id": "AST-036",
       "size_bytes": 114194,
       "sha256": "b03ad3262826fc44ffa3adc0bc9cee63efdd2298bfcdce846b3bf68e36312539"
     },
@@ -600,7 +634,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Capture in-engine propre sans aucun asset en quarantaine.",
-      "asset_id": "AST-035",
+      "asset_id": "AST-037",
       "size_bytes": 244630,
       "sha256": "5a8333abb71041283cccb749a808bab37bcd818bbcdc745aab124e3068cbca38"
     },
@@ -617,7 +651,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-036",
+      "asset_id": "AST-038",
       "size_bytes": 44108,
       "sha256": "4061b740b06816f1d1c6aaa45d6d01c69f0996512fe6a787f5bb87978731b4d6"
     },
@@ -634,7 +668,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-037",
+      "asset_id": "AST-039",
       "size_bytes": 8880,
       "sha256": "0d74cd1008df3fee744f7552d93ffc5501702af7a3432ff78b4e09419f67353d"
     },
@@ -651,7 +685,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-038",
+      "asset_id": "AST-040",
       "size_bytes": 2376,
       "sha256": "45b9f46b55fae4b112cb65069ad907c6afea073fcf7f224621531d64a3f4ba30"
     },
@@ -668,7 +702,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-039",
+      "asset_id": "AST-041",
       "size_bytes": 33152,
       "sha256": "4f84e32cf7d725398f38cdad60cddfc3e7da83c2536135d956b5c2e37f64e7bd"
     },
@@ -685,7 +719,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-040",
+      "asset_id": "AST-042",
       "size_bytes": 11428,
       "sha256": "413f152fa62a3aeae480050e9a157a9ff3cc34ebd0fb8d7534fd5876283d30d0"
     },
@@ -702,7 +736,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-041",
+      "asset_id": "AST-043",
       "size_bytes": 2696,
       "sha256": "7f9dcffcf91f2c98eab735b9c4b53076e2e6dedd5d404df600331af9f84d0466"
     },
@@ -719,7 +753,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-042",
+      "asset_id": "AST-044",
       "size_bytes": 39212,
       "sha256": "dabef70f8dd0ac4edba67a20c42fe13e48350dc04822c48168e74fded5f7fcfe"
     },
@@ -736,7 +770,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-043",
+      "asset_id": "AST-045",
       "size_bytes": 8900,
       "sha256": "8e60d9eb7c7113b3e15a95e140bb7d608fb3761448f9419546cbab3fc32f9dfd"
     },
@@ -753,7 +787,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-044",
+      "asset_id": "AST-046",
       "size_bytes": 2380,
       "sha256": "ae05321a8da2f94a7fa1531014e656fe60fe920805cc6967dbae86317da50a3b"
     },
@@ -770,7 +804,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-045",
+      "asset_id": "AST-047",
       "size_bytes": 41476,
       "sha256": "2355b802efc20500c69a91937650e810504199796e237f1c01895c42e7aba2c8"
     },
@@ -787,7 +821,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-046",
+      "asset_id": "AST-048",
       "size_bytes": 8880,
       "sha256": "14acfacc675ae9e81e54bfc4b2e6907e9a1c2679c0df418c9dfb91b165d4a079"
     },
@@ -804,7 +838,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-047",
+      "asset_id": "AST-049",
       "size_bytes": 2376,
       "sha256": "acbd64f57b65a20e6a9823053bb9147f66621404aa6c2475494f8dda27b086b4"
     },
@@ -821,7 +855,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-048",
+      "asset_id": "AST-050",
       "size_bytes": 30944,
       "sha256": "4d7a53812d54d3c85e159fba5f1a13f6e8ea08f346919732da0298af6e377392"
     },
@@ -838,7 +872,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-049",
+      "asset_id": "AST-051",
       "size_bytes": 8904,
       "sha256": "20c62888c7a5a1192e29b11ec3cf10f2e20f0c80a8de20a9c8f2dbcfb6635e05"
     },
@@ -855,7 +889,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-050",
+      "asset_id": "AST-052",
       "size_bytes": 2384,
       "sha256": "dd23254427f56b186cb82e2ad3f2ffdd5f5d9634589005358522fee8eb75fefb"
     },
@@ -872,7 +906,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-051",
+      "asset_id": "AST-053",
       "size_bytes": 49200,
       "sha256": "b58895d931057372ea1a2b50215ee2c2437ea46d3ef3756c128eb88055093d84"
     },
@@ -889,7 +923,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-052",
+      "asset_id": "AST-054",
       "size_bytes": 9804,
       "sha256": "684f847f8a691866b0607ccee5b65cd9825dfc3c2d6447fd98512491739b052d"
     },
@@ -906,7 +940,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-053",
+      "asset_id": "AST-055",
       "size_bytes": 2412,
       "sha256": "35832028c753c24065d29b460be820b037639801b6a1cb762bd5782e292fed34"
     },
@@ -923,7 +957,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-054",
+      "asset_id": "AST-056",
       "size_bytes": 27004,
       "sha256": "fdbaef302326a3514a94752dd88bd47a419ccc59eee2edb025d6c10ee85bcd3b"
     },
@@ -940,7 +974,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-055",
+      "asset_id": "AST-057",
       "size_bytes": 10400,
       "sha256": "9e03fc912a54182d9704946c7c4047a8c0f6e568195ac2c237857dbd4c0b2278"
     },
@@ -957,7 +991,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-056",
+      "asset_id": "AST-058",
       "size_bytes": 2692,
       "sha256": "7efd68c35aaf2af00fe61d180ed54b15a56fcaf7a5faf7395ddfdab9a3adfe35"
     },
@@ -974,7 +1008,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-057",
+      "asset_id": "AST-059",
       "size_bytes": 2659444,
       "sha256": "446b6eee7095fd2f3ae9f436c406381ea34fe3c3aa4b6e2a0afb971adee3c67d"
     },
@@ -991,7 +1025,7 @@
       "fidelity": "Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
-      "asset_id": "AST-058",
+      "asset_id": "AST-060",
       "size_bytes": 123851,
       "sha256": "d44e89673118b65aef75e412c3a1bd908dcc716bb91e138d659bb9d5717d86e4"
     },
@@ -1008,7 +1042,7 @@
       "fidelity": "Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
-      "asset_id": "AST-059",
+      "asset_id": "AST-061",
       "size_bytes": 12757,
       "sha256": "15774a8847659f6123f2616dbdd6e7c3a4d6dd67e357764b117da72ea5478d13"
     },
@@ -1025,7 +1059,7 @@
       "fidelity": "Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
-      "asset_id": "AST-060",
+      "asset_id": "AST-062",
       "size_bytes": 1775946,
       "sha256": "a60e560c7fc9cba83de54cc9f92ba64a5fbeda17a87ea675b9597c71e18426dd"
     },
@@ -1042,7 +1076,7 @@
       "fidelity": "Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
-      "asset_id": "AST-061",
+      "asset_id": "AST-063",
       "size_bytes": 123047,
       "sha256": "ad0a084106a6843b8eade78dcddfa9ecc850a1109f0cbcaa867271e23c77004e"
     },
@@ -1059,7 +1093,7 @@
       "fidelity": "Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
-      "asset_id": "AST-062",
+      "asset_id": "AST-064",
       "size_bytes": 561950,
       "sha256": "fb77205ad0bc1c869c413a80d049ae8891551fc913d4d7383a5c9c7ddd795e2a"
     },
@@ -1076,7 +1110,7 @@
       "fidelity": "Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
-      "asset_id": "AST-063",
+      "asset_id": "AST-065",
       "size_bytes": 48835,
       "sha256": "4d0c4c607b00a09fd03dda567a2ac338d93aec47fe412787b573f3deaa577c9c"
     },
@@ -1093,7 +1127,7 @@
       "fidelity": "Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
-      "asset_id": "AST-064",
+      "asset_id": "AST-066",
       "size_bytes": 34014,
       "sha256": "3364811e004a2bbaa60532ce78325c1fa3fadac0af5cb8530e603e86e93f11b6"
     },
@@ -1110,7 +1144,7 @@
       "fidelity": "Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
-      "asset_id": "AST-065",
+      "asset_id": "AST-067",
       "size_bytes": 68689,
       "sha256": "0a8f93829164ec4f0efef87efef9d73d9aa5c2f2b4ed2996759edc4bcafce15a"
     },
@@ -1127,7 +1161,7 @@
       "fidelity": "Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
-      "asset_id": "AST-066",
+      "asset_id": "AST-068",
       "size_bytes": 24538,
       "sha256": "7980245e2e9e325969ce9101a3acd8ff8e39e6fdc749335203fdf8fe58fb038f"
     },
@@ -1144,7 +1178,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-067",
+      "asset_id": "AST-069",
       "size_bytes": 114752,
       "sha256": "535c65233eb62344646ea34e636d75109ef056c4a6e0fea1b9dc127f49a89ae3"
     },
@@ -1161,7 +1195,7 @@
       "fidelity": "Prototype géométrique CC0 généré par code",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-068",
+      "asset_id": "AST-070",
       "size_bytes": 52820,
       "sha256": "63a1c1db223a5384cbf0b635d9d738bd77c237e56009e5f8e6525f7b57a57ae5"
     },
@@ -1178,7 +1212,7 @@
       "fidelity": "Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
-      "asset_id": "AST-069",
+      "asset_id": "AST-071",
       "size_bytes": 2525375,
       "sha256": "60876a8fb8adde3fdc004d50e078e14ecdc3b9a48f9620a5bf6667f1ffcb52ea"
     },
@@ -1195,7 +1229,7 @@
       "fidelity": "Prototype géométrique CC0 généré par code",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-070",
+      "asset_id": "AST-072",
       "size_bytes": 52820,
       "sha256": "0c86709ee34f0a2ccf32c72549fda2d2a0f7185717355bf117d8aff4ab7cfd52"
     },
@@ -1212,7 +1246,7 @@
       "fidelity": "Prototype géométrique CC0 généré par code",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-071",
+      "asset_id": "AST-073",
       "size_bytes": 51380,
       "sha256": "de072423898da0961ab5823e9fce4e8fde4b7a954ad2a698769280f2d4405d3a"
     },
@@ -1229,7 +1263,7 @@
       "fidelity": "Prototype géométrique CC0 généré par code",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-072",
+      "asset_id": "AST-074",
       "size_bytes": 52816,
       "sha256": "795c6b0dd271c9549630885cce58a2871efd17f1fac959e69bc2709ffe17c6fd"
     },
@@ -1246,7 +1280,7 @@
       "fidelity": "Prototype géométrique CC0 généré par code",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-073",
+      "asset_id": "AST-075",
       "size_bytes": 51356,
       "sha256": "3e10af34c5110ac787d65c520b34da21599be98cd10deb4e981b4a24c3f5ce80"
     },
@@ -1263,7 +1297,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-074",
+      "asset_id": "AST-076",
       "size_bytes": 228125,
       "sha256": "afb307d5833f96839410f9934b2df0da75fa01ed231ea8d4461526cde445dc91"
     },
@@ -1280,7 +1314,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-075",
+      "asset_id": "AST-077",
       "size_bytes": 46168,
       "sha256": "e7782ce1baae5a0f398eba1dbb5a704ad57a8b602bad6d615328d4d4cec4e175"
     },
@@ -1297,7 +1331,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-076",
+      "asset_id": "AST-078",
       "size_bytes": 49598,
       "sha256": "746905942a69bc15e2c14cc2dc4f95228ec8c5c187df9b2a03b2fdfcc60f4d7f"
     },
@@ -1314,7 +1348,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-077",
+      "asset_id": "AST-079",
       "size_bytes": 73689,
       "sha256": "214cca5d681049894e87bc9d02c7ffa8896b24d35b3287f0f1eb4559e70ad4ba"
     },
@@ -1331,7 +1365,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-078",
+      "asset_id": "AST-080",
       "size_bytes": 37128,
       "sha256": "70f82a36e9d1ba38dadbb6f8f08e200348eb926e5bc070827d173618c09cf86f"
     },
@@ -1348,7 +1382,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-079",
+      "asset_id": "AST-081",
       "size_bytes": 14478,
       "sha256": "3837344038653300a7bca9c26d3ca9b2ba7e99c4b59480fa0e962abd0a9c0787"
     },
@@ -1365,7 +1399,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-080",
+      "asset_id": "AST-082",
       "size_bytes": 62868,
       "sha256": "ecb0ac4b3904ac3302639ea1be85fa7f42be1312365b296ad38c3db744d192a2"
     },
@@ -1382,7 +1416,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-081",
+      "asset_id": "AST-083",
       "size_bytes": 378542,
       "sha256": "ed8a69a6437de9d41d2cf380f7e6a216232fc4754f256c3405985c857547ffef"
     },
@@ -1399,7 +1433,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-082",
+      "asset_id": "AST-084",
       "size_bytes": 1115299,
       "sha256": "1bef1887c10e1ce104be1a557e4dbd7634ef6d5ece6e3b4237dab2d0962f57fa"
     },
@@ -1416,7 +1450,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-083",
+      "asset_id": "AST-085",
       "size_bytes": 193304,
       "sha256": "a83ecc2ba5b9d80bb9a27381f3389ccdb20c77ef6358b92f3d11455403d651d8"
     },
@@ -1433,7 +1467,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-084",
+      "asset_id": "AST-086",
       "size_bytes": 403258,
       "sha256": "13779a23d342e1f80001d380889744eb6795460e8b8b993f7b9bb89da78089d4"
     },
@@ -1450,7 +1484,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-085",
+      "asset_id": "AST-087",
       "size_bytes": 718594,
       "sha256": "08d9718bd62c5de5c4cc886a68cf3dbad5996136f52f16249b07a896e0c29005"
     },
@@ -1467,7 +1501,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-086",
+      "asset_id": "AST-088",
       "size_bytes": 564671,
       "sha256": "4cb93f5e8d84b97f3247aad4051c3805ea51f88a05a6c703abe32ab0bcec65c6"
     },
@@ -1484,7 +1518,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-087",
+      "asset_id": "AST-089",
       "size_bytes": 32186,
       "sha256": "2de79ddda7459a92ca6061d5d0d92d4fa36b8e725eb6b1a66d2125bb7b53fada"
     },
@@ -1501,7 +1535,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-088",
+      "asset_id": "AST-090",
       "size_bytes": 73187,
       "sha256": "69fb9a0de9e5e5ed0ad0566a098ab4b8c6bc5a1ff94cf10e8353a391b823ff53"
     },
@@ -1518,7 +1552,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-089",
+      "asset_id": "AST-091",
       "size_bytes": 26937,
       "sha256": "fe2bb5ef8e668af99318448497d78200791a64c69ef5b14023e6f08cda4d1530"
     },
@@ -1535,7 +1569,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-090",
+      "asset_id": "AST-092",
       "size_bytes": 21110,
       "sha256": "300dc5b5945131f78f625e3c6f4ec5cc6f112f99bc3713233ef0b4d0d7c698b0"
     },
@@ -1552,7 +1586,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-091",
+      "asset_id": "AST-093",
       "size_bytes": 43455,
       "sha256": "a641493f18f1a0278ed2beb3618324bfce3b9d555d1123bc8b5b779b5de72116"
     },
@@ -1569,7 +1603,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-092",
+      "asset_id": "AST-094",
       "size_bytes": 64510,
       "sha256": "ebc101714fecacb41d7026f1cd4c9e747cc244dbc1e9fefe5d364e03b2f8221e"
     },
@@ -1586,7 +1620,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-093",
+      "asset_id": "AST-095",
       "size_bytes": 33465,
       "sha256": "d38e9d81be155bcff5ce444774aad4b4d376002c5b7c0d0c330ac5e557fc70c6"
     },
@@ -1603,7 +1637,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-094",
+      "asset_id": "AST-096",
       "size_bytes": 29616,
       "sha256": "6a240e47d71d99c5c0cdfabed5e4b91631f9ee8574e86de4da33d2cc0725f0db"
     },
@@ -1620,7 +1654,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-095",
+      "asset_id": "AST-097",
       "size_bytes": 53149,
       "sha256": "30c323f7b38d79a745e7494aa120c74d5429b6515679b3b2cfc1f95d0af11b16"
     },
@@ -1637,7 +1671,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-096",
+      "asset_id": "AST-098",
       "size_bytes": 32523,
       "sha256": "d67bbef1c17e3981530bdaddf3224ce84ae4461827aa10c3704d5ed86d4f1fb8"
     },
@@ -1654,7 +1688,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-097",
+      "asset_id": "AST-099",
       "size_bytes": 14521,
       "sha256": "dc23cb82c72eb7604ca04936f2f6e88a6f14c897e2afcecab853f8fd8755ee90"
     },
@@ -1671,7 +1705,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-098",
+      "asset_id": "AST-100",
       "size_bytes": 621617,
       "sha256": "3a7a6f55fda1324331b1e9a9edab18aa3a42b870dce2613d2f63ab022f4288bc"
     },
@@ -1688,7 +1722,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-099",
+      "asset_id": "AST-101",
       "size_bytes": 98781,
       "sha256": "4549f4de4cc2d7d4859d549d9fe4305a51cce8e7c4159e2034aafe884ead2aa2"
     },
@@ -1705,7 +1739,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-100",
+      "asset_id": "AST-102",
       "size_bytes": 163040,
       "sha256": "6b4cf86da766dd97422203336c67a528d15621365cec383d74c7356520446e42"
     },
@@ -1722,7 +1756,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-101",
+      "asset_id": "AST-103",
       "size_bytes": 124337,
       "sha256": "6263f7211fd38a285a161f2ace39e77d3d78e2220dc38e9ec200abc76a18eed8"
     },
@@ -1739,7 +1773,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-102",
+      "asset_id": "AST-104",
       "size_bytes": 18481,
       "sha256": "9c91b5a5f159fe151418e21c89dfa7b25dfd1b6667fabeae979ff29e24a63eb8"
     },
@@ -1756,7 +1790,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-103",
+      "asset_id": "AST-105",
       "size_bytes": 855584,
       "sha256": "d8301ee35f486ba073bdd5fda3ea9ed7e40f768aa1def75c420bcc5c055e3534"
     },
@@ -1773,7 +1807,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-104",
+      "asset_id": "AST-106",
       "size_bytes": 2010745,
       "sha256": "8afb3f4090793dc9055b861220f5ada95fce232c02e3b3095e2bb10e8fc69775"
     },
@@ -1790,7 +1824,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-105",
+      "asset_id": "AST-107",
       "size_bytes": 1985561,
       "sha256": "9e1c60da44b34a9738b1256ba827541f097dc583521b1d281e61b5f4b4217bc5"
     },
@@ -1807,7 +1841,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-106",
+      "asset_id": "AST-108",
       "size_bytes": 2339612,
       "sha256": "8014a81d896a5c589b60612a769bc39eb1213e48d96f6146f485ea36e9e9610f"
     },
@@ -1824,7 +1858,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-107",
+      "asset_id": "AST-109",
       "size_bytes": 2187764,
       "sha256": "d92bec8a35b9cb16ec79b421ca0f572a7400286eae109beafa266629ef49a6cf"
     },
@@ -1841,7 +1875,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-108",
+      "asset_id": "AST-110",
       "size_bytes": 2474236,
       "sha256": "ea59dbdcfa5bf2f28bdd4aa896d4e5f96c4cce5939100dcc6db4bbbcdebfe38d"
     },
@@ -1858,7 +1892,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-109",
+      "asset_id": "AST-111",
       "size_bytes": 5080,
       "sha256": "afeff849c35d33a142555f0e00964a223f85fbeeb79153e10b44ce775f67ff93"
     }

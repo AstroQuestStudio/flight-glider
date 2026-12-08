@@ -488,7 +488,11 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--lyon" => {
                 a.lancement.lyon = Some(
                     it.next_if(|v| !v.starts_with("--"))
-                        .unwrap_or_else(|| DOSSIER_LYON.into()),
+                        .unwrap_or_else(|| {
+                            crate::donnees_joueur::existing("mnt")
+                                .to_string_lossy()
+                                .into_owned()
+                        }),
                 )
             }
             // Le nom du remorqueur est facultatif : sans lui, le Commodore 180.
@@ -620,7 +624,8 @@ mod tests {
     #[test]
     fn lyon_accepte_un_chemin_sans_avaler_l_option_suivante() {
         let args = parse(&["--lyon", "--sol"]);
-        assert_eq!(args.lancement.lyon.as_deref(), Some(DOSSIER_LYON));
+        let attendu = crate::donnees_joueur::existing("mnt");
+        assert_eq!(args.lancement.lyon.as_deref(), attendu.to_str());
         assert!(args.lancement.ground);
         let args = parse(&["--lyon", "autres tuiles"]);
         assert_eq!(args.lancement.lyon.as_deref(), Some("autres tuiles"));

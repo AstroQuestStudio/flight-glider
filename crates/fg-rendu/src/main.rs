@@ -23,6 +23,7 @@ mod cockpit_dials;
 mod cockpit_view;
 mod crew_view;
 mod data_out;
+mod donnees_joueur;
 mod eau_surface;
 mod eau_view;
 mod env_lighting;
@@ -48,6 +49,7 @@ mod models;
 mod ortho;
 mod pause;
 mod power_view;
+mod premier_lancement;
 mod prof;
 mod radio_audio;
 mod salon;
@@ -55,6 +57,7 @@ mod scene;
 mod session;
 mod sky;
 mod sky_dome;
+mod telechargement;
 mod terrain;
 mod toits_tuiles;
 mod tow_feel;
@@ -527,7 +530,15 @@ fn inflight_stream_tick(clock: Res<Clock>, mut ctx: ResMut<session::StreamContex
         return;
     }
     ctx.last_tile = Some(tile);
-    ign_stream::prefetch_ahead(&dir, pos.x, pos.y, vel.x, vel.y, orig);
+    ign_stream::prefetch_ahead(
+        &dir,
+        pos.x,
+        pos.y,
+        vel.x,
+        vel.y,
+        orig,
+        ctx.cache_lease.as_ref(),
+    );
 }
 
 /// Événements scriptés du scénario de formation choisi (largage prématuré du planeur, baisse de gaz du remorqueur).

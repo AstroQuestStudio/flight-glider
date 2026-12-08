@@ -3,6 +3,12 @@
 Simulateur de vol à voile **nouvelle génération** développé et dirigé par **AstroQuestStudio**, en **Rust** et **Bevy**, à destination de la communauté vélivole ouverte (clubs, écoles, associations dont IPSA Flight, salons et passionnés). Voir [GOVERNANCE.md](GOVERNANCE.md) et [docs/NEXT-GENERATION.md](docs/NEXT-GENERATION.md).
 Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en tournant sur un PC modeste. Cible : Windows.
 
+## Installer et jouer
+
+1. Sur Windows, récupérez l’installateur dans les [versions de Flight Glider](https://github.com/AstroQuestStudio/flight-glider/releases) dès qu’une version est disponible.
+2. Ouvrez l’installateur, puis lancez **Flight Glider** depuis le menu Démarrer. Avec le ZIP portable, extrayez le dossier et ouvrez **FlightGlider.exe**.
+3. Cliquez sur **Vol express**, puis sur **Télécharger et voler**. Gardez Internet pendant ce premier téléchargement de Corbas.
+
 > **Honnêteté d'abord.** Tout ce qui est chiffré ici est **mesuré ou sourcé**. Ce qui est provisoire est dit « provisoire », ce qui n'est pas vérifié est dit « NON VÉRIFIÉ ». Aucune comparaison avec Condor n'a encore été mesurée : on ne prétend donc pas faire mieux, on le **démontrera**.
 
 ![Remorquage au-dessus de Lyon-Sud, 01/12/2026 : cumulus à bourgeons, bâti 3D texturé, plans d'eau, relief et photos de l'IGN](docs/images/81-accueil-01-12.jpg)

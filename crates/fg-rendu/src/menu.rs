@@ -13,8 +13,8 @@ use bevy::{prelude::*, window::PrimaryWindow};
 
 use crate::AppState;
 use crate::audio_cfg::AudioCfg;
-use crate::cli::{self, Args, DOSSIER_LYON, SANS_CYCLE_COMPLET};
-use crate::gfx::{GfxSettings, Quality};
+use crate::cli::{self, Args, SANS_CYCLE_COMPLET};
+use crate::gfx::GfxSettings;
 use crate::menu_data::{self, DAYS, Loadout, MODES, MONTHS, Mode, TRAININGS, TUGS};
 use crate::menu_map::{self, Site};
 use crate::ui::{ACCENT, BG, GREEN, GREY, ICE, face};
@@ -440,12 +440,15 @@ fn start_flight(
     mut state: ResMut<MenuState>,
     mut next: ResMut<NextState<AppState>>,
     time: Res<Time>,
+    mut auto_started: Local<bool>,
 ) {
     // `--vol-auto <options du simulateur>` : lance ce vol seul après 1,5 s (essais de la chaîne menu, chargement, vol).
-    if state.launch.is_none()
+    if !*auto_started
+        && state.launch.is_none()
         && time.elapsed_secs() > 1.5
         && let Some(args) = auto_flight()
     {
+        *auto_started = true;
         state.launch = Some(cli::parse_args_from(args));
     }
     if let Some(args) = state.launch.take() {
@@ -484,30 +487,33 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     start: Res<StartScreen>,
     seen: Option<Res<MenuSeen>>,
+    adapter: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
 ) {
     let sites = menu_map::parse_sites(menu_map::AERODROMES);
     let default_site = sites
         .iter()
-        .position(|s| s.ident == "LFMX")
+        .position(|s| s.ident == "LFHJ")
         .or_else(|| sites.iter().position(|s| s.playable()))
         .unwrap_or(0);
     commands.insert_resource(MenuState {
         intro_delay: if seen.is_none() { 0.9 } else { 0.0 },
         screen: start.0,
-        settings: GfxSettings::load(GfxSettings::preset(Quality::Medium)),
+        settings: GfxSettings::first_launch(adapter.as_deref()),
         window: WindowCfg::load(),
         selected: 0,
         dirty: true,
         cascade: true,
         status: String::new(),
-        data_present: std::path::Path::new(DOSSIER_LYON).exists(),
+        data_present: crate::donnees_joueur::existing("mnt")
+            .join("origine.txt")
+            .is_file(),
         sites,
         site: default_site,
         region_filter: crate::menu_map::Region::Toutes,
         pack_progress: std::sync::Arc::new(crate::ign_stream::RegionPackProgress::default()),
         loadout: Loadout::default(),
-        climate: fg_sim::fg_atmo::climate::Climate::load(std::path::Path::new(
-            "data/climat/era5-lyon.csv",
+        climate: fg_sim::fg_atmo::climate::Climate::load(&crate::donnees_joueur::existing(
+            "climat/era5-lyon.csv",
         ))
         .ok(),
         audio: AudioCfg::load(),
@@ -703,7 +709,13 @@ fn quick_args(q: Quick, data: bool, cycle_express_complet: bool) -> Args {
 
     let mut args = Args::default();
     if data {
-        args.lancement.lyon = Some(DOSSIER_LYON.into());
+        args.lancement.lyon = Some(
+            crate::donnees_joueur::existing("mnt")
+                .to_string_lossy()
+                .into_owned(),
+        );
+    } else {
+        args.lancement.stream_site = Some(("LFHJ".into(), 45.65420, 4.91361));
     }
     match q {
         Quick::Tow => args.appliquer_vol_express(data, cycle_express_complet),
@@ -937,7 +949,7 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
                     "Circuit FAI : {}",
                     crate::fai_task::TaskPreset::ALL
                         [l.task % crate::fai_task::TaskPreset::ALL.len()]
-                        .label()
+                    .label()
                 ),
                 "Tâche chronométrée & validation de cylindres",
                 Action::CycleTask,
@@ -2063,8 +2075,8 @@ fn rebuild(
             {
                 continue;
             }
-            let cached = (s.ident == "LFHJ" && state.data_present)
-                || crate::ign_stream::is_cached(&s.ident);
+            let cached =
+                (s.ident == "LFHJ" && state.data_present) || crate::ign_stream::is_cached(&s.ident);
             let size = if selected { 20.0 } else { 12.0 };
             let (col, border) = if selected {
                 (ACCENT, Color::WHITE)
@@ -2091,7 +2103,9 @@ fn rebuild(
                     ))
                     .id();
                 let t = text(&mut commands, s.short_name(), 16.0, Color::WHITE);
-                commands.entity(t).insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
+                commands
+                    .entity(t)
+                    .insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
                 commands.entity(pill).add_child(t);
                 pill
             } else {
@@ -2659,12 +2673,7 @@ fn animate_buttons(
 fn animate_markers(
     time: Res<Time>,
     state: Res<MenuState>,
-    mut markers: Query<(
-        &MapMarker,
-        &UiHover,
-        &mut UiTransform,
-        &mut BackgroundColor,
-    )>,
+    mut markers: Query<(&MapMarker, &UiHover, &mut UiTransform, &mut BackgroundColor)>,
 ) {
     let t = time.elapsed_secs();
     for (m, inter, mut tr, mut bg) in &mut markers {
@@ -3056,6 +3065,8 @@ fn globe_tick(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::DOSSIER_LYON;
+    use crate::gfx::Quality;
 
     fn state() -> MenuState {
         MenuState {
@@ -3121,6 +3132,12 @@ mod tests {
                     .iter()
                     .copied()
                     .chain(data.then_some("--lyon"))
+                    .chain(
+                        (!data)
+                            .then_some(["--zone-ign", "LFHJ", "45.65420", "4.91361"])
+                            .into_iter()
+                            .flatten(),
+                    )
                     .chain(["--qualite", "moyen"])
                     .map(String::from)
                     .collect(),
@@ -3133,10 +3150,13 @@ mod tests {
         st.cycle_express_complet = false;
         apply(&mut st, &Action::Quick(Quick::Tow));
         let menu = st.launch.take().expect("vol express demandé");
+        let zone = (!st.data_present).then_some(["--zone-ign", "LFHJ", "45.65420", "4.91361"]);
         let cli = cli::parse_args_from(
             ["--vol-express", SANS_CYCLE_COMPLET, "--qualite", "moyen"]
+                .into_iter()
+                .chain(zone.into_iter().flatten())
                 .map(String::from)
-                .to_vec(),
+                .collect(),
         );
         assert_eq!(menu.lancement, cli.lancement);
         assert!(!menu.lancement.ground && !menu.lancement.ground_cycle && !menu.lancement.tug_6dof);

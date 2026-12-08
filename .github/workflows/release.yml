@@ -1,0 +1,65 @@
+name: Distribution Windows
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compiler Flight Glider
+        run: cargo build --locked --release -j 2 -p fg-rendu
+      - name: Préparer les fichiers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = $env:GITHUB_REF_NAME
+          if ($version -notmatch '^v[A-Za-z0-9][A-Za-z0-9._+-]*$') {
+            throw 'Le nom du tag contient des caractères incompatibles avec les noms de fichier Windows.'
+          }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "FG_PACKAGE_VERSION=$version"
+          New-Item -ItemType Directory -Path dist,dist/FlightGlider | Out-Null
+          git archive --format=zip --output=dist/assets.zip HEAD assets
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath dist/assets.zip -DestinationPath dist/FlightGlider
+          Copy-Item -LiteralPath LICENSE,THIRD_PARTY_NOTICES.md -Destination dist/FlightGlider
+          Copy-Item -LiteralPath target/release/fg-rendu.exe -Destination dist/FlightGlider/FlightGlider.exe
+          Invoke-WebRequest 'https://www.gnu.org/licenses/gpl-3.0.txt' -OutFile dist/FlightGlider/GPL-3.0.txt
+          Invoke-WebRequest 'https://www.gnu.org/licenses/old-licenses/gpl-2.0.txt' -OutFile dist/FlightGlider/GPL-2.0.txt
+          Compress-Archive -LiteralPath dist/FlightGlider -DestinationPath "dist/FlightGlider-$version-windows-x64.zip"
+          git archive --format=zip --output="dist/FlightGlider-$version-sources.zip" HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compiler l’installateur Inno Setup
+        shell: pwsh
+        run: |
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
+            throw "Compilateur Inno Setup introuvable à $compiler"
+          }
+          & $compiler "/DAppVersion=$env:FG_PACKAGE_VERSION" packaging/FlightGlider.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Calculer les sommes SHA-256
+        shell: pwsh
+        run: |
+          Get-ChildItem -LiteralPath dist -File -Filter 'FlightGlider-*' |
+            Sort-Object Name |
+            ForEach-Object { "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant(), $_.Name } |
+            Set-Content -LiteralPath dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlightGlider-Windows-x64
+          if-no-files-found: error
+          compression-level: 0
+          path: |
+            dist/FlightGlider-*-windows-x64.zip
+            dist/FlightGlider-*-sources.zip
+            dist/FlightGlider-*-setup.exe
+            dist/SHA256SUMS.txt

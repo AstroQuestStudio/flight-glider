@@ -13,8 +13,8 @@ pub const ACCENT_FOND: Color = Color::srgba(0.36, 0.78, 1.0, 0.16);
 pub const ACCENT_FORT: Color = Color::srgba(0.36, 0.78, 1.0, 0.30);
 
 /// Verre : panneau principal et surface secondaire (champs, lignes, pastilles).
-pub const VERRE: Color = Color::srgba(0.045, 0.06, 0.085, 0.74);
-pub const VERRE_PROFOND: Color = Color::srgba(0.03, 0.04, 0.06, 0.86);
+pub const VERRE: Color = Color::srgba(0.045, 0.06, 0.085, 0.9);
+pub const VERRE_PROFOND: Color = Color::srgba(0.03, 0.04, 0.06, 0.95);
 pub const SURFACE: Color = Color::srgba(1.0, 1.0, 1.0, 0.06);
 pub const SURFACE_SURVOL: Color = Color::srgba(1.0, 1.0, 1.0, 0.12);
 pub const BORDURE: Color = Color::srgba(1.0, 1.0, 1.0, 0.13);
@@ -39,9 +39,8 @@ pub const T_SOUS_TITRE: f32 = 22.0;
 pub const T_CORPS: f32 = 17.0;
 pub const T_PETIT: f32 = 14.0;
 
-/// Espacements.
+/// Hauteur des contrôles.
 pub const HAUTEUR_CONTROLE: f32 = 40.0;
-/// Hauteur de la barre du haut.
 
 /// Les deux graisses de l'interface.
 #[derive(Clone, Copy, PartialEq, Eq)]

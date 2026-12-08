@@ -60,7 +60,7 @@ impl Default for VueHangar {
         Self {
             yaw: 0.55,
             pitch: 0.20,
-            dist: 15.0,
+            dist: 19.0,
             decalage: 0.0,
             vitesse_yaw: 0.0,
             temps: 0.0,

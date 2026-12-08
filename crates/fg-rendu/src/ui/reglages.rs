@@ -149,6 +149,23 @@ pub struct EtatReglages {
     pub capture: Option<BindAction>,
 }
 
+impl EtatReglages {
+    /// Essais et captures : `--interface-onglet <0 à 5>`.
+    pub fn depuis_args() -> Self {
+        let a: Vec<String> = std::env::args().collect();
+        let onglet = a
+            .iter()
+            .position(|x| x == "--interface-onglet")
+            .and_then(|i| a.get(i + 1))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0);
+        Self {
+            onglet,
+            capture: None,
+        }
+    }
+}
+
 fn rangee(c: &mut Commands, nom: &str, controle: Entity) -> Entity {
     let r = boite(
         c,
@@ -214,7 +231,7 @@ pub fn construire(c: &mut Commands, ic: &Icones, e: &mut super::Ecrans) -> Entit
     let p = panneau(
         c,
         Node {
-            width: px(860),
+            width: px(920),
             height: percent(86),
             flex_direction: FlexDirection::Column,
             padding: UiRect::all(px(28)),
@@ -638,7 +655,7 @@ mod tests {
     fn les_actions_de_touches_ne_chevauchent_pas_les_autres() {
         let max = A_TOUCHE_BASE + BindAction::ALL.len() as u32;
         assert!(max <= 0xff);
-        assert!(A_ANIM_REDUITES.0 & 0xff < A_TOUCHE_BASE);
+        const _: () = assert!(A_ANIM_REDUITES.0 & 0xff < A_TOUCHE_BASE);
     }
 
     #[test]

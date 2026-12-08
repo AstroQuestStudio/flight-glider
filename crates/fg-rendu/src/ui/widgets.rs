@@ -188,6 +188,7 @@ pub enum StyleBouton {
     /// Action courante : surface claire bordée.
     Secondaire,
     /// Sans fond (retour, actions discrètes).
+    #[allow(dead_code)]
     Discret,
 }
 
@@ -416,7 +417,7 @@ pub fn segments(c: &mut Commands, noms: &[&str], actif: Option<usize>, act: Act)
 }
 
 /// Vignette d'appareil ou de choix : image facultative, titre, sous-titre ; verrouillée si `verrouillee`.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, dead_code)]
 pub fn carte(
     c: &mut Commands,
     ic: &Icones,

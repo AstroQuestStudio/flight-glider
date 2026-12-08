@@ -792,6 +792,7 @@ fn update_instruments(
 
 fn main() {
     ensure_project_root_cwd();
+    gfx::moteur::preparer();
     let args = parse_args();
     if args.list_games {
         let games = lan_play::scan_games();
@@ -888,6 +889,7 @@ fn main() {
     .add_plugins(menu::plugin)
     .add_plugins(chargement::plugin)
     .add_plugins(audio_cfg::plugin)
+    .add_plugins(gfx::moteur::plugin)
     .add_plugins(keybinds::plugin)
     .add_plugins(bilan::plugin)
     .add_plugins(pause::plugin)

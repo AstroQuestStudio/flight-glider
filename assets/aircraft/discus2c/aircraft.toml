@@ -89,12 +89,12 @@ v_ne = "280 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/E
 v_a = "190 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.7, p. 31)"
 v_t = "180 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32 : remorquage par avion ; ordre de lecture des valeurs VNE, VRA, VT, VW, VLO)"
 v_w = "150 km/h | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32 : treuil ; ordre de lecture des valeurs VNE, VRA, VT, VW, VLO)"
-best_glide_ratio = "| inconnu | finesse non publiée dans les sources consultées"
-best_glide_speed = "| inconnu | non publiée"
-min_sink = "| inconnu | non publiée dans les sources consultées"
-min_sink_speed = "| inconnu | non publiée"
+best_glide_ratio = "48.7 | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « Discus 2c (18m) », 377 kg ; ajustement quadratique des 3 points ; XCSoar GPL-2.0-or-later, identique chez LK8000)"
+best_glide_speed = "100 km/h | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « Discus 2c (18m) », 377 kg ; ajustement quadratique : 48,7 à 100 km/h ; XCSoar GPL-2.0-or-later)"
+min_sink = "0.53 m/s | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « Discus 2c (18m) », 377 kg ; ajustement quadratique ; XCSoar GPL-2.0-or-later)"
+min_sink_speed = "85 km/h | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « Discus 2c (18m) », 377 kg ; ajustement quadratique ; XCSoar GPL-2.0-or-later)"
 v_stall = "| inconnu | non publiée"
-polar_mass = "| inconnu | non publiée"
+polar_mass = "377 kg | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (masse de référence de la polaire « Discus 2c (18m) » ; XCSoar GPL-2.0-or-later)"
 
 [[configurations]]
 id = "15m"

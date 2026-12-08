@@ -184,6 +184,6 @@ v_w = "150 km/h | source | https://www.easa.europa.eu/en/downloads/7234/en (A.II
 best_glide_ratio = "34 | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/04/AS-Einzelprosp-ASK-21-2015-k.pdf (Technical data)"
 best_glide_speed = "90 km/h | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/04/AS-Einzelprosp-ASK-21-2015-k.pdf (Technical data, « bei ~90 km/h »)"
 min_sink = "0.65 m/s | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/04/AS-Einzelprosp-ASK-21-2015-k.pdf (Technical data, un pilote)"
-min_sink_speed = "67 km/h | estime | https://en.wikipedia.org/wiki/Schleicher_ASK_21 (d'après Jane's All the World's Aircraft 1988-89 ; aucun chiffre constructeur)"
+min_sink_speed = "68 km/h | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « ASK-21 », 468 kg ; ajustement quadratique des 3 points : 0,66 m/s à 68,1 km/h ; XCSoar GPL-2.0-or-later ; Jane's 1988-89 donne 67 km/h)"
 v_stall = "74 km/h | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (manuel de vol p. 26, biplace 600 kg sans aérofreins)"
 polar_mass = "| inconnu | masse de la polaire non publiée (finesse et chute mini : « un pilote » ; décrochage : 600 kg)"

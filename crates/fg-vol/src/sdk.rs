@@ -1481,12 +1481,54 @@ mod identite_tests {
         assert!(c.train_rentrant() && c.a_volets() && c.a_ballast_eau() && c.a_moteur());
     }
 
+    /// Meilleure finesse (rapport, km/h) d'une polaire de trois points (km/h, m/s) ajustée par un polynôme du second
+    /// degré, comme le fait XCSoar.
+    fn finesse_max_de(pts: [(f64, f64); 3]) -> (f64, f64) {
+        let [(v1, w1), (v2, w2), (v3, w3)] = pts.map(|(v, w)| (v / 3.6, w));
+        let a = ((w1 - w2) / (v1 - v2) - (w2 - w3) / (v2 - v3)) / (v1 - v3);
+        let b = (w1 - w2) / (v1 - v2) - a * (v1 + v2);
+        let c = w1 - a * v1 * v1 - b * v1;
+        (60..260)
+            .map(|kmh| {
+                let v = f64::from(kmh) / 3.6;
+                (-v / (a * v * v + b * v + c), f64::from(kmh))
+            })
+            .fold((0.0, 0.0), |m, x| if x.0 > m.0 { x } else { m })
+    }
+
+    #[test]
+    fn la_polaire_de_l_ask21_donne_une_finesse_de_32_a_36_a_la_vitesse_de_la_source() {
+        // Polaire communautaire XCSoar « ASK-21 » (PolarStore.cpp, GPL-2.0-or-later) : 468 kg, 17,95 m2.
+        let (ld, kmh) = finesse_max_de([(74.1, -0.67), (101.9, -0.90), (166.7, -2.68)]);
+        assert!((32.0..=36.0).contains(&ld), "finesse XCSoar {ld:.1}");
+        let cfg = configurations("ask21").unwrap().par_defaut();
+        let finesse = cfg.finesse_max.connue().unwrap();
+        let vitesse = cfg.vitesse_finesse_ms.connue().unwrap() * 3.6;
+        assert!(
+            (32.0..=36.0).contains(&finesse),
+            "finesse du manifeste {finesse}"
+        );
+        assert!(
+            (vitesse - kmh).abs() <= 6.0,
+            "vitesse du manifeste {vitesse:.1} km/h contre {kmh} km/h pour XCSoar"
+        );
+        // Les valeurs de [polars] (modèle de vol) disent la même chose que la configuration publiée.
+        let src = include_str!("../../../assets/aircraft/ask21/aircraft.toml");
+        let m = parse_manifest_toml(src).unwrap();
+        assert!((32.0..=36.0).contains(&m.best_glide_ratio));
+        assert!((m.best_glide_speed_ms * 3.6 - vitesse).abs() <= 3.0);
+    }
+
     #[test]
     fn une_donnee_introuvable_reste_inconnue_sans_valeur_inventee() {
         let disc = configurations("discus2c").expect("Discus-2c du SDK");
-        let c = disc.par_defaut();
+        // Le Discus-2c en 15 m n'a aucune polaire publiée (XCSoar ne donne que l'18 m) : aucune valeur inventée.
+        let c = disc.trouver("15m").expect("configuration 15 m");
         assert_eq!(c.finesse_max.statut, StatutDonnee::Inconnu);
         assert_eq!(c.finesse_max.connue(), None);
-        assert_eq!(c.masse_max_kg.connue(), Some(565.0));
+        assert_eq!(c.masse_max_kg.connue(), Some(525.0));
+        let c18 = disc.par_defaut();
+        assert_eq!(c18.masse_max_kg.connue(), Some(565.0));
+        assert_eq!(c18.finesse_max.statut, StatutDonnee::Estime);
     }
 }

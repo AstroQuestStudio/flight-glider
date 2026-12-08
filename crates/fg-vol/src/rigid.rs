@@ -3575,6 +3575,7 @@ mod tests {
         assert!((frame.mass - 520.0).abs() < 1e-6);
 
         let mut best_ld = 0.0_f64;
+        let mut best_kmh = 0_i32;
         let mut min_sink = f64::MAX;
         for kmh in 68..=140 {
             let v = f64::from(kmh) / 3.6;
@@ -3595,13 +3596,22 @@ mod tests {
             let sink = (z0 - g.state.pos.z) / 10.0;
             let dist = (g.state.pos - p0).truncate().length();
             if sink > 0.1 {
-                best_ld = best_ld.max(dist / (z0 - g.state.pos.z));
+                let ld = dist / (z0 - g.state.pos.z);
+                if ld > best_ld {
+                    best_ld = ld;
+                    best_kmh = kmh;
+                }
                 min_sink = min_sink.min(sink);
             }
         }
+        // Source : constructeur (34 à environ 90 km/h) ; polaire XCSoar « ASK-21 » (32,8 à 88,5 km/h).
         assert!(
-            (best_ld - 34.0).abs() <= 1.5,
-            "finesse max ASK 21 mesurée = {best_ld:.2}, attendue 34 ± 1,5"
+            (32.0..=36.0).contains(&best_ld),
+            "finesse max ASK 21 mesurée = {best_ld:.2}, attendue dans [32 ; 36]"
+        );
+        assert!(
+            (best_kmh - 90).abs() <= 8,
+            "la finesse max de l'ASK 21 est atteinte à {best_kmh} km/h, la source donne environ 90 km/h"
         );
         assert!(
             (min_sink - 0.65).abs() <= 0.05,

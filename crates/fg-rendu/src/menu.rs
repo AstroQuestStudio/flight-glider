@@ -13,6 +13,7 @@ use bevy::{prelude::*, window::PrimaryWindow};
 
 use crate::AppState;
 use crate::audio_cfg::AudioCfg;
+use crate::cli::{self, Args, DOSSIER_LYON, SANS_CYCLE_COMPLET};
 use crate::gfx::{GfxSettings, Quality};
 use crate::menu_data::{self, DAYS, Loadout, MODES, MONTHS, Mode, TRAININGS, TUGS};
 use crate::menu_map::{self, Site};
@@ -261,19 +262,20 @@ struct MenuState {
     keybinds: crate::keybinds::Keybinds,
     /// Action en attente d'une nouvelle touche dans l'écran Commandes.
     remap_target: Option<crate::keybinds::BindAction>,
-    /// Vol demandé (arguments du simulateur) : repris par `start_flight`, qui passe à l'écran de chargement.
-    launch: Option<Vec<String>>,
+    /// Vol demandé, transmis à l'écran de chargement.
+    launch: Option<Args>,
+    cycle_express_complet: bool,
     /// Quitter demandé : `quit_if_asked` envoie la sortie de l'application.
     quit: bool,
 }
 
-/// Arguments du vol choisi dans le menu, lus par l'écran de chargement.
-#[derive(Resource, Clone, Debug)]
-pub struct PendingFlight(pub Vec<String>);
+/// Vol choisi dans le menu, transmis à l'écran de chargement.
+#[derive(Resource)]
+pub struct PendingFlight(pub Args);
 
 /// Écran du menu à l'ouverture (`--reglages`, `--carte`, sinon l'accueil).
 #[derive(Resource, Clone, Copy)]
-struct StartScreen(Screen);
+struct StartScreen(Screen, bool);
 
 /// Entités du menu : détruites en quittant l'état `Menu`.
 #[derive(Component)]
@@ -373,7 +375,8 @@ pub fn plugin(app: &mut App) {
         _ if args.iter().any(|a| a == "--carte") => Screen::Zone,
         _ => Screen::Main,
     };
-    app.insert_resource(StartScreen(screen))
+    let cycle_express_complet = !args.iter().any(|a| a == SANS_CYCLE_COMPLET);
+    app.insert_resource(StartScreen(screen, cycle_express_complet))
         .add_observer(on_ui_over)
         .add_observer(on_ui_out)
         .add_observer(on_ui_click)
@@ -443,11 +446,11 @@ fn start_flight(
         && time.elapsed_secs() > 1.5
         && let Some(args) = auto_flight()
     {
-        state.launch = Some(args);
+        state.launch = Some(cli::parse_args_from(args));
     }
     if let Some(args) = state.launch.take() {
         state.settings.save();
-        eprintln!("menu : chargement du vol avec {args:?}");
+        eprintln!("menu : chargement du vol avec {:?}", args.lancement);
         commands.insert_resource(PendingFlight(args));
         next.set(AppState::Loading);
     }
@@ -497,7 +500,7 @@ fn setup(
         dirty: true,
         cascade: true,
         status: String::new(),
-        data_present: std::path::Path::new("data/mnt").exists(),
+        data_present: std::path::Path::new(DOSSIER_LYON).exists(),
         sites,
         site: default_site,
         region_filter: crate::menu_map::Region::Toutes,
@@ -512,6 +515,7 @@ fn setup(
         remap_target: None,
         reached: start.0.step().unwrap_or(0),
         launch: None,
+        cycle_express_complet: start.1,
         quit: false,
     });
     commands.insert_resource(ClearColor(BG));
@@ -661,7 +665,7 @@ fn main_entries() -> Vec<(&'static str, &'static str, Action)> {
     vec![
         (
             "VOL EXPRESS",
-            "Décollage immédiat · ASK 21 remorqué à Corbas (60+ i/s)",
+            "ASK 21 · Départ remorqué à Corbas",
             Action::Quick(Quick::Tow),
         ),
         (
@@ -693,20 +697,34 @@ fn main_entries() -> Vec<(&'static str, &'static str, Action)> {
     ]
 }
 
-/// Arguments du simulateur pour un vol rapide.
-fn quick_args(q: Quick, data: bool) -> Vec<String> {
-    let mut v: Vec<String> = Vec::new();
+/// Profil du simulateur pour un vol rapide.
+fn quick_args(q: Quick, data: bool, cycle_express_complet: bool) -> Args {
+    use fg_sim::fg_vol::tug::TugKind::Commodore180;
+
+    let mut args = Args::default();
     if data {
-        v.push("--lyon".into());
+        args.lancement.lyon = Some(DOSSIER_LYON.into());
     }
-    let extra: &[&str] = match q {
-        Quick::Tow => &["--remorque", "--cap", "0", "--adaptatif"],
-        Quick::Salon => &["--remorque", "--sol", "--salon", "--adaptatif"],
-        Quick::Training => &["--formation", "standard", "--cap", "0"],
-        Quick::Scenery => &["--remorque", "--cap", "0", "--view", "decor"],
-    };
-    v.extend(extra.iter().map(|s| s.to_string()));
-    v
+    match q {
+        Quick::Tow => args.appliquer_vol_express(data, cycle_express_complet),
+        Quick::Salon => {
+            args.lancement.tow = Some(Commodore180);
+            args.lancement.ground = true;
+            args.lancement.salon = true;
+            args.adaptive_fps = Some(60.0);
+        }
+        Quick::Training => {
+            args.lancement.training = Some("standard".into());
+            args.lancement.tug_pilot = true;
+            args.lancement.heading_deg = Some(0.0);
+        }
+        Quick::Scenery => {
+            args.lancement.tow = Some(Commodore180);
+            args.lancement.heading_deg = Some(0.0);
+            args.view = Some("decor".into());
+        }
+    }
+    args
 }
 
 fn next_in<T: PartialEq + Copy>(steps: &[T], current: T) -> T {
@@ -2140,7 +2158,8 @@ fn rebuild(
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// Demande le vol : `start_flight` enregistre les réglages et passe à l'écran de chargement (même fenêtre, même processus).
-fn launch(state: &mut MenuState, args: Vec<String>) {
+fn launch(state: &mut MenuState, mut args: Args) {
+    args.lancement.graphismes = Some(state.settings.clone());
     state.launch = Some(args);
 }
 
@@ -2164,7 +2183,7 @@ fn apply(state: &mut MenuState, action: &Action) {
             state.cascade = true;
         }
         Action::Quick(q) => {
-            let args = quick_args(*q, state.data_present);
+            let args = quick_args(*q, state.data_present, state.cycle_express_complet);
             launch(state, args);
         }
         Action::Settings => {
@@ -2319,16 +2338,16 @@ fn apply(state: &mut MenuState, action: &Action) {
             } else {
                 let site = state.site().clone();
                 let use_lyon = site.ident == "LFHJ" && state.data_present;
-                let mut args = state.loadout.args(use_lyon);
+                let mut options = state.loadout.args(use_lyon);
                 if !use_lyon {
-                    args.extend([
+                    options.extend([
                         "--zone-ign".into(),
                         site.ident.clone(),
                         format!("{:.5}", site.lat),
                         format!("{:.5}", site.lon),
                     ]);
                 }
-                launch(state, args);
+                launch(state, cli::parse_args_from(options));
             }
         }
         Action::Quit => state.quit = true,
@@ -3060,6 +3079,7 @@ mod tests {
             reached: 0,
             intro_delay: 0.0,
             launch: None,
+            cycle_express_complet: true,
             quit: false,
         }
     }
@@ -3078,15 +3098,48 @@ mod tests {
     }
 
     #[test]
-    fn les_options_de_lancement_sont_celles_du_simulateur() {
-        // Vol rapide : données IGN demandées seulement si elles sont présentes.
-        assert!(quick_args(Quick::Tow, true).contains(&"--lyon".to_string()));
-        assert!(!quick_args(Quick::Tow, false).contains(&"--lyon".to_string()));
-        assert!(
-            quick_args(Quick::Scenery, true)
-                .windows(2)
-                .any(|w| w == ["--view", "decor"])
+    fn les_profils_menu_et_cli_coincident() {
+        let mut st = state();
+        let data = std::path::Path::new(DOSSIER_LYON).exists();
+        for (quick, options) in [
+            (Quick::Tow, &["--vol-express"][..]),
+            (
+                Quick::Salon,
+                &["--remorque", "--sol", "--salon", "--adaptatif"],
+            ),
+            (Quick::Training, &["--formation", "standard", "--cap", "0"]),
+            (
+                Quick::Scenery,
+                &["--remorque", "--cap", "0", "--view", "decor"],
+            ),
+        ] {
+            st.data_present = data;
+            apply(&mut st, &Action::Quick(quick));
+            let menu = st.launch.take().expect("vol demandé");
+            let cli = cli::parse_args_from(
+                options
+                    .iter()
+                    .copied()
+                    .chain(data.then_some("--lyon"))
+                    .chain(["--qualite", "moyen"])
+                    .map(String::from)
+                    .collect(),
+            );
+            assert_eq!(menu.lancement, cli.lancement);
+            assert_eq!(menu.adaptive_fps, cli.adaptive_fps);
+            assert_eq!(menu.view, cli.view);
+        }
+
+        st.cycle_express_complet = false;
+        apply(&mut st, &Action::Quick(Quick::Tow));
+        let menu = st.launch.take().expect("vol express demandé");
+        let cli = cli::parse_args_from(
+            ["--vol-express", SANS_CYCLE_COMPLET, "--qualite", "moyen"]
+                .map(String::from)
+                .to_vec(),
         );
+        assert_eq!(menu.lancement, cli.lancement);
+        assert!(!menu.lancement.ground && !menu.lancement.ground_cycle && !menu.lancement.tug_6dof);
     }
 
     #[test]
@@ -3213,13 +3266,39 @@ mod tests {
         st.loadout.tug = 2;
         apply(&mut st, &Action::Takeoff);
         let args = st.launch.clone().expect("vol demandé");
-        assert!(args.join(" ").starts_with("--lyon --remorque dr400"));
+        let cli = cli::parse_args_from(
+            [
+                "--lyon",
+                "--remorque",
+                "dr400",
+                "--cap",
+                "0",
+                "--mois",
+                "7",
+                "--heure",
+                "14",
+                "--journee",
+                "bonne",
+                "--qualite",
+                "moyen",
+            ]
+            .map(String::from)
+            .to_vec(),
+        );
+        assert_eq!(args.lancement, cli.lancement);
 
         let other = st.sites.iter().position(|s| s.ident != "LFHJ").unwrap();
         st.site = other;
         apply(&mut st, &Action::Takeoff);
         let args_other = st.launch.clone().expect("vol streaming demandé");
-        assert!(args_other.contains(&"--zone-ign".to_string()));
+        assert_eq!(
+            args_other
+                .lancement
+                .stream_site
+                .as_ref()
+                .map(|(id, _, _)| id),
+            Some(&st.sites[other].ident),
+        );
     }
 
     #[test]

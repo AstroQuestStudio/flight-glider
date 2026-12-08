@@ -44,16 +44,16 @@ pub struct Prepared {
 pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     let t_prepare = std::time::Instant::now();
     progress(0.01, "Préparation du vol");
-    if let Some((ident, lat, lon)) = args.stream_site.clone() {
+    if let Some((ident, lat, lon)) = args.lancement.stream_site.clone() {
         let mnt = ign_stream::ensure_site(&ident, lat, lon, progress);
-        args.lyon = Some(mnt.to_string_lossy().into_owned());
+        args.lancement.lyon = Some(mnt.to_string_lossy().into_owned());
     }
     toits_tuiles::NO_BC.store(args.no_bc, std::sync::atomic::Ordering::Relaxed);
     if let Some(n) = args.grid {
         terrain::set_fine_grid(n);
     }
     // Le corps rigide 6 ddl est le modèle par défaut ; `--ancien` rend le point-masse provisoire.
-    let mut sc = if args.legacy {
+    let mut sc = if args.lancement.legacy {
         Scenario::demo()
     } else {
         Scenario::rigid()
@@ -61,6 +61,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     // Scénario de formation : remplace le scénario de base (remorquage, vent, turbulence, faible maillon) ; ses
     // événements scriptés (largage prématuré, baisse de gaz) sont appliqués dans `advance_sim`.
     let lesson = args
+        .lancement
         .lesson
         .as_deref()
         .and_then(fg_sim::training::AcademyLesson::parse);
@@ -69,8 +70,12 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         sc.model = fg_sim::FlightModel::Rigid;
         eprintln!("académie : {} ({})", l.title(), fg_sim::training::PreFlightChecklist::DISCLAIMER);
     }
-    let training = args.training.as_deref().and_then(training_scenario);
-    if let Some(name) = args.training.as_deref()
+    let training = args
+        .lancement
+        .training
+        .as_deref()
+        .and_then(training_scenario);
+    if let Some(name) = args.lancement.training.as_deref()
         && training.is_none()
     {
         eprintln!(
@@ -78,25 +83,25 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         );
     }
     if let Some(ts) = training {
-        let g = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("ask21"));
+        let g = args.lancement.glider_kind();
         if g.is_prototype() {
             eprintln!(
                 "NG-03 : appareil '{}' [PROTOTYPE] interdit en formation validée ; bascule forcée sur ASK 21.",
                 g.label()
             );
-            args.glider = Some("ask21".into());
+            args.lancement.glider = Some("ask21".into());
         }
         sc = ts.scenario();
         sc.model = fg_sim::FlightModel::Rigid;
         eprintln!("formation : {} — {}", ts.nom(), ts.description());
-    } else if let Some(kind) = args.tow {
-        let on_ground = args.ground || args.ground_cycle;
+    } else if let Some(kind) = args.lancement.tow {
+        let on_ground = args.lancement.ground || args.lancement.ground_cycle;
         sc = Scenario {
             tow: Some(fg_sim::TowSetup {
                 tug: kind,
                 ground_start: on_ground,
-                ground_cycle: args.ground_cycle,
-                tug_6dof: args.tug_6dof,
+                ground_cycle: args.lancement.ground_cycle,
+                tug_6dof: args.lancement.tug_6dof,
                 separation: Some(fg_sim::fg_vol::tug::SeparationConfig::default()),
                 ..fg_sim::TowSetup::commodore()
             }),
@@ -105,35 +110,35 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         };
         sc.model = fg_sim::FlightModel::Rigid;
     }
-    if args.powered {
+    if args.lancement.powered {
         sc.powered = true;
         sc.model = fg_sim::FlightModel::Rigid;
     }
-    if args.assist {
+    if args.lancement.assist {
         sc.difficulty = fg_sim::Difficulty::decouverte();
     }
-    if args.salon {
+    if args.lancement.salon {
         sc.difficulty = fg_sim::Difficulty::salon();
-    } else if args.expert {
+    } else if args.lancement.expert {
         sc.difficulty = fg_sim::Difficulty::expert();
     }
-    let assists = salon::RuntimeAssists(if args.salon {
+    let assists = salon::RuntimeAssists(if args.lancement.salon {
         fg_sim::difficulty::ModularAssists::salon()
-    } else if args.expert {
+    } else if args.lancement.expert {
         fg_sim::difficulty::ModularAssists::expert()
-    } else if args.assist {
+    } else if args.lancement.assist {
         fg_sim::difficulty::ModularAssists {
-            tow_follow_assist: args.tow_assist,
+            tow_follow_assist: args.lancement.tow_assist,
             ..fg_sim::difficulty::ModularAssists::decouverte()
         }
     } else {
         fg_sim::difficulty::ModularAssists {
-            tow_follow_assist: args.tow_assist,
+            tow_follow_assist: args.lancement.tow_assist,
             ..fg_sim::difficulty::ModularAssists::expert()
         }
     });
-    let salon = if args.salon {
-        salon::SalonMode::enabled(args.salon_duration_s)
+    let salon = if args.lancement.salon {
+        salon::SalonMode::enabled(args.lancement.salon_duration_s)
     } else {
         salon::SalonMode::default()
     };
@@ -141,44 +146,45 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         checklist: fg_sim::training::PreFlightChecklist::default(),
         lesson,
     };
-    if let Some(seed) = args.seed {
+    if let Some(seed) = args.lancement.seed {
         sc.seed = seed;
     }
-    if let Some(agl) = args.agl {
+    if let Some(agl) = args.lancement.agl {
         sc.start_agl = agl;
     }
-    if let Some(p) = args.pos {
+    if let Some(p) = args.lancement.pos {
         sc.start_xy = p;
     }
-    if let Some(deg) = args.heading_deg {
+    if let Some(deg) = args.lancement.heading_deg {
         // Cap boussole (0 = nord, sens horaire) vers angle du cœur (0 = est, sens trigonométrique).
         sc.start_heading = (90.0 - deg).to_radians();
     }
-    if let Some(w) = args.water {
+    if let Some(w) = args.lancement.water {
         sc.water_kg = w;
         sc.model = fg_sim::FlightModel::Rigid;
     }
-    let selected_glider =
-        crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("ask21"));
+    let selected_glider = args.lancement.glider_kind();
     if selected_glider == crate::menu_data::GliderKind::Ask21 {
         sc.airframe = fg_sim::AirframeKind::Ask21;
         sc.water_kg = 0.0;
     }
-    if args.month.is_some()
-        || args.hour.is_some()
-        || args.day_class.is_some()
-        || args.climate.is_some()
+    if args.lancement.month.is_some()
+        || args.lancement.hour.is_some()
+        || args.lancement.day_class.is_some()
+        || args.lancement.climate.is_some()
     {
         use fg_sim::fg_atmo::climate::{Climate, DayClass};
         let path = args
+            .lancement
             .climate
             .clone()
             .unwrap_or_else(|| "data/climat/era5-lyon.csv".into());
         let (month, hour) = (
-            args.month.unwrap_or(7).clamp(1, 12),
-            args.hour.unwrap_or(14.0),
+            args.lancement.month.unwrap_or(7).clamp(1, 12),
+            args.lancement.hour.unwrap_or(14.0),
         );
         let class = args
+            .lancement
             .day_class
             .as_deref()
             .and_then(DayClass::parse)
@@ -212,8 +218,9 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             ),
         }
     }
-    if args.live_weather {
+    if args.lancement.live_weather {
         let (lat, lon) = args
+            .lancement
             .stream_site
             .as_ref()
             .map(|(_, la, lo)| (*la, *lo))
@@ -228,7 +235,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     progress(0.04, "Relief du terrain (IGN)");
     // Relief : terrain d'essai, ou tuiles IGN de la région de Lyon si `--lyon` (et que les données sont là).
     let mut origin_l93: Option<(f64, f64)> = None;
-    let mut sim = match &args.lyon {
+    let mut sim = match &args.lancement.lyon {
         Some(dir) => match fg_sim::fg_zone::real::load_mosaic(std::path::Path::new(dir), 200.0) {
             Ok((mosaic, info)) => {
                 eprintln!(
@@ -256,13 +263,13 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     sim.set_aerology_v2(args.bench.is_none());
     progress(0.30, "Mise en route du simulateur");
     let training_events = training.map(|t| t.evenements());
-    let trainer = if args.tug_pilot {
+    let trainer = if args.lancement.tug_pilot {
         sc.tow.as_ref().map(fg_sim::training::TowTrainer::pour)
     } else {
         None
     };
     let mut clock = Clock::from_sim(sc, sim);
-    if args.tug_pilot {
+    if args.lancement.tug_pilot {
         // Le cœur reçoit les commandes du joueur pour le remorqueur ; en attendant, vue depuis le remorqueur.
         clock.speed = 1.0;
     }
@@ -274,7 +281,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     for _ in 0..steps {
         let snap = clock.sim.snapshot();
         // En remorquage, le pilote automatique tient le planeur derrière le remorqueur.
-        let c = if args.powered && snap.power.is_some() {
+        let c = if args.lancement.powered && snap.power.is_some() {
             fg_sim::moto_autopilot(&snap)
         } else if snap.tow.is_some() {
             fg_sim::tow::autopilot(&snap)
@@ -295,6 +302,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     // Photos aériennes : avec `--lyon`, si le dossier `data/ortho` est là (sinon couleurs procédurales).
     // Bâtiments (BD TOPO) : avec `--lyon`, si `data/bati` est là. `--sans-bati` les coupe.
     let bati = args
+        .lancement
         .lyon
         .as_ref()
         .filter(|_| !args.no_buildings)
@@ -326,6 +334,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     let canopy = load_canopy(&args, origin_l93);
     // Arbres (zones de végétation de la BD TOPO) : avec `--lyon`, si `data/vegetation` est là. `--sans-arbres` les coupe.
     let trees = args
+        .lancement
         .lyon
         .as_ref()
         .filter(|_| !args.no_trees)
@@ -355,6 +364,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     progress(0.68, "Plans d'eau et rivières");
     // Eau (plans d'eau et cours d'eau de la BD TOPO) : avec `--lyon`, si `data/eau` ou `data/cours_eau` sont là.
     let water = args
+        .lancement
         .lyon
         .as_ref()
         .filter(|_| !args.no_water)
@@ -385,7 +395,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             })
         });
     progress(0.76, "Photographies aériennes");
-    let ortho = args.lyon.as_ref().and_then(|dir| {
+    let ortho = args.lancement.lyon.as_ref().and_then(|dir| {
         let dir = std::path::Path::new(dir).with_file_name("ortho");
         match ortho::Ortho::load(&dir) {
             Ok(mut o) => {
@@ -465,10 +475,10 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     };
     let show_thermals = args.show_thermals || assists.0.show_trajectory_thermals;
     // Réglages graphiques : fichier, puis options de la ligne de commande ; sans les deux, choix d'après la carte graphique.
-    let mut gfx_settings = gfx::GfxSettings::load(gfx::GfxSettings::preset(gfx::Quality::Medium));
-    if let Some(q) = args.quality.as_deref().and_then(gfx::Quality::parse) {
-        gfx_settings = gfx::GfxSettings::preset(q);
-    }
+    let mut gfx_settings =
+        args.lancement.graphismes.clone().unwrap_or_else(|| {
+            gfx::GfxSettings::load(gfx::GfxSettings::preset(gfx::Quality::Medium))
+        });
     if let Some(a) = args.aa.as_deref().and_then(gfx::AaMode::parse) {
         gfx_settings.aa = a;
     }
@@ -484,6 +494,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         gfx_settings.micro = m;
     }
     let gfx_auto = !std::path::Path::new(gfx::CONFIG_FILE).exists()
+        && args.lancement.graphismes.is_none()
         && args.quality.is_none()
         && args.aa.is_none();
     let lan = lan_play::Lan::from_args(&args);
@@ -507,19 +518,20 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     };
     progress(0.97, "Position du soleil");
     // Soleil initial : mois et heure de la partie (heure de départ du scénario).
-    let sun = sky::SunState::at(args.month.unwrap_or(7), clock.cur.time / 3600.0);
+    let sun = sky::SunState::at(args.lancement.month.unwrap_or(7), clock.cur.time / 3600.0);
     progress(1.0, "Prêt");
     // Nuages volumétriques selon le réglage graphique (sauf `--nuages-boules`) : lus une fois, à la construction de la scène.
     let mut args = args;
     if gfx_settings.volumetric_clouds && !args.no_vol_clouds {
         args.vol_clouds = true;
     }
-    let stream_mnt = args.lyon.as_ref().map(std::path::PathBuf::from);
+    let stream_mnt = args.lancement.lyon.as_ref().map(std::path::PathBuf::from);
     let bench_site = args
+        .lancement
         .stream_site
         .as_ref()
         .map(|(id, _, _)| id.clone())
-        .or_else(|| args.lyon.clone())
+        .or_else(|| args.lancement.lyon.clone())
         .unwrap_or_else(|| "defaut".to_string());
     Prepared {
         args,
@@ -695,6 +707,7 @@ fn load_canopy(
         return None;
     }
     let dir = args
+        .lancement
         .lyon
         .as_deref()
         .map(|d| std::path::Path::new(d).with_file_name("mnh-5m"))

@@ -319,7 +319,7 @@ pub fn setup(
             "tug" | "remorqueur" => CamMode::Tug,
             _ => CamMode::Chase,
         };
-    } else if args.tug_pilot {
+    } else if args.lancement.tug_pilot {
         *mode = CamMode::Tug;
     }
 }
@@ -332,8 +332,9 @@ fn spawn_glider(
     materials: &mut Assets<StandardMaterial>,
     args: &crate::Args,
 ) {
-    let kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("ask21"));
+    let kind = args.lancement.glider_kind();
     let livery = args
+        .lancement
         .livery
         .as_deref()
         .map(crate::menu_data::GliderLivery::parse);
@@ -595,7 +596,9 @@ pub fn input(
         0.0
     };
     // Moto-planeur en capture ou en banc : le pilote automatique sort le mât, démarre et tient V_y.
-    if args.powered && (args.bench.is_some() || args.capture.is_some()) && clock.cur.power.is_some()
+    if args.lancement.powered
+        && (args.bench.is_some() || args.capture.is_some())
+        && clock.cur.power.is_some()
     {
         let c = fg_sim::moto_autopilot(&clock.cur);
         pitch_t = c.pitch;
@@ -676,7 +679,7 @@ pub fn input(
         stick.ignition = 1.0 - stick.ignition;
     }
     // Si c'est le joueur qui pilote le remorqueur, U et J règlent les gaz du remorqueur (et non ceux du moto-planeur).
-    if args.tug_pilot {
+    if args.lancement.tug_pilot {
         if keys.pressed(keybinds.key(BindAction::ThrottleUp)) {
             stick.tug_throttle_cut = (stick.tug_throttle_cut - 0.5 * dt).max(0.0);
         }
@@ -712,7 +715,7 @@ pub fn input(
             *mode = mode.next();
         }
         if i.throttle_rate != 0.0 {
-            if args.tug_pilot {
+            if args.lancement.tug_pilot {
                 stick.tug_throttle_cut =
                     (stick.tug_throttle_cut - 0.5 * i.throttle_rate * dt).clamp(0.0, 1.0);
             } else {

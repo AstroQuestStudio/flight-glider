@@ -251,7 +251,7 @@ pub fn update(
     let left = (-sn, c);
     let t = time.elapsed_secs();
 
-    let glider_kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("ask21"));
+    let glider_kind = args.lancement.glider_kind();
     let half_span = (crate::ac3d::target_wingspan_m(glider_kind) * 0.5) as f64;
 
     let gv = s.vel.truncate().length();

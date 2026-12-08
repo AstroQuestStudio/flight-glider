@@ -126,10 +126,11 @@ pub fn setup(
     });
     let prop = meshes.add(crate::models::tug_propeller());
     let tug_kind = args
+        .lancement
         .tow
         .unwrap_or(fg_sim::fg_vol::tug::TugKind::Commodore180);
     let ac_tow = crate::ac3d::load_towplane_ac(tug_kind);
-    if ac_tow.is_none() && args.tow.is_some() {
+    if ac_tow.is_none() && args.lancement.tow.is_some() {
         eprintln!(
             "remorqueur {} : repli 3D [PROTOTYPE] procédural (NG-03, aucun remplacement silencieux par WT9)",
             tug_kind.name()

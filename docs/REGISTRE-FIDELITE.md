@@ -129,7 +129,7 @@ Modèle 3D : `assets/models/planeurs/ash31mi.glb`. Sources citées :
 | Finesse maximale | 34  (S) |
 | Vitesse de finesse max | 90 km/h (S) |
 | Chute minimale | 0,65 m/s (S) |
-| Vitesse de chute mini | 67 km/h (E) |
+| Vitesse de chute mini | 68 km/h (E) |
 | Décrochage | 74 km/h (S) |
 | Masse de la polaire | inconnu |
 
@@ -158,7 +158,7 @@ Modèle 3D : `assets/models/planeurs/ask21.ac`. Sources citées :
 - https://www.alexander-schleicher.de/wp-content/uploads/2015/04/AS-Einzelprosp-ASK-21-2015-k.pdf (Technical data)
 - https://www.alexander-schleicher.de/wp-content/uploads/2015/04/AS-Einzelprosp-ASK-21-2015-k.pdf (Technical data, « bei ~90 km/h »)
 - https://www.alexander-schleicher.de/wp-content/uploads/2015/04/AS-Einzelprosp-ASK-21-2015-k.pdf (Technical data, un pilote)
-- https://en.wikipedia.org/wiki/Schleicher_ASK_21 (d'après Jane's All the World's Aircraft 1988-89 ; aucun chiffre constructeur)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « ASK-21 », 468 kg ; ajustement quadratique des 3 points : 0,66 m/s à 68,1 km/h ; XCSoar GPL-2.0-or-later ; Jane's 1988-89 donne 67 km/h)
 - https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (manuel de vol p. 26, biplace 600 kg sans aérofreins)
 
 #### Schleicher ASW 20 (`asw20`)
@@ -181,9 +181,9 @@ Modèle 3D : `assets/models/planeurs/ask21.ac`. Sources citées :
 | VT (remorquage avion) | 175 km/h (S) | 160 km/h (S) |
 | VW (treuil) | 120 km/h (S) | 120 km/h (S) |
 | Finesse maximale | 42  (S) | 45,5  (S) |
-| Vitesse de finesse max | 100 km/h (E) | inconnu |
+| Vitesse de finesse max | 109 km/h (E) | inconnu |
 | Chute minimale | 0,59 m/s (S) | 0,55 m/s (S) |
-| Vitesse de chute mini | 84 km/h (E) | inconnu |
+| Vitesse de chute mini | 91 km/h (E) | inconnu |
 | Décrochage | 65 km/h (E) | inconnu |
 | Masse de la polaire | inconnu | inconnu |
 
@@ -211,7 +211,8 @@ Modèle 3D : `assets/models/planeurs/asw20.glb`. Sources citées :
 - https://www.easa.europa.eu/en/downloads/137512/en (p. 8 : remorquage par avion)
 - https://www.easa.europa.eu/en/downloads/137512/en (p. 8 : treuil)
 - https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data ; vitesse et masse non publiées)
-- https://en.wikipedia.org/wiki/Schleicher_ASW_20 (ASW 20 B sans ballast, d'après Jane's 1988-89)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « ASW-20 », 377 kg ; ajustement quadratique des 3 points : finesse 42,4 ; XCSoar GPL-2.0-or-later, identique chez LK8000)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « ASW-20 », 377 kg ; ajustement quadratique : 0,66 m/s à 90,7 km/h ; XCSoar GPL-2.0-or-later)
 - https://en.wikipedia.org/wiki/Schleicher_ASW_20 (ASW 20 B sans ballast, masse non précisée)
 - https://www.easa.europa.eu/en/downloads/137512/en (p. 13, ASW 20 L)
 - https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data, ASW 20 L)
@@ -244,9 +245,9 @@ Modèle 3D : `assets/models/planeurs/asw20.glb`. Sources citées :
 | VT (remorquage avion) | 165 km/h (S) |
 | VW (treuil) | 130 km/h (S) |
 | Finesse maximale | 39  (E) |
-| Vitesse de finesse max | inconnu |
+| Vitesse de finesse max | 90 km/h (E) |
 | Chute minimale | 0,59 m/s (E) |
-| Vitesse de chute mini | inconnu |
+| Vitesse de chute mini | 72 km/h (E) |
 | Décrochage | 60 km/h (E) |
 | Masse de la polaire | inconnu |
 
@@ -271,7 +272,9 @@ Modèle 3D : `assets/models/planeurs/dg101g.glb`. Sources citées :
 - https://www.easa.europa.eu/en/downloads/7220/en (p. 20, section D : remorquage par avion)
 - https://www.easa.europa.eu/en/downloads/7220/en (p. 20, section D : treuil)
 - https://en.wikipedia.org/wiki/Glaser-Dirks_DG-100 (DG-100 d'origine, Jane's 1982-83 ; d'autres sources donnent 36 à 91 km/h)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « DG-101 G » : ajustement quadratique des 3 points 90,2/-0,65 ; 145,1/-1,62 ; 200/-3,75 : finesse 38,5 à 90,5 km/h ; masse de référence 315 kg inférieure à la masse à vide, donc vitesse indicative ; XCSoar GPL-2.0-or-later)
 - https://en.wikipedia.org/wiki/Glaser-Dirks_DG-100 (DG-100 d'origine, Jane's 1982-83)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « DG-101 G » : 0,58 m/s à 71,7 km/h par ajustement quadratique ; masse de référence incohérente, vitesse indicative ; XCSoar GPL-2.0-or-later)
 - https://all-aero.com/2025/01/08/glaser-dirks-dg-100-dg-101-elan-dg-100-dg-101 (DG-100, masse non précisée)
 
 #### Schempp-Hirth Discus-2c (`discus2c`)
@@ -293,12 +296,12 @@ Modèle 3D : `assets/models/planeurs/dg101g.glb`. Sources citées :
 | VA | 190 km/h (S) | 190 km/h (S) |
 | VT (remorquage avion) | 180 km/h (S) | 180 km/h (S) |
 | VW (treuil) | 150 km/h (S) | 150 km/h (S) |
-| Finesse maximale | inconnu | inconnu |
-| Vitesse de finesse max | inconnu | inconnu |
-| Chute minimale | inconnu | inconnu |
-| Vitesse de chute mini | inconnu | inconnu |
+| Finesse maximale | 48,7  (E) | inconnu |
+| Vitesse de finesse max | 100 km/h (E) | inconnu |
+| Chute minimale | 0,53 m/s (E) | inconnu |
+| Vitesse de chute mini | 85 km/h (E) | inconnu |
 | Décrochage | inconnu | inconnu |
-| Masse de la polaire | inconnu | inconnu |
+| Masse de la polaire | 377 kg (E) | inconnu |
 
 Repère de centrage : bord d'attaque de la nervure d'emplanture intérieure (TCDS EASA.A.049, E.III.10).
 
@@ -322,6 +325,10 @@ Modèle 3D : `assets/models/planeurs/discus2c.glb`. Sources citées :
 - https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.7, p. 31)
 - https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32 : remorquage par avion ; ordre de lecture des valeurs VNE, VRA, VT, VW, VLO)
 - https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32 : treuil ; ordre de lecture des valeurs VNE, VRA, VT, VW, VLO)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « Discus 2c (18m) », 377 kg ; ajustement quadratique des 3 points ; XCSoar GPL-2.0-or-later, identique chez LK8000)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « Discus 2c (18m) », 377 kg ; ajustement quadratique : 48,7 à 100 km/h ; XCSoar GPL-2.0-or-later)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « Discus 2c (18m) », 377 kg ; ajustement quadratique ; XCSoar GPL-2.0-or-later)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (masse de référence de la polaire « Discus 2c (18m) » ; XCSoar GPL-2.0-or-later)
 - https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.2, p. 30 : bouts d'aile 15 m optionnels avec winglets)
 - https://www.schempp-hirth.com/fileadmin/schempp-hirth/Resources/Documents/Prospekte/Discus-2c.pdf (Technical Data : environ 265 kg)
 - https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32 : remorquage par avion)

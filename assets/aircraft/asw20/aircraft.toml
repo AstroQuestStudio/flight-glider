@@ -90,9 +90,9 @@ v_a = "175 km/h | source | https://www.easa.europa.eu/en/downloads/137512/en (p.
 v_t = "175 km/h | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 8 : remorquage par avion)"
 v_w = "120 km/h | source | https://www.easa.europa.eu/en/downloads/137512/en (p. 8 : treuil)"
 best_glide_ratio = "42 | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data ; vitesse et masse non publiées)"
-best_glide_speed = "100 km/h | estime | https://en.wikipedia.org/wiki/Schleicher_ASW_20 (ASW 20 B sans ballast, d'après Jane's 1988-89)"
+best_glide_speed = "109 km/h | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « ASW-20 », 377 kg ; ajustement quadratique des 3 points : finesse 42,4 ; XCSoar GPL-2.0-or-later, identique chez LK8000)"
 min_sink = "0.59 m/s | source | https://www.alexander-schleicher.de/en/flugzeuge/asw-20-baureihe (Technical Data ; vitesse et masse non publiées)"
-min_sink_speed = "84 km/h | estime | https://en.wikipedia.org/wiki/Schleicher_ASW_20 (ASW 20 B sans ballast, d'après Jane's 1988-89)"
+min_sink_speed = "91 km/h | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « ASW-20 », 377 kg ; ajustement quadratique : 0,66 m/s à 90,7 km/h ; XCSoar GPL-2.0-or-later)"
 v_stall = "65 km/h | estime | https://en.wikipedia.org/wiki/Schleicher_ASW_20 (ASW 20 B sans ballast, masse non précisée)"
 polar_mass = "| inconnu | masse de la polaire constructeur non publiée"
 

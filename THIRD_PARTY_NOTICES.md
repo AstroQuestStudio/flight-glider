@@ -3,8 +3,8 @@
 Ce fichier rassemble automatiquement les attributions et licences des ressources tierces intégrées dans `assets/` (généré par `tools/audit_assets.py` depuis `assets/manifest.json`).
 
 ## Résumé des statuts (NG-02)
-- Total des assets suivis dans Git : **109**
-- Approuvés : **109**
+- Total des assets suivis dans Git : **206**
+- Approuvés : **206**
 - En quarantaine (à clarifier ou remplacer avant distribution publique `NG-38`) : **0**
 
 ---
@@ -26,6 +26,10 @@ Ce fichier rassemble automatiquement les attributions et licences des ressources
 ### 4. Données géographiques et aéronautiques
 - **IGN (Géoplateforme / Admin Express 2018)** : Licence Ouverte Etalab 2.0 (`Etalab-2.0`), incluant `gregoiredavid/france-geojson` (`5d34ee6d`).
 - **OurAirports** (`aerodromes.csv`, `pistes_fr.csv`) : Domaine public (`CC0-1.0` / PD).
+
+### 5. Textures PBR France — Creative Commons Attribution 4.0 (`CC-BY-4.0`)
+- Attribution : AstroQuestStudio. Sources et modifications : [assets/textures/pbr-fr/index.json](assets/textures/pbr-fr/index.json).
+- Licence : https://creativecommons.org/licenses/by/4.0/.
 
 ---
 

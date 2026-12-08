@@ -1,0 +1,54 @@
+# Pack Aircraft SDK : Robin DR400-180R Remorqueur (maillage Blender .glb CC0-1.0, NG-22/NG-33)
+
+schema = 1
+id = "dr400_180r"
+name = "Robin DR400-180R Remorqueur"
+category = "Towplane"
+units = "SI"
+axis_convention = "body: +X forward, +Y right, +Z down"
+certified = false
+allow_validated_training = false
+fidelity = "Estime"
+unknowns = ["Coefficients dynamiques Lycoming O-360 / hélice estimés"]
+
+[provenance]
+source_url = "local:tools/blender/build_fleet_glb.py"
+upstream_commit = "HEAD"
+license_spdx = "CC0-1.0"
+attribution = "DR400-180R Paramétrique Blender — AstroQuestStudio (CC0 1.0 Universal)"
+status = "approved"
+
+[meshes]
+exterior = "assets/models/remorqueur/dr400_180r.glb"
+
+[masses]
+empty_kg = 600.0
+pilot_min_kg = 70.0
+pilot_max_kg = 110.0
+mtow_kg = 1100.0
+water_ballast_max_kg = 0.0
+
+[geometry]
+wingspan_m = 8.72
+wing_area_m2 = 14.2
+mac_m = 1.65
+cg_ref_m = [0.0, 0.0, 0.0]
+
+[[pivots]]
+name = "elevator"
+role = "Elevator"
+axis = [0.0, 1.0, 0.0]
+min_deg = -18.0
+max_deg = 22.0
+
+[[pivots]]
+name = "rudder"
+role = "Rudder"
+axis = [0.0, 0.0, 1.0]
+min_deg = -25.0
+max_deg = 25.0
+
+[[lods]]
+level = 0
+max_distance_m = 450.0
+target_triangles = 6000

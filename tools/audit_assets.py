@@ -169,6 +169,24 @@ def classify_asset(rel: str) -> dict:
             fidelity="Prototype générique (à ne pas confondre avec un appareil réel)",
             status="approved",
         )
+    elif rel in (
+        "assets/models/planeurs/dg101g.glb",
+        "assets/models/planeurs/asw20.glb",
+        "assets/models/planeurs/discus2c.glb",
+        "assets/models/planeurs/ash31mi.glb",
+        "assets/models/remorqueur/dr400_180r.glb",
+    ):
+        rec.update(
+            upstream_url="local:tools/blender/build_fleet_glb.py",
+            author="AstroQuestStudio",
+            date="2026-12-08",
+            spdx="CC0-1.0",
+            editable_source="tools/blender/build_fleet_glb.py",
+            modifications="Géométrie paramétrique NACA loftée générée sous Blender 5.3",
+            attribution="Flotte paramétrique Flight Glider (CC0 1.0 Universal · AstroQuestStudio)",
+            fidelity="Prototype géométrique CC0 généré par code",
+            status="approved",
+        )
     elif rel == "assets/models/planeurs/ask21.ac" or rel.startswith("assets/models/cockpit/"):
         sub = (
             "Models/ask21.ac"

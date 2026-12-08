@@ -162,14 +162,38 @@ pub fn control_surface_pose(
 }
 
 #[derive(Default)]
-struct GeoAccum {
-    positions: Vec<[f32; 3]>,
-    normals: Vec<[f32; 3]>,
-    uvs: Vec<[f32; 2]>,
-    indices: Vec<u32>,
+pub(crate) struct GeoAccum {
+    pub(crate) positions: Vec<[f32; 3]>,
+    pub(crate) normals: Vec<[f32; 3]>,
+    pub(crate) uvs: Vec<[f32; 2]>,
+    pub(crate) indices: Vec<u32>,
 }
 
 impl GeoAccum {
+    pub(crate) fn push_indexed_mesh(
+        &mut self,
+        positions: &[[f32; 3]],
+        normals: &[[f32; 3]],
+        uvs: &[[f32; 2]],
+        indices: &[u32],
+    ) {
+        let base = self.positions.len() as u32;
+        self.positions.extend_from_slice(positions);
+        if normals.len() == positions.len() {
+            self.normals.extend_from_slice(normals);
+        } else {
+            self.normals
+                .extend(std::iter::repeat_n([0.0, 1.0, 0.0], positions.len()));
+        }
+        if uvs.len() == positions.len() {
+            self.uvs.extend_from_slice(uvs);
+        } else {
+            self.uvs
+                .extend(std::iter::repeat_n([0.0, 0.0], positions.len()));
+        }
+        self.indices.extend(indices.iter().map(|i| base + *i));
+    }
+
     fn push_triangle(
         &mut self,
         p0: [f32; 3],
@@ -259,8 +283,17 @@ pub struct GliderAcMeshes {
 pub fn glider_ac_path(kind: GliderKind) -> Option<&'static str> {
     match kind {
         GliderKind::Ask21 => Some("assets/models/planeurs/ask21.ac"),
-        // Modèles retirés avant ouverture publique (quarantaine licence NG-02) : repli 3D [PROTOTYPE].
         GliderKind::Dg101g | GliderKind::Asw20 | GliderKind::Ash31Mi => None,
+    }
+}
+
+/// Chemin `.glb` Blender PBR généré en CC0-1.0 pour la flotte monoplace et haute performance.
+pub fn glider_glb_path(kind: GliderKind) -> Option<&'static str> {
+    match kind {
+        GliderKind::Ask21 => None,
+        GliderKind::Dg101g => Some("assets/models/planeurs/dg101g.glb"),
+        GliderKind::Asw20 => Some("assets/models/planeurs/asw20.glb"),
+        GliderKind::Ash31Mi => Some("assets/models/planeurs/ash31mi.glb"),
     }
 }
 
@@ -288,8 +321,13 @@ const ASK21_MI_PARTS: &[&str] = &[
     "propdisc",
 ];
 
-/// Charge le modèle `.ac` du planeur sélectionné uniquement s'il correspond au type exact.
+/// Charge le modèle `.ac` (ASK 21 réel) ou `.glb` PBR Blender (DG-101G, ASW 20, ASH 31 Mi) selon le type exact.
 pub fn load_glider_ac(kind: GliderKind) -> Option<GliderAcMeshes> {
+    if let Some(glb_path) = glider_glb_path(kind)
+        && let Some(loaded) = crate::glb_aircraft::load_glb_aircraft(glb_path, target_wingspan_m(kind))
+    {
+        return Some(loaded);
+    }
     let path = glider_ac_path(kind)?;
     let src = read_asset_text(path)?;
     let exclude = if kind == GliderKind::Ask21 {
@@ -303,12 +341,17 @@ pub fn load_glider_ac(kind: GliderKind) -> Option<GliderAcMeshes> {
 /// Chemin du maillage `.ac` du remorqueur uniquement si un modèle exact correspond (WT9 Dynamic uniquement).
 pub fn towplane_ac_path(kind: fg_sim::fg_vol::tug::TugKind) -> Option<&'static str> {
     let _ = kind;
-    // Aucun maillage .ac tiers non vérifié redistribué : repli 3D procédural [PROTOTYPE].
     None
 }
 
-/// Charge le maillage `.ac` du remorqueur uniquement si son type réel est disponible (`wt9_dynamic.ac` pour WT-9).
+/// Charge le maillage du remorqueur (`dr400_180r.glb` généré Blender CC0 pour `Commodore180` / DR400).
 pub fn load_towplane_ac(kind: fg_sim::fg_vol::tug::TugKind) -> Option<GliderAcMeshes> {
+    if kind == fg_sim::fg_vol::tug::TugKind::Commodore180
+        && let Some(loaded) =
+            crate::glb_aircraft::load_glb_aircraft("assets/models/remorqueur/dr400_180r.glb", 8.72)
+    {
+        return Some(loaded);
+    }
     let path = towplane_ac_path(kind)?;
     let src = read_asset_text(path)?;
     parse_ac3d_glider(&src, 9.0)
@@ -491,13 +534,13 @@ fn close_completed_frames(stack: &mut Vec<ObjectFrame>, roots: &mut Vec<AcObject
     }
 }
 
-struct AcParsedCore {
-    body: GeoAccum,
-    trim: GeoAccum,
-    dark: GeoAccum,
-    canopy: GeoAccum,
-    articulated: HashMap<(ControlSurfaceRole, AcMaterialKind), GeoAccum>,
-    hierarchy: Vec<AcObjectNode>,
+pub(crate) struct AcParsedCore {
+    pub(crate) body: GeoAccum,
+    pub(crate) trim: GeoAccum,
+    pub(crate) dark: GeoAccum,
+    pub(crate) canopy: GeoAccum,
+    pub(crate) articulated: HashMap<(ControlSurfaceRole, AcMaterialKind), GeoAccum>,
+    pub(crate) hierarchy: Vec<AcObjectNode>,
 }
 
 fn parse_ac3d_core(src: &str, exclude: &[&str], extract_controls: bool) -> Option<AcParsedCore> {
@@ -765,7 +808,15 @@ pub fn parse_ac3d_glider_filtered(
     target_span_m: f32,
     exclude: &[&str],
 ) -> Option<GliderAcMeshes> {
-    let mut parsed = parse_ac3d_core(src, exclude, true)?;
+    let parsed = parse_ac3d_core(src, exclude, true)?;
+    finalize_parsed_glider(parsed, target_span_m, true)
+}
+
+pub(crate) fn finalize_parsed_glider(
+    mut parsed: AcParsedCore,
+    target_span_m: f32,
+    recenter_cg: bool,
+) -> Option<GliderAcMeshes> {
     if parsed.body.positions.is_empty() {
         return None;
     }
@@ -785,10 +836,14 @@ pub fn parse_ac3d_glider_filtered(
     }
     let raw_span = (max_v.x - min_v.x).max(0.1);
     let scale = target_span_m / raw_span;
-    let center_x = 0.5 * (min_v.x + max_v.x);
-    let center_y = 0.35 * min_v.y + 0.65 * max_v.y; // centrage vertical proche du CG fuselage/aile
-    let center_z = min_v.z + 0.36 * (max_v.z - min_v.z); // CG longitudinal (~36% depuis le nez)
-    let offset = Vec3::new(center_x, center_y, center_z);
+    let offset = if recenter_cg {
+        let center_x = 0.5 * (min_v.x + max_v.x);
+        let center_y = 0.35 * min_v.y + 0.65 * max_v.y;
+        let center_z = min_v.z + 0.36 * (max_v.z - min_v.z);
+        Vec3::new(center_x, center_y, center_z)
+    } else {
+        Vec3::ZERO
+    };
 
     let transform_acc = |acc: &mut GeoAccum| {
         for p in &mut acc.positions {
@@ -964,17 +1019,27 @@ kids 0
             ask21.canopy.is_some(),
             "ASK 21 devrait séparer une verrière transparente"
         );
-        for proto in [GliderKind::Dg101g, GliderKind::Asw20, GliderKind::Ash31Mi] {
+        for (proto, span) in [
+            (GliderKind::Dg101g, 15.0f32),
+            (GliderKind::Asw20, 15.0f32),
+            (GliderKind::Ash31Mi, 21.0f32),
+        ] {
             assert!(
-                load_glider_ac(proto).is_none(),
-                "NG-03 : {:?} n'a pas de .ac redistribuable vérifié et ne doit jamais substituer ASK 21",
+                glider_ac_path(proto).is_none(),
+                "NG-03 : {:?} n'a pas de .ac tiers redistribué",
                 proto
             );
+            let glb = load_glider_ac(proto)
+                .unwrap_or_else(|| panic!("modèle Blender .glb attendu pour {:?}", proto));
+            assert!((glb.wingspan_m - span).abs() < 0.01);
         }
         assert!(
-            load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Wt9Dynamic).is_none()
-                && load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Commodore180).is_none(),
-            "NG-03 : aucun modèle .ac tiers non vérifié pour les remorqueurs"
+            load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Wt9Dynamic).is_none(),
+            "NG-03 : WT9 Dynamic sans modèle tiers non vérifié"
+        );
+        assert!(
+            load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Commodore180).is_some(),
+            "NG-22 : DR400-180R Blender .glb disponible pour Commodore180"
         );
         let cockpit = load_ac_raw("assets/models/cockpit/interior.ac")
             .expect("interior.ac doit charger");

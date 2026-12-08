@@ -1,0 +1,79 @@
+# Pack Aircraft SDK : DG-101G (maillage Blender .glb CC0-1.0, NG-22/NG-33)
+# Outil pédagogique et ludique non homologué ; voir docs/REGISTRE-FIDELITE.md.
+
+schema = 1
+id = "dg101g"
+name = "Glaser-Dirks DG-101G"
+category = "Glider"
+units = "SI"
+axis_convention = "body: +X forward, +Y right, +Z down"
+certified = false
+allow_validated_training = false
+fidelity = "Estime"
+unknowns = ["Polaire et déflexion volets non validées en vol réel", "Modèle géométrique paramétrique CC0 Blender"]
+
+[provenance]
+source_url = "local:tools/blender/build_fleet_glb.py"
+upstream_commit = "HEAD"
+license_spdx = "CC0-1.0"
+attribution = "DG-101G Paramétrique Blender — AstroQuestStudio (CC0 1.0 Universal)"
+status = "approved"
+
+[meshes]
+exterior = "assets/models/planeurs/dg101g.glb"
+
+[masses]
+empty_kg = 235.0
+pilot_min_kg = 65.0
+pilot_max_kg = 110.0
+mtow_kg = 418.0
+water_ballast_max_kg = 100.0
+
+[geometry]
+wingspan_m = 15.0
+wing_area_m2 = 11.0
+mac_m = 0.78
+cg_ref_m = [0.0, 0.0, 0.0]
+
+[polars]
+best_glide_ratio = 39.0
+best_glide_speed_ms = 27.8
+min_sink_ms = 0.62
+min_sink_speed_ms = 20.5
+v_stall_ms = 17.5
+v_ne_ms = 75.0
+source = "Valeurs indicatives DG-101G (Estime)"
+fidelity = "Estime"
+
+[[pivots]]
+name = "aileronL"
+role = "AileronLeft"
+axis = [0.0, 1.0, 0.0]
+min_deg = -22.0
+max_deg = 16.0
+
+[[pivots]]
+name = "aileronR"
+role = "AileronRight"
+axis = [0.0, 1.0, 0.0]
+min_deg = -22.0
+max_deg = 16.0
+
+[[pivots]]
+name = "elevator"
+role = "Elevator"
+axis = [0.0, 1.0, 0.0]
+min_deg = -20.0
+max_deg = 22.0
+
+[[pivots]]
+name = "rudder"
+role = "Rudder"
+axis = [0.0, 0.0, 1.0]
+min_deg = -30.0
+max_deg = 30.0
+
+[[lods]]
+level = 0
+max_distance_m = 450.0
+target_triangles = 6000

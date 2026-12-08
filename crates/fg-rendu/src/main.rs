@@ -27,6 +27,7 @@ mod eau_view;
 mod env_lighting;
 mod fai_task;
 mod gfx;
+mod glb_aircraft;
 mod globe_3d;
 mod ground_detail;
 mod hangar_3d;

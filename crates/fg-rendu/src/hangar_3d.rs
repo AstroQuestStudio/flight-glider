@@ -156,6 +156,19 @@ pub fn spawn_hangar_scene(
                                     Transform::default(),
                                 ));
                             }
+                            for part in ac.articulated {
+                                let mat = match part.material {
+                                    crate::ac3d::AcMaterialKind::Body => body_mat.clone(),
+                                    crate::ac3d::AcMaterialKind::Trim => trim_mat.clone(),
+                                    crate::ac3d::AcMaterialKind::Dark => dark_mat.clone(),
+                                    crate::ac3d::AcMaterialKind::Canopy => glass_mat.clone(),
+                                };
+                                slot.spawn((
+                                    Mesh3d(meshes.add(part.mesh)),
+                                    MeshMaterial3d(mat),
+                                    Transform::from_translation(part.pivot),
+                                ));
+                            }
                         });
                 } else {
                     let fuselage = meshes.add(crate::models::glider_fuselage());

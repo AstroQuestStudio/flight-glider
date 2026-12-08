@@ -33,6 +33,7 @@ pub fn spawn_hangar_scene(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
 ) {
     commands.spawn((
         HangarCamera,
@@ -44,6 +45,12 @@ pub fn spawn_hangar_scene(
             clear_color: ClearColorConfig::Custom(Color::srgb(0.032, 0.044, 0.068)),
             ..default()
         },
+        crate::env_lighting::make_generated_env(
+            images,
+            Vec3::new(-0.3, 0.85, 0.4).normalize(),
+            true,
+            780.0,
+        ),
         Transform::from_xyz(-8.5, 4.2, 13.5).looking_at(Vec3::new(-2.8, 0.4, 0.0), Vec3::Y),
     ));
 

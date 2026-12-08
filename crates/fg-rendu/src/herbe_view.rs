@@ -38,6 +38,9 @@ pub struct GrassWind {
     /// x : temps (s), y : amplitude de la pointe (m ; 0 = pas de vent), zw : réservé.
     #[uniform(100)]
     pub tune: Vec4,
+    /// xy : position XZ en repère rendu de la source de souffle (remorqueur ou planeur bas), z : rayon (m), w : force (m).
+    #[uniform(100)]
+    pub wash: Vec4,
 }
 
 impl MaterialExtension for GrassWind {
@@ -56,14 +59,41 @@ pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<GrassMaterial>::default());
 }
 
-/// Avance le temps du vent (un seul matériau, mis à jour à chaque image).
+/// Force de couchement de l'herbe sous le souffle d'hélice / effet de sol (m).
+pub fn wash_strength(agl_m: f64, speed_ms: f64, towing: bool) -> f32 {
+    if agl_m > 16.0 {
+        return 0.0;
+    }
+    let prox = (1.0 - agl_m / 16.0).clamp(0.0, 1.0) as f32;
+    let dyn_k = ((speed_ms / 28.0).clamp(0.25, 1.4) as f32) + if towing { 0.45 } else { 0.0 };
+    (prox * prox * 0.22 * dyn_k).min(0.38)
+}
+
+/// Avance le temps du vent et le souffle d'hélice/passage bas (un seul matériau, mis à jour à chaque image).
 pub fn wind_tick(
     time: Res<Time>,
+    clock: Res<crate::Clock>,
+    origin: Res<RenderOrigin>,
     view: Res<GrassView>,
     mut materials: ResMut<Assets<GrassMaterial>>,
 ) {
     if let Some(mut m) = materials.get_mut(&view.material) {
         m.extension.tune.x = time.elapsed_secs_wrapped();
+        let cur = &clock.cur;
+        let ground_z = cur.pos.z - cur.agl;
+        let src = cur
+            .tow
+            .as_ref()
+            .filter(|t| {
+                !t.tug_failed
+                    && (t.tug_on_runway || (t.tug_pos.z - ground_z) < 16.0)
+                    && matches!(t.status, fg_sim::tow::TowStatus::Attached)
+            })
+            .map(|t| (t.tug_pos, (t.tug_pos.z - ground_z).max(0.0), true))
+            .unwrap_or((cur.pos, cur.agl, false));
+        let p = to_render(src.0, origin.0);
+        let w = wash_strength(src.1, cur.airspeed, src.2);
+        m.extension.wash = Vec4::new(p.x, p.z, 15.0, w);
     }
 }
 
@@ -109,6 +139,7 @@ pub fn setup(
         },
         extension: GrassWind {
             tune: Vec4::new(0.0, data.wind, 0.0, 0.0),
+            wash: Vec4::ZERO,
         },
     });
     commands.insert_resource(GrassView {
@@ -276,5 +307,12 @@ mod tests {
                 (-250.0f64 / CELL).floor() as i64
             )
         );
+    }
+
+    #[test]
+    fn ng31_souffle_herbe_actif_pres_sol_et_nul_en_altitude() {
+        assert!(wash_strength(1.5, 22.0, true) > wash_strength(1.5, 22.0, false));
+        assert!(wash_strength(2.0, 25.0, false) > 0.08);
+        assert_eq!(wash_strength(30.0, 35.0, true), 0.0);
     }
 }

@@ -193,15 +193,15 @@ pub fn setup(
             illuminance: lux::AMBIENT_DAYLIGHT * 1.2,
             shadow_maps_enabled: false,
             soft_shadow_size: Some(2.0),
-            shadow_depth_bias: 0.04,
-            shadow_normal_bias: 1.8,
+            shadow_depth_bias: 0.025,
+            shadow_normal_bias: 1.15,
             color: Color::srgb(1.0, 0.96, 0.88),
             ..default()
         },
         bevy::light::CascadeShadowConfigBuilder {
             num_cascades: 4,
-            minimum_distance: 0.4,
-            first_cascade_far_bound: 45.0,
+            minimum_distance: 0.12,
+            first_cascade_far_bound: 14.0,
             maximum_distance: 1_100.0,
             overlap_proportion: 0.35,
         }
@@ -215,10 +215,16 @@ pub fn setup(
             Camera3d::default(),
             Projection::Perspective(PerspectiveProjection {
                 fov: 62f32.to_radians(),
-                near: 0.4,
+                near: 0.12,
                 far: 420_000.0,
                 ..default()
             }),
+            crate::env_lighting::make_generated_env(
+                &mut images,
+                Vec3::new(-0.35, 0.75, 0.55).normalize(),
+                false,
+                850.0,
+            ),
             Msaa::Off,
             Exposure { ev100: 11.0 },
             bevy::core_pipeline::tonemapping::Tonemapping::AgX,

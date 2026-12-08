@@ -20,6 +20,9 @@ pub struct HangarWing;
 #[derive(Component)]
 pub struct HangarAcSlot(pub GliderKind);
 
+#[derive(Component)]
+pub struct HangarStageVis;
+
 #[derive(Resource)]
 pub struct HangarView {
     pub yaw: f32,
@@ -63,8 +66,10 @@ pub fn spawn_hangar_scene(
     });
     commands.spawn((
         HangarEntity,
+        HangarStageVis,
         Mesh3d(meshes.add(Plane3d::default().mesh().size(48.0, 48.0))),
         MeshMaterial3d(floor_mat),
+        Visibility::Hidden,
         Transform::from_xyz(0.0, -0.55, 0.0),
     ));
 
@@ -75,8 +80,10 @@ pub fn spawn_hangar_scene(
     });
     commands.spawn((
         HangarEntity,
+        HangarStageVis,
         Mesh3d(meshes.add(Cuboid::new(18.0, 0.01, 0.16))),
         MeshMaterial3d(strip_mat),
+        Visibility::Hidden,
         Transform::from_xyz(0.0, -0.54, 4.6),
     ));
 
@@ -116,9 +123,10 @@ pub fn spawn_hangar_scene(
     commands
         .spawn((
             HangarEntity,
+            HangarStageVis,
             HangarGliderRoot,
             Transform::from_xyz(0.0, 0.0, 0.0),
-            Visibility::default(),
+            Visibility::Hidden,
         ))
         .with_children(|p| {
             for &kind in GliderKind::ALL.iter() {
@@ -259,14 +267,22 @@ pub fn hangar_tick(
     view: &mut HangarView,
     materials: &mut Assets<StandardMaterial>,
     cam_q: &mut Query<(&mut Camera, &mut Transform), With<HangarCamera>>,
+    stage_q: &mut Query<&mut Visibility, (With<HangarStageVis>, Without<HangarAcSlot>)>,
     root_q: &mut Query<&mut Transform, (With<HangarGliderRoot>, Without<HangarCamera>)>,
     wing_q: &mut Query<&mut Transform, (With<HangarWing>, Without<HangarGliderRoot>, Without<HangarCamera>)>,
-    slot_q: &mut Query<(&HangarAcSlot, &mut Visibility)>,
+    slot_q: &mut Query<(&HangarAcSlot, &mut Visibility), Without<HangarStageVis>>,
 ) {
     let Ok((mut cam, mut cam_tf)) = cam_q.single_mut() else {
         return;
     };
     cam.is_active = active;
+    for mut v in stage_q.iter_mut() {
+        *v = if active {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
     if !active {
         return;
     }
@@ -302,12 +318,12 @@ pub fn hangar_tick(
         rt.rotation = Quat::from_rotation_y(view.yaw);
     }
     let look_target = if showcase_main {
-        Vec3::new(-3.8, 0.3, 0.0)
+        Vec3::new(-2.4, 0.35, 0.0)
     } else {
-        Vec3::new(-3.2, 0.2, 0.0)
+        Vec3::new(-3.0, 0.2, 0.0)
     };
     let cam_dist = if showcase_main {
-        (view.zoom * 0.94).clamp(11.0, 22.0)
+        (view.zoom * 1.05).clamp(13.0, 22.0)
     } else {
         view.zoom
     };

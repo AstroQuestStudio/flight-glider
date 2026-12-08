@@ -5,7 +5,7 @@
 
 use bevy::{
     asset::RenderAssetUsages,
-    light::GeneratedEnvironmentMapLight,
+    light::EnvironmentMapLight,
     prelude::*,
     render::render_resource::{
         Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension,
@@ -110,6 +110,7 @@ fn eval_studio_hangar_hdr(d: Vec3) -> [f32; 4] {
 /// Construit la carte cubique `size × size × 6` en `Rgba16Float` (puissance de 2 requise par Bevy).
 pub fn procedural_env_cubemap(sun_dir: Vec3, studio: bool, size: u32) -> Image {
     let n = size.next_power_of_two().max(4);
+    let soft = n <= 8;
     let mut bytes = Vec::with_capacity((n * n * 6 * 8) as usize);
     for face in 0..6 {
         for py in 0..n {
@@ -117,11 +118,17 @@ pub fn procedural_env_cubemap(sun_dir: Vec3, studio: bool, size: u32) -> Image {
             for px in 0..n {
                 let u = ((px as f32 + 0.5) / n as f32) * 2.0 - 1.0;
                 let dir = cube_face_direction(face, u, v);
-                let rgba = if studio {
+                let mut rgba = if studio {
                     eval_studio_hangar_hdr(dir)
                 } else {
                     eval_alpine_sky_hdr(dir, sun_dir)
                 };
+                if soft {
+                    // Atténue les hautes lumières ponctuelles pour l'irradiance diffuse 8×8×6.
+                    for c in &mut rgba[..3] {
+                        *c = (*c).min(1.0);
+                    }
+                }
                 for c in rgba {
                     bytes.extend_from_slice(&f32_to_f16(c).to_le_bytes());
                 }
@@ -146,16 +153,20 @@ pub fn procedural_env_cubemap(sun_dir: Vec3, studio: bool, size: u32) -> Image {
     img
 }
 
-/// Crée un `GeneratedEnvironmentMapLight` prêt à attacher à une `Camera3d`.
+/// Construit un `EnvironmentMapLight` statique pré-filtré CPU (zéro passe compute par image GPU) :
+/// `diffuse_map` lisse 8×8×6 pour l'éclairement ambiant hémisphérique et `specular_map` nette 32×32×6
+/// pour les reflets gelcoat / verrière.
 pub fn make_generated_env(
     images: &mut Assets<Image>,
     sun_dir: Vec3,
     studio: bool,
     intensity: f32,
-) -> GeneratedEnvironmentMapLight {
-    let handle = images.add(procedural_env_cubemap(sun_dir, studio, 32));
-    GeneratedEnvironmentMapLight {
-        environment_map: handle,
+) -> EnvironmentMapLight {
+    let diffuse_map = images.add(procedural_env_cubemap(sun_dir, studio, 8));
+    let specular_map = images.add(procedural_env_cubemap(sun_dir, studio, 32));
+    EnvironmentMapLight {
+        diffuse_map,
+        specular_map,
         intensity,
         rotation: Quat::IDENTITY,
         affects_lightmapped_mesh_diffuse: true,

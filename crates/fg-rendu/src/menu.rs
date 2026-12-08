@@ -385,7 +385,10 @@ pub fn plugin(app: &mut App) {
         .add_observer(on_ui_over)
         .add_observer(on_ui_out)
         .add_observer(on_ui_click)
-        .add_systems(OnEnter(AppState::Menu), setup)
+        .add_systems(
+            OnEnter(AppState::Menu),
+            setup.run_if(not(resource_exists::<crate::ui::shell::ModeInterface>)),
+        )
         .add_systems(OnExit(AppState::Menu), teardown)
         .add_systems(
             Update,
@@ -408,7 +411,8 @@ pub fn plugin(app: &mut App) {
                 sync_window_mode,
             )
                 .chain()
-                .run_if(in_state(AppState::Menu)),
+                .run_if(in_state(AppState::Menu))
+                .run_if(not(resource_exists::<crate::ui::shell::ModeInterface>)),
         );
 }
 

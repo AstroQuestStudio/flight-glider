@@ -2666,6 +2666,7 @@ name = "fg-es"
 version = "0.1.0"
 dependencies = [
  "fg-base",
+ "fg-sim",
 ]
 
 [[package]]

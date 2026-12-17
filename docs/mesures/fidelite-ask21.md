@@ -111,3 +111,20 @@ Le modèle de décrochage par demi-ailes a deux paramètres non sourcés pour l'
 | 2.2 | 0.30 | 87 °/s | 93 m | -48.2° | 78 km/h | 1.6° |
 
 **Lecture** : la rotation et la vitesse indiquée répondent à `plate_cd90` (110 → 90 °/s, 95 → 77 km/h entre 1,6 et 2,2), mais la **perte par tour reste de 88 à 94 m** (manuel : ≈ 60 m) quels que soient les deux paramètres : l'écart de descente n'est pas un problème de réglage de la traînée de plaque, la cause n'est pas identifiée (pistes **non testées** : traînée du fuselage et des empennages dans l'écoulement décroché, inertie, centrage). Dépasser 2,0 pour `plate_cd90` pour se rapprocher de la vitesse indiquée du manuel n'aurait pas de sens physique. Oscillation d'assiette : ≤ 2° partout (manuel : ±15 à ±30°).
+
+Même entrée, `plate_cd90` 1,6 et `post_stall_drop` 0,15, avec le moment piqueur en décrochage profond (`stall_pitch_extra`, choisi à l'origine pour que le planeur ne bascule pas, jamais calé sur le manuel) et les inerties multipliés par une échelle :
+
+| Échelle du moment piqueur | Échelle des inerties | Rotation | Perte par tour | Assiette | Vitesse indiquée | Oscillation | Sortie |
+|---|---|---|---|---|---|---|---|
+| ×1 | ×0.6 | 110 °/s | 97 m | -54.2° | 104 km/h | 2.8° | 0.15 tour |
+| ×1 | ×1.6 | 108 °/s | 81 m | -47.0° | 83 km/h | 0.2° | 0.54 tour |
+| ×1 | ×1 | 110 °/s | 89 m | -51.8° | 95 km/h | 0.4° | 0.25 tour |
+| ×0.8 | ×1 | 109 °/s | 87 m | -50.5° | 92 km/h | 0.2° | 0.27 tour |
+| ×0.6 | ×1 | 109 °/s | 82 m | -47.8° | 86 km/h | 0.3° | 0.32 tour |
+| ×0.55 | ×1 | 109 °/s | 79 m | -46.2° | 83 km/h | 1.0° | 0.35 tour |
+| ×0.54 | ×1 | 118 °/s | 62 m | -27.9° | 68 km/h | 39.2° | pas de sortie en 30 s |
+| ×0.53 | ×1 | 176 °/s | 33 m | -11.4° | 54 km/h | 33.1° | pas de sortie en 30 s |
+| ×0.45 | ×1 | 111 °/s | 68 m | -28.9° | 70 km/h | 42.6° | pas de sortie en 30 s |
+| ×0.3 | ×1 | 129 °/s | 54 m | -19.4° | 65 km/h | 44.8° | pas de sortie en 30 s |
+
+**Lecture du second tableau** : le moment piqueur est le paramètre qui commande la forme de la vrille. De ×1 à ×0,55 elle reste une vrille raide, régulière, qui s'aplatit peu (perte par tour de 89 à 79 m, assiette de −52 à −46°, presque sans oscillation) et dont la sortie réussit. Vers ×0,54 le modèle bascule dans un autre régime : 118 °/s, ≈ 62 m par tour, 68 km/h et ≈ 39° d'oscillation, soit **quatre grandeurs dans les plages du manuel**, mais l'assiette tombe à −28° (manuel : 40 à 50° nez bas) et la **sortie ne se fait plus**. À ×0,53 il passe dans une vrille à plat (≈ 176 °/s, 33 m par tour, assiette −11°). Entre ×0,3 et ×0,54 les résultats ne sont pas monotones : ces points sont instables d'un réglage à l'autre et ne servent qu'à montrer le basculement. **Conclusion** : aucune valeur de ce paramètre ne reproduit à la fois assiette, rotation, perte par tour, oscillation et sortie ; recaler `stall_pitch_extra` sur la seule perte par tour dégraderait la sortie de vrille, que le manuel décrit comme sûre. Les inerties (×0,6 à ×1,6) font varier la perte par tour de 97 à 81 m. **Essai ponctuel non conservé dans le code** (18/12/2026, traînée transversale de fuselage ajoutée provisoirement : 3 à 12 m² équivalents, contre ≈ 3 m² estimés sans source) : perte par tour de 88 à 83 m, donc la traînée de fuselage seule n'explique pas non plus l'écart.

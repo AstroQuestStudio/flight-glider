@@ -1,5 +1,5 @@
 //! Radio VHF 8,33 kHz française hors ligne (NG-18) : écoute les transitions du remorquage,
-//! les swaps de fréquence cockpit et la touche PTT `P`, émet le clic VHF sans allocation
+//! les swaps de fréquence cockpit et la touche PTT (`X` par défaut, réaffectable ; la pause reste sur `P`), émet le clic VHF sans allocation
 //! audio et affiche le sous-titre radio sur le HUD.
 
 use std::num::NonZero;
@@ -194,6 +194,7 @@ pub fn update(
     time: Res<Time>,
     clock: Res<Clock>,
     keys: Res<ButtonInput<KeyCode>>,
+    binds: Res<crate::keybinds::Keybinds>,
     inst: Res<Instruments>,
     audio: Res<crate::vario_audio::VarioAudio>,
     hud: Res<crate::hud::HudState>,
@@ -238,7 +239,7 @@ pub fn update(
         }
     }
 
-    if keys.just_pressed(KeyCode::KeyP) {
+    if keys.just_pressed(binds.key(crate::keybinds::BindAction::Radio)) {
         emit(
             &mut radio,
             RadioEvent::PttCircuitReport {

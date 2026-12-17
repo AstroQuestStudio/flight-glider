@@ -144,6 +144,22 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **Forêts** avec sept espèces d'arbres générées par script, **nuages volumétriques par défaut** ([forêts](#forêts-en-3d), [nuages](#nuages-volumétriques-par-défaut-06122026)).
 - **Reste à faire** (honnêtement) : réaffectation des touches et axes de joystick ([recherche](docs/recherche/25-axes-joystick-palonnier-bevy.md)), matériau commun du sol (≈ −1,8 ms), vrille et remorqueur 6 ddl (données manquantes), LAN sur deux machines, écoute des sons de vario ; voir [`TODO.md`](TODO.md).
 
+## Nouvelle interface (17/12/2026, derrière `--interface`)
+
+Une interface refaite (accueil, hangar, carte du monde, réglages, briefing de remorquage) est dans `main` (PR #270). Elle n'est **pas encore l'interface par défaut** : l'ancien menu reste le défaut, la nouvelle se lance avec `fg-rendu --interface` (ou `--interface-ecran accueil|hangar|carte|reglages|briefing` pour ouvrir directement un écran). Captures prises le 17/12/2026 sur un build de développement, Intel Iris Xe, 1920 × 1200 :
+
+| | |
+|---|---|
+| ![Accueil de la nouvelle interface](docs/images/126-interface-accueil.jpg) | ![Hangar : ASK 21, fiche et livrées](docs/images/127-interface-hangar.jpg) |
+| ![Carte : aérodromes regroupés sur fond Terre](docs/images/128-interface-carte.jpg) | ![Réglages : graphismes](docs/images/129-interface-reglages.jpg) |
+| ![Briefing de remorquage : prévol et signaux](docs/images/130-interface-briefing.jpg) | |
+
+- **Vérifié à l'écran** : les cinq écrans s'ouvrent et s'affichent. **NON VÉRIFIÉ** : la navigation à la souris et au clavier de bout en bout, et l'enchaînement jusqu'au vol depuis cette interface ; sur la capture du hangar, la livrée « Bleu » est sélectionnée alors que le planeur 3D paraît blanc.
+- Les cases du prévol du briefing sont à cocher à la main : elles ne sont pas encore reliées à l'état réel du planeur (CA-07 ouverte).
+- **Radio** : la touche d'émission (PTT) n'est plus la touche de pause. `X` par défaut, réaffectable dans les commandes (PR #273). Reste à faire : appui maintenu et occupation de fréquence (CA-03).
+- **Radar de trafic** : le remorqueur encore attelé n'est plus compté comme une cible (PR #272, CA-24).
+- **Qualité** : formatage et lints stricts vérifiés en CI, plus un test anti-mojibake qui avait manqué à un fichier de menu (PR #271, en cours de fusion le 17/12/2026).
+
 ## Le parcours « Voler » : zone, vol, météo, briefing, « Prêt à voler » (06/12/2026)
 
 Le menu a été refait : **police Barlow avec tous les accents** (l'ancienne police intégrée n'en avait pas), ouverture animée (fondu depuis le noir, titre, boutons en cascade), et un **parcours en quatre étapes** avec des puces cliquables en haut. Rien n'est inventé : les cartes de droite affichent des valeurs réelles du simulateur.

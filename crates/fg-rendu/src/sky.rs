@@ -350,7 +350,7 @@ pub fn update_sun(
     mut vol_materials: ResMut<Assets<crate::cloud_vol::CloudMaterial>>,
 ) {
     let _prof = crate::prof::scope("sky::update_sun");
-    let new = SunState::at(args.month.unwrap_or(7), clock.cur.time / 3600.0);
+    let new = SunState::at(args.lancement.month.unwrap_or(7), clock.cur.time / 3600.0);
     if let Some(dm) = dome_mat
         && let Some(mut sm) = sky_materials.get_mut(&dm.0)
     {

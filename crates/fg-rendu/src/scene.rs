@@ -158,11 +158,21 @@ pub fn setup(
         ground_tex("asphalte"),
     );
     let rock = (!args.no_free_textures)
-        .then(|| crate::toits_tuiles::load_tiling_image("assets/textures/gen/roche_falaise_alpes.jpg", true))
+        .then(|| {
+            crate::toits_tuiles::load_tiling_image(
+                "assets/textures/gen/roche_falaise_alpes.jpg",
+                true,
+            )
+        })
         .flatten()
         .map(|i| images.add(i));
     let snow = (!args.no_free_textures)
-        .then(|| crate::toits_tuiles::load_tiling_image("assets/textures/gen/neige_glacier_alpes.jpg", true))
+        .then(|| {
+            crate::toits_tuiles::load_tiling_image(
+                "assets/textures/gen/neige_glacier_alpes.jpg",
+                true,
+            )
+        })
         .flatten()
         .map(|i| images.add(i));
     let ground_mat = ground_materials.add(crate::ground_detail::GroundMaterial {
@@ -319,7 +329,7 @@ pub fn setup(
             "tug" | "remorqueur" => CamMode::Tug,
             _ => CamMode::Chase,
         };
-    } else if args.tug_pilot {
+    } else if args.lancement.tug_pilot {
         *mode = CamMode::Tug;
     }
 }
@@ -332,8 +342,9 @@ fn spawn_glider(
     materials: &mut Assets<StandardMaterial>,
     args: &crate::Args,
 ) {
-    let kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("ask21"));
+    let kind = args.lancement.glider_kind();
     let livery = args
+        .lancement
         .livery
         .as_deref()
         .map(crate::menu_data::GliderLivery::parse);
@@ -483,20 +494,30 @@ fn spawn_glider(
                     Mesh3d(wing_r),
                     MeshMaterial3d(white.clone()),
                     Transform::from_scale(Vec3::new(span_scale, 1.0, 1.0)),
-                    GliderWing { side: 1.0, span_scale },
+                    GliderWing {
+                        side: 1.0,
+                        span_scale,
+                    },
                 ));
                 p.spawn((
                     Mesh3d(wing_l),
                     MeshMaterial3d(white.clone()),
                     Transform::from_scale(Vec3::new(span_scale, 1.0, 1.0)),
-                    GliderWing { side: -1.0, span_scale },
+                    GliderWing {
+                        side: -1.0,
+                        span_scale,
+                    },
                 ));
                 p.spawn((
                     Mesh3d(tailplane),
                     MeshMaterial3d(white),
                     Transform::default(),
                 ));
-                p.spawn((Mesh3d(fin), MeshMaterial3d(red.clone()), Transform::default()));
+                p.spawn((
+                    Mesh3d(fin),
+                    MeshMaterial3d(red.clone()),
+                    Transform::default(),
+                ));
                 p.spawn((
                     Mesh3d(canopy),
                     MeshMaterial3d(glass),
@@ -587,15 +608,16 @@ pub fn input(
     if stick.click_tow_ready_timer > 0.0 {
         stick.click_tow_ready_timer = (stick.click_tow_ready_timer - dt32).max(0.0);
     }
-    let mut release_t: f64 = if keys.pressed(keybinds.key(BindAction::Release))
-        || stick.click_release_timer > 0.0
-    {
-        1.0
-    } else {
-        0.0
-    };
+    let mut release_t: f64 =
+        if keys.pressed(keybinds.key(BindAction::Release)) || stick.click_release_timer > 0.0 {
+            1.0
+        } else {
+            0.0
+        };
     // Moto-planeur en capture ou en banc : le pilote automatique sort le mât, démarre et tient V_y.
-    if args.powered && (args.bench.is_some() || args.capture.is_some()) && clock.cur.power.is_some()
+    if args.lancement.powered
+        && (args.bench.is_some() || args.capture.is_some())
+        && clock.cur.power.is_some()
     {
         let c = fg_sim::moto_autopilot(&clock.cur);
         pitch_t = c.pitch;
@@ -656,13 +678,12 @@ pub fn input(
     stick.brake = ramp(stick.brake, brake_t);
     stick.rudder = ramp(stick.rudder, rudder_t);
     stick.release = release_t;
-    stick.tow_ready = if keys.pressed(keybinds.key(BindAction::TowReady))
-        || stick.click_tow_ready_timer > 0.0
-    {
-        1.0
-    } else {
-        0.0
-    };
+    stick.tow_ready =
+        if keys.pressed(keybinds.key(BindAction::TowReady)) || stick.click_tow_ready_timer > 0.0 {
+            1.0
+        } else {
+            0.0
+        };
     stick.tow_abort = if keys.pressed(keybinds.key(BindAction::TowAbort)) {
         1.0
     } else {
@@ -676,7 +697,7 @@ pub fn input(
         stick.ignition = 1.0 - stick.ignition;
     }
     // Si c'est le joueur qui pilote le remorqueur, U et J règlent les gaz du remorqueur (et non ceux du moto-planeur).
-    if args.tug_pilot {
+    if args.lancement.tug_pilot {
         if keys.pressed(keybinds.key(BindAction::ThrottleUp)) {
             stick.tug_throttle_cut = (stick.tug_throttle_cut - 0.5 * dt).max(0.0);
         }
@@ -712,7 +733,7 @@ pub fn input(
             *mode = mode.next();
         }
         if i.throttle_rate != 0.0 {
-            if args.tug_pilot {
+            if args.lancement.tug_pilot {
                 stick.tug_throttle_cut =
                     (stick.tug_throttle_cut - 0.5 * i.throttle_rate * dt).clamp(0.0, 1.0);
             } else {
@@ -1350,10 +1371,7 @@ pub fn bench(
                 prepare_ms: lt.prepare_ms,
                 first_frame_ms: lt.first_frame_ms.unwrap_or(0.0),
                 terrain_ready_ms: lt.terrain_ready_ms,
-                adapter_name: adapter
-                    .as_ref()
-                    .map(|a| a.name.clone())
-                    .unwrap_or_default(),
+                adapter_name: adapter.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
                 adapter_backend: adapter
                     .as_ref()
                     .map(|a| format!("{:?}", a.backend))

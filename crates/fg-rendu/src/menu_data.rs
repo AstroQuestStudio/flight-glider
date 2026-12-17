@@ -48,7 +48,10 @@ pub const TUGS: [(&str, &str); 9] = [
     ("wilga", "PZL Wilga 35A [PROTOTYPE 3D]"),
     ("husky", "Aviat Husky 180 [PROTOTYPE 3D]"),
     ("do27", "Dornier Do 27A [PROTOTYPE 3D]"),
-    ("wt9", "Aerospool WT-9 Dynamic (maillage .ac réel · perf estimées)"),
+    (
+        "wt9",
+        "Aerospool WT-9 Dynamic (maillage .ac réel · perf estimées)",
+    ),
 ];
 
 /// Scénarios de formation : (argument de `--formation`, libellé).
@@ -143,15 +146,9 @@ impl GliderKind {
     pub fn prototype_reason(self) -> Option<&'static str> {
         match self {
             GliderKind::Ask21 => None,
-            GliderKind::Dg101g => {
-                Some("PROTOTYPE : maillage Blender .glb PBR (polaire estimée)")
-            }
-            GliderKind::Asw20 => {
-                Some("PROTOTYPE : maillage Blender .glb PBR (polaire estimée)")
-            }
-            GliderKind::Ash31Mi => {
-                Some("PROTOTYPE : maillage Blender .glb PBR (polaire estimée)")
-            }
+            GliderKind::Dg101g => Some("PROTOTYPE : maillage Blender .glb PBR (polaire estimée)"),
+            GliderKind::Asw20 => Some("PROTOTYPE : maillage Blender .glb PBR (polaire estimée)"),
+            GliderKind::Ash31Mi => Some("PROTOTYPE : maillage Blender .glb PBR (polaire estimée)"),
         }
     }
 
@@ -309,7 +306,9 @@ impl Loadout {
     /// Refuse un appareil prototype en mode Formation validée (NG-03).
     pub fn validated_training_allowed(&self) -> Result<(), &'static str> {
         if self.mode() == Mode::Training && self.glider_kind().is_prototype() {
-            return Err("Appareil [PROTOTYPE] interdit en formation validée : choisissez l'ASK 21.");
+            return Err(
+                "Appareil [PROTOTYPE] interdit en formation validée : choisissez l'ASK 21.",
+            );
         }
         Ok(())
     }
@@ -727,7 +726,7 @@ mod tests {
         assert!(GliderKind::Ash31Mi.is_prototype());
 
         let mut l = Loadout {
-            mode: 1, // Mode::Training
+            mode: 1,   // Mode::Training
             glider: 0, // Ask21
             ..Default::default()
         };

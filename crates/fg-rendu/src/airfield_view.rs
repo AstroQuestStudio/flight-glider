@@ -152,6 +152,7 @@ pub fn setup(
     args: Res<crate::Args>,
 ) {
     let (ident, site_lat, site_lon) = args
+        .lancement
         .stream_site
         .as_ref()
         .map(|(id, la, lo)| (id.as_str(), *la, *lo))
@@ -398,7 +399,10 @@ pub fn setup(
     let (ux, uy) = primary_dir;
     let (nx, ny) = (-uy, ux);
     let side_dist = primary_width * 0.5 + 34.0;
-    let (hx, hy) = (primary_center.0 + nx * side_dist, primary_center.1 + ny * side_dist);
+    let (hx, hy) = (
+        primary_center.0 + nx * side_dist,
+        primary_center.1 + ny * side_dist,
+    );
     let hz = ts.ground.height(hx, hy);
     let club_yaw = (-ux).atan2(uy) as f32;
     let club_rot = Quat::from_rotation_y(club_yaw);
@@ -444,7 +448,11 @@ pub fn setup(
             MeshMaterial3d(wall_mat.clone()),
             Transform::from_rotation(club_rot),
             AirfieldProp {
-                local_pos: DVec3::new(hx + ux * 13.8 * end_sign, hy + uy * 13.8 * end_sign, hz + 2.7),
+                local_pos: DVec3::new(
+                    hx + ux * 13.8 * end_sign,
+                    hy + uy * 13.8 * end_sign,
+                    hz + 2.7,
+                ),
             },
         ));
     }
@@ -523,15 +531,31 @@ pub fn setup(
             ))
             .with_children(|p| {
                 if let Some(ac) = ac_opt {
-                    p.spawn((Mesh3d(meshes.add(ac.body)), MeshMaterial3d(park_white.clone()), Transform::default()));
+                    p.spawn((
+                        Mesh3d(meshes.add(ac.body)),
+                        MeshMaterial3d(park_white.clone()),
+                        Transform::default(),
+                    ));
                     if let Some(tm) = ac.trim {
-                        p.spawn((Mesh3d(meshes.add(tm)), MeshMaterial3d(park_trim.clone()), Transform::default()));
+                        p.spawn((
+                            Mesh3d(meshes.add(tm)),
+                            MeshMaterial3d(park_trim.clone()),
+                            Transform::default(),
+                        ));
                     }
                     if let Some(dm) = ac.dark {
-                        p.spawn((Mesh3d(meshes.add(dm)), MeshMaterial3d(park_dark.clone()), Transform::default()));
+                        p.spawn((
+                            Mesh3d(meshes.add(dm)),
+                            MeshMaterial3d(park_dark.clone()),
+                            Transform::default(),
+                        ));
                     }
                     if let Some(cm) = ac.canopy {
-                        p.spawn((Mesh3d(meshes.add(cm)), MeshMaterial3d(glass_mat.clone()), Transform::default()));
+                        p.spawn((
+                            Mesh3d(meshes.add(cm)),
+                            MeshMaterial3d(glass_mat.clone()),
+                            Transform::default(),
+                        ));
                     }
                     for part in ac.articulated {
                         let mat = match part.material {
@@ -547,9 +571,21 @@ pub fn setup(
                         ));
                     }
                 } else {
-                    p.spawn((Mesh3d(park_fus.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
-                    p.spawn((Mesh3d(park_wr.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
-                    p.spawn((Mesh3d(park_wl.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+                    p.spawn((
+                        Mesh3d(park_fus.clone()),
+                        MeshMaterial3d(park_white.clone()),
+                        Transform::default(),
+                    ));
+                    p.spawn((
+                        Mesh3d(park_wr.clone()),
+                        MeshMaterial3d(park_white.clone()),
+                        Transform::default(),
+                    ));
+                    p.spawn((
+                        Mesh3d(park_wl.clone()),
+                        MeshMaterial3d(park_white.clone()),
+                        Transform::default(),
+                    ));
                 }
             });
     }
@@ -573,8 +609,20 @@ pub fn setup(
     // Deux planeurs du club en spirale locale au-dessus du terrain (trafic IA à séparation verticale).
     let ground_center_z = ts.ground.height(primary_center.0, primary_center.1);
     for (ai_idx, (alt_agl, r_m, speed_ms, phase_off, gl_kind)) in [
-        (380.0, 950.0, 27.5, 0.0, crate::menu_data::GliderKind::Dg101g),
-        (540.0, 1250.0, 30.0, 2.6, crate::menu_data::GliderKind::Asw20),
+        (
+            380.0,
+            950.0,
+            27.5,
+            0.0,
+            crate::menu_data::GliderKind::Dg101g,
+        ),
+        (
+            540.0,
+            1250.0,
+            30.0,
+            2.6,
+            crate::menu_data::GliderKind::Asw20,
+        ),
     ]
     .into_iter()
     .enumerate()
@@ -593,12 +641,24 @@ pub fn setup(
             .spawn((Transform::default(), Visibility::default(), traffic_comp))
             .with_children(|p| {
                 if let Some(ac) = ai_ac {
-                    p.spawn((Mesh3d(meshes.add(ac.body)), MeshMaterial3d(park_white.clone()), Transform::default()));
+                    p.spawn((
+                        Mesh3d(meshes.add(ac.body)),
+                        MeshMaterial3d(park_white.clone()),
+                        Transform::default(),
+                    ));
                     if let Some(tm) = ac.trim {
-                        p.spawn((Mesh3d(meshes.add(tm)), MeshMaterial3d(park_trim.clone()), Transform::default()));
+                        p.spawn((
+                            Mesh3d(meshes.add(tm)),
+                            MeshMaterial3d(park_trim.clone()),
+                            Transform::default(),
+                        ));
                     }
                     if let Some(cm) = ac.canopy {
-                        p.spawn((Mesh3d(meshes.add(cm)), MeshMaterial3d(glass_mat.clone()), Transform::default()));
+                        p.spawn((
+                            Mesh3d(meshes.add(cm)),
+                            MeshMaterial3d(glass_mat.clone()),
+                            Transform::default(),
+                        ));
                     }
                     for part in ac.articulated {
                         let mat = match part.material {
@@ -614,9 +674,21 @@ pub fn setup(
                         ));
                     }
                 } else {
-                    p.spawn((Mesh3d(park_fus.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
-                    p.spawn((Mesh3d(park_wr.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
-                    p.spawn((Mesh3d(park_wl.clone()), MeshMaterial3d(park_white.clone()), Transform::default()));
+                    p.spawn((
+                        Mesh3d(park_fus.clone()),
+                        MeshMaterial3d(park_white.clone()),
+                        Transform::default(),
+                    ));
+                    p.spawn((
+                        Mesh3d(park_wr.clone()),
+                        MeshMaterial3d(park_white.clone()),
+                        Transform::default(),
+                    ));
+                    p.spawn((
+                        Mesh3d(park_wl.clone()),
+                        MeshMaterial3d(park_white.clone()),
+                        Transform::default(),
+                    ));
                 }
             });
     }
@@ -735,7 +807,10 @@ mod tests {
         assert!(!r.is_empty(), "Saint-Auban doit avoir sa piste réelle");
         assert!(r[0].length_m > 500.0);
         let r_challes = parse_runways("LFLE");
-        assert!(!r_challes.is_empty() && r_challes[0].paved, "Challes-les-Eaux LFLE doit avoir une piste en dur");
+        assert!(
+            !r_challes.is_empty() && r_challes[0].paved,
+            "Challes-les-Eaux LFLE doit avoir une piste en dur"
+        );
     }
 
     #[test]

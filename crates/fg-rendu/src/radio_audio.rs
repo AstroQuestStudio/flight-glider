@@ -1,5 +1,5 @@
-//! Radio VHF 8,33 kHz française hors ligne (NG-18) : écoute les transitions du remorquage,
-//! les swaps de fréquence cockpit et la touche PTT `P`, émet le clic VHF sans allocation
+//! Radio VHF 8,33 kHz franÃ§aise hors ligne (NG-18) : Ã©coute les transitions du remorquage,
+//! les swaps de frÃ©quence cockpit et la touche PTT `P`, Ã©met le clic VHF sans allocation
 //! audio et affiche le sous-titre radio sur le HUD.
 
 use std::num::NonZero;
@@ -18,7 +18,7 @@ use crate::{Args, Clock, Instruments};
 
 const SAMPLE_RATE: u32 = 44_100;
 
-/// Source audio VHF sans allocation : joue un bref squelch passe-bande quand `trigger_seq` s'incrémente.
+/// Source audio VHF sans allocation : joue un bref squelch passe-bande quand `trigger_seq` s'incrÃ©mente.
 #[derive(Asset, TypePath, Clone)]
 pub struct RadioTone {
     trigger_seq: Arc<AtomicU32>,
@@ -51,7 +51,7 @@ impl rodio::Source for RadioDecoder {
         NonZero::new(1).expect("un canal")
     }
     fn sample_rate(&self) -> rodio::SampleRate {
-        NonZero::new(SAMPLE_RATE).expect("fréquence non nulle")
+        NonZero::new(SAMPLE_RATE).expect("frÃ©quence non nulle")
     }
     fn total_duration(&self) -> Option<Duration> {
         None
@@ -108,20 +108,27 @@ pub fn setup(
     }
 
     let airfield_name = args
+        .lancement
         .stream_site
         .as_ref()
         .map(|z| z.0.clone())
         .unwrap_or_else(|| "Corbas".to_string());
     let terrain = args
+        .lancement
         .stream_site
         .as_ref()
         .map(|site| site.0.as_str())
-        .or_else(|| args.lyon.as_ref().map(|_| "LFHJ"))
+        .or_else(|| args.lancement.lyon.as_ref().map(|_| "LFHJ"))
         .and_then(fg_avionique::terrains::terrain);
     if let Some(canal) = terrain.and_then(|terrain| terrain.canaux.first()) {
         inst.radio.active_khz = canal.khz;
     }
-    let glider_type = args.glider.as_deref().unwrap_or("ASK 21").to_string();
+    let glider_type = args
+        .lancement
+        .glider
+        .as_deref()
+        .unwrap_or("ASK 21")
+        .to_string();
 
     commands.insert_resource(RadioState {
         callsign: RadioCallsign {
@@ -140,7 +147,7 @@ pub fn setup(
         trigger_seq,
     });
 
-    // Bandeau sous-titre VHF discret en bas-centre du HUD (masqué quand silencieux ou HUD caché).
+    // Bandeau sous-titre VHF discret en bas-centre du HUD (masquÃ© quand silencieux ou HUD cachÃ©).
     commands
         .spawn((
             RadioBanner,
@@ -211,7 +218,9 @@ pub fn update(
         if radio.last_phase != Some(t.phase) {
             radio.last_phase = Some(t.phase);
             match t.phase {
-                TowPhase::ReadyForTakeoff => emit(&mut radio, RadioEvent::HookupReady, powered, freq),
+                TowPhase::ReadyForTakeoff => {
+                    emit(&mut radio, RadioEvent::HookupReady, powered, freq)
+                }
                 TowPhase::TakeoffRoll => emit(&mut radio, RadioEvent::TakeoffRoll, powered, freq),
                 TowPhase::Released => emit(
                     &mut radio,
@@ -223,10 +232,7 @@ pub fn update(
                 _ => {}
             }
         }
-        if !radio.climb_announced
-            && matches!(t.phase, TowPhase::Climb)
-            && s.agl >= 150.0
-        {
+        if !radio.climb_announced && matches!(t.phase, TowPhase::Climb) && s.agl >= 150.0 {
             radio.climb_announced = true;
             emit(&mut radio, RadioEvent::AirborneClimb, powered, freq);
         }
@@ -253,7 +259,7 @@ pub fn update(
     }
     if show && let Ok(mut txt) = text_q.single_mut() {
         let formatted = format!(
-            "VHF {} MHz · {} : « {} »",
+            "VHF {} MHz Â· {} : Â« {} Â»",
             radio.freq_mhz, radio.sender, radio.subtitle
         );
         if txt.0 != formatted {

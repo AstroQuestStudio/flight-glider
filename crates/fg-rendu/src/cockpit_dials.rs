@@ -100,11 +100,27 @@ impl Canvas {
         }
     }
 
-    fn draw_tick(&mut self, cx: f32, cy: f32, deg: f32, r_in: f32, r_out: f32, w: f32, col: [u8; 4]) {
+    fn draw_tick(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        deg: f32,
+        r_in: f32,
+        r_out: f32,
+        w: f32,
+        col: [u8; 4],
+    ) {
         let rad = (deg - 90.0).to_radians();
         let c = rad.cos();
         let s = rad.sin();
-        self.draw_line(cx + c * r_in, cy + s * r_in, cx + c * r_out, cy + s * r_out, w, col);
+        self.draw_line(
+            cx + c * r_in,
+            cy + s * r_in,
+            cx + c * r_out,
+            cy + s * r_out,
+            w,
+            col,
+        );
     }
 
     fn into_image(self) -> Image {
@@ -191,10 +207,32 @@ pub fn build_dial_image(kind: DialKind) -> Image {
         }
         DialKind::Ball => {
             // Tube d'inclinomètre blanc/vert pâle avec deux repères noirs et bille centrée.
-            c.draw_arc(mid, mid - 120.0, 165.0, 155.0, 205.0, 22.0, [225, 232, 220, 255]);
+            c.draw_arc(
+                mid,
+                mid - 120.0,
+                165.0,
+                155.0,
+                205.0,
+                22.0,
+                [225, 232, 220, 255],
+            );
             c.fill_circle(mid, mid + 44.0, 10.0, [18, 20, 24, 255]);
-            c.draw_line(mid - 15.0, mid + 30.0, mid - 15.0, mid + 58.0, 2.6, [25, 25, 28, 255]);
-            c.draw_line(mid + 15.0, mid + 30.0, mid + 15.0, mid + 58.0, 2.6, [25, 25, 28, 255]);
+            c.draw_line(
+                mid - 15.0,
+                mid + 30.0,
+                mid - 15.0,
+                mid + 58.0,
+                2.6,
+                [25, 25, 28, 255],
+            );
+            c.draw_line(
+                mid + 15.0,
+                mid + 30.0,
+                mid + 15.0,
+                mid + 58.0,
+                2.6,
+                [25, 25, 28, 255],
+            );
         }
         DialKind::Compass => {
             for i in 0..24 {

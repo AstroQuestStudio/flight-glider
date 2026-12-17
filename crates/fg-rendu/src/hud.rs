@@ -231,12 +231,7 @@ pub fn setup(mut commands: Commands) {
 
     // Info-bulle discrète de commande cockpit cliquable (active même en vue pure sans HUD).
     let hover_txt = commands
-        .spawn((
-            HoverBannerText,
-            Text::new(""),
-            face(15.0),
-            TextColor(ICE),
-        ))
+        .spawn((HoverBannerText, Text::new(""), face(15.0), TextColor(ICE)))
         .id();
     commands
         .spawn((
@@ -462,7 +457,8 @@ pub fn update(
     // Fiche d'informations : une ligne par sujet actif.
     let mut lines: Vec<String> = Vec::new();
     if let Some(tow) = s.tow {
-        let rel_key = crate::keybinds::key_label(env.keybinds.key(crate::keybinds::BindAction::Release));
+        let rel_key =
+            crate::keybinds::key_label(env.keybinds.key(crate::keybinds::BindAction::Release));
         let ready_key =
             crate::keybinds::key_label(env.keybinds.key(crate::keybinds::BindAction::TowReady));
         let abort_key =
@@ -563,7 +559,7 @@ pub fn update(
             p.temp_c
         ));
     }
-    if env.args.tug_pilot {
+    if env.args.lancement.tug_pilot {
         lines.push(
             "VOUS PILOTEZ LE REMORQUEUR : A/D virage, W/S tangage, U/J gaz, L largage · instructeur : 1 largage du planeur, 2 baisse de gaz"
                 .to_string(),
@@ -586,7 +582,9 @@ pub fn update(
         && salon.active
     {
         let rem = salon.remaining_s().ceil() as u64;
-        let tow_att = s.tow.is_some_and(|t| t.status == fg_sim::TowStatus::Attached);
+        let tow_att = s
+            .tow
+            .is_some_and(|t| t.status == fg_sim::TowStatus::Attached);
         lines.push(format!(
             "SALON {:02}:{:02} · {}",
             rem / 60,
@@ -619,11 +617,11 @@ pub fn update(
     }
 
     // Ligne d'état.
-    let glider_kind =
-        crate::menu_data::GliderKind::parse(env.args.glider.as_deref().unwrap_or("ask21"));
+    let glider_kind = env.args.lancement.glider_kind();
     let proto_badge = if glider_kind.is_prototype()
         || env
             .args
+            .lancement
             .tow
             .is_some_and(|t| crate::ac3d::towplane_ac_path(t).is_none())
     {
@@ -796,7 +794,9 @@ pub fn beginner_guidance(
                 s.agl
             ));
         }
-        return Some("CONSEIL · Maintenez les ailes à plat et suivez l'avion remorqueur.".to_string());
+        return Some(
+            "CONSEIL · Maintenez les ailes à plat et suivez l'avion remorqueur.".to_string(),
+        );
     }
     let gear_key = key_label(keybinds.key(BindAction::Gear));
     if s.gear > 0.5 && s.agl > 60.0 {

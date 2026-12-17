@@ -674,7 +674,8 @@ pub fn adaptive_tick(
     if b.sample_frame(dt_ms) {
         trees.radius = b.scaled_tree_radius(settings.tree_radius);
         bati.radius = b.scaled_bati_radius(settings.building_radius);
-        let allow_shadows = matches!(settings.quality, Quality::High | Quality::Ultra) && b.tier < 2;
+        let allow_shadows =
+            matches!(settings.quality, Quality::High | Quality::Ultra) && b.tier < 2;
         for mut sun in &mut suns {
             sun.shadow_maps_enabled = allow_shadows;
         }

@@ -297,8 +297,16 @@ impl BenchReport {
         let _ = writeln!(o, "  \"memory\": {{");
         let _ = writeln!(o, "    \"rss_mib\": {:.2},", self.mem.rss_mib);
         let _ = writeln!(o, "    \"peak_rss_mib\": {:.2},", self.mem.peak_rss_mib);
-        let _ = writeln!(o, "    \"assets_images_mib\": {:.2},", self.assets.images_mib);
-        let _ = writeln!(o, "    \"assets_meshes_mib\": {:.2},", self.assets.meshes_mib);
+        let _ = writeln!(
+            o,
+            "    \"assets_images_mib\": {:.2},",
+            self.assets.images_mib
+        );
+        let _ = writeln!(
+            o,
+            "    \"assets_meshes_mib\": {:.2},",
+            self.assets.meshes_mib
+        );
         let _ = writeln!(o, "    \"image_count\": {},", self.assets.image_count);
         let _ = writeln!(o, "    \"mesh_count\": {},", self.assets.mesh_count);
         let _ = writeln!(o, "    \"terrain_chunks\": {},", self.terrain_chunks);
@@ -317,7 +325,11 @@ impl BenchReport {
         let _ = writeln!(o, "  \"cpu_scopes_ms_per_frame\": [");
         let frames = self.stats.count.max(1) as f64;
         for (i, (name, total_ms, calls)) in self.cpu_scopes_ms.iter().enumerate() {
-            let comma = if i + 1 < self.cpu_scopes_ms.len() { "," } else { "" };
+            let comma = if i + 1 < self.cpu_scopes_ms.len() {
+                ","
+            } else {
+                ""
+            };
             let _ = writeln!(
                 o,
                 "    {{\"name\": {}, \"ms_per_frame\": {:.4}, \"calls\": {}}}{}",
@@ -346,7 +358,11 @@ impl BenchReport {
         let _ = writeln!(o, "  ],");
         let _ = writeln!(o, "  \"gpu_passes_ms\": [");
         for (i, (name, ms)) in self.gpu_passes_ms.iter().enumerate() {
-            let comma = if i + 1 < self.gpu_passes_ms.len() { "," } else { "" };
+            let comma = if i + 1 < self.gpu_passes_ms.len() {
+                ","
+            } else {
+                ""
+            };
             let _ = writeln!(
                 o,
                 "    {{\"name\": {}, \"ms\": {:.4}}}{}",

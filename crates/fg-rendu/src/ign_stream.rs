@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const MAILLE_M: f64 = 25.0;
 const CELLULES: usize = 256;
@@ -130,7 +130,9 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
     let origin_5m_txt = format!(
         "origine_x={ox:.0}\norigine_y={oy:.0}\nmaille={MAILLE_5M:.0}\ncellules={CELLULES}\n"
     );
-    for d in [&mnt_dir, &ortho_dir, &bati_dir, &veg_dir, &eau_dir, &cours_dir] {
+    for d in [
+        &mnt_dir, &ortho_dir, &bati_dir, &veg_dir, &eau_dir, &cours_dir,
+    ] {
         let _ = std::fs::write(d.join("origine.txt"), &origin_txt);
     }
     for d in [&mnt5_dir, &ortho_detail_dir] {
@@ -576,10 +578,7 @@ pub fn evict_cache_lru_if_needed(dir: &Path, max_bytes: u64) -> usize {
 }
 
 /// Lance en arrière-plan le téléchargement d'un pack régional pour une liste de sites `(ident, lat, lon)`.
-pub fn start_region_pack(
-    sites: Vec<(String, f64, f64)>,
-    progress: Arc<RegionPackProgress>,
-) {
+pub fn start_region_pack(sites: Vec<(String, f64, f64)>, progress: Arc<RegionPackProgress>) {
     if progress.active.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -587,10 +586,8 @@ pub fn start_region_pack(
     progress.total.store(sites.len(), Ordering::Relaxed);
     std::thread::spawn(move || {
         for (ident, lat, lon) in sites {
-            let _ = evict_cache_lru_if_needed(
-                &PathBuf::from("data").join("cache"),
-                MAX_CACHE_BYTES,
-            );
+            let _ =
+                evict_cache_lru_if_needed(&PathBuf::from("data").join("cache"), MAX_CACHE_BYTES);
             let _ = ensure_site(&ident, lat, lon, &|_, _| {});
             progress.done.fetch_add(1, Ordering::Relaxed);
         }
@@ -617,7 +614,10 @@ mod tests {
 
     #[test]
     fn ng25_lru_evince_fichiers_anciens_sous_quota_et_priorite_avant() {
-        assert!(tile_priority(0.0, 0.0, 0.0, 30.0, 0.0, 2600.0) > tile_priority(0.0, 0.0, 0.0, 30.0, 0.0, -2600.0));
+        assert!(
+            tile_priority(0.0, 0.0, 0.0, 30.0, 0.0, 2600.0)
+                > tile_priority(0.0, 0.0, 0.0, 30.0, 0.0, -2600.0)
+        );
         let dir = std::env::temp_dir().join("fg_ng25_lru_test");
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -626,7 +626,10 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(15));
         }
         let evicted = evict_cache_lru_if_needed(&dir, 600);
-        assert!(evicted >= 2, "doit évincer >=2 tuiles au-delà de 600 o: {evicted}");
+        assert!(
+            evicted >= 2,
+            "doit évincer >=2 tuiles au-delà de 600 o: {evicted}"
+        );
         assert!(dir_size_bytes(&dir) <= 600);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -80,7 +80,12 @@ pub fn wingtip_left_anchor(
 }
 
 /// Déplacement continu sans téléportation sur le plan horizontal : borne par `max_speed_ms * dt`.
-pub fn step_towards_xy(cur: (f64, f64), target: (f64, f64), max_speed_ms: f64, dt: f64) -> ((f64, f64), f64) {
+pub fn step_towards_xy(
+    cur: (f64, f64),
+    target: (f64, f64),
+    max_speed_ms: f64,
+    dt: f64,
+) -> ((f64, f64), f64) {
     let dx = target.0 - cur.0;
     let dy = target.1 - cur.1;
     let dist = (dx * dx + dy * dy).sqrt();
@@ -89,7 +94,10 @@ pub fn step_towards_xy(cur: (f64, f64), target: (f64, f64), max_speed_ms: f64, d
     }
     let step = (max_speed_ms * dt).min(dist);
     let ratio = step / dist;
-    ((cur.0 + dx * ratio, cur.1 + dy * ratio), step / dt.max(1e-4))
+    (
+        (cur.0 + dx * ratio, cur.1 + dy * ratio),
+        step / dt.max(1e-4),
+    )
 }
 
 pub fn setup(
@@ -132,11 +140,7 @@ pub fn setup(
     ];
     for (idx, role, coat) in roles {
         commands
-            .spawn((
-                Transform::default(),
-                Visibility::Hidden,
-                Crew { role, idx },
-            ))
+            .spawn((Transform::default(), Visibility::Hidden, Crew { role, idx }))
             .with_children(|p| {
                 // Tronc + tête + bras articulés (épaule -> coude).
                 p.spawn((
@@ -251,7 +255,7 @@ pub fn update(
     let left = (-sn, c);
     let t = time.elapsed_secs();
 
-    let glider_kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("ask21"));
+    let glider_kind = args.lancement.glider_kind();
     let half_span = (crate::ac3d::target_wingspan_m(glider_kind) * 0.5) as f64;
 
     let gv = s.vel.truncate().length();
@@ -341,7 +345,10 @@ pub fn update(
     let hook_arm_r = if tow.phase == TowPhase::HookCheck {
         solve_arm_ik_2d(0.42, -0.45, ARM_UPPER_LEN, ARM_FOREARM_LEN)
     } else {
-        (0.25 + 0.3 * (mem.stride_phase[2]).sin() * (hook_spd as f32 / 4.2).min(1.0), 0.35)
+        (
+            0.25 + 0.3 * (mem.stride_phase[2]).sin() * (hook_spd as f32 / 4.2).min(1.0),
+            0.35,
+        )
     };
 
     let poses = [
@@ -349,7 +356,10 @@ pub fn update(
             pos: runner_pos,
             facing: (-left.0, -left.1),
             arm_r: runner_arm_r,
-            arm_l: (0.15 - 0.35 * mem.stride_phase[0].sin() * (mem.speed[0] / 6.0).min(1.0), 0.30),
+            arm_l: (
+                0.15 - 0.35 * mem.stride_phase[0].sin() * (mem.speed[0] / 6.0).min(1.0),
+                0.30,
+            ),
             arm_roll_r: if mem.runner_free { 0.25 } else { 0.0 },
         },
         PoseTarget {
@@ -371,7 +381,10 @@ pub fn update(
                 (-left.0, -left.1)
             },
             arm_r: hook_arm_r,
-            arm_l: (0.15 - 0.3 * mem.stride_phase[2].sin() * (mem.speed[2] / 4.2).min(1.0), 0.25),
+            arm_l: (
+                0.15 - 0.3 * mem.stride_phase[2].sin() * (mem.speed[2] / 4.2).min(1.0),
+                0.25,
+            ),
             arm_roll_r: 0.0,
         },
     ];
@@ -442,10 +455,7 @@ mod tests {
     #[test]
     fn ng16_ik_bras_atteint_saumon_et_envergure_reelle() {
         let (sh, el) = solve_arm_ik_2d(0.35, -0.15, ARM_UPPER_LEN, ARM_FOREARM_LEN);
-        let p_elbow = Vec2::new(
-            ARM_UPPER_LEN * sh.sin(),
-            -ARM_UPPER_LEN * sh.cos(),
-        );
+        let p_elbow = Vec2::new(ARM_UPPER_LEN * sh.sin(), -ARM_UPPER_LEN * sh.cos());
         let p_hand = p_elbow
             + Vec2::new(
                 ARM_FOREARM_LEN * (sh + el).sin(),

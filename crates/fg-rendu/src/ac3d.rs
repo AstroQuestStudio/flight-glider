@@ -90,9 +90,7 @@ impl ControlSurfaceRole {
     pub fn default_limits(self) -> (f32, f32) {
         match self {
             // ASK 21 : −22° haut, +16° bas (différentiel)
-            Self::AileronLeft | Self::AileronRight => {
-                (-22f32.to_radians(), 16f32.to_radians())
-            }
+            Self::AileronLeft | Self::AileronRight => (-22f32.to_radians(), 16f32.to_radians()),
             // Profondeur : −20° à +22°
             Self::Elevator => (-20f32.to_radians(), 22f32.to_radians()),
             // Direction : ±30°
@@ -324,7 +322,8 @@ const ASK21_MI_PARTS: &[&str] = &[
 /// Charge le modèle `.ac` (ASK 21 réel) ou `.glb` PBR Blender (DG-101G, ASW 20, ASH 31 Mi) selon le type exact.
 pub fn load_glider_ac(kind: GliderKind) -> Option<GliderAcMeshes> {
     if let Some(glb_path) = glider_glb_path(kind)
-        && let Some(loaded) = crate::glb_aircraft::load_glb_aircraft(glb_path, target_wingspan_m(kind))
+        && let Some(loaded) =
+            crate::glb_aircraft::load_glb_aircraft(glb_path, target_wingspan_m(kind))
     {
         return Some(loaded);
     }
@@ -669,9 +668,18 @@ fn parse_ac3d_core(src: &str, exclude: &[&str], extract_controls: bool) -> Optio
                 for _ in 0..refs_count {
                     if let Some(rl) = lines.next() {
                         let mut parts = rl.split_whitespace();
-                        let idx = parts.next().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0);
-                        let u = parts.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
-                        let v = parts.next().and_then(|s| s.parse::<f32>().ok()).unwrap_or(0.0);
+                        let idx = parts
+                            .next()
+                            .and_then(|s| s.parse::<usize>().ok())
+                            .unwrap_or(0);
+                        let u = parts
+                            .next()
+                            .and_then(|s| s.parse::<f32>().ok())
+                            .unwrap_or(0.0);
+                        let v = parts
+                            .next()
+                            .and_then(|s| s.parse::<f32>().ok())
+                            .unwrap_or(0.0);
                         poly.push((idx, [u, v]));
                     }
                 }
@@ -913,8 +921,7 @@ pub fn parse_ac3d_raw(src: &str) -> Option<GliderAcMeshes> {
 }
 
 fn span_of_mesh(mesh: &Mesh) -> f32 {
-    let Some(VertexAttributeValues::Float32x3(pts)) =
-        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    let Some(VertexAttributeValues::Float32x3(pts)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
     else {
         return 1.0;
     };
@@ -1041,8 +1048,8 @@ kids 0
             load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Commodore180).is_some(),
             "NG-22 : DR400-180R Blender .glb disponible pour Commodore180"
         );
-        let cockpit = load_ac_raw("assets/models/cockpit/interior.ac")
-            .expect("interior.ac doit charger");
+        let cockpit =
+            load_ac_raw("assets/models/cockpit/interior.ac").expect("interior.ac doit charger");
         assert!(mesh_vertex_count(&cockpit.body) > 500);
         // NG-04 : la hiérarchie AC3D est préservée et les pièces moteur -mi sont filtrées sur ASK 21 pur.
         let root = &ask21.hierarchy[0];
@@ -1104,11 +1111,35 @@ kids 0
         }
         // Roulis droite : l'aileron droit monte (angle négatif autour +X) et reste dans [min, max].
         let (min_l, max_l) = ControlSurfaceRole::AileronLeft.default_limits();
-        let (_, q_r) =
-            control_surface_pose(ControlSurfaceRole::AileronRight, Vec3::X, min_l, max_l, 1.0, 0.0, 0.0, 0.0);
-        let (_, q_l) =
-            control_surface_pose(ControlSurfaceRole::AileronLeft, Vec3::X, min_l, max_l, 1.0, 0.0, 0.0, 0.0);
-        assert!(q_r.x < -0.10, "aileron droit doit braquer vers le haut : {:?}", q_r);
-        assert!(q_l.x > 0.10, "aileron gauche doit braquer vers le bas : {:?}", q_l);
+        let (_, q_r) = control_surface_pose(
+            ControlSurfaceRole::AileronRight,
+            Vec3::X,
+            min_l,
+            max_l,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+        );
+        let (_, q_l) = control_surface_pose(
+            ControlSurfaceRole::AileronLeft,
+            Vec3::X,
+            min_l,
+            max_l,
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+        );
+        assert!(
+            q_r.x < -0.10,
+            "aileron droit doit braquer vers le haut : {:?}",
+            q_r
+        );
+        assert!(
+            q_l.x > 0.10,
+            "aileron gauche doit braquer vers le bas : {:?}",
+            q_l
+        );
     }
 }

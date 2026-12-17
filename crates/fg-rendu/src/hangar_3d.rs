@@ -269,7 +269,14 @@ pub fn hangar_tick(
     cam_q: &mut Query<(&mut Camera, &mut Transform), With<HangarCamera>>,
     stage_q: &mut Query<&mut Visibility, (With<HangarStageVis>, Without<HangarAcSlot>)>,
     root_q: &mut Query<&mut Transform, (With<HangarGliderRoot>, Without<HangarCamera>)>,
-    wing_q: &mut Query<&mut Transform, (With<HangarWing>, Without<HangarGliderRoot>, Without<HangarCamera>)>,
+    wing_q: &mut Query<
+        &mut Transform,
+        (
+            With<HangarWing>,
+            Without<HangarGliderRoot>,
+            Without<HangarCamera>,
+        ),
+    >,
     slot_q: &mut Query<(&HangarAcSlot, &mut Visibility), Without<HangarStageVis>>,
 ) {
     let Ok((mut cam, mut cam_tf)) = cam_q.single_mut() else {

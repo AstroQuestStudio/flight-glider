@@ -177,6 +177,9 @@ Premier banc reproductible : `cargo test -p fg-vol --test fidelite_ask21` (rappo
 ## Débrief de vol (17/12/2026)
 
 - **Outil** : `cargo run -p fg-es --bin fg-debrief -- vol.igc` lit une trace IGC (simulée ou réelle, avec consentement écrit des pilotes) et donne les ascendances (durée, gain, taux), les transitions (distance, perte, finesse) et la part du temps en spirale.
+- **Rapport HTML** : `cargo run -p fg-es --bin fg-debrief -- vol.igc --html rapport.html` écrit en plus un fichier **autonome** (sans script ni lien externe, mode sombre automatique, imprimable) : chiffres clés, carte de la trace avec les ascendances, profil d'altitude, tableaux des ascendances et des transitions. La capture ci-dessous vient d'une **trace synthétique** (4 ascendances de gains connus, retrouvées par l'analyseur à moins de 1 % près sur le gain et moins de 10 s sur la durée), pas d'un vol réel ni d'un vol simulé.
+
+![Rapport de débrief HTML sur une trace synthétique](docs/images/131-debrief-html-trace-synthetique.jpg)
 - **Dans le jeu** : l'écran de bilan affiche « Ascendances » et « Finesse en transition » pour les vols de plus de 60 s. L'export IGC porte maintenant la date réelle (il écrivait toujours le 6/12/2026).
 - **Vérifié** : trace synthétique connue (taux 2,0 et 1,0 m/s, finesse 35,7), passage de minuit, trace vide ; sur un vol réellement simulé, la finesse lue dans l'IGC (54,40) égale celle du simulateur (54,42).
 - **NON vérifié** : aucune trace de vol réel n'a été analysée (aucune dans le dépôt) ; les seuils (spirale > 4 °/s sur 12 s, ascendance ≥ 20 s) sont des choix, pas calés sur des vols ; pas de capture de l'écran de bilan avec les nouvelles lignes.

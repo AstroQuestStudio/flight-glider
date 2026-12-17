@@ -4,20 +4,20 @@ Pilote pseudo-aléatoire reproductible, 300 s simulées par scénario, 240 Hz. V
 
 | Scénario | Statut final | Destruction | V max (km/h) | n min / max | Hauteur min (m) | Gain d'énergie max (W/kg) | Largage du câble (m) |
 |---|---|---|---|---|---|---|---|
-| ASK 21 · air calme · vol libre 800 m · pilote fou | Crashed | Impact (pas 27023) | 274 | -1.7 / 7.0 | 5.5 | 0 | — |
+| ASK 21 · air calme · vol libre 800 m · pilote fou | Crashed | Impact (pas 26269) | 262 | -1.5 / 5.8 | 7.7 | 0 | — |
 | ASK 21 · air calme · vol libre 800 m · pilote stabilisé | Flying | — | 194 | -0.4 / 4.3 | 199.9 | 0 | — |
-| ASK 21 · air calme · vol libre 50 m · pilote fou | Crashed | Impact (pas 3194) | 128 | 0.3 / 1.4 | 1.7 | 0 | — |
-| ASK 21 · air calme · remorquage depuis le sol · pilote fou | Crashed | Impact (pas 6177) | 106 | -0.0 / 1.3 | 0.5 | 136 | — |
+| ASK 21 · air calme · vol libre 50 m · pilote fou | Crashed | Impact (pas 3053) | 124 | 0.3 / 1.4 | 2.3 | 0 | — |
+| ASK 21 · air calme · remorquage depuis le sol · pilote fou | Crashed | Impact (pas 6157) | 104 | -0.0 / 1.3 | 0.5 | 130 | — |
 | ASK 21 · air calme · remorquage depuis le sol · pilote stabilisé | Flying | — | 130 | 0.0 / 1.6 | 0.5 | 118 | 740 |
-| ASK 21 · belle journée · vol libre 800 m · pilote fou | Crashed | Impact (pas 15349) | 282 | -2.9 / 7.4 | 3.3 | 82 | — |
+| ASK 21 · belle journée · vol libre 800 m · pilote fou | Crashed | Impact (pas 14969) | 290 | -3.4 / 7.0 | 1.9 | 77 | — |
 | ASK 21 · belle journée · vol libre 800 m · pilote stabilisé | Flying | — | 216 | -1.3 / 5.6 | 112.8 | 190 | — |
-| ASK 21 · belle journée · vol libre 50 m · pilote fou | Crashed | Impact (pas 2474) | 137 | 0.0 / 1.7 | 3.6 | 22 | — |
-| ASK 21 · belle journée · remorquage depuis le sol · pilote fou | Crashed | Impact (pas 5365) | 84 | 0.0 / 0.7 | 0.5 | 109 | — |
+| ASK 21 · belle journée · vol libre 50 m · pilote fou | Crashed | Impact (pas 2392) | 138 | -0.0 / 1.7 | 3.0 | 19 | — |
+| ASK 21 · belle journée · remorquage depuis le sol · pilote fou | Crashed | Impact (pas 5365) | 84 | 0.0 / 0.7 | 0.5 | 105 | — |
 | ASK 21 · belle journée · remorquage depuis le sol · pilote stabilisé | Flying | — | 148 | -0.0 / 2.2 | 0.5 | 154 | 723 |
-| ASK 21 · journée violente · vol libre 800 m · pilote fou | Crashed | Overload (pas 4725) | 192 | -6.2 / 7.3 | 699.4 | 923 | — |
+| ASK 21 · journée violente · vol libre 800 m · pilote fou | Crashed | Overload (pas 4635) | 190 | -5.9 / 7.1 | 704.9 | 667 | — |
 | ASK 21 · journée violente · vol libre 800 m · pilote stabilisé | Crashed | Overload (pas 4636) | 209 | -4.4 / 9.2 | 720.4 | 878 | — |
 | ASK 21 · journée violente · vol libre 50 m · pilote fou | Crashed | Impact (pas 1082) | 165 | -2.4 / 3.0 | 5.4 | 368 | — |
-| ASK 21 · journée violente · remorquage depuis le sol · pilote fou | Crashed | Impact (pas 7112) | 116 | -0.3 / 1.3 | 0.4 | 148 | — |
+| ASK 21 · journée violente · remorquage depuis le sol · pilote fou | Crashed | Impact (pas 7096) | 115 | -0.3 / 1.2 | 0.4 | 143 | — |
 | ASK 21 · journée violente · remorquage depuis le sol · pilote stabilisé | Crashed | Impact (pas 9440) | 130 | -0.3 / 1.5 | 0.4 | 148 | — |
 | ASH 31 Mi · air calme · vol libre 800 m · pilote fou | Crashed | Overload (pas 9514) | 274 | -2.3 / 5.9 | 233.4 | 0 | — |
 | ASH 31 Mi · air calme · vol libre 800 m · pilote stabilisé | Crashed | Impact (pas 59635) | 213 | -0.6 / 4.7 | 1.4 | 0 | — |

@@ -10,6 +10,7 @@ pub struct StreamContext {
     pub mnt_dir: Option<std::path::PathBuf>,
     pub origin_l93: Option<(f64, f64)>,
     pub last_tile: Option<(i32, i32)>,
+    pub cache_lease: Option<ign_stream::SiteLease>,
 }
 
 /// Un vol prêt à être installé : le résultat de `prepare`.
@@ -44,9 +45,15 @@ pub struct Prepared {
 pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     let t_prepare = std::time::Instant::now();
     progress(0.01, "Préparation du vol");
+    let mut cache_lease = None;
     if let Some((ident, lat, lon)) = args.lancement.stream_site.clone() {
         let mnt = ign_stream::ensure_site(&ident, lat, lon, progress);
-        args.lancement.lyon = Some(mnt.to_string_lossy().into_owned());
+        cache_lease = mnt
+            .parent()
+            .and_then(|base| ign_stream::pin_site(base).ok());
+        if cache_lease.is_some() && ign_stream::is_cached(&ident) {
+            args.lancement.lyon = Some(mnt.to_string_lossy().into_owned());
+        }
     }
     toits_tuiles::NO_BC.store(args.no_bc, std::sync::atomic::Ordering::Relaxed);
     if let Some(n) = args.grid {
@@ -174,11 +181,11 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         || args.lancement.climate.is_some()
     {
         use fg_sim::fg_atmo::climate::{Climate, DayClass};
-        let path = args
-            .lancement
-            .climate
-            .clone()
-            .unwrap_or_else(|| "data/climat/era5-lyon.csv".into());
+        let path = args.lancement.climate.clone().unwrap_or_else(|| {
+            donnees_joueur::existing("climat/era5-lyon.csv")
+                .to_string_lossy()
+                .into_owned()
+        });
         let (month, hour) = (
             args.lancement.month.unwrap_or(7).clamp(1, 12),
             args.lancement.hour.unwrap_or(14.0),
@@ -570,6 +577,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             mnt_dir: stream_mnt,
             origin_l93,
             last_tile: None,
+            cache_lease,
         },
         load_timing: bench::LoadTiming {
             prepare_ms: t_prepare.elapsed().as_secs_f64() * 1000.0,

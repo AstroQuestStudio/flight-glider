@@ -269,15 +269,39 @@ impl GfxSettings {
 
     /// Lit `config/graphismes.txt` s'il existe.
     pub fn load(base: Self) -> Self {
-        match std::fs::read_to_string(CONFIG_FILE) {
+        match crate::donnees_joueur::config_read(CONFIG_FILE) {
             Ok(t) => Self::from_text(&t, base),
             Err(_) => base,
         }
     }
 
+    pub fn first_launch(adapter: Option<&bevy::render::renderer::RenderAdapterInfo>) -> Self {
+        let base = Self::preset(Quality::Medium);
+        match crate::donnees_joueur::config_read(CONFIG_FILE) {
+            Ok(text) => return Self::from_text(&text, base),
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => return base,
+            Err(_) => {}
+        }
+        let Some(adapter) = adapter else { return base };
+        let quality = if adapter.device_type == wgpu_types::DeviceType::DiscreteGpu {
+            Quality::High
+        } else {
+            Quality::Medium
+        };
+        eprintln!(
+            "GPU {} ({:?}) · préréglage {}",
+            adapter.name,
+            adapter.device_type,
+            quality.name()
+        );
+        let settings = Self::preset(quality);
+        settings.save();
+        settings
+    }
+
     pub fn save(&self) {
-        if std::fs::create_dir_all("config").is_ok() {
-            let _ = std::fs::write(CONFIG_FILE, self.to_text());
+        if let Err(e) = crate::donnees_joueur::config_write(CONFIG_FILE, &self.to_text()) {
+            eprintln!("Enregistrement des graphismes : {e}");
         }
     }
 
@@ -674,7 +698,8 @@ pub fn adaptive_tick(
     if b.sample_frame(dt_ms) {
         trees.radius = b.scaled_tree_radius(settings.tree_radius);
         bati.radius = b.scaled_bati_radius(settings.building_radius);
-        let allow_shadows = matches!(settings.quality, Quality::High | Quality::Ultra) && b.tier < 2;
+        let allow_shadows =
+            matches!(settings.quality, Quality::High | Quality::Ultra) && b.tier < 2;
         for mut sun in &mut suns {
             sun.shadow_maps_enabled = allow_shadows;
         }

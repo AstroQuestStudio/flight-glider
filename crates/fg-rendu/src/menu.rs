@@ -1,20 +1,20 @@
-//! Menu principal : des scènes du simulateur en fondu enchaîné avec lent travelling occupent tout l'écran, une colonne de
-//! boutons animés se tient à gauche. « JOUER » ouvre la carte de France : on clique un aérodrome, on prépare le vol
-//! (remorqueur, mois, heure, journée, aide), puis « DECOLLER » passe à l'écran de chargement et au vol, dans la même fenêtre,
-//! avec les bonnes options. Lancé **sans argument** (ou `--menu`) ; `--reglages` ouvre directement les réglages graphiques, `--carte` la
-//! carte ; `--sans-menu` force le simulateur seul. Souris, ou flèches + Entrée + Échap (gauche/droite : aérodrome suivant).
+﻿//! Menu principal : des scÃ¨nes du simulateur en fondu enchaÃ®nÃ© avec lent travelling occupent tout l'Ã©cran, une colonne de
+//! boutons animÃ©s se tient Ã  gauche. Â« JOUER Â» ouvre la carte de France : on clique un aÃ©rodrome, on prÃ©pare le vol
+//! (remorqueur, mois, heure, journÃ©e, aide), puis Â« DECOLLER Â» passe Ã  l'Ã©cran de chargement et au vol, dans la mÃªme fenÃªtre,
+//! avec les bonnes options. LancÃ© **sans argument** (ou `--menu`) ; `--reglages` ouvre directement les rÃ©glages graphiques, `--carte` la
+//! carte ; `--sans-menu` force le simulateur seul. Souris, ou flÃ¨ches + EntrÃ©e + Ã‰chap (gauche/droite : aÃ©rodrome suivant).
 //!
-//! La police de l'interface n'a pas les lettres accentuées : les libellés sont écrits sans accents.
+//! La police de l'interface n'a pas les lettres accentuÃ©es : les libellÃ©s sont Ã©crits sans accents.
 //!
-//! Honnêteté : seul Corbas a ses données ; les autres aérodromes de la carte ne sont pas simulés (le menu le dit). Les
-//! scènes sont des captures réelles du simulateur (planeur et cockpit provisoires), pas des images de synthèse.
+//! HonnÃªtetÃ© : seul Corbas a ses donnÃ©es ; les autres aÃ©rodromes de la carte ne sont pas simulÃ©s (le menu le dit). Les
+//! scÃ¨nes sont des captures rÃ©elles du simulateur (planeur et cockpit provisoires), pas des images de synthÃ¨se.
 
 use bevy::{prelude::*, window::PrimaryWindow};
 
 use crate::AppState;
 use crate::audio_cfg::AudioCfg;
-use crate::cli::{self, Args, DOSSIER_LYON, SANS_CYCLE_COMPLET};
-use crate::gfx::{GfxSettings, Quality};
+use crate::cli::{self, Args, SANS_CYCLE_COMPLET};
+use crate::gfx::GfxSettings;
 use crate::menu_data::{self, DAYS, Loadout, MODES, MONTHS, Mode, TRAININGS, TUGS};
 use crate::menu_map::{self, Site};
 use crate::ui::{ACCENT, BG, GREEN, GREY, ICE, face};
@@ -29,95 +29,95 @@ struct GlassHandle(Handle<GlassPanelMaterial>);
 
 const TEXT_DIM: [f32; 3] = [0.78, 0.85, 0.93];
 
-/// Scènes : (image, titre, légende). Captures réelles du simulateur (`--capture`, HUD masqué par `--sans-hud`).
+/// ScÃ¨nes : (image, titre, lÃ©gende). Captures rÃ©elles du simulateur (`--capture`, HUD masquÃ© par `--sans-hud`).
 const SCENES: [(&str, &str, &str); 17] = [
     (
         "menu/scene_alpes.jpg",
-        "Alpes françaises en vol",
-        "Streaming IGN France entière : relief 5 m et orthophotos 0,5 m/px",
+        "Alpes franÃ§aises en vol",
+        "Streaming IGN France entiÃ¨re : relief 5 m et orthophotos 0,5 m/px",
     ),
     (
         "menu/scene_corbas_pro.jpg",
-        "Crépuscule sur l'aérodrome",
-        "Atmosphère Rayleigh/Mie, nuages volumétriques et ombres douces PCSS",
+        "CrÃ©puscule sur l'aÃ©rodrome",
+        "AtmosphÃ¨re Rayleigh/Mie, nuages volumÃ©triques et ombres douces PCSS",
     ),
     (
         "menu/scene9.jpg",
         "Saint-Auban & Alpes du Sud (Phase 2)",
-        "Forêts texturées sans pop-in, ASH 31 Mi avec flexion d'aile et circuit FAI",
+        "ForÃªts texturÃ©es sans pop-in, ASH 31 Mi avec flexion d'aile et circuit FAI",
     ),
     (
         "menu/scene8.jpg",
         "Val de Durance & Circuits FAI",
-        "Rues de cumulus alignées au vent et validation de cylindres en direct",
+        "Rues de cumulus alignÃ©es au vent et validation de cylindres en direct",
     ),
     (
         "menu/scene7.jpg",
         "Lyon-Est & Calculateur NAV LX",
-        "Cumulus à bourgeons, brume de vallée et calculateur de finesse",
+        "Cumulus Ã  bourgeons, brume de vallÃ©e et calculateur de finesse",
     ),
     (
         "menu/scene6.jpg",
-        "Corbas en remorqué",
-        "Ombres portées PCSS, bâti 3D texturé et arbres détaillés",
+        "Corbas en remorquÃ©",
+        "Ombres portÃ©es PCSS, bÃ¢ti 3D texturÃ© et arbres dÃ©taillÃ©s",
     ),
     (
         "menu/scene10.jpg",
-        "Massif du Pilat en relief réel",
+        "Massif du Pilat en relief rÃ©el",
         "BD ALTI 25 m / RGE ALTI 5 m et textures roche/neige triplanaires",
     ),
     (
         "menu/scene11.jpg",
-        "Cumulus volumétriques & Rues de nuages",
+        "Cumulus volumÃ©triques & Rues de nuages",
         "Lancer de rayons adaptatif, diffusion multiple et ombres au sol",
     ),
     (
         "menu/scene12.jpg",
-        "Départ en remorqué",
-        "Câble dynamique, remorqueur Rallye/DR400 et aérodrome 3D",
+        "DÃ©part en remorquÃ©",
+        "CÃ¢ble dynamique, remorqueur Rallye/DR400 et aÃ©rodrome 3D",
     ),
     (
         "menu/scene13.jpg",
-        "Journée convective d'été (ERA5)",
-        "Thermiques couplés aux cumulus sur 30 ans de climatologie réelle",
+        "JournÃ©e convective d'Ã©tÃ© (ERA5)",
+        "Thermiques couplÃ©s aux cumulus sur 30 ans de climatologie rÃ©elle",
     ),
     (
         "menu/scene14.jpg",
         "Vue bout d'aile en spirale",
-        "Enroulement d'ascendance et lecture de la dérive au vent",
+        "Enroulement d'ascendance et lecture de la dÃ©rive au vent",
     ),
     (
         "menu/scene15.jpg",
-        "Vol à l'eau & Ballast",
+        "Vol Ã  l'eau & Ballast",
         "Gestion de la charge alaire et vidange des ballasts en vol",
     ),
     (
         "menu/scene1.jpg",
-        "Remorquage à Corbas",
-        "Relief IGN, photos à 0,5 m, bâtiments et arbres en 3D",
+        "Remorquage Ã  Corbas",
+        "Relief IGN, photos Ã  0,5 m, bÃ¢timents et arbres en 3D",
     ),
     (
         "menu/scene2.jpg",
         "Poste de pilotage & LX9000",
-        "Tableau de bord carbone, carte déroulante et cadrans 3D",
+        "Tableau de bord carbone, carte dÃ©roulante et cadrans 3D",
     ),
     (
         "menu/scene3.jpg",
         "Survol de Lyon-Est",
-        "Ville en 3D et ombres du soleil réel de France",
+        "Ville en 3D et ombres du soleil rÃ©el de France",
     ),
     (
         "menu/scene4.jpg",
-        "Survol des crêtes",
+        "Survol des crÃªtes",
         "Ascendances thermiques et brises de pente alpines",
     ),
     (
         "menu/scene5.jpg",
-        "Plaine du Rhône",
-        "Terrain réel IGN et perspective aérienne",
+        "Plaine du RhÃ´ne",
+        "Terrain rÃ©el IGN et perspective aÃ©rienne",
     ),
 ];
-/// Durée d'une scène et du fondu (s).
+/// DurÃ©e d'une scÃ¨ne et du fondu (s).
 const SCENE_SECS: f32 = 8.0;
 const FADE_SECS: f32 = 1.6;
 
@@ -128,20 +128,20 @@ const TREE_STEPS: [f64; 5] = [0.0, 600.0, 1_000.0, 2_000.0, 4_000.0];
 enum Screen {
     Main,
     Settings,
-    /// Liste des commandes (depuis les réglages).
+    /// Liste des commandes (depuis les rÃ©glages).
     Controls,
-    /// Étape 1 : la zone (carte de France).
+    /// Ã‰tape 1 : la zone (carte de France).
     Zone,
-    /// Étape 2 : le vol (mode, remorqueur, départ, aide).
+    /// Ã‰tape 2 : le vol (mode, remorqueur, dÃ©part, aide).
     Vol,
-    /// Étape 3 : la météo et l'heure.
+    /// Ã‰tape 3 : la mÃ©tÃ©o et l'heure.
     Meteo,
-    /// Étape 4 : le briefing et « Prêt à voler ».
+    /// Ã‰tape 4 : le briefing et Â« PrÃªt Ã  voler Â».
     Briefing,
 }
 
 impl Screen {
-    /// Rang dans le parcours de préparation (0 à 3), `None` hors parcours.
+    /// Rang dans le parcours de prÃ©paration (0 Ã  3), `None` hors parcours.
     fn step(self) -> Option<usize> {
         match self {
             Screen::Zone => Some(0),
@@ -156,7 +156,7 @@ impl Screen {
         [Screen::Zone, Screen::Vol, Screen::Meteo, Screen::Briefing][i.min(3)]
     }
 
-    /// Écran précédent (Échap, bouton « Retour »).
+    /// Ã‰cran prÃ©cÃ©dent (Ã‰chap, bouton Â« Retour Â»).
     fn previous(self) -> Screen {
         match self {
             Screen::Vol => Screen::Zone,
@@ -168,8 +168,8 @@ impl Screen {
     }
 }
 
-/// Étapes du parcours : (libellé, écran).
-const STEPS: [&str; 4] = ["ZONE", "VOL", "MÉTÉO", "BRIEFING"];
+/// Ã‰tapes du parcours : (libellÃ©, Ã©cran).
+const STEPS: [&str; 4] = ["ZONE", "VOL", "MÃ‰TÃ‰O", "BRIEFING"];
 
 /// Vols rapides du menu principal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,19 +180,19 @@ enum Quick {
     Scenery,
 }
 
-/// Ce que fait un bouton ou un repère de la carte.
+/// Ce que fait un bouton ou un repÃ¨re de la carte.
 #[derive(Component, Clone, Debug, PartialEq)]
 enum Action {
     Play,
     Quick(Quick),
     Settings,
     Back,
-    /// Va à un écran du parcours (étapes déjà atteintes).
+    /// Va Ã  un Ã©cran du parcours (Ã©tapes dÃ©jÃ  atteintes).
     Goto(Screen),
     CycleMode,
     CycleTraining,
     ToggleGround,
-    /// Valeurs précédentes (flèche gauche) pour le mois et l'heure.
+    /// Valeurs prÃ©cÃ©dentes (flÃ¨che gauche) pour le mois et l'heure.
     PrevMonth,
     PrevHour,
     CycleQuality,
@@ -228,7 +228,7 @@ enum Action {
     ToggleLiveWeather,
     Takeoff,
     Quit,
-    /// Bouton grisé (par exemple décoller depuis un site sans données).
+    /// Bouton grisÃ© (par exemple dÃ©coller depuis un site sans donnÃ©es).
     Disabled,
 }
 
@@ -236,12 +236,12 @@ enum Action {
 struct MenuState {
     screen: Screen,
     settings: GfxSettings,
-    /// Mode de fenêtre (plein écran), enregistré dans `config/fenetre.txt` à chaque changement.
+    /// Mode de fenÃªtre (plein Ã©cran), enregistrÃ© dans `config/fenetre.txt` Ã  chaque changement.
     window: WindowCfg,
     selected: usize,
-    /// L'interface doit être reconstruite.
+    /// L'interface doit Ãªtre reconstruite.
     dirty: bool,
-    /// Rejouer l'entrée en cascade des boutons (changement d'écran, pas simple choix d'une option).
+    /// Rejouer l'entrÃ©e en cascade des boutons (changement d'Ã©cran, pas simple choix d'une option).
     cascade: bool,
     status: String,
     data_present: bool,
@@ -250,34 +250,34 @@ struct MenuState {
     region_filter: crate::menu_map::Region,
     pack_progress: std::sync::Arc<crate::ign_stream::RegionPackProgress>,
     loadout: Loadout,
-    /// Climat ERA5 de Lyon (météo du briefing), s'il a été téléchargé.
+    /// Climat ERA5 de Lyon (mÃ©tÃ©o du briefing), s'il a Ã©tÃ© tÃ©lÃ©chargÃ©.
     climate: Option<fg_sim::fg_atmo::climate::Climate>,
-    /// Retard ajouté à la cascade des boutons à la toute première ouverture (le rideau s'efface d'abord).
+    /// Retard ajoutÃ© Ã  la cascade des boutons Ã  la toute premiÃ¨re ouverture (le rideau s'efface d'abord).
     intro_delay: f32,
-    /// Dernière étape du parcours atteinte (les puces des étapes suivantes restent grisées).
+    /// DerniÃ¨re Ã©tape du parcours atteinte (les puces des Ã©tapes suivantes restent grisÃ©es).
     reached: usize,
-    /// Volume général (écrit dans `config/audio.txt` à chaque changement).
+    /// Volume gÃ©nÃ©ral (Ã©crit dans `config/audio.txt` Ã  chaque changement).
     audio: AudioCfg,
     /// Commandes clavier et axes analogiques (`config/commandes.txt`).
     keybinds: crate::keybinds::Keybinds,
-    /// Action en attente d'une nouvelle touche dans l'écran Commandes.
+    /// Action en attente d'une nouvelle touche dans l'Ã©cran Commandes.
     remap_target: Option<crate::keybinds::BindAction>,
-    /// Vol demandé, transmis à l'écran de chargement.
+    /// Vol demandÃ©, transmis Ã  l'Ã©cran de chargement.
     launch: Option<Args>,
     cycle_express_complet: bool,
-    /// Quitter demandé : `quit_if_asked` envoie la sortie de l'application.
+    /// Quitter demandÃ© : `quit_if_asked` envoie la sortie de l'application.
     quit: bool,
 }
 
-/// Vol choisi dans le menu, transmis à l'écran de chargement.
+/// Vol choisi dans le menu, transmis Ã  l'Ã©cran de chargement.
 #[derive(Resource)]
 pub struct PendingFlight(pub Args);
 
-/// Écran du menu à l'ouverture (`--reglages`, `--carte`, sinon l'accueil).
+/// Ã‰cran du menu Ã  l'ouverture (`--reglages`, `--carte`, sinon l'accueil).
 #[derive(Resource, Clone, Copy)]
 struct StartScreen(Screen, bool);
 
-/// Entités du menu : détruites en quittant l'état `Menu`.
+/// EntitÃ©s du menu : dÃ©truites en quittant l'Ã©tat `Menu`.
 #[derive(Component)]
 struct MenuEntity;
 
@@ -291,7 +291,7 @@ impl MenuState {
 struct Cinema {
     t: f32,
     scenes: Vec<Handle<Image>>,
-    /// Opacité de l'assombrissement (0 = scène nue, 1 = noir) suivie en douceur.
+    /// OpacitÃ© de l'assombrissement (0 = scÃ¨ne nue, 1 = noir) suivie en douceur.
     dim: f32,
 }
 
@@ -301,7 +301,7 @@ struct MapImage;
 #[derive(Resource)]
 struct MenuLogo(Handle<Image>);
 
-/// Racine de l'interface reconstruite à chaque changement d'écran.
+/// Racine de l'interface reconstruite Ã  chaque changement d'Ã©cran.
 #[derive(Component)]
 struct MenuContent;
 #[derive(Component)]
@@ -318,17 +318,17 @@ struct AccentBar;
 struct MenuButton(usize);
 #[derive(Component)]
 struct MapMarker(usize);
-/// Puce d'étape du parcours de préparation.
+/// Puce d'Ã©tape du parcours de prÃ©paration.
 #[derive(Component)]
 struct StepChip(usize);
-/// Rideau noir de l'ouverture : s'efface en fondu la première fois que le menu s'affiche.
+/// Rideau noir de l'ouverture : s'efface en fondu la premiÃ¨re fois que le menu s'affiche.
 #[derive(Component)]
 struct Curtain(f32);
-/// Marque que le menu s'est déjà affiché une fois : l'ouverture animée ne rejoue pas au retour d'un vol.
+/// Marque que le menu s'est dÃ©jÃ  affichÃ© une fois : l'ouverture animÃ©e ne rejoue pas au retour d'un vol.
 #[derive(Resource)]
 struct MenuSeen;
 
-/// Animation d'un bouton : entrée en cascade (glissement + apparition), survol (décalage, barre d'accent).
+/// Animation d'un bouton : entrÃ©e en cascade (glissement + apparition), survol (dÃ©calage, barre d'accent).
 #[derive(Component)]
 struct ButtonAnim {
     delay: f32,
@@ -341,7 +341,7 @@ struct ButtonAnim {
     accent: bool,
 }
 
-/// Le menu s'ouvre sans argument, ou avec `--menu` (`--reglages` : directement sur les réglages, `--carte` : sur la carte) ;
+/// Le menu s'ouvre sans argument, ou avec `--menu` (`--reglages` : directement sur les rÃ©glages, `--carte` : sur la carte) ;
 /// `--sans-menu` force le simulateur seul.
 pub fn wanted() -> bool {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -356,7 +356,7 @@ pub fn wanted() -> bool {
             }))
 }
 
-/// Branche le menu sur l'application : il vit dans l'état `Menu`, dans la fenêtre unique du simulateur.
+/// Branche le menu sur l'application : il vit dans l'Ã©tat `Menu`, dans la fenÃªtre unique du simulateur.
 pub fn plugin(app: &mut App) {
     let args: Vec<String> = std::env::args().collect();
     let named = args
@@ -407,7 +407,7 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-/// Quitte le menu : retire toute l'interface et rend l'échelle d'interface au simulateur.
+/// Quitte le menu : retire toute l'interface et rend l'Ã©chelle d'interface au simulateur.
 fn teardown(
     mut commands: Commands,
     entities: Query<
@@ -434,15 +434,17 @@ fn teardown(
     scale.0 = 1.0;
 }
 
-/// Passe à l'écran de chargement quand un vol a été demandé.
+/// Passe Ã  l'Ã©cran de chargement quand un vol a Ã©tÃ© demandÃ©.
 fn start_flight(
     mut commands: Commands,
     mut state: ResMut<MenuState>,
     mut next: ResMut<NextState<AppState>>,
     time: Res<Time>,
+    auto_started: Local<bool>,
 ) {
-    // `--vol-auto <options du simulateur>` : lance ce vol seul après 1,5 s (essais de la chaîne menu, chargement, vol).
-    if state.launch.is_none()
+    // `--vol-auto <options du simulateur>` : lance ce vol seul aprÃ¨s 1,5 s (essais de la chaÃ®ne menu, chargement, vol).
+    if !*auto_started
+        && state.launch.is_none()
         && time.elapsed_secs() > 1.5
         && let Some(args) = auto_flight()
     {
@@ -463,7 +465,7 @@ fn auto_flight() -> Option<Vec<String>> {
     Some(args[i + 1..].to_vec())
 }
 
-/// Le volume choisi dans les réglages devient le volume général des sons lancés ensuite.
+/// Le volume choisi dans les rÃ©glages devient le volume gÃ©nÃ©ral des sons lancÃ©s ensuite.
 fn sync_volume(state: Res<MenuState>, mut global: ResMut<bevy::audio::GlobalVolume>) {
     if state.is_changed() {
         global.volume = state.audio.volume();
@@ -484,30 +486,33 @@ fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     start: Res<StartScreen>,
     seen: Option<Res<MenuSeen>>,
+    adapter: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
 ) {
     let sites = menu_map::parse_sites(menu_map::AERODROMES);
     let default_site = sites
         .iter()
-        .position(|s| s.ident == "LFMX")
+        .position(|s| s.ident == "LFHJ")
         .or_else(|| sites.iter().position(|s| s.playable()))
         .unwrap_or(0);
     commands.insert_resource(MenuState {
         intro_delay: if seen.is_none() { 0.9 } else { 0.0 },
         screen: start.0,
-        settings: GfxSettings::load(GfxSettings::preset(Quality::Medium)),
+        settings: GfxSettings::first_launch(adapter.as_deref()),
         window: WindowCfg::load(),
         selected: 0,
         dirty: true,
         cascade: true,
         status: String::new(),
-        data_present: std::path::Path::new(DOSSIER_LYON).exists(),
+        data_present: crate::donnees_joueur::existing("mnt")
+            .join("origine.txt")
+            .is_file(),
         sites,
         site: default_site,
         region_filter: crate::menu_map::Region::Toutes,
         pack_progress: std::sync::Arc::new(crate::ign_stream::RegionPackProgress::default()),
         loadout: Loadout::default(),
-        climate: fg_sim::fg_atmo::climate::Climate::load(std::path::Path::new(
-            "data/climat/era5-lyon.csv",
+        climate: fg_sim::fg_atmo::climate::Climate::load(&crate::donnees_joueur::existing(
+            "climat/era5-lyon.csv",
         ))
         .ok(),
         audio: AudioCfg::load(),
@@ -524,7 +529,7 @@ fn setup(
     crate::globe_3d::spawn_globe_scene(&mut commands, &mut meshes, &mut materials);
     crate::hangar_3d::spawn_hangar_scene(&mut commands, &mut meshes, &mut materials, &mut images);
     if seen.is_none() {
-        // Première ouverture : on part du noir (le titre et les boutons arrivent ensuite en cascade).
+        // PremiÃ¨re ouverture : on part du noir (le titre et les boutons arrivent ensuite en cascade).
         commands.insert_resource(MenuSeen);
         commands.spawn((
             MenuEntity,
@@ -551,7 +556,7 @@ fn setup(
         dim: 0.0,
     });
 
-    // Couche des scènes (rognée) : deux images superposées pour le fondu enchaîné.
+    // Couche des scÃ¨nes (rognÃ©e) : deux images superposÃ©es pour le fondu enchaÃ®nÃ©.
     let cinema = commands
         .spawn((
             MenuEntity,
@@ -581,7 +586,7 @@ fn setup(
         commands.entity(cinema).add_child(layer);
     }
 
-    // Voiles de lisibilité : dégradé à gauche et en bas, puis assombrissement piloté par l'écran.
+    // Voiles de lisibilitÃ© : dÃ©gradÃ© Ã  gauche et en bas, puis assombrissement pilotÃ© par l'Ã©cran.
     let bg = |a: f32| Color::srgba(0.03, 0.05, 0.09, a);
     commands.spawn((
         MenuEntity,
@@ -626,7 +631,7 @@ fn setup(
         GlobalZIndex(-6),
     ));
 
-    // Légende de la scène (en bas à droite).
+    // LÃ©gende de la scÃ¨ne (en bas Ã  droite).
     let title = commands
         .spawn((
             CaptionTitle,
@@ -657,40 +662,40 @@ fn setup(
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Libellés et options de lancement
+// LibellÃ©s et options de lancement
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// (libellé, indication, action) du menu principal.
+/// (libellÃ©, indication, action) du menu principal.
 fn main_entries() -> Vec<(&'static str, &'static str, Action)> {
     vec![
         (
             "VOL EXPRESS",
-            "ASK 21 · Départ remorqué à Corbas",
+            "ASK 21 Â· DÃ©part remorquÃ© Ã  Corbas",
             Action::Quick(Quick::Tow),
         ),
         (
-            "PRÉPARER UN VOL",
-            "Carte France 3D, Hangar PBR, météo ERA5 & briefing",
+            "PRÃ‰PARER UN VOL",
+            "Carte France 3D, Hangar PBR, mÃ©tÃ©o ERA5 & briefing",
             Action::Play,
         ),
         (
-            "MODE SALON / DÉCOUVERTE",
-            "Aides douces, tutoriel 30 s, sessions 5 min · R pour relancer",
+            "MODE SALON / DÃ‰COUVERTE",
+            "Aides douces, tutoriel 30 s, sessions 5 min Â· R pour relancer",
             Action::Quick(Quick::Salon),
         ),
         (
-            "ACADÉMIE REMORQUAGE",
-            "Piloter le remorqueur en séance notée avec incidents",
+            "ACADÃ‰MIE REMORQUAGE",
+            "Piloter le remorqueur en sÃ©ance notÃ©e avec incidents",
             Action::Quick(Quick::Training),
         ),
         (
-            "DÉCOR COCKPIT RÉEL",
-            "Vue paysage seule pour simulateur matériel",
+            "DÃ‰COR COCKPIT RÃ‰EL",
+            "Vue paysage seule pour simulateur matÃ©riel",
             Action::Quick(Quick::Scenery),
         ),
         (
-            "RÉGLAGES",
-            "Qualité graphique, anticrénelage, audio & touches",
+            "RÃ‰GLAGES",
+            "QualitÃ© graphique, anticrÃ©nelage, audio & touches",
             Action::Settings,
         ),
         ("QUITTER", "", Action::Quit),
@@ -703,7 +708,13 @@ fn quick_args(q: Quick, data: bool, cycle_express_complet: bool) -> Args {
 
     let mut args = Args::default();
     if data {
-        args.lancement.lyon = Some(DOSSIER_LYON.into());
+        args.lancement.lyon = Some(
+            crate::donnees_joueur::existing("mnt")
+                .to_string_lossy()
+                .into_owned(),
+        );
+    } else {
+        args.lancement.stream_site = Some(("LFHJ".into(), 45.65420, 4.91361));
     }
     match q {
         Quick::Tow => args.appliquer_vol_express(data, cycle_express_complet),
@@ -732,7 +743,7 @@ fn next_in<T: PartialEq + Copy>(steps: &[T], current: T) -> T {
     steps[i.map_or(0, |i| (i + 1) % steps.len())]
 }
 
-/// (libellé, indication, action) des réglages graphiques.
+/// (libellÃ©, indication, action) des rÃ©glages graphiques.
 fn settings_entries(
     s: &GfxSettings,
     window: &WindowCfg,
@@ -740,41 +751,41 @@ fn settings_entries(
 ) -> Vec<(String, &'static str, Action)> {
     vec![
         (
-            format!("Qualité : {}", s.quality.display()),
-            "Préréglage complet : léger, moyen, élevé, ultra",
+            format!("QualitÃ© : {}", s.quality.display()),
+            "PrÃ©rÃ©glage complet : lÃ©ger, moyen, Ã©levÃ©, ultra",
             Action::CycleQuality,
         ),
         (
-            format!("Anticrénelage : {}", s.aa.display()),
+            format!("AnticrÃ©nelage : {}", s.aa.display()),
             "FXAA, SMAA, MSAA, TAA",
             Action::CycleAa,
         ),
         (
             format!(
-                "Netteté adaptative : {}",
+                "NettetÃ© adaptative : {}",
                 if s.sharpen { "oui" } else { "non" }
             ),
-            "Accentue les détails après l'anticrénelage",
+            "Accentue les dÃ©tails aprÃ¨s l'anticrÃ©nelage",
             Action::ToggleSharpen,
         ),
         (
             format!(
-                "Détail fin du sol : {}",
+                "DÃ©tail fin du sol : {}",
                 menu_data::fr(f64::from(s.micro), 1)
             ),
-            "Herbe, sillons, mottes (0 = coupé)",
+            "Herbe, sillons, mottes (0 = coupÃ©)",
             Action::CycleMicro,
         ),
         (
             format!(
                 "Nuages : {}",
                 if s.volumetric_clouds {
-                    "volumétriques"
+                    "volumÃ©triques"
                 } else {
                     "simples"
                 }
             ),
-            "Cumulus à bourgeons et lumière diffusée (+ 0,1 ms) ; au prochain vol",
+            "Cumulus Ã  bourgeons et lumiÃ¨re diffusÃ©e (+ 0,1 ms) ; au prochain vol",
             Action::ToggleClouds,
         ),
         (
@@ -786,33 +797,33 @@ fn settings_entries(
             Action::CycleTrees,
         ),
         (
-            format!("Volume général : {}", audio.label()),
-            "Niveau maître ; config/audio.txt",
+            format!("Volume gÃ©nÃ©ral : {}", audio.label()),
+            "Niveau maÃ®tre ; config/audio.txt",
             Action::CycleVolume,
         ),
         (
-            format!("Volume variomètre : {}", audio.vario_label()),
-            "Bips d'ascendance et vitesse à adopter",
+            format!("Volume variomÃ¨tre : {}", audio.vario_label()),
+            "Bips d'ascendance et vitesse Ã  adopter",
             Action::CycleVarioVol,
         ),
         (
             format!("Volume vent : {}", audio.wind_label()),
-            "Écoulement d'air sur la verrière",
+            "Ã‰coulement d'air sur la verriÃ¨re",
             Action::CycleWindVol,
         ),
         (
-            format!("Volume câble : {}", audio.cable_label()),
+            format!("Volume cÃ¢ble : {}", audio.cable_label()),
             "Tension et claquement au remorquage",
             Action::CycleCableVol,
         ),
         (
-            format!("Mode fenêtre : {}", window.mode_label()),
-            "Fenêtré, sans bordure ou plein écran ; F11 en vol",
+            format!("Mode fenÃªtre : {}", window.mode_label()),
+            "FenÃªtrÃ©, sans bordure ou plein Ã©cran ; F11 en vol",
             Action::ToggleFullscreen,
         ),
         (
-            format!("Résolution : {}", window.resolution_label()),
-            "Taille de fenêtre (mode fenêtré / sans bordure)",
+            format!("RÃ©solution : {}", window.resolution_label()),
+            "Taille de fenÃªtre (mode fenÃªtrÃ© / sans bordure)",
             Action::CycleResolution,
         ),
         (
@@ -824,7 +835,7 @@ fn settings_entries(
     ]
 }
 
-/// (libellé, indication, action, mise en avant) des écrans du parcours (zone, vol, météo, briefing).
+/// (libellÃ©, indication, action, mise en avant) des Ã©crans du parcours (zone, vol, mÃ©tÃ©o, briefing).
 fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
     let l = &state.loadout;
     let e =
@@ -846,22 +857,22 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
                 .load(std::sync::atomic::Ordering::Relaxed);
             let cache_gb = crate::ign_stream::total_cache_bytes() as f64 / (1024.0 * 1024.0 * 1024.0);
             let pack_label = if active {
-                format!("Téléchargement région ({done}/{total})…")
+                format!("TÃ©lÃ©chargement rÃ©gion ({done}/{total})â€¦")
             } else {
-                format!("Pack région : {}", state.region_filter.short())
+                format!("Pack rÃ©gion : {}", state.region_filter.short())
             };
             vec![
                 if state.site().playable() {
                     e(
                         "CONTINUER : LE VOL".into(),
-                        "Mode, remorqueur, départ",
+                        "Mode, remorqueur, dÃ©part",
                         Action::Goto(Screen::Vol),
                         true,
                     )
                 } else {
                     e(
-                        "DONNÉES ABSENTES".into(),
-                        "Ce site n'est pas simulé pour l'instant",
+                        "DONNÃ‰ES ABSENTES".into(),
+                        "Ce site n'est pas simulÃ© pour l'instant",
                         Action::Disabled,
                         true,
                     )
@@ -892,11 +903,11 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
                     ));
                     v.push(e(
                         format!(
-                            "Départ : {}",
+                            "DÃ©part : {}",
                             if l.ground {
                                 "au sol, sur la piste"
                             } else {
-                                "en l'air, câble tendu"
+                                "en l'air, cÃ¢ble tendu"
                             }
                         ),
                         "",
@@ -905,7 +916,7 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
                     ));
                 }
                 Mode::Training => v.push(e(
-                    format!("Scénario : {}", TRAININGS[l.training % TRAININGS.len()].1),
+                    format!("ScÃ©nario : {}", TRAININGS[l.training % TRAININGS.len()].1),
                     "",
                     Action::CycleTraining,
                     false,
@@ -921,14 +932,14 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
                 false,
             ));
             v.push(e(
-                format!("Livrée hangar : {}", l.livery_kind().label()),
-                "Peinture fuselage & dérive",
+                format!("LivrÃ©e hangar : {}", l.livery_kind().label()),
+                "Peinture fuselage & dÃ©rive",
                 Action::CycleLivery,
                 false,
             ));
             v.push(e(
                 format!("Ballast eau : {} L", l.ballast_kg()),
-                "Charge alaire pour optimiser la vitesse de croisière",
+                "Charge alaire pour optimiser la vitesse de croisiÃ¨re",
                 Action::CycleBallast,
                 false,
             ));
@@ -937,20 +948,20 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
                     "Circuit FAI : {}",
                     crate::fai_task::TaskPreset::ALL
                         [l.task % crate::fai_task::TaskPreset::ALL.len()]
-                        .label()
+                    .label()
                 ),
-                "Tâche chronométrée & validation de cylindres",
+                "TÃ¢che chronomÃ©trÃ©e & validation de cylindres",
                 Action::CycleTask,
                 false,
             ));
             v.push(e(
                 format!("Aide au pilotage : {}", yes_no(l.assist)),
-                "Protection de décrochage, palonnier automatique",
+                "Protection de dÃ©crochage, palonnier automatique",
                 Action::ToggleAssist,
                 false,
             ));
             v.push(e(
-                "CONTINUER : LA MÉTÉO".into(),
+                "CONTINUER : LA MÃ‰TÃ‰O".into(),
                 "",
                 Action::Goto(Screen::Meteo),
                 true,
@@ -969,20 +980,20 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
                 false,
             ),
             e(
-                format!("Heure : {} h (heure légale)", l.hour),
+                format!("Heure : {} h (heure lÃ©gale)", l.hour),
                 "",
                 Action::CycleHour,
                 false,
             ),
             e(
-                format!("Journée : {}", DAYS[l.day % DAYS.len()].1),
-                "Du médiocre à l'excellent, d'après 30 ans d'ERA5",
+                format!("JournÃ©e : {}", DAYS[l.day % DAYS.len()].1),
+                "Du mÃ©diocre Ã  l'excellent, d'aprÃ¨s 30 ans d'ERA5",
                 Action::CycleDay,
                 false,
             ),
             e(
-                format!("Météo réelle en ligne : {}", yes_no(l.live_weather)),
-                "Vent, nébulosité et plafond en direct (Open-Meteo)",
+                format!("MÃ©tÃ©o rÃ©elle en ligne : {}", yes_no(l.live_weather)),
+                "Vent, nÃ©bulositÃ© et plafond en direct (Open-Meteo)",
                 Action::ToggleLiveWeather,
                 false,
             ),
@@ -999,11 +1010,11 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
             vec![
                 e(
                     if blocked.is_some() {
-                        "DÉCOLLAGE REFUSÉ (PROTOTYPE)".into()
+                        "DÃ‰COLLAGE REFUSÃ‰ (PROTOTYPE)".into()
                     } else {
-                        "PRÊT À VOLER".into()
+                        "PRÃŠT Ã€ VOLER".into()
                     },
-                    blocked.unwrap_or("Charger le monde et décoller"),
+                    blocked.unwrap_or("Charger le monde et dÃ©coller"),
                     if blocked.is_some() {
                         Action::Disabled
                     } else {
@@ -1024,7 +1035,7 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
     }
 }
 
-/// Première lettre en majuscule (les mois sont écrits en minuscules dans les données).
+/// PremiÃ¨re lettre en majuscule (les mois sont Ã©crits en minuscules dans les donnÃ©es).
 fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     c.next()
@@ -1032,7 +1043,7 @@ fn capitalize(s: &str) -> String {
         .unwrap_or_default()
 }
 
-/// Ligne d'une fiche : (étiquette, valeur, couleur de la valeur).
+/// Ligne d'une fiche : (Ã©tiquette, valeur, couleur de la valeur).
 type Row = (String, String, Color);
 
 const SOFT: Color = Color::srgb(0.78, 0.85, 0.93);
@@ -1040,10 +1051,10 @@ const SOFT: Color = Color::srgb(0.78, 0.85, 0.93);
 fn confidence_label(c: fg_sim::fg_vol::tug::Confidence) -> &'static str {
     use fg_sim::fg_vol::tug::Confidence::*;
     match c {
-        Fait => "sourcé",
+        Fait => "sourcÃ©",
         Annonce => "annonce commerciale",
-        Estimation => "estimé",
-        Hypothese => "hypothèse",
+        Estimation => "estimÃ©",
+        Hypothese => "hypothÃ¨se",
     }
 }
 
@@ -1052,7 +1063,7 @@ fn vol_rows(state: &MenuState) -> Vec<Row> {
     let mut v: Vec<Row> = vec![
         (
             "Planeur".into(),
-            "Planeur d'essai : modèle de vol et maillage provisoires".into(),
+            "Planeur d'essai : modÃ¨le de vol et maillage provisoires".into(),
             Color::WHITE,
         ),
         (
@@ -1081,11 +1092,11 @@ fn vol_rows(state: &MenuState) -> Vec<Row> {
             );
             v.push(("Remorqueur".into(), tug, Color::WHITE));
             v.push((
-                "Départ".into(),
+                "DÃ©part".into(),
                 if l.ground {
-                    "Au sol sur la piste de Corbas : roulage, puis décollage derrière le remorqueur"
+                    "Au sol sur la piste de Corbas : roulage, puis dÃ©collage derriÃ¨re le remorqueur"
                 } else {
-                    "En l'air, 60 m derrière le remorqueur, câble tendu"
+                    "En l'air, 60 m derriÃ¨re le remorqueur, cÃ¢ble tendu"
                 }
                 .into(),
                 Color::WHITE,
@@ -1093,7 +1104,7 @@ fn vol_rows(state: &MenuState) -> Vec<Row> {
         }
         Mode::Training => {
             let (arg, name) = TRAININGS[l.training % TRAININGS.len()];
-            v.push(("Scénario".into(), name.into(), Color::WHITE));
+            v.push(("ScÃ©nario".into(), name.into(), Color::WHITE));
             if let Some(ts) = crate::training_scenario(arg) {
                 v.push(("Consigne".into(), ts.description().into(), SOFT));
             }
@@ -1103,7 +1114,7 @@ fn vol_rows(state: &MenuState) -> Vec<Row> {
     v.push((
         "Aide au pilotage".into(),
         if l.assist {
-            "active : protection de décrochage, palonnier automatique"
+            "active : protection de dÃ©crochage, palonnier automatique"
         } else {
             "aucune : pilotage complet"
         }
@@ -1119,7 +1130,7 @@ fn meteo_rows(state: &MenuState) -> Vec<Row> {
     let mut v: Vec<Row> = vec![(
         "Moment".into(),
         format!(
-            "{} {} h, heure légale (UTC+{:.0})",
+            "{} {} h, heure lÃ©gale (UTC+{:.0})",
             MONTHS[(l.month as usize + 11) % 12],
             l.hour,
             Climate::utc_offset_hours(l.month)
@@ -1143,9 +1154,9 @@ fn briefing_rows(state: &MenuState) -> Vec<Row> {
             "{}, {}",
             TUGS[l.tug % TUGS.len()].1,
             if l.ground {
-                "départ au sol"
+                "dÃ©part au sol"
             } else {
-                "départ en l'air"
+                "dÃ©part en l'air"
             }
         ),
         Mode::Training => TRAININGS[l.training % TRAININGS.len()].1.to_string(),
@@ -1174,9 +1185,9 @@ fn briefing_rows(state: &MenuState) -> Vec<Row> {
             ICE,
         ),
         (
-            "Météo".into(),
+            "MÃ©tÃ©o".into(),
             format!(
-                "{} {} h, journée {}",
+                "{} {} h, journÃ©e {}",
                 MONTHS[(l.month as usize + 11) % 12],
                 l.hour,
                 DAYS[l.day % DAYS.len()].1
@@ -1188,27 +1199,27 @@ fn briefing_rows(state: &MenuState) -> Vec<Row> {
         v.push((
             name,
             if present {
-                format!("présent ({detail})")
+                format!("prÃ©sent ({detail})")
             } else {
-                "absent : terrain d'essai ou valeurs par défaut".into()
+                "absent : terrain d'essai ou valeurs par dÃ©faut".into()
             },
             if present { GREEN } else { ACCENT },
         ));
     }
     v.push((
-        "Fidélité".into(),
-        "Outil pédagogique non homologué (voir docs/REGISTRE-FIDELITE.md)".into(),
+        "FidÃ©litÃ©".into(),
+        "Outil pÃ©dagogique non homologuÃ© (voir docs/REGISTRE-FIDELITE.md)".into(),
         ACCENT,
     ));
     v.push((
         "Commandes".into(),
-        "A/D inclinaison, W/S tangage, Q/E palonnier, Espace aérofreins, L largage, C caméra, P pause, Échap menu".into(),
+        "A/D inclinaison, W/S tangage, Q/E palonnier, Espace aÃ©rofreins, L largage, C camÃ©ra, P pause, Ã‰chap menu".into(),
         SOFT,
     ));
     v
 }
 
-/// Fiche à droite de l'écran : titre et lignes (étiquette en petit, valeur en grand).
+/// Fiche Ã  droite de l'Ã©cran : titre et lignes (Ã©tiquette en petit, valeur en grand).
 fn spawn_card(
     commands: &mut Commands,
     glass_mats: &mut Assets<GlassPanelMaterial>,
@@ -1267,7 +1278,7 @@ fn spawn_card(
         .add_children(&[panel]);
 }
 
-/// Fiche des commandes : cliquer sur une ligne pour réaffecter la touche correspondante.
+/// Fiche des commandes : cliquer sur une ligne pour rÃ©affecter la touche correspondante.
 fn spawn_controls_card(
     commands: &mut Commands,
     kb: &crate::keybinds::Keybinds,
@@ -1278,7 +1289,7 @@ fn spawn_controls_card(
     let mut kids = Vec::new();
     let head = text(
         commands,
-        "CLAVIER (CLIQUER UNE LIGNE POUR RÉAFFECTER)",
+        "CLAVIER (CLIQUER UNE LIGNE POUR RÃ‰AFFECTER)",
         14.0,
         ACCENT,
     );
@@ -1312,7 +1323,7 @@ fn spawn_controls_card(
     for a in shown_actions {
         let listening = remap_target == Some(a);
         let key_str = if listening {
-            "Appuyez sur une touche…".to_string()
+            "Appuyez sur une toucheâ€¦".to_string()
         } else {
             key_label(kb.key(a)).to_string()
         };
@@ -1366,12 +1377,12 @@ fn spawn_controls_card(
             "inclinaison & tangage (zone morte + courbe expo)",
         ),
         (
-            "Gâchette droite / LB·RB",
-            "aérofreins progressifs / palonnier",
+            "GÃ¢chette droite / LBÂ·RB",
+            "aÃ©rofreins progressifs / palonnier",
         ),
         (
-            "B / Croix / Y·X·Select",
-            "larguer / volets & gaz / train, ballast, caméra",
+            "B / Croix / YÂ·XÂ·Select",
+            "larguer / volets & gaz / train, ballast, camÃ©ra",
         ),
     ] {
         let k = text(commands, k_txt, 14.0, Color::WHITE);
@@ -1419,7 +1430,7 @@ fn spawn_controls_card(
         .add_children(&[panel]);
 }
 
-/// Puces des étapes (haut de l'écran) : l'étape courante en accent, les atteintes cliquables, les autres grisées.
+/// Puces des Ã©tapes (haut de l'Ã©cran) : l'Ã©tape courante en accent, les atteintes cliquables, les autres grisÃ©es.
 fn spawn_step_bar(commands: &mut Commands, current: usize, reached: usize) {
     let mut chips = Vec::new();
     for (i, name) in STEPS.iter().enumerate() {
@@ -1493,7 +1504,7 @@ fn text(commands: &mut Commands, s: impl Into<String>, size: f32, color: Color) 
         .id()
 }
 
-/// Un bouton animé ; renvoie son entité (à ajouter à la colonne).
+/// Un bouton animÃ© ; renvoie son entitÃ© (Ã  ajouter Ã  la colonne).
 #[allow(clippy::too_many_arguments)]
 fn spawn_button(
     commands: &mut Commands,
@@ -1583,7 +1594,7 @@ fn spawn_button(
     btn
 }
 
-/// Reconstruit l'interface quand l'état a changé.
+/// Reconstruit l'interface quand l'Ã©tat a changÃ©.
 fn rebuild(
     mut commands: Commands,
     mut state: ResMut<MenuState>,
@@ -1621,7 +1632,7 @@ fn rebuild(
         .id();
     let mut kids: Vec<Entity> = Vec::new();
 
-    // Logo + emblème : grand à l'accueil, compact ailleurs.
+    // Logo + emblÃ¨me : grand Ã  l'accueil, compact ailleurs.
     let big = state.screen == Screen::Main;
     let size = if big { 62.0 } else { 38.0 };
     let badge_px = if big { 86 } else { 44 };
@@ -1667,7 +1678,7 @@ fn rebuild(
     kids.push(logo);
     let tagline = text(
         &mut commands,
-        "SIMULATEUR DE VOL À VOILE  ·  FRANCE & ALPES",
+        "SIMULATEUR DE VOL Ã€ VOILE  Â·  FRANCE & ALPES",
         14.5,
         ICE,
     );
@@ -1678,7 +1689,7 @@ fn rebuild(
     kids.push(tagline);
 
     if big {
-        // Carte d'état & polaire en verre dépoli en haut à droite (sur Hangar 3D).
+        // Carte d'Ã©tat & polaire en verre dÃ©poli en haut Ã  droite (sur Hangar 3D).
         let glider = state.loadout.glider_kind();
         let (polar_pts, best_ld, vmin_sink) = polar_preview(glider);
         let best_pt = polar_pts
@@ -1706,12 +1717,12 @@ fn rebuild(
                 GlobalZIndex(0),
             ))
             .id();
-        let h = text(&mut commands, "APPAREIL & ÉTAT SIMULATEUR", 13.0, ACCENT);
+        let h = text(&mut commands, "APPAREIL & Ã‰TAT SIMULATEUR", 13.0, ACCENT);
         let g_line = text(&mut commands, glider.label(), 15.0, Color::WHITE);
         let p_line = text(
             &mut commands,
             format!(
-                "Finesse {best_ld:.0}:1 à {:.0} km/h · Vz min {vmin_sink:.2} m/s",
+                "Finesse {best_ld:.0}:1 Ã  {:.0} km/h Â· Vz min {vmin_sink:.2} m/s",
                 best_pt.speed_kmh
             ),
             13.5,
@@ -1720,7 +1731,7 @@ fn rebuild(
         let q_line = text(
             &mut commands,
             format!(
-                "Rendu : {} · AA {} · {}",
+                "Rendu : {} Â· AA {} Â· {}",
                 state.settings.quality.name(),
                 state.settings.aa.name(),
                 state.keybinds.preset.display()
@@ -1730,7 +1741,7 @@ fn rebuild(
         );
         let k_line = text(
             &mut commands,
-            "Souris : orbiter · Molette : zoom · 1-5 Vues · M Carte",
+            "Souris : orbiter Â· Molette : zoom Â· 1-5 Vues Â· M Carte",
             12.5,
             GREY,
         );
@@ -1757,7 +1768,7 @@ fn rebuild(
             }
         }
         Screen::Settings => {
-            let title = text(&mut commands, "RÉGLAGES GRAPHIQUES", 20.0, ACCENT);
+            let title = text(&mut commands, "RÃ‰GLAGES GRAPHIQUES", 20.0, ACCENT);
             commands.entity(title).insert(Node {
                 margin: UiRect::bottom(px(10)),
                 ..default()
@@ -1783,7 +1794,7 @@ fn rebuild(
             }
             let note = text(
                 &mut commands,
-                "Enregistré dans config/graphismes.txt",
+                "EnregistrÃ© dans config/graphismes.txt",
                 14.0,
                 GREY,
             );
@@ -1819,9 +1830,9 @@ fn rebuild(
             let note = text(
                 &mut commands,
                 if state.remap_target.is_some() {
-                    "Appuyez sur une touche pour réaffecter (Échap pour annuler)."
+                    "Appuyez sur une touche pour rÃ©affecter (Ã‰chap pour annuler)."
                 } else {
-                    "Profil sauvegardé automatiquement dans config/commandes.txt."
+                    "Profil sauvegardÃ© automatiquement dans config/commandes.txt."
                 },
                 13.5,
                 if state.remap_target.is_some() {
@@ -1843,7 +1854,7 @@ fn rebuild(
                 let elev = crate::globe_3d::france_elevation_m(site.lat, site.lon);
                 let head = text(
                     &mut commands,
-                    format!("GLOBE FRANCE 3D · {}", site.region().label().to_uppercase()),
+                    format!("GLOBE FRANCE 3D Â· {}", site.region().label().to_uppercase()),
                     14.0,
                     ACCENT,
                 );
@@ -1851,7 +1862,7 @@ fn rebuild(
                 let ident = text(
                     &mut commands,
                     format!(
-                        "{}  ·  {}  ·  Altitude ~{:.0} m",
+                        "{}  Â·  {}  Â·  Altitude ~{:.0} m",
                         site.ident,
                         coord_text(site.lat, site.lon),
                         elev
@@ -1862,7 +1873,7 @@ fn rebuild(
                 let meteo_preview = text(
                     &mut commands,
                     format!(
-                        "Aperçu piste & météo : {} {:.0} h · Journée {} · Orientée face au vent",
+                        "AperÃ§u piste & mÃ©tÃ©o : {} {:.0} h Â· JournÃ©e {} Â· OrientÃ©e face au vent",
                         MONTHS[(state.loadout.month.saturating_sub(1) as usize).min(11)],
                         state.loadout.hour,
                         state.loadout.day_class().name().to_lowercase(),
@@ -1872,17 +1883,17 @@ fn rebuild(
                 );
                 let (msg, color) = if site.ident == "LFHJ" && state.data_present {
                     (
-                        "Données IGN locales : relief, photos 0,5 m, bâti, forêts",
+                        "DonnÃ©es IGN locales : relief, photos 0,5 m, bÃ¢ti, forÃªts",
                         GREEN,
                     )
                 } else if crate::ign_stream::is_cached(&site.ident) {
                     (
-                        "Cache IGN local prêt : relief + photos aériennes (32×32 km)",
+                        "Cache IGN local prÃªt : relief + photos aÃ©riennes (32Ã—32 km)",
                         GREEN,
                     )
                 } else {
                     (
-                        "Streaming IGN direct (30-40 Mo/s) + cache disque au décollage",
+                        "Streaming IGN direct (30-40 Mo/s) + cache disque au dÃ©collage",
                         ICE,
                     )
                 };
@@ -1892,7 +1903,7 @@ fn rebuild(
                     ..default()
                 });
 
-                // Filtres par région française.
+                // Filtres par rÃ©gion franÃ§aise.
                 let regions_row = commands
                     .spawn(Node {
                         flex_direction: FlexDirection::Row,
@@ -1942,7 +1953,7 @@ fn rebuild(
             } else {
                 let title = match state.screen {
                     Screen::Vol => "VOTRE VOL",
-                    Screen::Meteo => "MÉTÉO ET HEURE",
+                    Screen::Meteo => "MÃ‰TÃ‰O ET HEURE",
                     _ => "BRIEFING",
                 };
                 let head = text(&mut commands, title, 20.0, ACCENT);
@@ -1970,14 +1981,14 @@ fn rebuild(
     }
     commands.entity(column).add_children(&kids);
 
-    // Pied de page : version, honnêteté sur l'état du produit.
+    // Pied de page : version, honnÃªtetÃ© sur l'Ã©tat du produit.
     let foot = text(
         &mut commands,
         format!(
-            "v{}  ·  modèle de vol provisoire  ·  données IGN : {}",
+            "v{}  Â·  modÃ¨le de vol provisoire  Â·  donnÃ©es IGN : {}",
             env!("CARGO_PKG_VERSION"),
             if state.data_present {
-                "présentes"
+                "prÃ©sentes"
             } else {
                 "absentes"
             }
@@ -2009,7 +2020,7 @@ fn rebuild(
         ));
     }
 
-    // Puces des étapes en haut, fiche à droite pour le vol, la météo et le briefing.
+    // Puces des Ã©tapes en haut, fiche Ã  droite pour le vol, la mÃ©tÃ©o et le briefing.
     if let Some(step) = state.screen.step() {
         spawn_step_bar(&mut commands, step, state.reached);
     }
@@ -2026,19 +2037,19 @@ fn rebuild(
         Screen::Meteo => spawn_card(
             &mut commands,
             &mut glass_mats,
-            "CONDITIONS MÉTÉO DU SITE",
+            "CONDITIONS MÃ‰TÃ‰O DU SITE",
             &meteo_rows(&state),
         ),
         Screen::Briefing => spawn_card(
             &mut commands,
             &mut glass_mats,
-            "AVANT DE DÉCOLLER",
+            "AVANT DE DÃ‰COLLER",
             &briefing_rows(&state),
         ),
         _ => {}
     }
 
-    // Marqueurs d'aérodromes projetés en temps réel sur le Globe 3D France.
+    // Marqueurs d'aÃ©rodromes projetÃ©s en temps rÃ©el sur le Globe 3D France.
     if state.screen == Screen::Zone {
         let overlay = commands
             .spawn((
@@ -2063,8 +2074,8 @@ fn rebuild(
             {
                 continue;
             }
-            let cached = (s.ident == "LFHJ" && state.data_present)
-                || crate::ign_stream::is_cached(&s.ident);
+            let cached =
+                (s.ident == "LFHJ" && state.data_present) || crate::ign_stream::is_cached(&s.ident);
             let size = if selected { 20.0 } else { 12.0 };
             let (col, border) = if selected {
                 (ACCENT, Color::WHITE)
@@ -2091,7 +2102,9 @@ fn rebuild(
                     ))
                     .id();
                 let t = text(&mut commands, s.short_name(), 16.0, Color::WHITE);
-                commands.entity(t).insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
+                commands
+                    .entity(t)
+                    .insert(TextLayout::new(Justify::Left, LineBreak::NoWrap));
                 commands.entity(pill).add_child(t);
                 pill
             } else {
@@ -2138,7 +2151,7 @@ fn rebuild(
         }
         let hint = text(
             &mut commands,
-            "Globe 3D France · Cliquer-glisser pour pivoter · Molette pour zoomer",
+            "Globe 3D France Â· Cliquer-glisser pour pivoter Â· Molette pour zoomer",
             13.0,
             Color::srgba(0.70, 0.84, 0.96, 0.85),
         );
@@ -2157,15 +2170,15 @@ fn rebuild(
 // Actions et clavier
 // ---------------------------------------------------------------------------------------------------------------------
 
-/// Demande le vol : `start_flight` enregistre les réglages et passe à l'écran de chargement (même fenêtre, même processus).
+/// Demande le vol : `start_flight` enregistre les rÃ©glages et passe Ã  l'Ã©cran de chargement (mÃªme fenÃªtre, mÃªme processus).
 fn launch(state: &mut MenuState, mut args: Args) {
     args.lancement.graphismes = Some(state.settings.clone());
     state.launch = Some(args);
 }
 
-/// Applique une action ; met à jour `dirty` et `cascade` de l'état.
+/// Applique une action ; met Ã  jour `dirty` et `cascade` de l'Ã©tat.
 fn apply(state: &mut MenuState, action: &Action) {
-    // Par défaut un simple choix reconstruit l'interface sans rejouer la cascade.
+    // Par dÃ©faut un simple choix reconstruit l'interface sans rejouer la cascade.
     let mut changed = true;
     match action {
         Action::Play => {
@@ -2301,7 +2314,7 @@ fn apply(state: &mut MenuState, action: &Action) {
             if !list.is_empty() {
                 crate::ign_stream::start_region_pack(list, state.pack_progress.clone());
                 state.status = format!(
-                    "Téléchargement pack {} lancé en arrière-plan…",
+                    "TÃ©lÃ©chargement pack {} lancÃ© en arriÃ¨re-planâ€¦",
                     state.region_filter.label()
                 );
             }
@@ -2408,7 +2421,7 @@ fn controls_entries(kb: &crate::keybinds::Keybinds) -> Vec<(String, String, Acti
     vec![
         (
             format!("Disposition : {}", kb.preset.display()),
-            "Clavier français AZERTY ou QWERTY".into(),
+            "Clavier franÃ§ais AZERTY ou QWERTY".into(),
             Action::CycleKeyPreset,
         ),
         (
@@ -2418,7 +2431,7 @@ fn controls_entries(kb: &crate::keybinds::Keybinds) -> Vec<(String, String, Acti
         ),
         (
             format!("Courbe expo : {:.0} %", kb.axis.expo * 100.0),
-            "Douceur au neutre, plein débattement aux bouts".into(),
+            "Douceur au neutre, plein dÃ©battement aux bouts".into(),
             Action::CycleExpo,
         ),
         (
@@ -2426,7 +2439,7 @@ fn controls_entries(kb: &crate::keybinds::Keybinds) -> Vec<(String, String, Acti
                 "Inverser tangage : {}",
                 if kb.axis.invert_pitch { "Oui" } else { "Non" }
             ),
-            "Pour manche ou manette inversée".into(),
+            "Pour manche ou manette inversÃ©e".into(),
             Action::ToggleInvertPitch,
         ),
         (
@@ -2447,7 +2460,7 @@ fn sync_keybinds(state: Res<MenuState>, mut kb: ResMut<crate::keybinds::Keybinds
     }
 }
 
-/// Actions de la colonne de gauche de l'écran courant, dans l'ordre d'affichage.
+/// Actions de la colonne de gauche de l'Ã©cran courant, dans l'ordre d'affichage.
 fn current_actions(state: &MenuState) -> Vec<Action> {
     match state.screen {
         Screen::Main => main_entries().into_iter().map(|e| e.2).collect(),
@@ -2501,7 +2514,7 @@ fn keyboard(keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, mut state: R
             state.dirty = true;
         }
     }
-    // Flèches gauche et droite sur un réglage : valeur précédente ou suivante.
+    // FlÃ¨ches gauche et droite sur un rÃ©glage : valeur prÃ©cÃ©dente ou suivante.
     if !matches!(state.screen, Screen::Zone | Screen::Main) {
         let left = keys.just_pressed(KeyCode::ArrowLeft) || pad(GamepadButton::DPadLeft);
         let right = keys.just_pressed(KeyCode::ArrowRight) || pad(GamepadButton::DPadRight);
@@ -2655,16 +2668,11 @@ fn animate_buttons(
     }
 }
 
-/// Repères de la carte : couleur selon le survol et l'aérodrome choisi, battement du site choisi.
+/// RepÃ¨res de la carte : couleur selon le survol et l'aÃ©rodrome choisi, battement du site choisi.
 fn animate_markers(
     time: Res<Time>,
     state: Res<MenuState>,
-    mut markers: Query<(
-        &MapMarker,
-        &UiHover,
-        &mut UiTransform,
-        &mut BackgroundColor,
-    )>,
+    mut markers: Query<(&MapMarker, &UiHover, &mut UiTransform, &mut BackgroundColor)>,
 ) {
     let t = time.elapsed_secs();
     for (m, inter, mut tr, mut bg) in &mut markers {
@@ -2691,7 +2699,7 @@ fn animate_markers(
     }
 }
 
-/// Puces d'étapes : un peu plus claires au survol quand elles sont cliquables.
+/// Puces d'Ã©tapes : un peu plus claires au survol quand elles sont cliquables.
 fn animate_chips(
     mut chips: Query<(&StepChip, &UiHover, &Action, &mut BackgroundColor)>,
     state: Res<MenuState>,
@@ -2705,7 +2713,7 @@ fn animate_chips(
     }
 }
 
-/// Rideau de l'ouverture : noir, puis fondu de 1,4 s après un court silence.
+/// Rideau de l'ouverture : noir, puis fondu de 1,4 s aprÃ¨s un court silence.
 fn curtain_tick(
     mut commands: Commands,
     time: Res<Time>,
@@ -2721,7 +2729,7 @@ fn curtain_tick(
     }
 }
 
-/// L'interface est dessinée pour une fenêtre de 900 px de haut ; on l'échelonne pour les autres tailles.
+/// L'interface est dessinÃ©e pour une fenÃªtre de 900 px de haut ; on l'Ã©chelonne pour les autres tailles.
 fn fit_ui_scale(window: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
     if let Ok(w) = window.single() {
         let s = (w.height() / 900.0).clamp(0.55, 2.0);
@@ -2731,7 +2739,7 @@ fn fit_ui_scale(window: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<U
     }
 }
 
-/// La fenêtre du menu suit le réglage « plein écran ».
+/// La fenÃªtre du menu suit le rÃ©glage Â« plein Ã©cran Â».
 fn sync_window_mode(state: Res<MenuState>, mut windows: Query<&mut Window, With<PrimaryWindow>>) {
     use bevy::window::{MonitorSelection, WindowMode};
     if !state.is_changed() {
@@ -2760,7 +2768,7 @@ fn smoothstep(x: f32) -> f32 {
     x * x * (3.0 - 2.0 * x)
 }
 
-/// Enchaîne les scènes : fondu, lent travelling (zoom et dérive), légende, assombrissement selon l'écran.
+/// EnchaÃ®ne les scÃ¨nes : fondu, lent travelling (zoom et dÃ©rive), lÃ©gende, assombrissement selon l'Ã©cran.
 #[allow(clippy::too_many_arguments)]
 fn cinema_tick(
     time: Res<Time>,
@@ -2789,14 +2797,14 @@ fn cinema_tick(
     let aspect = win_w / win_h.max(1.0);
 
     for (layer, mut img, mut tr) in &mut layers {
-        // La couche 0 montre la scène courante, la couche 1 la suivante qui apparaît en fondu.
+        // La couche 0 montre la scÃ¨ne courante, la couche 1 la suivante qui apparaÃ®t en fondu.
         let scene = (k + layer.0) % n;
         let local_t = if layer.0 == 0 { local } else { 0.0 };
         if img.image != cin.scenes[scene] {
             img.image = cin.scenes[scene].clone();
         }
         img.color = Color::srgba(1.0, 1.0, 1.0, if layer.0 == 0 { 1.0 } else { fade });
-        // Rognage « couvrir » : l'image remplit la fenêtre sans déformation.
+        // Rognage Â« couvrir Â» : l'image remplit la fenÃªtre sans dÃ©formation.
         if let Some(im) = images.get(&cin.scenes[scene]) {
             let (iw, ih) = (im.width() as f32, im.height() as f32);
             img.rect = Some(if iw / ih > aspect {
@@ -2807,7 +2815,7 @@ fn cinema_tick(
                 Rect::new(0.0, (ih - h) * 0.5, iw, (ih + h) * 0.5)
             });
         }
-        // Travelling : zoom lent et dérive propre à chaque scène.
+        // Travelling : zoom lent et dÃ©rive propre Ã  chaque scÃ¨ne.
         let u = local_t / SCENE_SECS;
         let dir = [
             Vec2::new(-1.0, 0.0),
@@ -2823,7 +2831,7 @@ fn cinema_tick(
         );
     }
 
-    // Légende : apparaît puis s'efface avec la scène (masquée sur la carte).
+    // LÃ©gende : apparaÃ®t puis s'efface avec la scÃ¨ne (masquÃ©e sur la carte).
     let visible = if matches!(state.screen, Screen::Main | Screen::Settings) {
         1.0
     } else {
@@ -2844,7 +2852,7 @@ fn cinema_tick(
         *c = TextColor(Color::srgba(0.62, 0.90, 1.0, a * 0.9));
     }
 
-    // Assombrissement : fort sur les fiches, transparent sur la scène 3D (Camera3d dessous).
+    // Assombrissement : fort sur les fiches, transparent sur la scÃ¨ne 3D (Camera3d dessous).
     let is_3d_stage = matches!(state.screen, Screen::Main | Screen::Zone | Screen::Vol);
     let target = match state.screen {
         Screen::Main => 0.0,
@@ -2929,7 +2937,7 @@ fn hangar_system(
     );
 }
 
-/// Pilote le Globe 3D France : caméra, rotation souris, zoom molette et projection des marqueurs.
+/// Pilote le Globe 3D France : camÃ©ra, rotation souris, zoom molette et projection des marqueurs.
 #[allow(clippy::too_many_arguments)]
 fn globe_tick(
     time: Res<Time>,
@@ -2993,7 +3001,7 @@ fn globe_tick(
         return;
     }
 
-    // Rafraîchit l'UI si un pack régional est en cours de téléchargement.
+    // RafraÃ®chit l'UI si un pack rÃ©gional est en cours de tÃ©lÃ©chargement.
     if state
         .pack_progress
         .active
@@ -3056,6 +3064,8 @@ fn globe_tick(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::DOSSIER_LYON;
+    use crate::gfx::Quality;
 
     fn state() -> MenuState {
         MenuState {
@@ -3115,12 +3125,18 @@ mod tests {
         ] {
             st.data_present = data;
             apply(&mut st, &Action::Quick(quick));
-            let menu = st.launch.take().expect("vol demandé");
+            let menu = st.launch.take().expect("vol demandÃ©");
             let cli = cli::parse_args_from(
                 options
                     .iter()
                     .copied()
                     .chain(data.then_some("--lyon"))
+                    .chain(
+                        (!data)
+                            .then_some(["--zone-ign", "LFHJ", "45.65420", "4.91361"])
+                            .into_iter()
+                            .flatten(),
+                    )
                     .chain(["--qualite", "moyen"])
                     .map(String::from)
                     .collect(),
@@ -3132,11 +3148,14 @@ mod tests {
 
         st.cycle_express_complet = false;
         apply(&mut st, &Action::Quick(Quick::Tow));
-        let menu = st.launch.take().expect("vol express demandé");
+        let menu = st.launch.take().expect("vol express demandÃ©");
+        let zone = (!st.data_present).then_some(["--zone-ign", "LFHJ", "45.65420", "4.91361"]);
         let cli = cli::parse_args_from(
             ["--vol-express", SANS_CYCLE_COMPLET, "--qualite", "moyen"]
+                .into_iter()
+                .chain(zone.into_iter().flatten())
                 .map(String::from)
-                .to_vec(),
+                .collect(),
         );
         assert_eq!(menu.lancement, cli.lancement);
         assert!(!menu.lancement.ground && !menu.lancement.ground_cycle && !menu.lancement.tug_6dof);
@@ -3144,16 +3163,16 @@ mod tests {
 
     #[test]
     fn les_libelles_ont_leurs_accents() {
-        // La police Barlow porte les accents : les libellés les utilisent.
-        assert!(main_entries().iter().any(|e| e.0 == "RÉGLAGES"));
-        assert!(main_entries().iter().any(|e| e.1.contains("météo")));
+        // La police Barlow porte les accents : les libellÃ©s les utilisent.
+        assert!(main_entries().iter().any(|e| e.0 == "RÃ‰GLAGES"));
+        assert!(main_entries().iter().any(|e| e.1.contains("mÃ©tÃ©o")));
         let mut st = state();
         playable(&mut st);
         st.screen = Screen::Briefing;
-        assert!(step_entries(&st).iter().any(|e| e.0 == "PRÊT À VOLER"));
+        assert!(step_entries(&st).iter().any(|e| e.0 == "PRÃŠT Ã€ VOLER"));
         st.screen = Screen::Meteo;
-        assert!(step_entries(&st).iter().any(|e| e.0.starts_with("Journée")));
-        // Les noms de sites sont repris tels quels, avec leurs accents éventuels.
+        assert!(step_entries(&st).iter().any(|e| e.0.starts_with("JournÃ©e")));
+        // Les noms de sites sont repris tels quels, avec leurs accents Ã©ventuels.
         assert!(!state().sites.is_empty());
     }
 
@@ -3204,12 +3223,12 @@ mod tests {
         apply(&mut st, &Action::Goto(Screen::Briefing));
         assert_eq!(st.screen, Screen::Briefing);
         assert_eq!(st.reached, 3);
-        // Retour : briefing, météo, vol, zone, accueil.
+        // Retour : briefing, mÃ©tÃ©o, vol, zone, accueil.
         for expected in [Screen::Meteo, Screen::Vol, Screen::Zone, Screen::Main] {
             apply(&mut st, &Action::Back);
             assert_eq!(st.screen, expected);
         }
-        // Les puces des étapes atteintes restent cliquables après un retour.
+        // Les puces des Ã©tapes atteintes restent cliquables aprÃ¨s un retour.
         assert_eq!(st.reached, 3);
     }
 
@@ -3229,7 +3248,7 @@ mod tests {
         assert_eq!(st.keybinds.preset, crate::keybinds::Preset::Qwerty);
         apply(&mut st, &Action::Back);
         assert_eq!(st.screen, Screen::Settings);
-        // Un écran hors parcours ne change pas la progression des étapes.
+        // Un Ã©cran hors parcours ne change pas la progression des Ã©tapes.
         assert_eq!(st.reached, 0);
     }
 
@@ -3265,7 +3284,7 @@ mod tests {
         st.screen = Screen::Briefing;
         st.loadout.tug = 2;
         apply(&mut st, &Action::Takeoff);
-        let args = st.launch.clone().expect("vol demandé");
+        let args = st.launch.clone().expect("vol demandÃ©");
         let cli = cli::parse_args_from(
             [
                 "--lyon",
@@ -3290,7 +3309,7 @@ mod tests {
         let other = st.sites.iter().position(|s| s.ident != "LFHJ").unwrap();
         st.site = other;
         apply(&mut st, &Action::Takeoff);
-        let args_other = st.launch.clone().expect("vol streaming demandé");
+        let args_other = st.launch.clone().expect("vol streaming demandÃ©");
         assert_eq!(
             args_other
                 .lancement
@@ -3307,9 +3326,9 @@ mod tests {
         playable(&mut st);
         st.screen = Screen::Vol;
         let has = |st: &MenuState, a: Action| step_entries(st).iter().any(|e| e.2 == a);
-        // Remorqué : remorqueur et départ.
+        // RemorquÃ© : remorqueur et dÃ©part.
         assert!(has(&st, Action::CycleTug) && has(&st, Action::ToggleGround));
-        // Formation : scénario, plus de remorqueur au choix.
+        // Formation : scÃ©nario, plus de remorqueur au choix.
         st.loadout.mode = 1;
         assert!(has(&st, Action::CycleTraining) && !has(&st, Action::CycleTug));
         // Vol libre : ni l'un ni l'autre.
@@ -3341,8 +3360,8 @@ mod tests {
 
     #[test]
     fn les_mois_prennent_une_majuscule() {
-        assert_eq!(capitalize("février"), "Février");
-        assert_eq!(capitalize("août"), "Août");
+        assert_eq!(capitalize("fÃ©vrier"), "FÃ©vrier");
+        assert_eq!(capitalize("aoÃ»t"), "AoÃ»t");
         assert_eq!(capitalize(""), "");
     }
 }

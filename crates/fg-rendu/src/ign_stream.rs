@@ -1,10 +1,14 @@
 //! Streaming asynchrone des données IGN (BD ALTI 25 m + BD ORTHO) pour n'importe quel aérodrome de France,
 //! avec cache disque local dans `data/cache/<ident>/`.
 
+use std::fs::{self, File};
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::AtomicBool;
+
+use crate::{donnees_joueur, telechargement};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const MAILLE_M: f64 = 25.0;
 const CELLULES: usize = 256;
@@ -54,52 +58,161 @@ pub fn wgs84_to_lambert93(lat_deg: f64, lon_deg: f64) -> (f64, f64) {
     (x, y)
 }
 
+fn cache_root() -> PathBuf {
+    donnees_joueur::root().join("cache")
+}
+
 pub fn cache_dir(ident: &str) -> PathBuf {
     let clean: String = ident
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .collect();
-    PathBuf::from("data").join("cache").join(clean)
+    cache_root().join(if clean.is_empty() {
+        "inconnu".into()
+    } else {
+        clean
+    })
+}
+
+const READY: &str = ".site-v1";
+const ACCESS: &str = ".dernier-acces";
+const SITE_LOCK: &str = ".en-usage.lock";
+const LAYERS: [&str; 8] = [
+    "mnt",
+    "mnt-5m",
+    "ortho",
+    "ortho-detail",
+    "bati",
+    "vegetation",
+    "eau",
+    "cours_eau",
+];
+
+/// L'éviction opère par site. Le verrou partagé accompagne aussi les lecteurs paresseux en vol.
+pub struct SiteLease {
+    base: PathBuf,
+    _lock: File,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for SiteLease {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        touch(&self.base);
+    }
+}
+
+impl SiteLease {
+    pub fn cancellation(&self) -> &Arc<AtomicBool> {
+        &self.cancel
+    }
+}
+
+fn touch(base: &Path) {
+    if let Ok(file) = telechargement::lock_file(&base.join(ACCESS)) {
+        let _ = file.set_modified(std::time::SystemTime::now());
+    }
+}
+
+pub fn pin_site(base: &Path) -> io::Result<SiteLease> {
+    fs::create_dir_all(base)?;
+    let file = telechargement::lock_file(&base.join(SITE_LOCK))?;
+    file.lock_shared()?;
+    touch(base);
+    Ok(SiteLease {
+        base: base.to_owned(),
+        _lock: file,
+        cancel: Arc::default(),
+    })
+}
+
+fn stamp(path: &Path) -> io::Result<(u64, u128)> {
+    let meta = fs::metadata(path)?;
+    let modified = meta
+        .modified()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    Ok((meta.len(), modified.as_nanos()))
+}
+
+fn ready(base: &Path) -> bool {
+    let Ok(manifest) = fs::read_to_string(base.join(READY)) else {
+        return false;
+    };
+    let mut entries = manifest.lines();
+    // L'origine fait partie du manifeste, ainsi que l'ensemble des tuiles initiales.
+    let mut files = std::collections::HashSet::new();
+    let valid = entries.all(|entry| {
+        let mut fields = entry.split('\t');
+        let Some((file, len, modified)) = fields
+            .next()
+            .zip(fields.next())
+            .zip(fields.next())
+            .map(|((f, l), m)| (f, l, m))
+        else {
+            return false;
+        };
+        if !file.split_once('/').is_some_and(|(layer, name)| {
+            LAYERS.contains(&layer) && !name.is_empty() && !name.contains(['/', '\\', ':'])
+        }) || !files.insert(file)
+        {
+            return false;
+        }
+        stamp(&base.join(file))
+            .ok()
+            .is_some_and(|(l, m)| len.parse() == Ok(l) && modified.parse() == Ok(m))
+    });
+    valid && files.len() == 103
 }
 
 pub fn is_cached(ident: &str) -> bool {
-    let base = cache_dir(ident);
-    base.join("mnt").join("0_0.bil").is_file() && base.join("ortho").join("0_0.jpg").is_file()
+    ready(&cache_dir(ident))
 }
 
-fn download_curl(url: &str, dest: &Path, min_bytes: u64, exact_bytes: Option<u64>) -> bool {
-    if let Ok(meta) = std::fs::metadata(dest) {
-        let len = meta.len();
-        if exact_bytes.map_or(len >= min_bytes, |eb| len == eb) {
-            return true;
-        }
-    }
-    let part = dest.with_extension("part");
-    for _ in 0..3 {
-        let status = Command::new("curl.exe")
-            .args(["-s", "-f", "-L", "-m", "45", "-o"])
-            .arg(&part)
-            .arg(url)
-            .status();
-        if status.is_ok_and(|s| s.success())
-            && let Ok(meta) = std::fs::metadata(&part)
-        {
-            let len = meta.len();
-            if exact_bytes.map_or(len >= min_bytes, |eb| len == eb) {
-                let _ = std::fs::rename(&part, dest);
-                return true;
-            }
-        }
-    }
-    let _ = std::fs::remove_file(&part);
-    false
+struct Job {
+    url: String,
+    dest: PathBuf,
+    min_bytes: u64,
+    exact_bytes: Option<u64>,
 }
 
-/// Télécharge (ou réutilise depuis `data/cache/<ident>/`) les tuiles BD ALTI 25 m, RGE ALTI 5 m,
-/// BD ORTHO et BD TOPO (bâtiments, forêts, eau) autour de l'aérodrome.
-/// Retourne le chemin vers le dossier `mnt/` prêt pour `fg_zone::real::load_mosaic`.
-pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)) -> PathBuf {
-    let base = cache_dir(ident);
+fn valid_file(path: &Path, job: &Job) -> bool {
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    if meta.len() < job.min_bytes
+        || job.exact_bytes.is_some_and(|len| meta.len() != len)
+        || meta.len() > 64 * 1024 * 1024
+    {
+        return false;
+    }
+    let Ok(bytes) = fs::read(path) else {
+        return false;
+    };
+    match job.dest.extension().and_then(|s| s.to_str()) {
+        Some("bil") => fg_sim::fg_zone::real::decode_bil(&bytes, CELLULES + 1).is_ok(),
+        Some("jpg") => {
+            bytes.ends_with(&[0xff, 0xd9])
+                && image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).is_ok()
+        }
+        Some("geojson") => serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|value| {
+            value["type"] == "FeatureCollection" && value["features"].is_array()
+        }),
+        _ => false,
+    }
+}
+
+fn download(job: &Job, cancel: &AtomicBool, progress: impl Fn(u64)) -> io::Result<()> {
+    telechargement::fetch(
+        &job.url,
+        &job.dest,
+        cancel,
+        |path| valid_file(path, job),
+        progress,
+    )
+}
+
+fn site_plan(base: &Path, lat: f64, lon: f64) -> (Vec<(PathBuf, String)>, Vec<Job>) {
     let mnt_dir = base.join("mnt");
     let mnt5_dir = base.join("mnt-5m");
     let ortho_dir = base.join("ortho");
@@ -108,19 +221,6 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
     let veg_dir = base.join("vegetation");
     let eau_dir = base.join("eau");
     let cours_dir = base.join("cours_eau");
-    for d in [
-        &mnt_dir,
-        &mnt5_dir,
-        &ortho_dir,
-        &ortho_detail_dir,
-        &bati_dir,
-        &veg_dir,
-        &eau_dir,
-        &cours_dir,
-    ] {
-        let _ = std::fs::create_dir_all(d);
-    }
-
     let (ox_raw, oy_raw) = wgs84_to_lambert93(lat, lon);
     let ox = ox_raw.round();
     let oy = oy_raw.round();
@@ -130,19 +230,19 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
     let origin_5m_txt = format!(
         "origine_x={ox:.0}\norigine_y={oy:.0}\nmaille={MAILLE_5M:.0}\ncellules={CELLULES}\n"
     );
-    for d in [&mnt_dir, &ortho_dir, &bati_dir, &veg_dir, &eau_dir, &cours_dir] {
-        let _ = std::fs::write(d.join("origine.txt"), &origin_txt);
-    }
-    for d in [&mnt5_dir, &ortho_detail_dir] {
-        let _ = std::fs::write(d.join("origine.txt"), &origin_5m_txt);
-    }
-
-    struct Job {
-        url: String,
-        dest: PathBuf,
-        min_bytes: u64,
-        exact_bytes: Option<u64>,
-    }
+    let origins = [
+        (&mnt_dir, &origin_txt),
+        (&ortho_dir, &origin_txt),
+        (&bati_dir, &origin_txt),
+        (&veg_dir, &origin_txt),
+        (&eau_dir, &origin_txt),
+        (&cours_dir, &origin_txt),
+        (&mnt5_dir, &origin_5m_txt),
+        (&ortho_detail_dir, &origin_5m_txt),
+    ]
+    .into_iter()
+    .map(|(dir, text)| (dir.join("origine.txt"), text.clone()))
+    .collect();
 
     let n = CELLULES + 1;
     let mut jobs = Vec::new();
@@ -260,50 +360,155 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
         }
     }
 
-    let total = jobs.len();
-    let done = Arc::new(AtomicUsize::new(0));
-    let next = Arc::new(AtomicUsize::new(0));
-    let jobs = Arc::new(jobs);
+    (origins, jobs)
+}
 
-    progress(0.03, &format!("Streaming IGN HD {ident} (0/{total})…"));
-    let workers = 8.min(total);
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            let jobs = Arc::clone(&jobs);
-            let next = Arc::clone(&next);
-            let done = Arc::clone(&done);
-            s.spawn(move || {
-                loop {
-                    let idx = next.fetch_add(1, Ordering::Relaxed);
-                    if idx >= jobs.len() {
+#[derive(Default)]
+pub struct SiteProgress {
+    pub done: AtomicUsize,
+    pub total: AtomicUsize,
+    pub bytes: std::sync::atomic::AtomicU64,
+}
+
+pub const ESTIMATED_SITE_MIB: u64 = 70;
+
+pub fn install_site(
+    ident: &str,
+    lat: f64,
+    lon: f64,
+    cancel: &AtomicBool,
+    progress: &SiteProgress,
+) -> io::Result<SiteLease> {
+    let base = cache_dir(ident);
+    let lease = pin_site(&base)?;
+    let setup = telechargement::lock_file(&base.join(".installation.lock"))?;
+    telechargement::lock_exclusive(&setup, cancel)?;
+    let (origins, jobs) = site_plan(&base, lat, lon);
+    if ready(&base)
+        && origins
+            .iter()
+            .all(|(p, t)| fs::read_to_string(p).as_ref().is_ok_and(|s| s == t))
+    {
+        return Ok(lease);
+    }
+    let legacy = base
+        .strip_prefix(donnees_joueur::root())
+        .ok()
+        .and_then(donnees_joueur::legacy)
+        .filter(|old| {
+            origins.iter().all(|(path, text)| {
+                let from = old.join(path.strip_prefix(&base).unwrap());
+                fs::read_to_string(from).as_ref().is_ok_and(|s| s == text)
+            })
+        });
+    for (path, contents) in &origins {
+        fs::create_dir_all(path.parent().unwrap())?;
+        if let Ok(previous) = fs::read_to_string(path)
+            && &previous != contents
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Origine différente dans le cache du terrain",
+            ));
+        }
+        telechargement::write_atomic(path, |f| f.write_all(contents.as_bytes()))?;
+    }
+
+    progress.total.store(jobs.len(), Ordering::Relaxed);
+    let next = AtomicUsize::new(0);
+    let failure = std::sync::Mutex::new(None);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while !cancel.load(Ordering::Relaxed) && failure.lock().unwrap().is_none() {
+                    let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                        break;
+                    };
+                    let migrated = legacy.as_ref().is_some_and(|old| {
+                        if job.dest.exists() {
+                            return false;
+                        }
+                        let source = old.join(job.dest.strip_prefix(&base).unwrap());
+                        valid_file(&source, job)
+                            && telechargement::write_atomic(&job.dest, |file| {
+                                io::copy(&mut File::open(source)?, file).map(|_| ())
+                            })
+                            .is_ok()
+                    });
+                    let result = if migrated {
+                        Ok(())
+                    } else {
+                        download(job, cancel, |n| {
+                            progress.bytes.fetch_add(n, Ordering::Relaxed);
+                        })
+                    };
+                    if let Err(e) = result {
+                        failure.lock().unwrap().get_or_insert((job.dest.clone(), e));
                         break;
                     }
-                    let j = &jobs[idx];
-                    let _ = download_curl(&j.url, &j.dest, j.min_bytes, j.exact_bytes);
-                    done.fetch_add(1, Ordering::Relaxed);
+                    progress.done.fetch_add(1, Ordering::Relaxed);
                 }
             });
         }
-        loop {
-            let d = done.load(Ordering::Relaxed);
-            let p = 0.03 + 0.14 * (d as f32 / total.max(1) as f32);
-            progress(p, &format!("Streaming IGN HD {ident} ({d}/{total})…"));
-            if d >= total {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(120));
-        }
     });
-
-    mnt_dir
+    telechargement::check_cancel(cancel)?;
+    if let Some((path, err)) = failure.into_inner().unwrap() {
+        let name = path.strip_prefix(&base).unwrap_or(&path);
+        return Err(io::Error::new(
+            err.kind(),
+            format!("{} · {err}", name.display()),
+        ));
+    }
+    let mut manifest = String::new();
+    for path in origins
+        .iter()
+        .map(|(p, _)| p)
+        .chain(jobs.iter().map(|j| &j.dest))
+    {
+        let rel = path.strip_prefix(&base).unwrap();
+        let (len, modified) = stamp(path)?;
+        let name = rel.to_string_lossy().replace('\\', "/");
+        manifest.push_str(&format!("{name}\t{len}\t{modified}\n"));
+    }
+    telechargement::write_atomic(&base.join(READY), |f| f.write_all(manifest.as_bytes()))?;
+    evict_cache_lru_if_needed(&cache_root(), cache_quota());
+    Ok(lease)
 }
 
-/// Plafond de cache disque (80 Go autorisés).
-pub const MAX_CACHE_BYTES: u64 = 80 * 1024 * 1024 * 1024;
+/// Interface historique du lancement direct. Le menu valide le terrain avant de préparer le vol.
+pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)) -> PathBuf {
+    let mnt = cache_dir(ident).join("mnt");
+    if !is_cached(ident) {
+        progress(0.03, &format!("Téléchargement IGN {ident}…"));
+        if let Err(e) = install_site(
+            ident,
+            lat,
+            lon,
+            &AtomicBool::new(false),
+            &SiteProgress::default(),
+        ) {
+            eprintln!("Téléchargement IGN {ident} : {e}");
+        }
+    }
+    mnt
+}
+
+/// Plafond par défaut du cache IGN, par site.
+const MAX_CACHE_BYTES: u64 = 80 * 1024 * 1024 * 1024;
+
+fn cache_quota() -> u64 {
+    std::env::var("FG_CACHE_MAX_MIB")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&v| v > 0)
+        .and_then(|v| v.checked_mul(1024 * 1024))
+        .unwrap_or(MAX_CACHE_BYTES)
+}
 
 #[derive(Clone, Debug)]
 struct StreamJob {
     priority: u64,
+    cancel: Arc<AtomicBool>,
     url: String,
     dest: PathBuf,
     min_bytes: u64,
@@ -338,17 +543,27 @@ fn scheduler() -> &'static StreamScheduler {
                         q.pop()
                     };
                     if let Some(j) = job {
-                        let _ = download_curl(&j.url, &j.dest, j.min_bytes, j.exact_bytes);
+                        if !j.cancel.load(Ordering::Relaxed)
+                            && let Some(base) = j.dest.parent().and_then(Path::parent)
+                            && let Ok(_lease) = pin_site(base)
+                        {
+                            let file = Job {
+                                url: j.url,
+                                dest: j.dest.clone(),
+                                min_bytes: j.min_bytes,
+                                exact_bytes: j.exact_bytes,
+                            };
+                            if let Err(e) = download(&file, &j.cancel, |_| {}) {
+                                eprintln!("Streaming IGN {} : {e}", j.dest.display());
+                            }
+                        }
                         if let Ok(mut set) = s.in_flight.lock() {
                             set.remove(&j.dest);
                         }
                         done_since_gc += 1;
                         if check_quota && done_since_gc >= 32 {
                             done_since_gc = 0;
-                            let _ = evict_cache_lru_if_needed(
-                                &PathBuf::from("data").join("cache"),
-                                MAX_CACHE_BYTES,
-                            );
+                            let _ = evict_cache_lru_if_needed(&cache_root(), cache_quota());
                         }
                     }
                 }
@@ -377,6 +592,7 @@ pub fn prefetch_ahead(
     vx: f64,
     vy: f64,
     origin_l93: (f64, f64),
+    lease: Option<&SiteLease>,
 ) {
     let Some(base) = base_mnt_dir.parent() else {
         return;
@@ -387,6 +603,9 @@ pub fn prefetch_ahead(
     if !mnt5_dir.is_dir() || !ortho_dir.is_dir() {
         return;
     }
+    let cancel = lease
+        .map(|lease| Arc::clone(lease.cancellation()))
+        .unwrap_or_default();
     let (ox, oy) = origin_l93;
     let sp = vx.hypot(vy).max(1.0);
     let look_x = dx_m + vx / sp * 2500.0;
@@ -415,6 +634,7 @@ pub fn prefetch_ahead(
                 );
                 new_jobs.push(StreamJob {
                     priority: tile_priority(dx_m, dy_m, vx, vy, tx_m, ty_m) + 500,
+                    cancel: Arc::clone(&cancel),
                     url,
                     dest,
                     min_bytes: BIL_BYTES,
@@ -435,6 +655,7 @@ pub fn prefetch_ahead(
                     );
                     new_jobs.push(StreamJob {
                         priority: tile_priority(dx_m, dy_m, vx, vy, tx_m, ty_m) + 250,
+                        cancel: Arc::clone(&cancel),
                         url,
                         dest: det,
                         min_bytes: 4096,
@@ -457,6 +678,7 @@ pub fn prefetch_ahead(
         );
         new_jobs.push(StreamJob {
             priority: tile_priority(dx_m, dy_m, vx, vy, tx_m, ty_m),
+            cancel: Arc::clone(&cancel),
             url,
             dest,
             min_bytes: 2048,
@@ -479,7 +701,9 @@ pub fn prefetch_ahead(
             q.sort_by_key(|j| j.priority);
             if q.len() > 48 {
                 let drop = q.len() - 48;
-                q.drain(0..drop);
+                for job in q.drain(0..drop) {
+                    set.remove(&job.dest);
+                }
             }
         }
     }
@@ -489,18 +713,24 @@ pub fn prefetch_ahead(
 }
 
 pub fn prefetch_around(base_mnt_dir: &Path, dx_m: f64, dy_m: f64, origin_l93: (f64, f64)) {
-    prefetch_ahead(base_mnt_dir, dx_m, dy_m, 1.0, 0.0, origin_l93);
+    prefetch_ahead(base_mnt_dir, dx_m, dy_m, 1.0, 0.0, origin_l93, None);
 }
 
 /// Télécharge (ou réutilise depuis `data/cache/globe_france_ortho.jpg`) une vue satellite IGN
 /// couvrant la France entière pour texturer le Globe 3D.
 pub fn ensure_france_globe_ortho() -> Option<PathBuf> {
-    let dest = PathBuf::from("data/cache/globe_france_ortho.jpg");
+    let dest = cache_root().join("globe_france_ortho.jpg");
     if let Some(parent) = dest.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
     let url = "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:4326&BBOX=41.2,-5.5,51.3,9.8&WIDTH=2048&HEIGHT=1536&FORMAT=image/jpeg";
-    if download_curl(url, &dest, 20_000, None) {
+    let job = Job {
+        url: url.into(),
+        dest: dest.clone(),
+        min_bytes: 20_000,
+        exact_bytes: None,
+    };
+    if download(&job, &AtomicBool::new(false), |_| {}).is_ok() {
         Some(dest)
     } else {
         None
@@ -523,7 +753,7 @@ pub fn dir_size_bytes(p: &Path) -> u64 {
     let mut sum = 0u64;
     for e in rd.flatten() {
         let path = e.path();
-        if path.is_dir() {
+        if e.file_type().is_ok_and(|ty| ty.is_dir()) {
             sum += dir_size_bytes(&path);
         } else if let Ok(m) = e.metadata() {
             sum += m.len();
@@ -534,52 +764,75 @@ pub fn dir_size_bytes(p: &Path) -> u64 {
 
 /// Calcule la taille totale occupée par le cache IGN (`data/cache/`) en octets.
 pub fn total_cache_bytes() -> u64 {
-    dir_size_bytes(&PathBuf::from("data").join("cache"))
+    dir_size_bytes(&cache_root())
 }
 
-/// Évince en arrière-plan les tuiles les plus anciennes (LRU par mtime) si le dossier dépasse `max_bytes`
-/// jusqu'à descendre sous 85 % du quota, sans jamais bloquer la boucle de rendu.
+/// Évince les sites les moins récemment utilisés. Les fichiers d'origine et les verrous restent en place.
 pub fn evict_cache_lru_if_needed(dir: &Path, max_bytes: u64) -> usize {
-    fn collect(p: &Path, out: &mut Vec<(std::time::SystemTime, u64, PathBuf)>, total: &mut u64) {
-        let Ok(rd) = std::fs::read_dir(p) else { return };
-        for e in rd.flatten() {
-            let path = e.path();
-            if path.is_dir() {
-                collect(&path, out, total);
-            } else if let Ok(m) = e.metadata() {
-                let len = m.len();
-                *total += len;
-                let t = m.modified().unwrap_or(std::time::UNIX_EPOCH);
-                out.push((t, len, path));
-            }
-        }
-    }
-    let mut entries = Vec::new();
-    let mut total = 0u64;
-    collect(dir, &mut entries, &mut total);
+    let mut total = dir_size_bytes(dir);
     if total <= max_bytes {
         return 0;
     }
-    entries.sort_by_key(|e| e.0);
-    let target = (max_bytes as f64 * 0.85) as u64;
-    let mut evicted = 0usize;
-    for (_, len, path) in entries {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let mut sites: Vec<_> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|ty| ty.is_dir()))
+        .map(|entry| {
+            let last = entry
+                .path()
+                .join(ACCESS)
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            (last, entry.path())
+        })
+        .collect();
+    sites.sort();
+    let target = max_bytes.saturating_mul(85) / 100;
+    let mut removed = 0;
+    for (last, base) in sites {
         if total <= target {
             break;
         }
-        if std::fs::remove_file(&path).is_ok() {
-            total = total.saturating_sub(len);
-            evicted += 1;
+        let Ok(lock) = telechargement::lock_file(&base.join(SITE_LOCK)) else {
+            continue;
+        };
+        if lock.try_lock().is_err()
+            || base
+                .join(ACCESS)
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH)
+                != last
+        {
+            continue;
         }
+        for layer in LAYERS {
+            if let Ok(files) = fs::read_dir(base.join(layer)) {
+                for file in files.flatten() {
+                    let path = file.path();
+                    let tile = path.extension().and_then(|s| s.to_str());
+                    let is_tile = matches!(tile, Some("bil" | "jpg" | "geojson" | "part" | "etag"));
+                    if is_tile
+                        && let Ok(meta) = file.metadata()
+                        && meta.is_file()
+                        && fs::remove_file(path).is_ok()
+                    {
+                        total = total.saturating_sub(meta.len());
+                        removed += 1;
+                    }
+                }
+            }
+        }
+        let _ = fs::remove_file(base.join(READY));
     }
-    evicted
+    removed
 }
 
 /// Lance en arrière-plan le téléchargement d'un pack régional pour une liste de sites `(ident, lat, lon)`.
-pub fn start_region_pack(
-    sites: Vec<(String, f64, f64)>,
-    progress: Arc<RegionPackProgress>,
-) {
+pub fn start_region_pack(sites: Vec<(String, f64, f64)>, progress: Arc<RegionPackProgress>) {
     if progress.active.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -587,10 +840,7 @@ pub fn start_region_pack(
     progress.total.store(sites.len(), Ordering::Relaxed);
     std::thread::spawn(move || {
         for (ident, lat, lon) in sites {
-            let _ = evict_cache_lru_if_needed(
-                &PathBuf::from("data").join("cache"),
-                MAX_CACHE_BYTES,
-            );
+            let _ = evict_cache_lru_if_needed(&cache_root(), cache_quota());
             let _ = ensure_site(&ident, lat, lon, &|_, _| {});
             progress.done.fetch_add(1, Ordering::Relaxed);
         }
@@ -616,18 +866,71 @@ mod tests {
     }
 
     #[test]
-    fn ng25_lru_evince_fichiers_anciens_sous_quota_et_priorite_avant() {
-        assert!(tile_priority(0.0, 0.0, 0.0, 30.0, 0.0, 2600.0) > tile_priority(0.0, 0.0, 0.0, 30.0, 0.0, -2600.0));
-        let dir = std::env::temp_dir().join("fg_ng25_lru_test");
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        for i in 0..4 {
-            std::fs::write(dir.join(format!("t{i}.bil")), vec![0u8; 256]).unwrap();
-            std::thread::sleep(std::time::Duration::from_millis(15));
+    fn le_cache_partiel_ou_altere_ne_passe_pas_pour_un_terrain_pret() {
+        let dir = crate::telechargement::test_dir("cache-incomplet");
+        let (origins, jobs) = site_plan(&dir, 45.65420, 4.91361);
+        assert_eq!(origins.len() + jobs.len(), 103);
+        for layer in ["mnt", "ortho"] {
+            fs::create_dir_all(dir.join(layer)).unwrap();
         }
-        let evicted = evict_cache_lru_if_needed(&dir, 600);
-        assert!(evicted >= 2, "doit évincer >=2 tuiles au-delà de 600 o: {evicted}");
-        assert!(dir_size_bytes(&dir) <= 600);
-        let _ = std::fs::remove_dir_all(&dir);
+        fs::write(dir.join("mnt/0_0.bil"), b"faux").unwrap();
+        fs::write(dir.join("ortho/0_0.jpg"), b"faux").unwrap();
+        assert!(!ready(&dir));
+        let corrupt = jobs
+            .iter()
+            .find(|job| job.dest.ends_with("mnt/0_0.bil"))
+            .unwrap();
+        assert!(!valid_file(&corrupt.dest, corrupt));
+        fs::write(&corrupt.dest, vec![0xff; BIL_BYTES as usize]).unwrap();
+        assert!(!valid_file(&corrupt.dest, corrupt));
+
+        let mut manifest = String::new();
+        for path in origins
+            .iter()
+            .map(|(p, _)| p)
+            .chain(jobs.iter().map(|job| &job.dest))
+        {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, b"contenu deja valide").unwrap();
+            let (len, modified) = stamp(path).unwrap();
+            let name = path
+                .strip_prefix(&dir)
+                .unwrap()
+                .to_string_lossy()
+                .replace('\\', "/");
+            manifest.push_str(&format!("{name}\t{len}\t{modified}\n"));
+        }
+        fs::write(dir.join(READY), manifest).unwrap();
+        assert!(ready(&dir));
+        fs::write(&corrupt.dest, b"tronque").unwrap();
+        assert!(!ready(&dir));
+    }
+
+    #[test]
+    fn eviction_preserve_un_site_actif_et_suit_les_acces() {
+        let dir = crate::telechargement::test_dir("cache-lru");
+        assert!(
+            tile_priority(0.0, 0.0, 0.0, 30.0, 0.0, 2600.0)
+                > tile_priority(0.0, 0.0, 0.0, 30.0, 0.0, -2600.0)
+        );
+        for (site, age) in [("ancien", 10), ("actif", 5), ("recent", 20)] {
+            let base = dir.join(site);
+            fs::create_dir_all(base.join("mnt")).unwrap();
+            fs::write(base.join("mnt/0_0.bil"), vec![0; 256]).unwrap();
+            fs::write(base.join("mnt/origine.txt"), b"origine").unwrap();
+            telechargement::lock_file(&base.join(ACCESS))
+                .unwrap()
+                .set_modified(
+                    std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(age),
+                )
+                .unwrap();
+        }
+        let _lease = pin_site(&dir.join("actif")).unwrap();
+        assert_eq!(evict_cache_lru_if_needed(&dir, 660), 1);
+        assert!(!dir.join("ancien/mnt/0_0.bil").is_file());
+        assert!(dir.join("recent/mnt/0_0.bil").is_file());
+        assert_eq!(evict_cache_lru_if_needed(&dir, 260), 1);
+        assert!(dir.join("actif/mnt/0_0.bil").is_file());
+        assert!(dir.join("recent/mnt/origine.txt").is_file());
     }
 }

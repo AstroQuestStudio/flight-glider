@@ -3,9 +3,9 @@
 Ce fichier rassemble automatiquement les attributions et licences des ressources tierces intégrées dans `assets/` (généré par `tools/audit_assets.py` depuis `assets/manifest.json`).
 
 ## Résumé des statuts (NG-02)
-- Total des assets suivis dans Git : **212**
+- Total des assets suivis dans Git : **210**
 - Approuvés : **210**
-- En quarantaine (à clarifier ou remplacer avant distribution publique `NG-38`) : **2**
+- En quarantaine (à clarifier ou remplacer avant distribution publique `NG-38`) : **0**
 
 ---
 
@@ -37,5 +37,3 @@ Ce fichier rassemble automatiquement les attributions et licences des ressources
 
 | Fichier | Raison / SPDX actuel | Note |
 |---|---|---|
-| `assets/carte/aerodromes_monde.csv` | `NONE` |  |
-| `assets/carte/terre_4096.jpg` | `NONE` |  |

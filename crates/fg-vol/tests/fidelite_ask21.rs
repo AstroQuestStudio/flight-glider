@@ -195,18 +195,19 @@ struct MesureVrille {
 /// manuel impose) puis relâché à −0,3, ailerons neutres. `None` si la vrille ne s'établit pas (moins de 3 tours en 40 s).
 fn vrille(masse: f64) -> Option<MesureVrille> {
     let c = Airframe::ask21_estimate();
-    vrille_avec(masse, c.plate_cd90, c.post_stall_drop, 1.0, 1.0)
+    vrille_avec(masse, c.plate_cd90, c.post_stall_drop, 1.0, 1.0, 1.0)
 }
 
 /// Même mesure que `vrille`, avec la traînée de plaque plane des demi-ailes décrochées (`plate_cd90`) et la chute relative de portance
 /// après le décrochage (`post_stall_drop`) imposées, plus des échelles multiplicatives sur le moment piqueur en décrochage profond
-/// (`stall_pitch_extra`) et sur les inerties : étude de sensibilité, jamais un recalage.
+/// (`stall_pitch_extra`), sur les inerties et sur la raideur de tangage `cm_alpha` (image du centrage : marge statique 10 % × `echelle_marge`) : étude de sensibilité, jamais un recalage.
 fn vrille_avec(
     masse: f64,
     plate_cd90: f64,
     post_stall_drop: f64,
     echelle_piqueur: f64,
     echelle_inertie: f64,
+    echelle_marge: f64,
 ) -> Option<MesureVrille> {
     let mut cellule = Airframe::ask21_estimate();
     cellule.mass = masse;
@@ -214,6 +215,7 @@ fn vrille_avec(
     cellule.post_stall_drop = post_stall_drop;
     cellule.stall_pitch_extra *= echelle_piqueur;
     cellule.inertia *= echelle_inertie;
+    cellule.cm_alpha *= echelle_marge;
     let (mut g, _) = RigidGlider::trimmed(cellule, DVec3::new(0.0, 0.0, 2500.0), 0.0, 75.0 / 3.6);
     let sigma = |z: f64| fg_base::geo::isa::density(z.max(0.0)) / fg_base::geo::isa::RHO0;
     let (t_mes_a, t_mes_b, t_recup) = (25.0, 40.0, 40.0);
@@ -673,7 +675,7 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
 ");
     for cd90 in [1.6, 1.9, 2.2] {
         for chute in [0.15, 0.30] {
-            match vrille_avec(520.0, cd90, chute, 1.0, 1.0) {
+            match vrille_avec(520.0, cd90, chute, 1.0, 1.0, 1.0) {
                 None => md.push_str(&format!(
                     "| {cd90:.1} | {chute:.2} | pas de vrille | | | | |
 "
@@ -703,7 +705,7 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
         (0.45, 1.0),
         (0.3, 1.0),
     ] {
-        match vrille_avec(520.0, 1.6, 0.15, piqueur, inertie) {
+        match vrille_avec(520.0, 1.6, 0.15, piqueur, inertie, 1.0) {
             None => md.push_str(&format!("| ×{piqueur} | ×{inertie} | pas de vrille | | | | | |\n")),
             Some(v) => md.push_str(&format!(
                 "| ×{piqueur} | ×{inertie} | {:.0} °/s | {:.0} m | {:.1}° | {:.0} km/h | {:.1}° | {} |\n",
@@ -721,6 +723,33 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
         }
     }
     md.push_str("\n**Lecture du second tableau** : le moment piqueur est le paramètre qui commande la forme de la vrille. De ×1 à ×0,55 elle reste une vrille raide, régulière, qui s'aplatit peu (perte par tour de 89 à 79 m, assiette de −52 à −46°, presque sans oscillation) et dont la sortie réussit. Vers ×0,54 le modèle bascule dans un autre régime : 118 °/s, ≈ 62 m par tour, 68 km/h et ≈ 39° d'oscillation, soit **quatre grandeurs dans les plages du manuel**, mais l'assiette tombe à −28° (manuel : 40 à 50° nez bas) et la **sortie ne se fait plus**. À ×0,53 il passe dans une vrille à plat (≈ 176 °/s, 33 m par tour, assiette −11°). Entre ×0,3 et ×0,54 les résultats ne sont pas monotones : ces points sont instables d'un réglage à l'autre et ne servent qu'à montrer le basculement. **Conclusion** : aucune valeur de ce paramètre ne reproduit à la fois assiette, rotation, perte par tour, oscillation et sortie ; recaler `stall_pitch_extra` sur la seule perte par tour dégraderait la sortie de vrille, que le manuel décrit comme sûre. Les inerties (×0,6 à ×1,6) font varier la perte par tour de 97 à 81 m. **Essai ponctuel non conservé dans le code** (18/12/2026, traînée transversale de fuselage ajoutée provisoirement : 3 à 12 m² équivalents, contre ≈ 3 m² estimés sans source) : perte par tour de 88 à 83 m, donc la traînée de fuselage seule n'explique pas non plus l'écart.\n");
+    // Centrage : le modèle n'a pas de paramètre de centrage ; on le représente par la raideur de tangage `cm_alpha` (marge statique,
+    // 10 % de corde à l'origine), le seul coefficient que le déplacement du centre de gravité change à premier ordre.
+    md.push_str("\nMême entrée (`plate_cd90` 1,6, `post_stall_drop` 0,15, moment piqueur ×1), avec la raideur de tangage `cm_alpha` mise à l'échelle comme **image du centrage** (marge statique de 10 % de corde à l'origine : ×0,5 = centrage arrière à 5 %, ×1,5 = avant à 15 %). C'est une image, pas un centrage : le bras de levier de l'empennage et la répartition des masses ne changent pas.\n\n");
+    md.push_str("| Marge statique | Rotation | Perte par tour | Assiette | Vitesse indiquée | Oscillation | Sortie |\n|---|---|---|---|---|---|---|\n");
+    for echelle in [0.25, 0.5, 1.0, 1.5, 2.0] {
+        match vrille_avec(520.0, 1.6, 0.15, 1.0, 1.0, echelle) {
+            None => md.push_str(&format!(
+                "| {:.1} % | pas de vrille | | | | | |\n",
+                10.0 * echelle
+            )),
+            Some(v) => md.push_str(&format!(
+                "| {:.1} % | {:.0} °/s | {:.0} m | {:.1}° | {:.0} km/h | {:.1}° | {} |\n",
+                10.0 * echelle,
+                v.taux_deg_s,
+                v.perte_par_tour_m,
+                v.assiette_deg,
+                v.ias_kmh,
+                v.oscillation_deg,
+                if v.recup_tours.is_nan() {
+                    "pas de sortie en 30 s".to_string()
+                } else {
+                    format!("{:.2} tour", v.recup_tours)
+                }
+            )),
+        }
+    }
+    md.push_str("\n**Lecture du tableau de centrage** : la vrille mesurée est **identique de 2,5 % à 10 %** de marge (110 °/s, 89 m par tour, assiette −51,8°, 95 km/h) : dans le modèle le centrage arrière ne change rien à la vrille, parce que la raideur de tangage `cm_alpha` est multipliée par la fraction d'écoulement attaché (quasi nulle en vrille ; `rigid.rs`, calcul de `cm`) ; la vrille plus plate et la sortie plus lente d'un centrage arrière, que le manuel de vol décrit, **ne sont donc pas représentées** : l'écart de 89 m contre ≈ 60 m par tour ne vient pas d'un centrage mal choisi. À 15 % et 20 % (centrage avant) le comportement change de nature (rotation 27 à 30 °/s, assiette moyenne 0 à −15°, oscillation de 84 à 110°) : ce n'est pas une vrille établie, le mesureur y compte des tours de cap sans que l'avion ne soit en rotation régulière ; la cause (le plein cabré à marge forte, qui change l'incidence atteinte avant le décrochage profond) n'a **pas été examinée**, donc ces deux lignes ne sont pas à interpréter. **Limite** : `cm_alpha` n'est qu'une image du centrage (bras de levier et masses inchangés) ; un vrai paramètre de centrage dans `Airframe` serait le prochain pas, pas fait.\n");
     println!("{md}");
     if std::env::var_os("FG_FIDELITE_ECRIRE").is_some() {
         std::fs::write(

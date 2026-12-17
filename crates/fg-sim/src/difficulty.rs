@@ -398,7 +398,10 @@ mod tests {
 
         let sal = ModularAssists::salon().apply_runtime(raw, 0.25, None, fg_base::DVec3::ZERO);
         assert!(sal.rudder > raw.rudder, "conjugaison active en salon");
-        assert!(sal.pitch < raw.pitch, "rappel longitudinal doux quand nez haut");
+        assert!(
+            sal.pitch < raw.pitch,
+            "rappel longitudinal doux quand nez haut"
+        );
         assert_eq!(Difficulty::expert(), Difficulty::pilote());
     }
 }

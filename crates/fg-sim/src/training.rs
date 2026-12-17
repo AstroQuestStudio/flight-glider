@@ -1160,24 +1160,31 @@ pub enum ChecklistItemState {
 /// Checklist réelle d'avant-vol / pré-décollage pilotée par l'état du simulateur (NG-21).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PreFlightChecklist {
-    pub harness_and_controls: ChecklistItemState,
-    pub airbrakes_locked: ChecklistItemState,
+    /// Gouvernes libres : validé seulement quand le pilote a vraiment déplacé chacun des trois axes. Le harnais n'est
+    /// pas mesurable par le simulateur : il reste une case à cocher soi-même dans le briefing (CA-07).
+    pub controls_free: ChecklistItemState,
+    /// Aérofreins **fermés** (position lue) : le simulateur ne modélise pas le verrou, il ne peut donc pas dire « verrouillés ».
+    pub airbrakes_closed: ChecklistItemState,
     pub altimeter_qnh_checked: ChecklistItemState,
     pub radio_master_on: ChecklistItemState,
     pub tow_hook_checked: ChecklistItemState,
-    pub any_control_moved: bool,
+    pub roll_moved: bool,
+    pub pitch_moved: bool,
+    pub rudder_moved: bool,
     pub qnh_adjusted: bool,
 }
 
 impl Default for PreFlightChecklist {
     fn default() -> Self {
         Self {
-            harness_and_controls: ChecklistItemState::Pending,
-            airbrakes_locked: ChecklistItemState::Pending,
+            controls_free: ChecklistItemState::Pending,
+            airbrakes_closed: ChecklistItemState::Pending,
             altimeter_qnh_checked: ChecklistItemState::Pending,
             radio_master_on: ChecklistItemState::Pending,
             tow_hook_checked: ChecklistItemState::Pending,
-            any_control_moved: false,
+            roll_moved: false,
+            pitch_moved: false,
+            rudder_moved: false,
             qnh_adjusted: false,
         }
     }
@@ -1194,23 +1201,24 @@ impl PreFlightChecklist {
         master_on: bool,
         qnh_touched: bool,
     ) {
-        if ctrl.roll.abs() > 0.12 || ctrl.pitch.abs() > 0.12 || ctrl.rudder.abs() > 0.12 {
-            self.any_control_moved = true;
-        }
+        self.roll_moved |= ctrl.roll.abs() > 0.12;
+        self.pitch_moved |= ctrl.pitch.abs() > 0.12;
+        self.rudder_moved |= ctrl.rudder.abs() > 0.12;
         if qnh_touched {
             self.qnh_adjusted = true;
         }
-        self.harness_and_controls = if self.any_control_moved {
+        self.controls_free = if self.roll_moved && self.pitch_moved && self.rudder_moved {
             ChecklistItemState::Checked
         } else {
             ChecklistItemState::Pending
         };
-        self.airbrakes_locked = if snap.controls.airbrake <= 0.05 && ctrl.airbrake <= 0.05 {
+        self.airbrakes_closed = if snap.controls.airbrake <= 0.05 && ctrl.airbrake <= 0.05 {
             ChecklistItemState::Checked
         } else {
             ChecklistItemState::Fault
         };
-        self.altimeter_qnh_checked = if self.qnh_adjusted || snap.agl > 1.5 {
+        // Être en l'air ne valide pas le calage : seul un réglage du QNH par le pilote le fait.
+        self.altimeter_qnh_checked = if self.qnh_adjusted {
             ChecklistItemState::Checked
         } else {
             ChecklistItemState::Pending
@@ -1236,8 +1244,8 @@ impl PreFlightChecklist {
 
     pub fn counts(&self) -> (usize, usize) {
         let items = [
-            self.harness_and_controls,
-            self.airbrakes_locked,
+            self.controls_free,
+            self.airbrakes_closed,
             self.altimeter_qnh_checked,
             self.radio_master_on,
             self.tow_hook_checked,
@@ -1255,10 +1263,10 @@ impl PreFlightChecklist {
     }
 
     pub fn next_item_label(&self) -> &'static str {
-        if self.harness_and_controls != ChecklistItemState::Checked {
-            "C · Vérifier débattement gouvernes"
-        } else if self.airbrakes_locked != ChecklistItemState::Checked {
-            "A · Rentrer et verrouiller les aérofreins"
+        if self.controls_free != ChecklistItemState::Checked {
+            "C · Débattement des 3 axes : manche à droite/gauche, avant/arrière, palonnier"
+        } else if self.airbrakes_closed != ChecklistItemState::Checked {
+            "A · Rentrer les aérofreins"
         } else if self.altimeter_qnh_checked != ChecklistItemState::Checked {
             "B · Régler altimètre / QNH"
         } else if self.radio_master_on != ChecklistItemState::Checked {
@@ -1416,9 +1424,28 @@ mod tests {
 
         ctrl.roll = 0.4;
         chk.update_from_state(&snap, &ctrl, true, true);
-        assert_eq!(chk.harness_and_controls, ChecklistItemState::Checked);
-        assert_eq!(chk.airbrakes_locked, ChecklistItemState::Checked);
+        assert_eq!(
+            chk.controls_free,
+            ChecklistItemState::Pending,
+            "un seul axe bougé ne valide pas les gouvernes (CA-07)"
+        );
+        ctrl.pitch = -0.4;
+        ctrl.rudder = 0.5;
+        chk.update_from_state(&snap, &ctrl, true, true);
+        assert_eq!(chk.controls_free, ChecklistItemState::Checked);
+        assert_eq!(chk.airbrakes_closed, ChecklistItemState::Checked);
         assert_eq!(chk.radio_master_on, ChecklistItemState::Checked);
+    }
+
+    #[test]
+    fn ca07_etre_en_l_air_ne_valide_pas_le_qnh() {
+        let mut snap = Sim::new(Scenario::remorque()).snapshot();
+        snap.agl = 200.0;
+        let mut chk = PreFlightChecklist::default();
+        chk.update_from_state(&snap, &Controls::default(), true, false);
+        assert_eq!(chk.altimeter_qnh_checked, ChecklistItemState::Pending);
+        chk.update_from_state(&snap, &Controls::default(), true, true);
+        assert_eq!(chk.altimeter_qnh_checked, ChecklistItemState::Checked);
     }
 
     #[test]

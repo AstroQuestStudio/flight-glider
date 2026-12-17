@@ -308,8 +308,14 @@ pub fn parse_manifest_toml(src: &str) -> Result<AircraftManifest, String> {
         });
     }
 
-    let nose_hook_m = geom_m.and_then(|g| g.get("nose_hook_m")).map(|v| parse_vec3(v)).transpose()?;
-    let cg_hook_m = geom_m.and_then(|g| g.get("cg_hook_m")).map(|v| parse_vec3(v)).transpose()?;
+    let nose_hook_m = geom_m
+        .and_then(|g| g.get("nose_hook_m"))
+        .map(|v| parse_vec3(v))
+        .transpose()?;
+    let cg_hook_m = geom_m
+        .and_then(|g| g.get("cg_hook_m"))
+        .map(|v| parse_vec3(v))
+        .transpose()?;
     let unknowns = match root_kv.get("unknowns") {
         Some(v) => parse_string_list(v)?,
         None => Vec::new(),
@@ -422,7 +428,8 @@ pub fn validate_manifest(m: &AircraftManifest) -> Result<(), Vec<String>> {
             m.wingspan_m
         ));
     }
-    if m.nose_hook_m.is_none() && m.cg_hook_m.is_none() && m.category != AircraftCategory::Towplane {
+    if m.nose_hook_m.is_none() && m.cg_hook_m.is_none() && m.category != AircraftCategory::Towplane
+    {
         errs.push("au moins un crochet (nez ou CG) requis pour un planeur".into());
     }
     if m.v_stall_ms <= 5.0 || m.v_stall_ms >= m.v_ne_ms {
@@ -434,7 +441,10 @@ pub fn validate_manifest(m: &AircraftManifest) -> Result<(), Vec<String>> {
     for p in &m.pivots {
         let len2 = p.axis[0] * p.axis[0] + p.axis[1] * p.axis[1] + p.axis[2] * p.axis[2];
         if (len2 - 1.0).abs() > 1e-2 || p.min_deg >= p.max_deg {
-            errs.push(format!("pivot '{}' : axe non unitaire ou bornes inversées", p.name));
+            errs.push(format!(
+                "pivot '{}' : axe non unitaire ou bornes inversées",
+                p.name
+            ));
         }
     }
     if m.lods.is_empty() {
@@ -451,11 +461,7 @@ pub fn validate_manifest(m: &AircraftManifest) -> Result<(), Vec<String>> {
         );
     }
 
-    if errs.is_empty() {
-        Ok(())
-    } else {
-        Err(errs)
-    }
+    if errs.is_empty() { Ok(()) } else { Err(errs) }
 }
 
 #[cfg(test)]

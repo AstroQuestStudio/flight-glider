@@ -6,6 +6,7 @@
 use fg_base::geo::Lambert93;
 
 pub mod analyse;
+pub mod distance;
 
 /// Point d'ancrage entre le plan local du cœur et le Lambert-93 (le plan local a son origine ici).
 #[derive(Clone, Copy, Debug)]

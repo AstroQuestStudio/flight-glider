@@ -112,7 +112,7 @@ pub fn setup(mut commands: Commands) {
         gauge_cell(&mut commands, "ALTITUDE · m", Gauge::Altitude),
         gauge_cell(&mut commands, "VARIOMÈTRE · m/s", Gauge::Vario),
         gauge_cell(&mut commands, "CAP", Gauge::Heading),
-        gauge_cell(&mut commands, "NAV LX · finesse", Gauge::Nav),
+        gauge_cell(&mut commands, "NAVIGATEUR · finesse", Gauge::Nav),
     ];
     commands
         .spawn((
@@ -446,7 +446,7 @@ pub fn update(
                     fg_avionique::instruments::FlarmAlertLevel::Alarm
                 )
             {
-                ("FLARM ALARME TRAFIC !", RED)
+                ("ALARME TRAFIC !", RED)
             } else {
                 ("", RED)
             }

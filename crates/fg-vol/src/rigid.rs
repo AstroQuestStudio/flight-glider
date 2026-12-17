@@ -159,6 +159,10 @@ pub struct StructuralLimits {
     pub safety_factor: f64,
     /// La vitesse de flottement vaut V_NE divisée par cette marge (V_NE ≤ 0,9·V_D) : 1/0,9.
     pub flutter_margin: f64,
+    /// Facteur de charge positif limite **aérofreins sortis** (plus bas que sans aérofreins : ils dégradent la répartition de
+    /// portance), `None` si l'appareil n'a pas de valeur sourcée. Le négatif (« −0 g » pour l'ASK 21) n'est pas modélisé : un
+    /// seuil de rupture de 1,5 × 0 g détruirait l'appareil au moindre g négatif, ce que le manuel ne dit pas.
+    pub n_pos_airbrakes: Option<f64>,
 }
 
 impl StructuralLimits {
@@ -174,6 +178,7 @@ impl StructuralLimits {
             n_neg_ne: -1.5,
             safety_factor: 1.5,
             flutter_margin: 1.0 / 0.9,
+            n_pos_airbrakes: None,
         }
     }
 
@@ -188,6 +193,8 @@ impl StructuralLimits {
             n_neg_ne: -3.0,
             safety_factor: 1.5,
             flutter_margin: 1.0 / 0.9,
+            // Manuel de vol ASK 21 (TN 4b) : « the tolerable load factor with extended airbrakes is only +3,5g / -0g ».
+            n_pos_airbrakes: Some(3.5),
         }
     }
 
@@ -770,6 +777,8 @@ pub struct RigidGlider {
     /// Dernière commande de train appliquée (0 = rentré, 1 = sorti) : les jugements de contact et la garde au sol
     /// en dépendent, alors qu'ils ne reçoivent pas les commandes.
     pub gear: f64,
+    /// Dernière commande d'aérofreins appliquée (0 = rentrés, 1 = à fond) : la limite de charge en dépend.
+    pub brake: f64,
 }
 
 /// Efforts de l'aile par demi-ailes, et poids avec lequel ils remplacent ceux du modèle global.
@@ -804,6 +813,7 @@ impl RigidGlider {
             thrust_n: 0.0,
             extra_drag_area: 0.0,
             gear: 1.0,
+            brake: 0.0,
         }
     }
 
@@ -1362,6 +1372,7 @@ impl RigidGlider {
         } else {
             1.0
         };
+        self.brake = c.airbrake.clamp(0.0, 1.0);
         if self.status != Status::Flying {
             // Une machine posée ou détruite ne bouge plus : l'arrêt et le roulage fin viendront avec M1.
             self.state.vel = DVec3::ZERO;
@@ -1397,7 +1408,12 @@ impl RigidGlider {
         let l = self.frame.limits;
         let sigma = isa::density(self.state.pos.z.max(0.0)) / isa::RHO0;
         let eas = self.aero.airspeed * sigma.sqrt();
-        let (n_pos, n_neg) = l.limit_loads(eas);
+        let (mut n_pos, n_neg) = l.limit_loads(eas);
+        if self.brake > 0.5
+            && let Some(n_freins) = l.n_pos_airbrakes
+        {
+            n_pos = n_pos.min(n_freins);
+        }
         let n = self.aero.load_factor;
         if eas > l.vne * l.flutter_margin {
             self.status = Status::Crashed;
@@ -2133,6 +2149,61 @@ mod tests {
         assert_eq!(g.status, Status::Crashed, "n max {nmax:.1} g");
         assert_eq!(g.failure, Some(Failure::Overload), "cause {:?}", g.failure);
         assert!(nmax > 6.0, "n max {nmax}");
+    }
+
+    /// Plein cabré à 52,5 m/s vrais à 800 m (≈ 50 m/s équivalents, V_A de l'ASK 21) ; renvoie (statut, cause, n max).
+    fn ressource_ask21(aerofreins: f64) -> (Status, Option<Failure>, f64) {
+        let (mut g, _) = RigidGlider::trimmed(
+            Airframe::ask21_estimate(),
+            DVec3::new(0.0, 0.0, 800.0),
+            0.0,
+            52.5,
+        );
+        let c = Controls6 {
+            elevator: 1.0,
+            airbrake: aerofreins,
+            ..Default::default()
+        };
+        let mut nmax: f64 = 0.0;
+        for _ in 0..(6.0 / DT) as usize {
+            g.step(&c, DVec3::ZERO, &Plat);
+            nmax = nmax.max(g.aero.load_factor);
+            if g.status != Status::Flying {
+                break;
+            }
+        }
+        (g.status, g.failure, nmax)
+    }
+
+    #[test]
+    fn aerofreins_sortis_la_charge_tolerable_de_l_ask21_tombe_a_3_5_g() {
+        // Sans aérofreins la même ressource (≈ 6 à 8 g) reste sous la rupture (1,5 × 6,5 g) ; avec, elle dépasse 1,5 × 3,5 g.
+        let (statut, cause, n_propre) = ressource_ask21(0.0);
+        assert!(
+            n_propre > 5.3,
+            "la ressource doit dépasser 1,5 × 3,5 g pour que le test ait un sens : {n_propre:.1} g"
+        );
+        assert_eq!(
+            statut,
+            Status::Flying,
+            "sans aérofreins : {cause:?}, {n_propre:.1} g"
+        );
+        let (statut, cause, n_freins) = ressource_ask21(1.0);
+        println!(
+            "ressource plein cabré à 50 m/s équivalents : sans aérofreins n max {n_propre:.1} g (vol continue) ; aérofreins sortis : rupture à {n_freins:.1} g"
+        );
+        assert_eq!(
+            statut,
+            Status::Crashed,
+            "aérofreins sortis : {n_freins:.1} g"
+        );
+        assert_eq!(cause, Some(Failure::Overload));
+    }
+
+    #[test]
+    fn l_ash31_n_a_pas_de_limite_aerofreins_sourcee() {
+        assert_eq!(StructuralLimits::ash31mi().n_pos_airbrakes, None);
+        assert_eq!(StructuralLimits::ask21().n_pos_airbrakes, Some(3.5));
     }
 
     #[test]

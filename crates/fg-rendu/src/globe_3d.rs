@@ -89,11 +89,9 @@ pub fn france_elevation_m(lat: f64, lon: f64) -> f32 {
         + gauss(45.05, 6.35, 0.65, 0.70, 3400.0)
         + gauss(44.25, 6.55, 0.55, 0.65, 2800.0);
     // Pyrénées
-    let pyrenees = gauss(42.72, 0.35, 0.32, 1.55, 3100.0)
-        + gauss(42.58, 1.75, 0.28, 0.85, 2500.0);
+    let pyrenees = gauss(42.72, 0.35, 0.32, 1.55, 3100.0) + gauss(42.58, 1.75, 0.28, 0.85, 2500.0);
     // Massif Central (Sancy, Cantal, Cévennes)
-    let mc = gauss(45.35, 2.85, 0.75, 0.85, 1650.0)
-        + gauss(44.45, 3.75, 0.45, 0.55, 1350.0);
+    let mc = gauss(45.35, 2.85, 0.75, 0.85, 1650.0) + gauss(44.45, 3.75, 0.45, 0.55, 1350.0);
     // Jura & Vosges
     let jura = gauss(46.65, 6.15, 0.60, 0.45, 1450.0);
     let vosges = gauss(48.05, 7.05, 0.42, 0.30, 1250.0);
@@ -104,7 +102,8 @@ pub fn france_elevation_m(lat: f64, lon: f64) -> f32 {
 
     let base = (alpes + pyrenees + mc + jura + vosges + corse + armorique) * detail;
     // Coupure douce dans la vallée du Rhône (lon ~4.8)
-    let rhone_dip = 1.0 - 0.55 * (-((lon - 4.78) / 0.28).powi(2) - ((lat - 45.0) / 1.4).powi(2)).exp() as f32;
+    let rhone_dip =
+        1.0 - 0.55 * (-((lon - 4.78) / 0.28).powi(2) - ((lat - 45.0) / 1.4).powi(2)).exp() as f32;
     (base * rhone_dip + 45.0).clamp(15.0, 4810.0)
 }
 
@@ -131,39 +130,19 @@ fn hypsometric_color(elev_m: f32) -> [f32; 4] {
     if elev_m > 2250.0 {
         // Neige et névés alpins
         let t = ((elev_m - 2250.0) / 900.0).clamp(0.0, 1.0);
-        [
-            0.78 + 0.19 * t,
-            0.82 + 0.16 * t,
-            0.88 + 0.11 * t,
-            1.0,
-        ]
+        [0.78 + 0.19 * t, 0.82 + 0.16 * t, 0.88 + 0.11 * t, 1.0]
     } else if elev_m > 1450.0 {
         // Roche calcaire / granit d'altitude
         let t = ((elev_m - 1450.0) / 800.0).clamp(0.0, 1.0);
-        [
-            0.22 + 0.24 * t,
-            0.30 + 0.14 * t,
-            0.20 + 0.20 * t,
-            1.0,
-        ]
+        [0.22 + 0.24 * t, 0.30 + 0.14 * t, 0.20 + 0.20 * t, 1.0]
     } else if elev_m > 480.0 {
         // Collines & forêts de moyenne montagne
         let t = ((elev_m - 480.0) / 970.0).clamp(0.0, 1.0);
-        [
-            0.12 + 0.08 * t,
-            0.30 - 0.03 * t,
-            0.16 + 0.02 * t,
-            1.0,
-        ]
+        [0.12 + 0.08 * t, 0.30 - 0.03 * t, 0.16 + 0.02 * t, 1.0]
     } else {
         // Plaines & vallées françaises
         let t = (elev_m / 480.0).clamp(0.0, 1.0);
-        [
-            0.13 + 0.04 * t,
-            0.34 - 0.04 * t,
-            0.21 - 0.03 * t,
-            1.0,
-        ]
+        [0.13 + 0.04 * t, 0.34 - 0.04 * t, 0.21 - 0.03 * t, 1.0]
     }
 }
 
@@ -416,12 +395,7 @@ pub fn spawn_globe_scene(
             shadow_maps_enabled: false,
             ..default()
         },
-        Transform::from_rotation(Quat::from_euler(
-            EulerRot::YXZ,
-            0.75,
-            -0.55,
-            0.0,
-        )),
+        Transform::from_rotation(Quat::from_euler(EulerRot::YXZ, 0.75, -0.55, 0.0)),
     ));
 
     // Lumière d'ambiance bleutée orbitale.
@@ -465,7 +439,11 @@ pub fn globe_ortho_tick(
     let Ok(dyn_img) = image::open(&path) else {
         return;
     };
-    let tex = images.add(Image::from_dynamic(dyn_img, true, RenderAssetUsages::default()));
+    let tex = images.add(Image::from_dynamic(
+        dyn_img,
+        true,
+        RenderAssetUsages::default(),
+    ));
     if let Some(mut mat) = materials.get_mut(&state.mat) {
         mat.base_color_texture = Some(tex);
         mat.base_color = Color::srgb(1.12, 1.12, 1.10);

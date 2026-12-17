@@ -89,7 +89,10 @@ impl RadioCallsign {
             ),
             RadioEvent::FrequencySwap(new_khz) => (
                 "VHF 8.33".to_string(),
-                format!("Fréquence active : {:.3} MHz ({station})", new_khz as f64 / 1000.0),
+                format!(
+                    "Fréquence active : {:.3} MHz ({station})",
+                    new_khz as f64 / 1000.0
+                ),
             ),
             RadioEvent::PttCircuitReport { agl_m } => {
                 let leg = if agl_m > 400 {
@@ -167,7 +170,10 @@ impl SquelchVoice {
         }
         self.remaining -= 1;
         // PRNG LCG rapide sans allocation
-        self.noise_state = self.noise_state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        self.noise_state = self
+            .noise_state
+            .wrapping_mul(1_664_525)
+            .wrapping_add(1_013_904_223);
         let raw = ((self.noise_state >> 16) as i16 as f32) / 32768.0;
         // Passe-bande VHF simplifié (~1.2–2.6 kHz)
         let hp = raw - self.bp_z1;

@@ -26,11 +26,7 @@ pub fn cable_radius_at_distance(dist_m: f32) -> f32 {
 
 /// Construit un maillage tubulaire 3D (prisme hexagonal par segment) pour le câble de remorquage (NG-15),
 /// en omettant l'éventuel segment rompu pour représenter nettement les deux brins séparés.
-pub fn build_cable_tube_mesh(
-    nodes: &[Vec3],
-    break_segment: Option<usize>,
-    cam_pos: Vec3,
-) -> Mesh {
+pub fn build_cable_tube_mesh(nodes: &[Vec3], break_segment: Option<usize>, cam_pos: Vec3) -> Mesh {
     const SIDES: usize = 6;
     let seg_count = nodes.len().saturating_sub(1);
     let mut positions: Vec<[f32; 3]> = Vec::with_capacity(seg_count * SIDES * 2);
@@ -212,7 +208,11 @@ pub fn setup(
         metallic: 0.05,
         ..default()
     });
-    let cable_mesh = meshes.add(build_cable_tube_mesh(&[Vec3::ZERO; TOW_NODES], None, Vec3::ZERO));
+    let cable_mesh = meshes.add(build_cable_tube_mesh(
+        &[Vec3::ZERO; TOW_NODES],
+        None,
+        Vec3::ZERO,
+    ));
     commands.spawn((
         Mesh3d(cable_mesh),
         MeshMaterial3d(cable_mat),
@@ -236,7 +236,10 @@ pub fn update(
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
     mode: Res<crate::scene::CamMode>,
-    mut tug: Query<(&mut Transform, &mut Visibility), (With<TugRoot>, Without<CableTube>, Without<TugProp>)>,
+    mut tug: Query<
+        (&mut Transform, &mut Visibility),
+        (With<TugRoot>, Without<CableTube>, Without<TugProp>),
+    >,
     mut props: Query<&mut Transform, (With<TugProp>, Without<TugRoot>, Without<CableTube>)>,
     mut tube: Query<
         (&Mesh3d, &MeshMaterial3d<StandardMaterial>, &mut Visibility),

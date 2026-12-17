@@ -712,6 +712,7 @@ pub fn prefetch_ahead(
     }
 }
 
+#[allow(dead_code)] // remplacée par prefetch_ahead ; gardée pour les outils
 pub fn prefetch_around(base_mnt_dir: &Path, dx_m: f64, dy_m: f64, origin_l93: (f64, f64)) {
     prefetch_ahead(base_mnt_dir, dx_m, dy_m, 1.0, 0.0, origin_l93, None);
 }

@@ -14,6 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Encodage des sources (mojibake, BOM)
+        run: python tools/check_encodage.py
       - name: Audit des assets (SHA-256 + 0 quarantaine)
         run: |
           python tools/audit_assets.py --check
@@ -21,6 +23,26 @@ jobs:
       - name: Validateur Aircraft SDK (SI)
         run: python tools/validate_aircraft.py
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy du cœur sans rendu
+        run: cargo clippy -j 2 --workspace --exclude fg-rendu --all-targets -- -D warnings
       - name: Tests crates sans rendu GPU
         run: cargo test -j 2 --workspace --exclude fg-rendu --no-fail-fast
+
+  rendu-windows:
+    name: Rendu (Windows) clippy et tests sans fenêtre
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy fg-rendu
+        run: cargo clippy --locked -j 2 -p fg-rendu --all-targets -- -D warnings
+      - name: Tests fg-rendu
+        run: cargo test --locked -j 2 -p fg-rendu

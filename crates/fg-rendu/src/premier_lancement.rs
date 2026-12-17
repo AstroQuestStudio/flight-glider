@@ -203,7 +203,14 @@ pub fn tick(
             return;
         }
         Some(Choice::Download) if state.active.is_none() => {
-            let (ident, lat, lon) = state.args.as_ref().unwrap().lancement.stream_site.clone().unwrap();
+            let (ident, lat, lon) = state
+                .args
+                .as_ref()
+                .unwrap()
+                .lancement
+                .stream_site
+                .clone()
+                .unwrap();
             state.error = None;
             state.progress = default();
             let progress = Arc::clone(&state.progress);

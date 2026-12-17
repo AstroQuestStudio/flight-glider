@@ -592,7 +592,7 @@ mod tests {
         }
         assert!(b.tier >= 1);
         let scaled_tree = b.scaled_tree_radius(2500.0);
-        assert!(scaled_tree < 2500.0 && scaled_tree >= 800.0);
+        assert!((800.0..2500.0).contains(&scaled_tree));
         // Reprise stable -> redescend de palier après hystérésis longue.
         for _ in 0..100 {
             b.sample_frame(10.0);

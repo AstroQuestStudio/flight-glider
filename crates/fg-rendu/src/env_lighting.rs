@@ -44,12 +44,12 @@ pub fn f32_to_f16(value: f32) -> u16 {
 /// Direction unitaire associée à un texel `(u, v)` in `[-1, 1]` sur la face `face` (0..6) du cube.
 pub fn cube_face_direction(face: u32, u: f32, v: f32) -> Vec3 {
     let dir = match face {
-        0 => Vec3::new(1.0, -v, -u),   // +X
-        1 => Vec3::new(-1.0, -v, u),   // -X
-        2 => Vec3::new(u, 1.0, v),     // +Y
-        3 => Vec3::new(u, -1.0, -v),   // -Y
-        4 => Vec3::new(u, -v, 1.0),    // +Z
-        _ => Vec3::new(-u, -v, -1.0),  // -Z
+        0 => Vec3::new(1.0, -v, -u),  // +X
+        1 => Vec3::new(-1.0, -v, u),  // -X
+        2 => Vec3::new(u, 1.0, v),    // +Y
+        3 => Vec3::new(u, -1.0, -v),  // -Y
+        4 => Vec3::new(u, -v, 1.0),   // +Z
+        _ => Vec3::new(-u, -v, -1.0), // -Z
     };
     dir.normalize()
 }
@@ -183,12 +183,11 @@ mod tests {
         assert_eq!(img.texture_descriptor.size.width, 32);
         assert_eq!(img.texture_descriptor.size.height, 32);
         assert_eq!(img.texture_descriptor.size.depth_or_array_layers, 6);
+        assert_eq!(img.data.as_ref().map(|d| d.len()), Some(32 * 32 * 6 * 8));
         assert_eq!(
-            img.data.as_ref().map(|d| d.len()),
-            Some(32 * 32 * 6 * 8)
-        );
-        assert_eq!(
-            img.texture_view_descriptor.as_ref().and_then(|v| v.dimension),
+            img.texture_view_descriptor
+                .as_ref()
+                .and_then(|v| v.dimension),
             Some(TextureViewDimension::Cube)
         );
 

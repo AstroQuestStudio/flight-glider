@@ -75,7 +75,11 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     if let Some(l) = lesson {
         sc = l.scenario();
         sc.model = fg_sim::FlightModel::Rigid;
-        eprintln!("académie : {} ({})", l.title(), fg_sim::training::PreFlightChecklist::DISCLAIMER);
+        eprintln!(
+            "académie : {} ({})",
+            l.title(),
+            fg_sim::training::PreFlightChecklist::DISCLAIMER
+        );
     }
     let training = args
         .lancement
@@ -233,10 +237,15 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             .map(|(_, la, lo)| (*la, *lo))
             .unwrap_or((45.654, 4.909));
         if let Some(lw) = crate::live_weather::fetch_live_weather(lat, lon) {
-            eprintln!("météo réelle Open-Meteo ({lat:.2}, {lon:.2}) : {}", lw.summary());
+            eprintln!(
+                "météo réelle Open-Meteo ({lat:.2}, {lon:.2}) : {}",
+                lw.summary()
+            );
             sc.conditions = lw.to_conditions();
         } else {
-            eprintln!("météo réelle indisponible (hors ligne) : conditions climatiques conservées.");
+            eprintln!(
+                "météo réelle indisponible (hors ligne) : conditions climatiques conservées."
+            );
         }
     }
     progress(0.04, "Relief du terrain (IGN)");

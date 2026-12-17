@@ -478,6 +478,7 @@ struct Slot {
 /// borner la mémoire et la recréation GPU tout en supprimant les matériaux séparés).
 const ARRAY_SIDES: [usize; 6] = [64, 128, 256, 512, 1024, 2048];
 /// Couches par défaut pour les petites tailles (utilisé dans les bornes de test).
+#[allow(dead_code)] // capacité des tableaux de textures (réservée)
 const ARRAY_LAYERS: usize = 32;
 /// Nombre maximal de tableaux (au-delà, les morceaux gardent leur propre matériau).
 const MAX_ARRAYS: usize = 64;

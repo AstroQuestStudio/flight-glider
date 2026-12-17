@@ -121,6 +121,7 @@ pub struct Turnpoint {
 
 #[derive(Resource, Clone, Debug)]
 pub struct FaiTask {
+    #[allow(dead_code)] // préréglage conservé pour le briefing
     pub preset: TaskPreset,
     pub turnpoints: Vec<Turnpoint>,
     pub next_tp: usize,

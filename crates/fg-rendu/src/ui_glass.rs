@@ -88,6 +88,7 @@ pub fn glass_node(
 #[derive(Clone, Copy, Debug)]
 pub struct PolarPoint {
     pub speed_kmh: f32,
+    #[allow(dead_code)] // taux de chute conservé pour la polaire affichée
     pub sink_ms: f32,
     pub glide_ratio: f32,
 }

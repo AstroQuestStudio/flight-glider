@@ -158,11 +158,21 @@ pub fn setup(
         ground_tex("asphalte"),
     );
     let rock = (!args.no_free_textures)
-        .then(|| crate::toits_tuiles::load_tiling_image("assets/textures/gen/roche_falaise_alpes.jpg", true))
+        .then(|| {
+            crate::toits_tuiles::load_tiling_image(
+                "assets/textures/gen/roche_falaise_alpes.jpg",
+                true,
+            )
+        })
         .flatten()
         .map(|i| images.add(i));
     let snow = (!args.no_free_textures)
-        .then(|| crate::toits_tuiles::load_tiling_image("assets/textures/gen/neige_glacier_alpes.jpg", true))
+        .then(|| {
+            crate::toits_tuiles::load_tiling_image(
+                "assets/textures/gen/neige_glacier_alpes.jpg",
+                true,
+            )
+        })
         .flatten()
         .map(|i| images.add(i));
     let ground_mat = ground_materials.add(crate::ground_detail::GroundMaterial {
@@ -484,20 +494,30 @@ fn spawn_glider(
                     Mesh3d(wing_r),
                     MeshMaterial3d(white.clone()),
                     Transform::from_scale(Vec3::new(span_scale, 1.0, 1.0)),
-                    GliderWing { side: 1.0, span_scale },
+                    GliderWing {
+                        side: 1.0,
+                        span_scale,
+                    },
                 ));
                 p.spawn((
                     Mesh3d(wing_l),
                     MeshMaterial3d(white.clone()),
                     Transform::from_scale(Vec3::new(span_scale, 1.0, 1.0)),
-                    GliderWing { side: -1.0, span_scale },
+                    GliderWing {
+                        side: -1.0,
+                        span_scale,
+                    },
                 ));
                 p.spawn((
                     Mesh3d(tailplane),
                     MeshMaterial3d(white),
                     Transform::default(),
                 ));
-                p.spawn((Mesh3d(fin), MeshMaterial3d(red.clone()), Transform::default()));
+                p.spawn((
+                    Mesh3d(fin),
+                    MeshMaterial3d(red.clone()),
+                    Transform::default(),
+                ));
                 p.spawn((
                     Mesh3d(canopy),
                     MeshMaterial3d(glass),
@@ -588,13 +608,12 @@ pub fn input(
     if stick.click_tow_ready_timer > 0.0 {
         stick.click_tow_ready_timer = (stick.click_tow_ready_timer - dt32).max(0.0);
     }
-    let mut release_t: f64 = if keys.pressed(keybinds.key(BindAction::Release))
-        || stick.click_release_timer > 0.0
-    {
-        1.0
-    } else {
-        0.0
-    };
+    let mut release_t: f64 =
+        if keys.pressed(keybinds.key(BindAction::Release)) || stick.click_release_timer > 0.0 {
+            1.0
+        } else {
+            0.0
+        };
     // Moto-planeur en capture ou en banc : le pilote automatique sort le mât, démarre et tient V_y.
     if args.lancement.powered
         && (args.bench.is_some() || args.capture.is_some())
@@ -659,13 +678,12 @@ pub fn input(
     stick.brake = ramp(stick.brake, brake_t);
     stick.rudder = ramp(stick.rudder, rudder_t);
     stick.release = release_t;
-    stick.tow_ready = if keys.pressed(keybinds.key(BindAction::TowReady))
-        || stick.click_tow_ready_timer > 0.0
-    {
-        1.0
-    } else {
-        0.0
-    };
+    stick.tow_ready =
+        if keys.pressed(keybinds.key(BindAction::TowReady)) || stick.click_tow_ready_timer > 0.0 {
+            1.0
+        } else {
+            0.0
+        };
     stick.tow_abort = if keys.pressed(keybinds.key(BindAction::TowAbort)) {
         1.0
     } else {
@@ -865,16 +883,12 @@ pub fn update_glider(
     }
     let flex_m = ((clock.cur.load_factor as f32 - 1.0) * 0.24).clamp(-0.35, 0.85);
     for (mesh_h, mut flex) in &mut ac_flex {
-        if (flex_m - flex.last_flex_m).abs() > 0.008 && !flex.base_positions.is_empty() {
-            if let Some(mut mesh) = meshes.get_mut(&mesh_h.0) {
-                crate::ac3d::apply_wing_flex(
-                    &mut mesh,
-                    &flex.base_positions,
-                    flex.half_span,
-                    flex_m,
-                );
-                flex.last_flex_m = flex_m;
-            }
+        if (flex_m - flex.last_flex_m).abs() > 0.008
+            && !flex.base_positions.is_empty()
+            && let Some(mut mesh) = meshes.get_mut(&mesh_h.0)
+        {
+            crate::ac3d::apply_wing_flex(&mut mesh, &flex.base_positions, flex.half_span, flex_m);
+            flex.last_flex_m = flex_m;
         }
     }
     let c = clock.cur.controls;
@@ -1353,10 +1367,7 @@ pub fn bench(
                 prepare_ms: lt.prepare_ms,
                 first_frame_ms: lt.first_frame_ms.unwrap_or(0.0),
                 terrain_ready_ms: lt.terrain_ready_ms,
-                adapter_name: adapter
-                    .as_ref()
-                    .map(|a| a.name.clone())
-                    .unwrap_or_default(),
+                adapter_name: adapter.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
                 adapter_backend: adapter
                     .as_ref()
                     .map(|a| format!("{:?}", a.backend))

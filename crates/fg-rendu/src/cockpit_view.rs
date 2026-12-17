@@ -704,16 +704,18 @@ pub fn interact(
         return;
     }
     let Ok(win) = windows.single() else { return };
-    let Ok((cam, cam_tf)) = cams.single() else { return };
+    let Ok((cam, cam_tf)) = cams.single() else {
+        return;
+    };
     let mut best: Option<(f32, &ClickableControl)> = None;
     if let Some(cursor) = win.cursor_position()
         && let Ok(ray) = cam.viewport_to_world(cam_tf, cursor)
     {
         for (ctrl, tf) in &clickables {
-            if let Some(d) = ray_sphere_hit(ray, tf.translation(), ctrl.radius_m) {
-                if best.is_none_or(|(bd, _)| d < bd) {
-                    best = Some((d, ctrl));
-                }
+            if let Some(d) = ray_sphere_hit(ray, tf.translation(), ctrl.radius_m)
+                && best.is_none_or(|(bd, _)| d < bd)
+            {
+                best = Some((d, ctrl));
             }
         }
     }
@@ -1062,7 +1064,10 @@ pub fn animate(
     let c = s.controls;
     let rot = |name: &str,
                f: &dyn Fn(Quat) -> Quat,
-               transforms: &mut Query<&mut Transform, (Without<WoolSegment>, Without<PilotArm>)>| {
+               transforms: &mut Query<
+        &mut Transform,
+        (Without<WoolSegment>, Without<PilotArm>),
+    >| {
         if let Some((e, rest, _)) = parts.0.get(name)
             && let Ok(mut t) = transforms.get_mut(*e)
         {
@@ -1126,23 +1131,29 @@ pub fn animate(
             tr.rotation = Quat::from_euler(EulerRot::YXZ, -0.22 * reach, 1.15 - 0.25 * reach, 0.0);
         } else {
             tr.translation = EYE + Vec3::new(0.06 + 0.06 * roll, -0.27, -0.24 + 0.06 * pitch);
-            tr.rotation =
-                Quat::from_euler(EulerRot::YXZ, -0.15 * roll, 1.15 + 0.20 * pitch, -0.25 * roll);
+            tr.rotation = Quat::from_euler(
+                EulerRot::YXZ,
+                -0.15 * roll,
+                1.15 + 0.20 * pitch,
+                -0.25 * roll,
+            );
         }
     }
 
     // Aiguilles des instruments (échelles de `tools/blender/README.md`, NON VÉRIFIÉES, d'un planeur générique) : chaque
     // aiguille tourne autour de son axe local +Z (normale du cadran vers le pilote) ; sens horaire vu du pilote = angle négatif.
-    let needle =
-        |name: &str,
-         deg: f32,
-         transforms: &mut Query<&mut Transform, (Without<WoolSegment>, Without<PilotArm>)>| {
-            if let Some((e, rest, _)) = parts.0.get(name)
-                && let Ok(mut t) = transforms.get_mut(*e)
-            {
-                t.rotation = *rest * Quat::from_rotation_z(-deg.to_radians());
-            }
-        };
+    let needle = |name: &str,
+                  deg: f32,
+                  transforms: &mut Query<
+        &mut Transform,
+        (Without<WoolSegment>, Without<PilotArm>),
+    >| {
+        if let Some((e, rest, _)) = parts.0.get(name)
+            && let Ok(mut t) = transforms.get_mut(*e)
+        {
+            t.rotation = *rest * Quat::from_rotation_z(-deg.to_radians());
+        }
+    };
     let ias_kmh = inst
         .as_ref()
         .map_or((s.airspeed * 3.6) as f32, |i| i.0.ias_kmh as f32);

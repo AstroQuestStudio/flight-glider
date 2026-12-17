@@ -580,6 +580,7 @@ pub fn weather_rows(
 }
 
 /// Commandes du simulateur (touche, action), par section : ce que le code lit réellement (`scene::input` et voisins).
+#[allow(dead_code)] // table d'aide des commandes de l'ancien menu
 pub const CONTROLS: [(&str, &[(&str, &str)]); 3] = [
     (
         "CLAVIER : VOL",

@@ -370,21 +370,38 @@ impl Tow {
         let left = (-s, c);
         // Planeur placé sur la piste en `(gx, gy)`, exactement `setup.rope_m` derrière le futur point d'arrêt.
         let model = setup.tug.model();
-        let ref_tug = TugAi::parked(model.clone(), x, y, h_g, setup.heading, TOW_SPEED, frame.mass);
+        let ref_tug = TugAi::parked(
+            model.clone(),
+            x,
+            y,
+            h_g,
+            setup.heading,
+            TOW_SPEED,
+            frame.mass,
+        );
         let (ht_ref, _) = ref_tug.hook_world();
         let back = setup.rope_m + frame.hook.x;
         let (gx, gy) = (ht_ref.x - back * c, ht_ref.y - back * s);
         let mut g = RigidGlider::on_ground(frame.clone(), gx, gy, setup.heading, ground);
         g.keep_active = true;
         let (hg, _) = g.hook_world();
-        let pull = RigidGlider::trimmed(frame.clone(), DVec3::new(0.0, 0.0, 1_000.0), 0.0, TOW_SPEED).1;
+        let pull =
+            RigidGlider::trimmed(frame.clone(), DVec3::new(0.0, 0.0, 1_000.0), 0.0, TOW_SPEED).1;
 
         // Le remorqueur part parqué devant et légèrement décalé à gauche (roulage d'alignement avant piste).
         let start_dist = (setup.rope_m * 0.68).max(20.0);
         let tx = hg.x + c * start_dist + left.0 * 4.5;
         let ty = hg.y + s * start_dist + left.1 * 4.5;
         let th = ground.height(tx, ty);
-        let tug = TugAi::parked(model, tx, ty, th, setup.heading - 0.18, TOW_SPEED, frame.mass);
+        let tug = TugAi::parked(
+            model,
+            tx,
+            ty,
+            th,
+            setup.heading - 0.18,
+            TOW_SPEED,
+            frame.mass,
+        );
         let (ht, _) = tug.hook_world();
 
         let params = CableParams {
@@ -498,7 +515,11 @@ impl Tow {
                 TowPhase::TugTaxi => {
                     let (c, s) = (self.setup.heading.cos(), self.setup.heading.sin());
                     let target_hook = self.glider_hook0
-                        + DVec3::new(c * self.setup.rope_m * 0.90, s * self.setup.rope_m * 0.90, 0.0);
+                        + DVec3::new(
+                            c * self.setup.rope_m * 0.90,
+                            s * self.setup.rope_m * 0.90,
+                            0.0,
+                        );
                     let target_tug_xy =
                         target_hook.truncate() + DVec3::new(c * 3.5, s * 3.5, 0.0).truncate();
                     let to_tgt = target_tug_xy - self.tug.pos.truncate();
@@ -564,12 +585,16 @@ impl Tow {
             self.release(t);
         }
         let (hg, vg) = rg.hook_world();
-        let (ht, vt) = if !self.phase.is_ground() && let Some(d6) = &self.tug_6dof {
+        let (ht, vt) = if !self.phase.is_ground()
+            && let Some(d6) = &self.tug_6dof
+        {
             d6.hook_world()
         } else {
             self.tug.hook_world()
         };
-        let load = self.cable.step_on_ground(DT, (ht, vt), (hg, vg), wind, ground);
+        let load = self
+            .cable
+            .step_on_ground(DT, (ht, vt), (hg, vg), wind, ground);
         self.load = load;
         if self.status == TowStatus::Attached && self.cable.is_broken() {
             self.status = TowStatus::Broken;
@@ -579,7 +604,9 @@ impl Tow {
         let live = self.cable.is_attached();
         rg.keep_active = self.setup.ground_start
             && (self.status == TowStatus::Attached
-                || (self.setup.ground_cycle && self.phase.is_ground() && self.phase != TowPhase::Aborted));
+                || (self.setup.ground_cycle
+                    && self.phase.is_ground()
+                    && self.phase != TowPhase::Aborted));
         rg.hook_force = if live { load.on_b } else { DVec3::ZERO };
 
         let tug_pos_ref = self
@@ -634,7 +661,11 @@ impl Tow {
                     d6.q = self.tug.attitude();
                     self.six_dof_synced_air = true;
                 }
-                d6.throttle = if self.tug.engine_failed() { 0.0 } else { self.tug.throttle };
+                d6.throttle = if self.tug.engine_failed() {
+                    0.0
+                } else {
+                    self.tug.throttle
+                };
                 d6.step(
                     DT,
                     wind,
@@ -652,7 +683,9 @@ impl Tow {
                 self.set_phase(TowPhase::Climb);
             }
             TowPhase::Released => {
-                if self.phase_timer >= 2.0 && (self.tug.pos - rg.state.pos).length() > self.setup.rope_m * 0.8 {
+                if self.phase_timer >= 2.0
+                    && (self.tug.pos - rg.state.pos).length() > self.setup.rope_m * 0.8
+                {
                     self.set_phase(TowPhase::Separation);
                 }
             }
@@ -681,25 +714,26 @@ impl Tow {
         for (slot, p) in nodes.iter_mut().zip(self.cable.node_positions()) {
             *slot = p;
         }
-        let (tug_pos, tug_vel, tug_quat, tug_heading, tug_bank) =
-            if !self.phase.is_ground() && let Some(d6) = &self.tug_6dof {
-                let (h, _p, b) = RigidState {
-                    pos: d6.pos,
-                    vel: d6.vel,
-                    q: d6.q,
-                    omega: d6.omega,
-                }
-                .euler();
-                (d6.pos, d6.vel, d6.q, h, b)
-            } else {
-                (
-                    self.tug.pos,
-                    self.tug.velocity(),
-                    self.tug.attitude(),
-                    self.tug.heading,
-                    self.tug.bank,
-                )
-            };
+        let (tug_pos, tug_vel, tug_quat, tug_heading, tug_bank) = if !self.phase.is_ground()
+            && let Some(d6) = &self.tug_6dof
+        {
+            let (h, _p, b) = RigidState {
+                pos: d6.pos,
+                vel: d6.vel,
+                q: d6.q,
+                omega: d6.omega,
+            }
+            .euler();
+            (d6.pos, d6.vel, d6.q, h, b)
+        } else {
+            (
+                self.tug.pos,
+                self.tug.velocity(),
+                self.tug.attitude(),
+                self.tug.heading,
+                self.tug.bank,
+            )
+        };
         TowSnapshot {
             tug_pos,
             tug_vel,

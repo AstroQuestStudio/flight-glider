@@ -27,6 +27,29 @@ const SEUIL_DECROCHAGE_KMH: f64 = 5.0;
 /// Écart relatif toléré sur la vitesse du piqué à 45° aérofreins sortis, fixé avant la mesure.
 const SEUIL_PIQUE: f64 = 0.10;
 
+thread_local! {
+    /// Remplacement temporaire de (`cd_brake`, `cl_brake`) pour l'étude de la frontière des aérofreins ; `None` = valeurs du modèle.
+    static FREINS: std::cell::Cell<Option<(f64, f64)>> = const { std::cell::Cell::new(None) };
+}
+
+/// ASK 21 du modèle, avec les coefficients d'aérofreins remplacés pendant `avec_freins`.
+fn ask21_freins() -> Airframe {
+    let mut c = Airframe::ask21_estimate();
+    if let Some((cd, cl)) = FREINS.with(std::cell::Cell::get) {
+        c.cd_brake = cd;
+        c.cl_brake = cl;
+    }
+    c
+}
+
+/// Exécute `f` avec `cd_brake` et `cl_brake` imposés (pour le banc de décrochage, de piqué et de finesse seulement).
+fn avec_freins<T>(cd_brake: f64, cl_brake: f64, f: impl FnOnce() -> T) -> T {
+    FREINS.with(|x| x.set(Some((cd_brake, cl_brake))));
+    let r = f();
+    FREINS.with(|x| x.set(None));
+    r
+}
+
 struct Plat;
 impl Ground for Plat {
     fn height(&self, _x: f64, _y: f64) -> f64 {
@@ -81,7 +104,7 @@ fn mesure(kmh: f64) -> (f64, f64) {
 /// La mesure part de 110 km/h et tire sur le manche par paliers tant que la vitesse ne baisse pas d'au moins 1 km/h par seconde ; « décroché » = fraction
 /// d'écoulement attaché sous 0,5. La vitesse indiquée se déduit de la vitesse vraie et de la densité à l'altitude courante.
 fn decrochage_kmh(masse: f64, aerofreins: f64) -> (f64, f64) {
-    let mut cellule = Airframe::ask21_estimate();
+    let mut cellule = ask21_freins();
     cellule.mass = masse;
     let theorique = cellule.stall_speed(1.0) * 3.6;
     let (mut g, pull) =
@@ -119,7 +142,7 @@ fn decrochage_kmh(masse: f64, aerofreins: f64) -> (f64, f64) {
 /// (proportionnel et intégral sur l'assiette, amortissement sur la vitesse de tangage) pendant 40 s ; mesures sur les 5 dernières secondes,
 /// l'accélération résiduelle compare ces 5 s aux 5 s précédentes.
 fn pique_aerofreins(masse: f64) -> (f64, f64, f64) {
-    let mut cellule = Airframe::ask21_estimate();
+    let mut cellule = ask21_freins();
     cellule.mass = masse;
     let (mut g, pull) =
         RigidGlider::trimmed(cellule, DVec3::new(0.0, 0.0, 3000.0), 0.0, 100.0 / 3.6);
@@ -317,7 +340,7 @@ fn decrochage_en_virage(masse: f64, inclinaison: f64) -> Option<(f64, f64, f64)>
 /// secondes. Régulateur d'assiette (la consigne dépend de l'écart de vitesse) avec intégrale, comme pour le piqué : un régulateur
 /// proportionnel sur la vitesse diverge en phugoïde.
 fn finesse_aerofreins(masse: f64, vitesse_kmh: f64) -> (f64, f64) {
-    let mut cellule = Airframe::ask21_estimate();
+    let mut cellule = ask21_freins();
     cellule.mass = masse;
     let cible_v = vitesse_kmh / 3.6;
     let (mut g, pull) = RigidGlider::trimmed(cellule, DVec3::new(0.0, 0.0, 2500.0), 0.0, cible_v);
@@ -535,19 +558,25 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
         }
     }
     // Finesse aérofreins sortis : borne réglementaire, pas une donnée constructeur.
-    md.push_str("\n## Finesse aérofreins sortis (borne réglementaire)\n\n");
-    md.push_str("Source : le manuel de navigabilité canadien (chapitre 522, sous-chapitre B, planeurs) exige une pente de descente **pas plus plate que 1:7 à 1,3·Vso, aérofreins sortis, à la masse maximale** ; le CS-22.75 de l'AESA contient la même exigence d'après une publication secondaire (texte exact du CS-22.75 non relu). **C'est une borne que tout planeur certifié respecte, pas la finesse de l'ASK 21** : on vérifie seulement que le modèle n'est pas trop plat. Méthode : 600 kg, 1,3 × 77 km/h (Vso avec aérofreins du manuel) ≈ 100 km/h, régulateur d'assiette, mesure sur 15 s après 45 s.\n\n");
-    md.push_str("| Vitesse (1,3·Vso avec Vso …) | Exigence | Modèle (finesse, chute) | Verdict |\n|---|---|---|---|\n");
+    md.push_str("\n## Finesse aérofreins sortis (CS-22.75)\n\n");
+    md.push_str("Source, relue le 18/12/2026 dans le CS-22 amendement 3 de l'AESA (annexe à la décision ED 2021/013/R) : **CS 22.75** « It must be shown that the sailplane has a glide slope not flatter than one in seven at a speed of 1.3 VS0 with air brakes extended at maximum weight. » ; **CS 22.49(a)** « VS0 is the stalling speed (CAS) [...] with: (1) landing gear extended; (2) wing-flaps in the landing position; (3) air brakes retracted or extended whichever position results in the lowest value of VS0; (4) maximum weight; and (5) c.g. in the most unfavourable position ». VS0 est donc la vitesse de décrochage **la plus basse** des deux positions d'aérofreins, au poids maximal (600 kg) et au centrage le plus défavorable ; pour l'ASK 21 le manuel donne 74 km/h (aérofreins rentrés), d'où 1,3·VS0 ≈ 96,2 km/h. **C'est une borne que tout planeur certifié respecte, pas la finesse de l'ASK 21.** Le centrage le plus défavorable n'est pas modélisé (un seul centrage).\n\n");
+    md.push_str("| Vitesse d'essai (1,3·VS0) | Origine de VS0 | Exigence | Modèle (finesse, chute) | Verdict |\n|---|---|---|---|---|\n");
+    let vs0_modele = decrochage_kmh(600.0, 0.0).1;
     let mut finesses_freins = Vec::new();
     for (vitesse, origine) in [
-        (96.0, "74 km/h, sans aérofreins"),
-        (100.0, "77 km/h, avec aérofreins"),
-        (105.0, "81 km/h, hypothèse haute sans source"),
+        (
+            1.3 * vs0_modele,
+            format!("VS0 du modèle ({vs0_modele:.1} km/h mesuré)"),
+        ),
+        (
+            1.3 * 74.0,
+            "VS0 du manuel (74 km/h) : l'avion réel".to_string(),
+        ),
     ] {
         let (finesse, chute) = finesse_aerofreins(600.0, vitesse);
         finesses_freins.push(finesse);
         md.push_str(&format!(
-            "| {vitesse:.0} km/h (Vso {origine}) | ≤ 7 | {finesse:.1} ({chute:.1} m/s) | {} |\n",
+            "| {vitesse:.1} km/h | {origine} | ≤ 7 | {finesse:.2} ({chute:.1} m/s) | {} |\n",
             if finesse <= 7.0 {
                 "atteint"
             } else {
@@ -555,7 +584,54 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
             }
         ));
     }
-    md.push_str("\n**Lecture** : à la masse maximale, le modèle donne une finesse de 7,0 à 7,6 selon le choix de Vso, soit jusqu'à 9 % plus plat que la borne de 7. Un ASK 21 certifié la respecte par construction : le modèle a donc probablement des aérofreins un peu trop peu efficaces à ces vitesses (la traînée des aérofreins est calée sur le seul point du piqué à 45° à 232 km/h, voir plus haut ; à basse vitesse la finesse dépend aussi de `cl_brake`, la perte de portance). **Aucun recalage** : une exigence minimale ne donne pas de valeur cible, et deux contraintes (piqué à 232 km/h et finesse à 100 km/h) sur la même paire de paramètres demandent une vraie source constructeur. **Limites** : une borne supérieure, donc un modèle bien plus pentu la passerait aussi ; la valeur réelle de l'ASK 21 n'est pas connue (aucune donnée trouvée, la TN 4b n'en contient pas) ; texte exact du CS-22.75 non relu ; la mesure est stabilisée sur 15 s avec un régulateur d'assiette, à 2 500 m.\n");
+    md.push_str("\n**Autres bornes du CS-22 vérifiées ici** : CS 22.49(b)(1), décrochage ≤ 80 km/h aérofreins rentrés au poids maximal (le modèle donne ");
+    md.push_str(&format!("{vs0_modele:.1} km/h) ; CS 22.73, pas de dépassement de VNE en piqué à 45° aérofreins sortis (voir le piqué plus haut : 232 km/h pour VNE = 280).\n"));
+    // Frontière des aérofreins : trois exigences, deux coefficients.
+    md.push_str("\n### Frontière des aérofreins (étude)\n\n");
+    md.push_str("Les aérofreins du modèle ont deux coefficients : la traînée supplémentaire `cd_brake` (calée sur le piqué à 45° du manuel, 232 km/h) et la perte de portance `cl_brake` (non sourcée à l'origine, −0,07). Trois exigences portent sur eux : le **piqué à 45°** (232 km/h à 600 kg, manuel), le **décrochage aérofreins sortis** (68 / 77 km/h à 470 / 600 kg, manuel) et la **finesse ≤ 7** à 1,3·VS0 (CS 22.75). Mesures à 600 kg :\n\n");
+    md.push_str("| `cd_brake` | `cl_brake` | Piqué à 45° | Décrochage aérofreins 600 kg | Décrochage aérofreins 470 kg | Finesse à 96,2 km/h | Finesse à 90,1 km/h | Exigences tenues |\n|---|---|---|---|---|---|---|---|\n");
+    let ref_pique = 232.0;
+    for (cd, cl) in [
+        (0.080, -0.07),
+        (0.080, -0.18),
+        (0.080, -0.22),
+        (0.080, -0.24),
+        (0.080, -0.26),
+        (0.080, -0.28),
+        (0.080, -0.30),
+        (0.090, -0.07),
+        (0.100, -0.07),
+    ] {
+        let (pique, decroche, decroche_470, finesse, finesse_modele) = avec_freins(cd, cl, || {
+            (
+                pique_aerofreins(600.0).0,
+                decrochage_kmh(600.0, 1.0).1,
+                decrochage_kmh(470.0, 1.0).1,
+                finesse_aerofreins(600.0, 1.3 * 74.0).0,
+                finesse_aerofreins(600.0, 1.3 * vs0_modele).0,
+            )
+        });
+        let ecart_pique = (pique / ref_pique - 1.0) * 100.0;
+        let ecart_decr = decroche - 77.0;
+        let ecart_decr_470 = decroche_470 - 68.0;
+        let pire_decr = ecart_decr.abs().max(ecart_decr_470.abs());
+        let tenues = [
+            (ecart_pique.abs() <= 10.0, "piqué ±10 %"),
+            (pire_decr <= SEUIL_DECROCHAGE_KMH, "décrochage ±5 km/h"),
+            (pire_decr <= 2.0, "décrochage ±2 km/h"),
+            (finesse <= 7.0, "finesse (manuel) ≤ 7"),
+            (finesse_modele <= 7.0, "finesse (modèle) ≤ 7"),
+        ]
+        .iter()
+        .filter(|(ok, _)| *ok)
+        .map(|(_, nom)| *nom)
+        .collect::<Vec<_>>()
+        .join(", ");
+        md.push_str(&format!(
+            "| {cd:.3} | {cl:.2} | {pique:.0} km/h ({ecart_pique:+.1} %) | {decroche:.1} km/h ({ecart_decr:+.1}) | {decroche_470:.1} km/h ({ecart_decr_470:+.1}) | {finesse:.2} | {finesse_modele:.2} | {tenues} |\n"
+        ));
+    }
+    md.push_str("\n**Lecture** : **Lecture** : `cl_brake` n'agit pas sur le piqué (la portance y est fixée par l'équilibre) : le piqué ne dépend que de `cd_brake`, calée sur le manuel. Au VS0 de l'avion réel (96,2 km/h) la borne du CS 22.75 n'est tenue qu'à partir de `cl_brake` ≈ −0,21 avec `cd_brake` = 0,080 (7,12 à −0,18, 6,96 à −0,22) : valeur retenue **−0,22**, marge de 0,6 % seulement, et le piqué reste à +0,7 %. Au VS0 mesuré du modèle (90,1 km/h, car le modèle décroche 4,7 km/h trop bas), la borne n'est tenue qu'à −0,30, ce qui éloigne le décrochage aérofreins sortis du manuel (+3,6 / +4,8 km/h) : ce critère-là n'est pas retenu, le modèle étant celui de l'avion réel. Tenir la borne par `cd_brake` (0,100 avec `cl_brake` = −0,07) coûte 9,5 % sur le piqué, à la limite du critère de 10 %. **Bruit du banc** : le décrochage aérofreins sortis mesuré saute de +4,6 (−0,24) à +2,2 km/h (−0,26) alors que la loi de portance est monotone : la détection du décrochage (écoulement attaché sous 0,5, décélération par paliers) dépend de la phase de la phugoïde, d'où 1 à 3 km/h d'incertitude par ligne ; **ce critère ne départage donc pas** deux valeurs voisines de `cl_brake`, et son écart à −0,22 (+1,4 / +2,2 km/h, contre −3,3 / −2,4 pour −0,07) ne prouve pas une amélioration. **Ce qui reste hypothèse** : `cl_brake` = −0,22 est choisi pour passer une borne, pas mesuré sur l'avion ; le centrage le plus défavorable (que la borne exige) n'est pas modélisé ; une polaire constructeur avec aérofreins reste nécessaire.\n");
     // Décrochage en virage incliné : la vitesse de décrochage croît comme la racine du facteur de charge (V = Vs·√n).
     md.push_str("\n## Décrochage en virage incliné\n\n");
     md.push_str("Principe (aérodynamique classique, pas une donnée du manuel) : à coefficient de portance maximal constant, la vitesse de décrochage vaut Vs·√n, donc **V/√n ne dépend pas de l'inclinaison**. Méthode : ASK 21 à 600 kg, 2 500 m, inclinaison tenue par un régulateur simple, manche tiré par paliers jusqu'au décrochage (écoulement attaché < 0,5). La vitesse à laquelle le décrochage survient dépend du facteur de charge réellement atteint à cet instant (la vitesse oscille : phugoïde) ; c'est pourquoi on compare V/√n, pas V. Critère (écrit avant) : V/√n à ±3 % de la valeur ailes à plat.\n\n");

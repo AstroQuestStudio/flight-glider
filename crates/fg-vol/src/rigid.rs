@@ -578,10 +578,15 @@ impl Airframe {
             cn_rudder: cla_v * vv * eta * 0.5 * 0.45,
             // Aérofreins : ΔCD = 0,080, CALIBRÉ sur un seul point du manuel de vol (TN 4b, § IV.7) : en piqué à 45° aérofreins sortis,
             // 232 km/h à 600 kg (`crates/fg-vol/tests/fidelite_ask21.rs`). L'estimation précédente (0,48 m² × CD 1,15, ΔCD ≈ 0,031)
-            // donnait 311 km/h, +34 % et au-dessus de V_NE. Cette ligne est donc ajustée, pas validée : à 100 km/h aérofreins
-            // à fond la finesse devient 6,1 (NON VÉRIFIÉ : le manuel extrait ne donne pas la pente d'approche).
+            // donnait 311 km/h, +34 % et au-dessus de V_NE. Cette ligne est donc ajustée, pas validée.
+            // Perte de portance ΔCL = −0,22 (était −0,07, non sourcé). Le piqué n'en dépend pas. Elle est imposée par le CS 22.75 :
+            // pente pas plus plate que 1:7 à 1,3·VS0 aérofreins sortis au poids maximal, VS0 = 74 km/h pour l'avion réel (manuel),
+            // soit 96,2 km/h : finesse 7,57 avec −0,07, 7,12 avec −0,18, 6,96 avec −0,22 (seuil franchi vers −0,21).
+            // Choisie, pas mesurée sur l'avion. Le décrochage aérofreins sortis du manuel (68 / 77 km/h) ne la départage pas : la
+            // mesure bruite de 1 à 3 km/h d'une valeur à l'autre ; voir « Frontière des aérofreins » dans
+            // `docs/mesures/fidelite-ask21.md`.
             cd_brake: 0.080,
-            cl_brake: -0.07,
+            cl_brake: -0.22,
             flap_d_alpha0: 0.0,
             flap_d_cl_max: 0.0,
             flap_d_cm0: 0.0,

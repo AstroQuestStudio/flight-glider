@@ -144,6 +144,19 @@ def classify_asset(rel: str) -> dict:
             fidelity="Estime (données OurAirports non recoupées SIA)",
             status="approved",
         )
+    elif rel in ("assets/carte/terrains_fr.csv", "assets/carte/pistes_sia_fr.csv"):
+        rec.update(
+            upstream_url="https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/FRANCE/AIRAC-2026-11-26/html/eAIP/FR-AD-1.3-fr-FR.html",
+            author="DGAC / Service de l'Information Aéronautique (SIA)",
+            date="2026-12-08",
+            spdx="LicenseRef-Licence-Ouverte-SIA",
+            editable_source=rel,
+            modifications="Relevé manuel AD 1.3 et Atlas VAC, AIRAC 12/26, pour la simulation",
+            attribution="Contient des données du SIA (DGAC), Licence Ouverte du SIA ; données de simulation, ne pas utiliser pour la navigation réelle",
+            fidelity="Constructeur (publication officielle SIA, relevé du 08/12/2026)",
+            status="approved",
+            notes="Licence citée par les en-têtes du CSV ; texte de la licence non relu par l'équipe (à vérifier avant distribution NG-38)",
+        )
     elif rel == "assets/carte/france_contour.txt":
         rec.update(
             upstream_url=f"{FRANCE_GEOJSON_REPO}/blob/{FRANCE_GEOJSON_COMMIT}/metropole.geojson",

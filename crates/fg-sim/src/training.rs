@@ -871,10 +871,17 @@ impl TowReport {
             ),
             Largage::RuptureFaibleMaillon => ajoute(
                 Gravite::Grave,
-                format!(
-                    "Rupture du faible maillon à {h:.0} m (traction de {:.0} N pour {:.0} N)",
-                    m.tension_max_n, cfg.faible_maillon_n
-                ),
+                if m.tension_max_n >= 0.9 * cfg.faible_maillon_n {
+                    format!(
+                        "Rupture du faible maillon à {h:.0} m (traction de {:.0} N pour {:.0} N)",
+                        m.tension_max_n, cfg.faible_maillon_n
+                    )
+                } else {
+                    format!(
+                        "Rupture du câble à {h:.0} m (traction maximale de {:.0} N, sous les {:.0} N du faible maillon : le câble a lâché de lui-même)",
+                        m.tension_max_n, cfg.faible_maillon_n
+                    )
+                },
                 35.0,
             ),
             Largage::EnCours => {
@@ -949,7 +956,7 @@ pub enum TrainingScenario {
     VentDeTravers,
     /// Air agité (turbulence ×1,5, w* de 2,5 m/s au lieu de 2).
     Turbulence,
-    /// Faible maillon réduit à 4 kN dans une forte turbulence : le câble casse vers 29 s.
+    /// Rupture du câble programmée à 30 s (`TowSetup::rope_break_at_s`), indépendante de la tension.
     RuptureDuFaibleMaillon,
     /// Le planeur largue tout seul, trop bas (à 25 s).
     LargagePrematureDuPlaneur,
@@ -1012,7 +1019,7 @@ impl TrainingScenario {
             }
             Self::Turbulence => "Air très agité : rester régulier malgré les rafales.",
             Self::RuptureDuFaibleMaillon => {
-                "Faible maillon à 4 000 N dans une forte turbulence : le câble casse vers 29 s ; que faire ensuite ?"
+                "Le câble casse à 30 s (rupture programmée, indépendante de la tension) : que faire ensuite ?"
             }
             Self::LargagePrematureDuPlaneur => {
                 "Le planeur largue à 25 s, bien trop bas : le remorqueur doit dégager proprement."
@@ -1027,9 +1034,6 @@ impl TrainingScenario {
     /// dans `fg-vol` : voir `docs/PLAN-ULTIME.md` §7.2.
     pub fn a_faire(&self) -> Option<&'static str> {
         match self {
-            Self::RuptureDuFaibleMaillon => Some(
-                "À faire : basculer cette leçon sur `TowSetup::rope_break_at_s` (rupture à un instant donné, disponible dans le cœur) ; changer le scénario change son empreinte et ses mentions. Pour l'instant : faible maillon réduit à 4 kN dans une forte turbulence, qui casse à la première rafale assez forte.",
-            ),
             Self::LargagePrematureDuPlaneur => Some(
                 "À faire : un vrai pilote de planeur à IA qui largue par erreur (raisons, hésitation). Remplacé par une commande de largage scriptée.",
             ),
@@ -1080,17 +1084,12 @@ impl TrainingScenario {
                 },
                 ..base
             },
-            // Le faible maillon n'a pas de panne propre dans le cœur : on le réduit à 4 kN (au lieu de 6) dans une forte
-            // turbulence ; la rafale qui le casse arrive vers 29 s (valeur mesurée, graine du scénario de base).
-            // Mesuré : à 2,5 kN le câble casse dès le premier pas (à-coup de mise en tension), à 3 kN il tient.
+            // Rupture du câble programmée à 30 s (`TowSetup::rope_break_at_s`), indépendante de la tension : l'instant est
+            // exact et reproductible, sans turbulence forcée ni faible maillon artificiellement réduit (4 kN dans une forte
+            // turbulence, rafale vers 29 s, dans l'ancienne version).
             Self::RuptureDuFaibleMaillon => Scenario {
-                conditions: Conditions {
-                    turbulence: 2.0,
-                    wstar: 3.0,
-                    ..base.conditions
-                },
                 tow: Some(TowSetup {
-                    weak_link_n: 4_000.0,
+                    rope_break_at_s: Some(30.0),
                     ..TowSetup::commodore()
                 }),
                 ..base

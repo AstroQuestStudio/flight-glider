@@ -81,10 +81,12 @@ pub enum BindAction {
     VarioProfile,
     VarioMode,
     QuickHelp,
+    /// Radio VHF : émettre (PTT). Séparée de la pause (CA-03).
+    Radio,
 }
 
 impl BindAction {
-    pub const ALL: [BindAction; 28] = [
+    pub const ALL: [BindAction; 29] = [
         BindAction::RollLeft,
         BindAction::RollRight,
         BindAction::PitchDown,
@@ -113,6 +115,7 @@ impl BindAction {
         BindAction::VarioProfile,
         BindAction::VarioMode,
         BindAction::QuickHelp,
+        BindAction::Radio,
     ];
 
     pub fn id(self) -> &'static str {
@@ -145,6 +148,7 @@ impl BindAction {
             Self::VarioProfile => "vario_profile",
             Self::VarioMode => "vario_mode",
             Self::QuickHelp => "quick_help",
+            Self::Radio => "radio",
         }
     }
 
@@ -178,6 +182,7 @@ impl BindAction {
             Self::VarioProfile => "Son vario : profil",
             Self::VarioMode => "Son vario : mode vitesse",
             Self::QuickHelp => "Aide rapide commandes",
+            Self::Radio => "Radio VHF : émettre (PTT)",
         }
     }
 }
@@ -262,6 +267,7 @@ impl Keybinds {
         m.insert(BindAction::VarioProfile, KeyCode::KeyV);
         m.insert(BindAction::VarioMode, KeyCode::KeyK);
         m.insert(BindAction::QuickHelp, KeyCode::F1);
+        m.insert(BindAction::Radio, KeyCode::KeyX);
 
         match preset {
             Preset::Azerty | Preset::Custom => {
@@ -616,6 +622,23 @@ pub fn plugin(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aucune_touche_n_est_partagee_entre_deux_actions() {
+        // CA-03 : la radio et la pause partageaient `P`. Chaque préréglage doit avoir une touche par action.
+        for kb in [Keybinds::azerty(), Keybinds::qwerty()] {
+            let mut vues: HashMap<KeyCode, BindAction> = HashMap::new();
+            for a in BindAction::ALL {
+                let k = kb.key(a);
+                if let Some(autre) = vues.insert(k, a) {
+                    panic!(
+                        "{:?} : {a:?} et {autre:?} partagent la touche {k:?}",
+                        kb.preset
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn azerty_et_qwerty_se_distinguent() {

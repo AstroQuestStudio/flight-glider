@@ -549,10 +549,25 @@ impl Sim {
         // Dérivée de la vitesse par filtre passe-haut du premier ordre : bornée par l'écart à la vitesse lissée, là où la
         // différence d'un pas à l'autre amplifiait par 1/DT chaque à-coup du câble (mesuré : TE brut de −763 à +677 m/s
         // en remorquage, |TE| > 5 m/s sur la moitié des pas). Même amortissement qu'un variomètre réel.
-        let dv = (aero.airspeed - self.speed_smooth) / TE_TAU_S;
-        self.speed_smooth += (aero.airspeed - self.speed_smooth) * (DT / TE_TAU_S);
+        // Posé ou détruit, le planeur n'échange plus d'énergie avec l'air : la vitesse aérodynamique reste gelée à sa dernière valeur
+        // et le filtre afficherait un TE de plusieurs dizaines de m/s (mesuré : +51 m/s deux secondes après un impact).
+        let en_vol = rg.status == Status::Flying;
+        let dv = if en_vol {
+            (aero.airspeed - self.speed_smooth) / TE_TAU_S
+        } else {
+            0.0
+        };
+        self.speed_smooth = if en_vol {
+            self.speed_smooth + (aero.airspeed - self.speed_smooth) * (DT / TE_TAU_S)
+        } else {
+            aero.airspeed
+        };
         // Énergie totale : on retire de la vitesse verticale la part venant d'un échange vitesse-hauteur au manche.
-        self.te_vario = rg.state.vel.z + aero.airspeed * dv / fg_base::G;
+        self.te_vario = if en_vol {
+            rg.state.vel.z + aero.airspeed * dv / fg_base::G
+        } else {
+            0.0
+        };
         self.last_air = air;
         self.last_aero = aero;
     }
@@ -1959,6 +1974,34 @@ mod tests {
             pire = pire.max(sim.snapshot().te_vario.abs());
         }
         assert!(pire < 12.0, "|TE| max {pire:.1} m/s en montée tractée");
+    }
+
+    /// Après un écrasement, le variomètre TE retombe à la vitesse verticale (nulle) : il ne doit pas continuer à afficher l'échange
+    /// d'énergie d'un filtre qui rattrape une vitesse gelée. Scénario : le pilote automatique de remorquage, qui ne sait pas voler
+    /// libre, plonge après la rupture du câble (mesuré le 18/12/2026 : écrasement à 43,3 s, TE de +51 m/s avant correctif).
+    #[test]
+    fn le_vario_te_est_nul_une_fois_le_planeur_ecrase() {
+        let mut sim = Sim::new(Scenario::remorque());
+        let mut ecrase_depuis = None;
+        for i in 0..(60.0 / DT) as usize {
+            let s = sim.snapshot();
+            sim.set_controls(tow::autopilot_with(&s, false));
+            sim.step();
+            let s = sim.snapshot();
+            if s.status == Status::Crashed {
+                let depuis = *ecrase_depuis.get_or_insert(i);
+                assert!(
+                    s.te_vario.abs() < 1e-9,
+                    "TE {:.2} m/s {:.2} s après l'écrasement",
+                    s.te_vario,
+                    (i - depuis) as f64 * DT
+                );
+            }
+        }
+        assert!(
+            ecrase_depuis.is_some(),
+            "le scénario doit aboutir à un écrasement, sinon le test ne vérifie rien"
+        );
     }
 
     fn moyenne(serie: &[(f64, f64)], de: usize, a: usize) -> (f64, f64) {

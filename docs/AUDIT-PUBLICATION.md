@@ -52,3 +52,29 @@ Date : 07/12/2026 · Périmètre : dépôt `AstroQuestStudio/flight-glider` (bra
 5. [x] Nettoyer les chemins locaux `C:/Users/...` dans `docs/` et `tools/telecharger-sols.ps1`.
 6. [ ] Arbitrer l'usage Open-Meteo gratuit (clause non commerciale) / passer les téléchargements climat sur ERA5 Copernicus pur si distribution commerciale ou libre large.
 7. [x] Autorisation explicite de Mathis : `LICENSE` et `Cargo.toml` passés en `GPL-3.0-or-later`, templates/CI `.github/` prêts (`NG-34`) et visibilité publique activable.
+
+## Complément CA-39 — 8 décembre 2026 : historique et marques
+
+L'absence de fichiers en quarantaine à HEAD ne règle pas les droits de l'historique public. `git log --all --diff-filter=D --name-only -- '*.ac'` retrouve trois fichiers retirés par `adf3012` ; les identifiants Git de leur contenu à `adf3012^` sont identiques aux blobs téléchargés aux commits amont cités ci-dessous. Cette comparaison établit la provenance de ces exemplaires, pas leur licence.
+
+| Fichier historique | Éléments examinés | Conclusion et action |
+|---|---|---|
+| `assets/models/planeurs/dg101g.ac` | [FGMEMBERS/DG-101G, `aa99167f`, Models/dg101g.ac](https://github.com/FGMEMBERS/DG-101G/blob/aa99167f/Models/dg101g.ac), blob `18c80e3027033a4197721d4d010e102e91a6f6ee` ; arbre amont sans fichier LICENSE/COPYING identifié et sans mention de licence dans le fichier | Licence applicable non établie. Rechercher une autorisation précise des ayants droit ; à défaut recommander la réécriture de l'historique public et la gestion des copies et forks. |
+| `assets/models/remorqueur/wt9_dynamic.ac` | [Même dépôt et commit, Models/Dragger/wt9_dynamic.ac](https://github.com/FGMEMBERS/DG-101G/blob/aa99167f/Models/Dragger/wt9_dynamic.ac), blob `bac88dc066727bc055dee0994710c9dfcdad6fc7` ; aucune mention de licence dans le fichier | Licence applicable non établie ; même recommandation. |
+| `assets/models/planeurs/asw20.ac` | [FGMEMBERS/asw20, `185cdd24`, Models/JSBSim/asw20.ac](https://github.com/FGMEMBERS/asw20/blob/185cdd24/Models/JSBSim/asw20.ac), blob `46cddc479e3012c59159aa37cc27c92756f89b68` ; le [README historique](https://github.com/FGMEMBERS/asw20/blob/185cdd24/README.asw20.html) mentionne l'autorisation GPL du modèle extérieur de Roland Struck, sans préciser de version, et décrit un autre chemin UIUC | Le lien entre cette autorisation et le fichier JSBSim exact, ses éventuels contributeurs et la version applicable ne sont pas établis. Demander les précisions ; à défaut recommander la réécriture de l'historique. |
+
+Aucune réécriture n'a été effectuée. Cette recommandation doit être examinée par les titulaires de droits et un conseil compétent ; elle ne supprime pas les copies existantes. L'ASK 21 courant relève quant à lui de la mention GPL v2 ou ultérieure du [fichier AUTHORS amont à `fa350ab5`](https://github.com/viktorradnai/flightgear-ask21/blob/fa350ab56f3eb1ae8427b4b6f00c4f97edc174f6/AUTHORS.md), sans étendre cette conclusion aux trois modèles ci-dessus.
+
+### Noms et marques : propositions sans modification du code
+
+Recherche dans `crates/fg-rendu/src`, à confirmer visuellement avant publication ; les noms internes ou commentaires ne sont pas nécessairement affichés.
+
+| Référence | Élément constaté | Proposition |
+|---|---|---|
+| FLARM | `hud.rs:443`, `lx9000.rs:247,349-352` : textes d'alerte et écran | « TRAFIC », « ALERTE TRAFIC » |
+| LX9000 | `lx9000.rs:59,247`, `menu.rs:100` : écran, interaction et menu | « Navigateur de vol » ou « Écran de navigation » |
+| Winter | `cockpit_view.rs:350-365` : modèles portant ce nom ; commentaires dans `cockpit_dials.rs` ; présence du nom ou logo sur les textures à confirmer | « Badin », « altimètre », « variomètre » ; retirer les logos si présents |
+| ASK 21 / Schleicher | `menu_data.rs:160`, `menu.rs:664` affichent ASK 21 ; Schleicher n'est pas établi comme affiché par cette recherche | « Biplace école » si une désignation générique est retenue ; sinon examiner les droits et éviter toute suggestion d'agrément |
+| Autres désignations d'aéronefs | Voir `menu_data.rs` pour les noms affichés | « Monoplace », « motoplaneur » ou « remorqueur » selon l'appareil ; examiner les dénominations individuellement |
+
+Les textes complets des licences et la portée de l'inventaire Cargo sont décrits dans `LICENSES/` et `THIRD_PARTY_NOTICES.md`. Le registre conserve des déclarations CC0 pour des actifs déjà publiés : la décision CC-BY-4.0 pour les créations originales ne doit pas être interprétée comme l'annulation d'une dédicace existante ni comme un changement des droits tiers.

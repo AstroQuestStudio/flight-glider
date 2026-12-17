@@ -172,16 +172,25 @@ struct MesureVrille {
 /// manuel impose) puis relâché à −0,3, ailerons neutres. `None` si la vrille ne s'établit pas (moins de 3 tours en 40 s).
 fn vrille(masse: f64) -> Option<MesureVrille> {
     let c = Airframe::ask21_estimate();
-    vrille_avec(masse, c.plate_cd90, c.post_stall_drop)
+    vrille_avec(masse, c.plate_cd90, c.post_stall_drop, 1.0, 1.0)
 }
 
 /// Même mesure que `vrille`, avec la traînée de plaque plane des demi-ailes décrochées (`plate_cd90`) et la chute relative de portance
-/// après le décrochage (`post_stall_drop`) imposées : étude de sensibilité, jamais un recalage.
-fn vrille_avec(masse: f64, plate_cd90: f64, post_stall_drop: f64) -> Option<MesureVrille> {
+/// après le décrochage (`post_stall_drop`) imposées, plus des échelles multiplicatives sur le moment piqueur en décrochage profond
+/// (`stall_pitch_extra`) et sur les inerties : étude de sensibilité, jamais un recalage.
+fn vrille_avec(
+    masse: f64,
+    plate_cd90: f64,
+    post_stall_drop: f64,
+    echelle_piqueur: f64,
+    echelle_inertie: f64,
+) -> Option<MesureVrille> {
     let mut cellule = Airframe::ask21_estimate();
     cellule.mass = masse;
     cellule.plate_cd90 = plate_cd90;
     cellule.post_stall_drop = post_stall_drop;
+    cellule.stall_pitch_extra *= echelle_piqueur;
+    cellule.inertia *= echelle_inertie;
     let (mut g, _) = RigidGlider::trimmed(cellule, DVec3::new(0.0, 0.0, 2500.0), 0.0, 75.0 / 3.6);
     let sigma = |z: f64| fg_base::geo::isa::density(z.max(0.0)) / fg_base::geo::isa::RHO0;
     let (t_mes_a, t_mes_b, t_recup) = (25.0, 40.0, 40.0);
@@ -529,7 +538,7 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
 ");
     for cd90 in [1.6, 1.9, 2.2] {
         for chute in [0.15, 0.30] {
-            match vrille_avec(520.0, cd90, chute) {
+            match vrille_avec(520.0, cd90, chute, 1.0, 1.0) {
                 None => md.push_str(&format!(
                     "| {cd90:.1} | {chute:.2} | pas de vrille | | | | |
 "
@@ -545,6 +554,38 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
     md.push_str("
 **Lecture** : la rotation et la vitesse indiquée répondent à `plate_cd90` (110 → 90 °/s, 95 → 77 km/h entre 1,6 et 2,2), mais la **perte par tour reste de 88 à 94 m** (manuel : ≈ 60 m) quels que soient les deux paramètres : l'écart de descente n'est pas un problème de réglage de la traînée de plaque, la cause n'est pas identifiée (pistes **non testées** : traînée du fuselage et des empennages dans l'écoulement décroché, inertie, centrage). Dépasser 2,0 pour `plate_cd90` pour se rapprocher de la vitesse indiquée du manuel n'aurait pas de sens physique. Oscillation d'assiette : ≤ 2° partout (manuel : ±15 à ±30°).
 ");
+    md.push_str("\nMême entrée, `plate_cd90` 1,6 et `post_stall_drop` 0,15, avec le moment piqueur en décrochage profond (`stall_pitch_extra`, choisi à l'origine pour que le planeur ne bascule pas, jamais calé sur le manuel) et les inerties multipliés par une échelle :\n\n");
+    md.push_str("| Échelle du moment piqueur | Échelle des inerties | Rotation | Perte par tour | Assiette | Vitesse indiquée | Oscillation | Sortie |\n|---|---|---|---|---|---|---|---|\n");
+    for (piqueur, inertie) in [
+        (1.0, 0.6),
+        (1.0, 1.6),
+        (1.0, 1.0),
+        (0.8, 1.0),
+        (0.6, 1.0),
+        (0.55, 1.0),
+        (0.54, 1.0),
+        (0.53, 1.0),
+        (0.45, 1.0),
+        (0.3, 1.0),
+    ] {
+        match vrille_avec(520.0, 1.6, 0.15, piqueur, inertie) {
+            None => md.push_str(&format!("| ×{piqueur} | ×{inertie} | pas de vrille | | | | | |\n")),
+            Some(v) => md.push_str(&format!(
+                "| ×{piqueur} | ×{inertie} | {:.0} °/s | {:.0} m | {:.1}° | {:.0} km/h | {:.1}° | {} |\n",
+                v.taux_deg_s,
+                v.perte_par_tour_m,
+                v.assiette_deg,
+                v.ias_kmh,
+                v.oscillation_deg,
+                if v.recup_tours.is_nan() {
+                    "pas de sortie en 30 s".to_string()
+                } else {
+                    format!("{:.2} tour", v.recup_tours)
+                }
+            )),
+        }
+    }
+    md.push_str("\n**Lecture du second tableau** : le moment piqueur est le paramètre qui commande la forme de la vrille. De ×1 à ×0,55 elle reste une vrille raide, régulière, qui s'aplatit peu (perte par tour de 89 à 79 m, assiette de −52 à −46°, presque sans oscillation) et dont la sortie réussit. Vers ×0,54 le modèle bascule dans un autre régime : 118 °/s, ≈ 62 m par tour, 68 km/h et ≈ 39° d'oscillation, soit **quatre grandeurs dans les plages du manuel**, mais l'assiette tombe à −28° (manuel : 40 à 50° nez bas) et la **sortie ne se fait plus**. À ×0,53 il passe dans une vrille à plat (≈ 176 °/s, 33 m par tour, assiette −11°). Entre ×0,3 et ×0,54 les résultats ne sont pas monotones : ces points sont instables d'un réglage à l'autre et ne servent qu'à montrer le basculement. **Conclusion** : aucune valeur de ce paramètre ne reproduit à la fois assiette, rotation, perte par tour, oscillation et sortie ; recaler `stall_pitch_extra` sur la seule perte par tour dégraderait la sortie de vrille, que le manuel décrit comme sûre. Les inerties (×0,6 à ×1,6) font varier la perte par tour de 97 à 81 m. **Essai ponctuel non conservé dans le code** (18/12/2026, traînée transversale de fuselage ajoutée provisoirement : 3 à 12 m² équivalents, contre ≈ 3 m² estimés sans source) : perte par tour de 88 à 83 m, donc la traînée de fuselage seule n'explique pas non plus l'écart.\n");
     println!("{md}");
     if std::env::var_os("FG_FIDELITE_ECRIRE").is_some() {
         std::fs::write(

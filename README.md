@@ -178,6 +178,7 @@ Premier banc reproductible : `cargo test -p fg-vol --test fidelite_ask21` (rappo
 | Vrille : perte d'altitude par tour | ≈ 60 m (46 à 79) | **89 m** | **hors plage** |
 | Vrille : oscillation d'assiette | ±15° à ±30° | **0,4°** (vrille parfaitement régulière) | **absente** |
 | Vrille : sortie par palonnier inverse | ≤ 1,5 tour, ≈ 5 s | 0,25 tour en 1,8 s | atteint |
+| Décrochage en virage : V/√n à 0° / 30° / 45° | indépendant de l'inclinaison (aérodynamique classique, pas une donnée du manuel) | 73,6 / 73,7 / 74,0 km/h | +0,2 % et +0,5 % ; 60° non obtenu |
 
 **Lecture honnête** : le modèle est **un peu optimiste partout** (il chute moins et décroche plus bas que les références) mais reste dans les seuils (10 % sur la chute, 5 km/h sur le décrochage). Limites : XCSoar ne cite pas l'origine de ses trois points ; le manuel donne des vitesses *indiquées* (erreur de position de l'anémomètre non modélisée) ; aucun vol réel n'est comparé ; ni la vrille ni le remorquage ne sont validés par ce banc. Le décrochage (PR #282).
 

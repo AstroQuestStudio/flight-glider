@@ -253,6 +253,47 @@ fn vrille(masse: f64) -> Option<MesureVrille> {
     })
 }
 
+/// Décrochage en virage incliné : (vitesse indiquée en km/h, facteur de charge, inclinaison en degrés) à l'instant où la fraction d'écoulement
+/// attaché passe sous 0,5, ou `None` si le planeur ne décroche pas franchement en 300 s. Départ à 110 km/h, 2 500 m ; l'inclinaison cible
+/// (`inclinaison`, degrés) est atteinte en 6 s par un régulateur proportionnel sur les ailerons, le dérapage est annulé au palonnier ; le manche
+/// est tiré par paliers tant que la vitesse ne baisse pas d'au moins 1 km/h par seconde (même méthode que le décrochage ailes à plat).
+fn decrochage_en_virage(masse: f64, inclinaison: f64) -> Option<(f64, f64, f64)> {
+    let mut cellule = Airframe::ask21_estimate();
+    cellule.mass = masse;
+    let (mut g, pull) =
+        RigidGlider::trimmed(cellule, DVec3::new(0.0, 0.0, 2500.0), 0.0, 110.0 / 3.6);
+    let mut manche = pull;
+    let sigma = |z: f64| fg_base::geo::isa::density(z.max(0.0)) / fg_base::geo::isa::RHO0;
+    let cible = inclinaison.to_radians();
+    let mut v_prec = g.aero.airspeed;
+    for pas in 0..(300.0 / DT) as usize {
+        let t = pas as f64 * DT;
+        let (_, _, roulis) = g.state.euler();
+        let consigne = cible * (t / 6.0).min(1.0);
+        let c = Controls6 {
+            elevator: manche,
+            aileron: (2.0 * (consigne - roulis) - 0.5 * g.state.omega.x).clamp(-1.0, 1.0),
+            rudder: (2.0 * g.aero.beta).clamp(-1.0, 1.0),
+            ..Default::default()
+        };
+        g.step(&c, DVec3::ZERO, &Plat);
+        if g.aero.attached < 0.5 && t > 12.0 {
+            return Some((
+                g.aero.airspeed * sigma(g.state.pos.z).sqrt() * 3.6,
+                g.aero.load_factor,
+                roulis.to_degrees(),
+            ));
+        }
+        if pas % (DT.recip().round() as usize) == 0 && t > 8.0 {
+            if v_prec - g.aero.airspeed < 0.28 {
+                manche += 0.012;
+            }
+            v_prec = g.aero.airspeed;
+        }
+    }
+    None
+}
+
 #[test]
 fn polaire_de_l_ask21_contre_la_polaire_publiee() {
     let masse_sim = Airframe::ask21_estimate().mass;
@@ -438,6 +479,32 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
             assert!(recup_ok, "sortie de vrille : {:.2} tour (max 1,5)", v.recup_tours);
         }
     }
+    // Décrochage en virage incliné : la vitesse de décrochage croît comme la racine du facteur de charge (V = Vs·√n).
+    md.push_str("\n## Décrochage en virage incliné\n\n");
+    md.push_str("Principe (aérodynamique classique, pas une donnée du manuel) : à coefficient de portance maximal constant, la vitesse de décrochage vaut Vs·√n, donc **V/√n ne dépend pas de l'inclinaison**. Méthode : ASK 21 à 600 kg, 2 500 m, inclinaison tenue par un régulateur simple, manche tiré par paliers jusqu'au décrochage (écoulement attaché < 0,5). La vitesse à laquelle le décrochage survient dépend du facteur de charge réellement atteint à cet instant (la vitesse oscille : phugoïde) ; c'est pourquoi on compare V/√n, pas V. Critère (écrit avant) : V/√n à ±3 % de la valeur ailes à plat.\n\n");
+    md.push_str("| Inclinaison visée | Vitesse au décrochage | Facteur de charge | V/√n | Écart à ailes à plat |\n|---|---|---|---|---|\n");
+    let mut reference_vn = f64::NAN;
+    let mut pire_virage: f64 = 0.0;
+    for inclinaison in [0.0, 30.0, 45.0, 60.0] {
+        match decrochage_en_virage(600.0, inclinaison) {
+            None => md.push_str(&format!(
+                "| {inclinaison:.0}° | pas de décrochage franc en 300 s | | | NON atteint |\n"
+            )),
+            Some((v, n, _)) => {
+                let vn = v / n.sqrt();
+                if inclinaison == 0.0 {
+                    reference_vn = vn;
+                }
+                let ecart = (vn / reference_vn - 1.0).abs();
+                pire_virage = pire_virage.max(ecart);
+                md.push_str(&format!(
+                    "| {inclinaison:.0}° | {v:.1} km/h | {n:.2} | {vn:.1} km/h | {:+.1} % |\n",
+                    (vn / reference_vn - 1.0) * 100.0
+                ));
+            }
+        }
+    }
+    md.push_str("\n**Limites** : à 60° le régulateur tient l'inclinaison (facteur de charge ≈ 2,0) mais l'écoulement n'a pas franchi le seuil de 0,5 en 300 s (la vitesse remonte avant) ; le début de décrochage y est visible vers 108 km/h (écoulement attaché ≈ 0,83), proche du seuil théorique Vs·√2 ≈ 104 km/h, mais ce n'est pas un décrochage mesuré. Aucune donnée du manuel de vol n'est comparée ici : le test vérifie la **cohérence interne** du modèle (la portance maximale ne dépend pas de l'inclinaison), pas la fidélité à l'ASK 21 réel. Au moment du décrochage, l'inclinaison dépasse la valeur visée (54° pour 30° visés, 71° pour 45°, mesuré) : le régulateur ne la tient plus quand l'aile décroche, ce banc ne mesure donc pas un virage stabilisé jusqu'au bout.\n");
     println!("{md}");
     if std::env::var_os("FG_FIDELITE_ECRIRE").is_some() {
         std::fs::write(
@@ -454,6 +521,11 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
         "piqué à 45° : écart {:.1} % (max {:.0} %), sous VNE : {sous_vne}",
         pire_pique * 100.0,
         SEUIL_PIQUE * 100.0
+    );
+    assert!(
+        pire_virage <= 0.03,
+        "décrochage en virage : V/√n s'écarte de {:.1} % (max 3 %)",
+        pire_virage * 100.0
     );
     assert!(
         pire_decrochage <= SEUIL_DECROCHAGE_KMH,

@@ -497,7 +497,11 @@ mod tests {
         assert_eq!(c.tension_at_a(), 0.0);
         // Une fois la détente élastique propagée, seule la masse résiduelle du câble pèse faiblement sur A.
         let relax = laisser_se_stabiliser(&mut c, a, b, 1.0);
-        assert!(relax.on_a.length() < 50.0, "force résiduelle sur A : {:?}", relax.on_a);
+        assert!(
+            relax.on_a.length() < 50.0,
+            "force résiduelle sur A : {:?}",
+            relax.on_a
+        );
     }
 
     #[test]
@@ -663,7 +667,13 @@ mod tests {
         let b = DVec3::new(p.length, 0.0, 120.0);
         let mut c = Cable::between(a, b, p);
         c.release();
-        let l = c.step_on_ground(1.0 / 240.0, (a, DVec3::new(30.0, 0.0, 0.0)), fixe(b), DVec3::ZERO, &Flat);
+        let l = c.step_on_ground(
+            1.0 / 240.0,
+            (a, DVec3::new(30.0, 0.0, 0.0)),
+            fixe(b),
+            DVec3::ZERO,
+            &Flat,
+        );
         // Après largage, B n'est plus tiré mais A subit la traction/poids de la corde restante.
         assert_eq!(l.on_b, DVec3::ZERO);
         let mut total_a = DVec3::ZERO;
@@ -695,13 +705,25 @@ mod tests {
         // Étire excessivement pour déclencher la rupture localisée du faible maillon.
         let b = DVec3::new(p.length + 3.0, 0.0, 300.0);
         let mut c = Cable::between(a, b, p);
-        let _ = c.step_on_ground(1.0 / 240.0, (a, DVec3::ZERO), (b, DVec3::ZERO), DVec3::ZERO, &Flat);
+        let _ = c.step_on_ground(
+            1.0 / 240.0,
+            (a, DVec3::ZERO),
+            (b, DVec3::ZERO),
+            DVec3::ZERO,
+            &Flat,
+        );
         assert!(c.is_broken());
         let brk = c.break_segment().expect("segment rompu enregistré");
         assert!(brk < p.segments);
         assert!(c.a_segments() <= p.segments);
         c.decouple_at(4);
-        let next_load = c.step_on_ground(1.0 / 240.0, (a, DVec3::ZERO), (b, DVec3::ZERO), DVec3::ZERO, &Flat);
+        let next_load = c.step_on_ground(
+            1.0 / 240.0,
+            (a, DVec3::ZERO),
+            (b, DVec3::ZERO),
+            DVec3::ZERO,
+            &Flat,
+        );
         assert_eq!(next_load.on_b, DVec3::ZERO, "B est libéré après la rupture");
     }
 }

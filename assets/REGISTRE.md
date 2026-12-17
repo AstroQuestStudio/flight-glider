@@ -4,6 +4,16 @@ Un asset sans ligne ici (et dans [`assets/manifest.json`](manifest.json)) n'a ri
 Les fichiers bruts de Fab restent **hors** du dépôt ; on y met le dérivé optimisé.
 Compte Fab : personnel de Mathis (au 18/11/2026). Voir `BIBLE.md` §6.
 
+## Pack PBR France
+
+Attribution à AstroQuestStudio, sous [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Le [registre par matériau](textures/pbr-fr/index.json) donne la date, l'outil, le prompt retenu et les SHA-256 du PNG source et de chaque fichier livré. Les albédos ont été générés avec ImageGen intégré. La clause de propriété des sorties décrit les droits cédés par l'outil. [Conditions OpenAI pour l'Europe](https://openai.com/policies/eu-terms-of-use/)
+
+Le pack utilise des albédos JPEG en sRGB (2 048 px, ou 1 024 px pour les petits motifs), des normales JPEG 4:4:4 qualité 92 en espace linéaire (vert OpenGL, 1 024 px maximum, renormalisées) et des rugosités JPEG en niveaux de gris qualité 90 (1 024 px maximum), produites par [`tools/optimiser_pbr.py`](../tools/optimiser_pbr.py) après la génération (215 Mo avant, 42 Mo après). Les dimensions natives figurent dans le registre. Les cartes dérivées par [le script](../tools/gen_pbr_textures.py) utilisent la luminance comme approximation du relief et de la rugosité. Pour le plexiglas, la carte de couleur sert de source au masque de rayures. Le moteur doit appliquer ce masque à la rugosité d'un matériau transparent.
+
+Les fichiers sont disponibles pour les futurs choix de matériau. Le chargeur des toits module la luminance de la teinte existante. Les classes de cultures ou de parements et la teinte régionale des toitures demandent des règles d'affectation dans les lots de rendu. KTX2 avec BC7 pour la couleur, BC5 pour les normales et BC4 pour la rugosité reste à évaluer avec un chargement par zone. Les chemins JPEG/PNG actuels passent par un décodeur d'images, avec compression BC1 des couleurs effectuée séparément.
+
+## Autres ressources
+
 | Fichier dans le dépôt | Source (lien) | Licence (texte exact, mention « UE-Only » ?) | Acheteur / auteur | Date | Empreinte SHA-256 du brut | Modifications (optimisation) | Vérifié par |
 |---|---|---|---|---|---|---|---|
 | `assets/models/cockpit.glb` | généré par script (`tools/blender/cockpit.py`, Blender 5.3 / NumPy / Pillow) | généré par script, sans licence tierce | Claude (agent) pour le projet | 30/11/2026 | n/a (généré, reproductible) | cockpit générique provisoire, à remplacer par un modèle fait d'après un planeur réel ; 26 538 triangles ; verrière, planche, instruments, commandes, siège, harnais | `tools/blender/verifier.py` |

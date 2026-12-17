@@ -1,0 +1,1129 @@
+{
+  "outil": "OpenAI ImageGen intégré + NumPy/Pillow",
+  "date": "2026-12-08",
+  "auteur": "AstroQuestStudio",
+  "licence": "CC-BY-4.0",
+  "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+  "materiaux": [
+    {
+      "materiau": "herbe-piste",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "ba3f391be9648f039697db4da398f2926c6f73d9e490f5c6098190604638d586",
+      "prompt": "Square 2048 × 2048 seamless PBR base color texture for Flight Glider, an unmarked French grass runway seen vertically down in orthographic projection. Short mown individual grass blades and subtle alternating straight mowing stripes running vertically, two light/dark pairs across the entire square, restrained natural olive greens. Edges wrap across both axes. Flat diffuse neutral albedo, no baked highlights or shadows, no perspective, no markers, no watermark, no text. Entire square filled with the one material.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.88,
+      "gain_relief": 0.13,
+      "cartes": {
+        "color": {
+          "fichier": "herbe-piste_color.jpg",
+          "sha256": "d5c87885f2846f15ce6d1fbd27210b31edc7d5f73cf5d4ce901f245367bf741e"
+        },
+        "normal": {
+          "fichier": "herbe-piste_normal.jpg",
+          "sha256": "835ae13b8f4aae7368e04a62f3282e04fa787e5f886ab8430b4a6d5062938b65"
+        },
+        "rugosite": {
+          "fichier": "herbe-piste_rugosite.jpg",
+          "sha256": "199908635c9a94be1250d5445a65d163200cab86b66dd84b2416b4a01f5a5c6c"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "herbe-haute",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "d8f27b7a63b39d109ca0621450ce7a36e26c236a41c3db15ad52c7c420802228",
+      "prompt": "Tall mixed grass and dry fine straw at the edge of a rural French aerodrome, muted olive and beige, natural fine blade density. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.92,
+      "gain_relief": 0.19,
+      "cartes": {
+        "color": {
+          "fichier": "herbe-haute_color.jpg",
+          "sha256": "217885a7f8d81d991767b1207cbb767b3130903673d8f3ba1b6203c997d78966"
+        },
+        "normal": {
+          "fichier": "herbe-haute_normal.jpg",
+          "sha256": "9be7efcde01f5a599913e53dfdbaa1e7f2346a2c4075b6c5b444379a8cdc47a7"
+        },
+        "rugosite": {
+          "fichier": "herbe-haute_rugosite.jpg",
+          "sha256": "e80dd79f34ba6bac5a40b7032245c053a7ba247113f462db212a2288fe3ce24a"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "beton-aire",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "c60ecff78bfea64915ea59fe4997bec686caa616bee9ec998ff1d1bfc61d8547",
+      "prompt": "Light neutral gray French aerodrome apron concrete, fine aggregate and faint mottling, gently worn hairlines and one thin straight sealed control joint, no runway paint. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.82,
+      "gain_relief": 0.055,
+      "cartes": {
+        "color": {
+          "fichier": "beton-aire_color.jpg",
+          "sha256": "b3d3b74a68282d822fb716b840662434a6da6b8801f501688c8352ccad6043f0"
+        },
+        "normal": {
+          "fichier": "beton-aire_normal.jpg",
+          "sha256": "fdcfa23d26f69969c21e9dd2007a2291534c5a3d3a043704ab2c6c92c399dd36"
+        },
+        "rugosite": {
+          "fichier": "beton-aire_rugosite.jpg",
+          "sha256": "ed4793775e7f0026455604521aea7692c5624a4886c38bf678113109df7cd730"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "enrobe-fissure",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "46efd226bcfd587ba07cd824727bc0bd8e11bf181769acbc6c6c0c240ce91320",
+      "prompt": "Sun-faded medium-gray fine aggregate asphalt taxiway, small connected thin random weathering cracks, subdued gray aggregate, no markings or large dark patches. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.87,
+      "gain_relief": 0.1,
+      "cartes": {
+        "color": {
+          "fichier": "enrobe-fissure_color.jpg",
+          "sha256": "3f346b95d13720a4ba84f954c45d6b3f490f1d3e59ebc6b4f0119574fdd911ad"
+        },
+        "normal": {
+          "fichier": "enrobe-fissure_normal.jpg",
+          "sha256": "8e401dbce67ce1d79d1399f46bbe1c06878bd896caec227e907edef26b28f080"
+        },
+        "rugosite": {
+          "fichier": "enrobe-fissure_rugosite.jpg",
+          "sha256": "e59a9ddf142b0c38dc8cb3c011bc7ad11c858af28a72cda54d910565a19ecbca"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "gravier",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "516fea7e3ee6c34d361a3a712affb233a7989a77f48e49f6117bdcc4151ac88c",
+      "prompt": "Compacted French aerodrome access gravel, small angular pale limestone chips scattered evenly, dusty slightly warm gray. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.9,
+      "gain_relief": 0.2,
+      "cartes": {
+        "color": {
+          "fichier": "gravier_color.jpg",
+          "sha256": "1535ade95e524ec15af8b75a5351af5520803afcfe4b6e3b97eca35e7ca387a6"
+        },
+        "normal": {
+          "fichier": "gravier_normal.jpg",
+          "sha256": "ab52ebac86f5672b62be9e0e12edf8cd8bf3bd9ea9575188a05ed1b56b28942e"
+        },
+        "rugosite": {
+          "fichier": "gravier_rugosite.jpg",
+          "sha256": "8654b6dababd4a95aca350316c6fb916e47510437f94472d5d02d54c8a00536e"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "chemin-terre",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "fe2d5446b7f7e3eca4e980126c3f90a52c237928748a70649aaa83d3f0865dd0",
+      "prompt": "Compacted sandy earth access track material, warm light ochre silt with embedded little stones and faint parallel tire compression traces, no borders and no surrounding grass. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.91,
+      "gain_relief": 0.16,
+      "cartes": {
+        "color": {
+          "fichier": "chemin-terre_color.jpg",
+          "sha256": "4f46246781798e087408850fb2ed73d030f64eac21afd0ed09b52d9e0688af0b"
+        },
+        "normal": {
+          "fichier": "chemin-terre_normal.jpg",
+          "sha256": "be20095afae0144494fc497a8db169c30d7a04c43622f371727c1f934ab86d61"
+        },
+        "rugosite": {
+          "fichier": "chemin-terre_rugosite.jpg",
+          "sha256": "65270f72d0db60772621386833559baa0b07567e3f4d97df1744926bfe9bca41"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "bardage-neuf",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "0e39cda76c5c85c3926a297c8a2b4efe9900ef94d1c8e1f70e64ccb491f3361e",
+      "prompt": "French aeroclub hangar galvanized steel corrugated wall cladding, uniform muted warm gray, even vertical shallow ribs at 12 equal cycles across the square, subtle zinc speckle. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.41,
+      "gain_relief": 0.42,
+      "cartes": {
+        "color": {
+          "fichier": "bardage-neuf_color.jpg",
+          "sha256": "ff54876dd04592bc55f1952b6f472b2f11e6a52a7298954ce493600467dc7288"
+        },
+        "normal": {
+          "fichier": "bardage-neuf_normal.jpg",
+          "sha256": "714c997753cf811d00140000b0a600ac0810f96d4b1f13d4f60b77b271101aaa"
+        },
+        "rugosite": {
+          "fichier": "bardage-neuf_rugosite.jpg",
+          "sha256": "2f421e04ed682abe1d951841fbb6bc17f383d946bc07369872a63214be74c0a9"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "bardage-oxyde",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "9ec0a6d55a8f00760de3b011f9dd9b9da5b16908a7d482ddec9a6576e7ab6307",
+      "prompt": "Aged French aeroclub galvanized steel hangar cladding, vertical shallow ribs at 12 equal cycles across the square, muted gray with restrained localized reddish brown oxidation and old chalked paint. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.68,
+      "gain_relief": 0.38,
+      "cartes": {
+        "color": {
+          "fichier": "bardage-oxyde_color.jpg",
+          "sha256": "20a39e1b35620fefd7a53222963b041d414713a16f57a5671146dc7b501ddfe0"
+        },
+        "normal": {
+          "fichier": "bardage-oxyde_normal.jpg",
+          "sha256": "333d8e4307ca0732b8f6fca68bce4b715b2e5576cc159df9d5d3f8e7adb9c64f"
+        },
+        "rugosite": {
+          "fichier": "bardage-oxyde_rugosite.jpg",
+          "sha256": "b2a0c8b0527640a66a759ad97f2f612a6f2db25a0cfe26e60e7ace75d7ea4b79"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "beton-bati",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "3f872d2b934b91d0bf7167d206bc5d2b751f821c77c24df55eeafa4e01c2d28a",
+      "prompt": "French industrial cast concrete surface, cool neutral gray, very small pinholes and subtle board formwork grain, homogeneous color, no slab edges. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.82,
+      "gain_relief": 0.075,
+      "cartes": {
+        "color": {
+          "fichier": "beton-bati_color.jpg",
+          "sha256": "1d0264f745781818977cf2f927b7b180c2ffcfdd88fe4e149a5dcdb7e1a84f19"
+        },
+        "normal": {
+          "fichier": "beton-bati_normal.jpg",
+          "sha256": "98c5bff77ec36e072f62a556ef7e2f198a2ddcffb29a5b20f215f9e5d034343e"
+        },
+        "rugosite": {
+          "fichier": "beton-bati_rugosite.jpg",
+          "sha256": "34390d7be89e6b994c6aadd46e437f5e6cb7fb647945d3221a1417e282dbc406"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "tuile-canal",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "adf02dad7a55f58b80e44f5d03cba15e63bd9dba02366590d1cf2fd2d581b50b",
+      "prompt": "Traditional Provence terracotta canal roof tile field, authentic overlapping half-round clay Roman tiles, muted ochre, brick and faded red variations, regular parallel runs, roughly 10 columns and 12 courses. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail. Regeneration focused on seam continuity. Maintain the exact same texture phase, feature alignment, density and color on opposite edges. Make the top and bottom as well as left and right edge match perfectly in a 3×3 repetition. Keep everything edge-to-edge without any border.",
+      "essai_retenu": 2,
+      "correction_bords": true,
+      "rugosite_base": 0.74,
+      "gain_relief": 0.36,
+      "cartes": {
+        "color": {
+          "fichier": "tuile-canal_color.jpg",
+          "sha256": "c7d3b1274aabe8d2013e35bf84b994d3f8f8cabfa74de2b9d7467901b29e1e34"
+        },
+        "normal": {
+          "fichier": "tuile-canal_normal.jpg",
+          "sha256": "4e1cfcef50900d47ca0621691c57be5670adf48e6c33439e5ba3fdcffc40691b"
+        },
+        "rugosite": {
+          "fichier": "tuile-canal_rugosite.jpg",
+          "sha256": "b0a6318ae45416c79b82f725820f3da802234594cf1915534ed579e78e59ab39"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "ardoise",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "c18d1b2705d2a776227a3347195f1b4779c41192c5c39e8e3c34ee266491dfeb",
+      "prompt": "French gray-blue natural slate roof shingles, realistic slightly irregular rectangular courses of overlapping slates, muted dark gray colors, 9 columns by 13 courses. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.73,
+      "gain_relief": 0.27,
+      "cartes": {
+        "color": {
+          "fichier": "ardoise_color.jpg",
+          "sha256": "58029981bca7abdcf11e9c5353542dc7978fa29a916d0c64371ee222b2160bcf"
+        },
+        "normal": {
+          "fichier": "ardoise_normal.jpg",
+          "sha256": "5f59d860ed6554b3d03217026ddb395dc9ff04ee4e7c84458de975bc1a3a497d"
+        },
+        "rugosite": {
+          "fichier": "ardoise_rugosite.jpg",
+          "sha256": "d6c90100850e71fe765c042584a6877206316fbd856b361537be8b6b01224e72"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "zinc",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "6352723334d27f1641cbdb97abc322479125c3c7d048013e91bc22b4e348f398",
+      "prompt": "Weathered Parisian gray zinc roof cladding flat sheets and parallel evenly spaced thin gray standing seams with slight patina, 8 vertical seams. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.43,
+      "gain_relief": 0.21,
+      "cartes": {
+        "color": {
+          "fichier": "zinc_color.jpg",
+          "sha256": "61a7b74fed2a49b2ba7203ab0041ddf1cb1ae299c6246f379813928482237d23"
+        },
+        "normal": {
+          "fichier": "zinc_normal.jpg",
+          "sha256": "7b1303c4a39b502025c9563acc8fd514cb0e0d43adcf2b11cbc9c9c4d18ef4a1"
+        },
+        "rugosite": {
+          "fichier": "zinc_rugosite.jpg",
+          "sha256": "a571cc6b3be46d2c3432f86cc7564f3c23f30c5e55ba4560c3e4caac0ce3c29a"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "bac-acier",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "9be29e3a14bd551b389a75337c0cdafb57ba994ee90ba9ff9fbd9a4648871914",
+      "prompt": "French utility barn roof in pale muted gray-green trapezoidal ribbed steel sheeting, evenly spaced parallel channels, 10 repeating vertical ribs, subtle weathering. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail. Regeneration focused on seam continuity. Maintain the exact same texture phase, feature alignment, density and color on opposite edges. Make the top and bottom as well as left and right edge match perfectly in a 3×3 repetition. Keep everything edge-to-edge without any border.",
+      "essai_retenu": 2,
+      "correction_bords": true,
+      "rugosite_base": 0.53,
+      "gain_relief": 0.3,
+      "cartes": {
+        "color": {
+          "fichier": "bac-acier_color.jpg",
+          "sha256": "bc3e82192be265a8347693dcceb228bd5b34771f54c7935dd3c6fbb818fc3f83"
+        },
+        "normal": {
+          "fichier": "bac-acier_normal.jpg",
+          "sha256": "7975ada4fd1f9a36e2f6fb5ad5e896119343ce2a6e6060b5a90b00755d98420a"
+        },
+        "rugosite": {
+          "fichier": "bac-acier_rugosite.jpg",
+          "sha256": "6fc63d310aba6dd6b820508e7cd4cabac336b38aaee3c55c98d0923e73518ae0"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "enduit-provence",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        1024,
+        1024
+      ],
+      "sha256_source": "fc2843b8437a4748c3edd2a89323d60b2bb2784ad4827d280a36826d823930b1",
+      "prompt": "Historic Provençal light warm ochre lime render, fine trowel grains and tiny muted sand speckles, homogeneous, no cracks. Target 1024 × 1024. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": false,
+      "rugosite_base": 0.88,
+      "gain_relief": 0.07,
+      "cartes": {
+        "color": {
+          "fichier": "enduit-provence_color.jpg",
+          "sha256": "572b9b35a24fabd071c25f926c7b6937c7dab66a48cb1455074a85f10a772a8d"
+        },
+        "normal": {
+          "fichier": "enduit-provence_normal.jpg",
+          "sha256": "b4ffdbde40bac00cc9c9983ffed138c37e8009d95b530ae27c174d5d67b93fb2"
+        },
+        "rugosite": {
+          "fichier": "enduit-provence_rugosite.jpg",
+          "sha256": "daf884346cdc7f4508597e92d1f26bc311132db91a8646486180d78c4c13ddf5"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "enduit-rhone",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        1024,
+        1024
+      ],
+      "sha256_source": "47dbd86c7ccc4aca4bc91c83e75ef720774e054a660592a05ebbf7321ece0690",
+      "prompt": "Lyonnais warm pale beige gray fine-grained traditional exterior lime render, subdued sand and limestone casts, uniform small mineral grain. Target 1024 × 1024. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": false,
+      "rugosite_base": 0.89,
+      "gain_relief": 0.075,
+      "cartes": {
+        "color": {
+          "fichier": "enduit-rhone_color.jpg",
+          "sha256": "4bc7b82af6269afe3ef49e84ea55606afffded0fe4e35345f09df215e6024969"
+        },
+        "normal": {
+          "fichier": "enduit-rhone_normal.jpg",
+          "sha256": "474195e21a5d3cab11432fe4371378709566aca4966dd8dfa3e7ac2bc8cb0b8a"
+        },
+        "rugosite": {
+          "fichier": "enduit-rhone_rugosite.jpg",
+          "sha256": "cc1ecf73b9517a8d0668ca2561a2c62ade7de3e136c9d4102194fd8c1644f75a"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "enduit-atlantique",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        1024,
+        1024
+      ],
+      "sha256_source": "0322778d927a6a0414888d27baede30badc69d89d175f722473e95eb0657ca8e",
+      "prompt": "French Atlantic light chalk white limewash exterior plaster, neutrally off-white tone with faint fine pores, soft fine grains. Target 1024 × 1024. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": false,
+      "rugosite_base": 0.9,
+      "gain_relief": 0.075,
+      "cartes": {
+        "color": {
+          "fichier": "enduit-atlantique_color.jpg",
+          "sha256": "0a5a563d2de31ae2fdf4d8d5beb6251aec10134735bbdc6003a3eb56e42a5941"
+        },
+        "normal": {
+          "fichier": "enduit-atlantique_normal.jpg",
+          "sha256": "1a24abe2e1d6b4da5a4257b2f1a806f93cbf446db1fea2cca4b7fa383934268a"
+        },
+        "rugosite": {
+          "fichier": "enduit-atlantique_rugosite.jpg",
+          "sha256": "c0c437b27152e29c03d6bcc198a816b925e5bb899d5f33e97f89b1a4b168e795"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "porte-hangar",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "0452d40017c34e115c6c39829439cfdfa77b25c80cac3367b163d7d963704cdc",
+      "prompt": "Painted pale neutral gray steel sliding hangar door surface in repeating wide pressed rectangular panels with thin flat seams, flaking only very lightly along joints, no handles or lettering, extends to all edges. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.56,
+      "gain_relief": 0.23,
+      "cartes": {
+        "color": {
+          "fichier": "porte-hangar_color.jpg",
+          "sha256": "602ac3ee568beda3bfb8d0a01d38ae7af99ccb678c08bcbb380fec6f0e56b67d"
+        },
+        "normal": {
+          "fichier": "porte-hangar_normal.jpg",
+          "sha256": "edbd1c87a778df77bb085e629416c3c60ef74040e10893905850a3b2d70a4f1a"
+        },
+        "rugosite": {
+          "fichier": "porte-hangar_rugosite.jpg",
+          "sha256": "f3871342037d30c938196b222cd9724a9fa1bc9ed7e324b2136bdb1ed0247534"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "lavande",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "edddb976419f4cd3048299a843b8f6b3b9c430b3fa0766328ff42f289062c617",
+      "prompt": "French Provence mature lavender crop from directly overhead, tightly packed gray green bushes with soft muted lilac flowers planted in continuous tidy vertical rows, narrow light limestone soil between them. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.9,
+      "gain_relief": 0.23,
+      "cartes": {
+        "color": {
+          "fichier": "lavande_color.jpg",
+          "sha256": "c672d91cfc9e72cda7b9301a83c1639162f0cd8ff66e942169445f6543ee6918"
+        },
+        "normal": {
+          "fichier": "lavande_normal.jpg",
+          "sha256": "723104c3238ec84e0b4dc83fd5a5890c82a0a6d089b15eb28b8cd7f8012da16a"
+        },
+        "rugosite": {
+          "fichier": "lavande_rugosite.jpg",
+          "sha256": "80341e4ce7d4dc701d82ad6e5972d60d4f694581f17cf16b1e9c8c5d2e740a0b"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "tournesol",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "9692e43511b95f11f786a0223ef9f2ae741175057ed20f3dfde879c78c13a975",
+      "prompt": "French sunflower field from overhead, staggered closely spaced rows of muted green leaves and modest pale yellow flower disks, small soil gaps, real agronomic scale. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail. Regeneration focused on seam continuity. Maintain the exact same texture phase, feature alignment, density and color on opposite edges. Make the top and bottom as well as left and right edge match perfectly in a 3×3 repetition. Keep everything edge-to-edge without any border.",
+      "essai_retenu": 2,
+      "correction_bords": true,
+      "rugosite_base": 0.9,
+      "gain_relief": 0.19,
+      "cartes": {
+        "color": {
+          "fichier": "tournesol_color.jpg",
+          "sha256": "8fea70feb21e43969b61d03122fca11f94d755bd0a563155485ed0967b41aeef"
+        },
+        "normal": {
+          "fichier": "tournesol_normal.jpg",
+          "sha256": "01bb487b48952bc7aa0412c83efd6b5d14880e505d648f5238cbbe017c3515b3"
+        },
+        "rugosite": {
+          "fichier": "tournesol_rugosite.jpg",
+          "sha256": "21cd5cde39cb367939d689941e0d9e0b99b2e0c6abcc71cabf3c6ee802a48be1"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "vigne",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "78d0e13f99412d0f6e3780ce04270bb53a6f8d854a69e5c9bfda3a7bd8da4faf",
+      "prompt": "French summer vineyard from directly overhead, parallel continuous vertical rows of dense medium olive-green grape foliage over dusty pale blond soil, consistent spacing, no stakes protruding. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.88,
+      "gain_relief": 0.21,
+      "cartes": {
+        "color": {
+          "fichier": "vigne_color.jpg",
+          "sha256": "507a855ec642b2d024478448b483f4d6afd39e87cb2c9e821a91fdbb4d73e081"
+        },
+        "normal": {
+          "fichier": "vigne_normal.jpg",
+          "sha256": "42fc5d558da8673040c158f16d0726f736e878b1928249de9758b2d7b9849714"
+        },
+        "rugosite": {
+          "fichier": "vigne_rugosite.jpg",
+          "sha256": "50276388164ad1590393fec3c409fe6ef653c24f1b916c0e92a6759f9febd10e"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "mais",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "06abec0460f7657a7d4ccb7abe11793a0f7b2f2edb87226a94eb8561da3a7b61",
+      "prompt": "French mature summer maize field from overhead, regular tight rows of subtly muted green maize leaves, thin lines of brown earth, realistic broad upright leaf geometry. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.88,
+      "gain_relief": 0.21,
+      "cartes": {
+        "color": {
+          "fichier": "mais_color.jpg",
+          "sha256": "8d5e3f230e6bd044a5e1bc1c67aab2f3b4bc9c0b4e7c7155a8f49a98893d9220"
+        },
+        "normal": {
+          "fichier": "mais_normal.jpg",
+          "sha256": "0ea15f9f2cb50473cb9753817c8a3ad4b4331a76525735a2b69f7d3bedfc8f49"
+        },
+        "rugosite": {
+          "fichier": "mais_rugosite.jpg",
+          "sha256": "c35ecdeb086357ed730c62273bfa83f93521c17d73c77515cdcc6095d9f4713c"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "prairie",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "d55925d67d4a1b9f75ee59514d80225cdf8eb809470d5e73964342d11131264c",
+      "prompt": "A humid French meadow seen directly above, natural fine meadow grasses, occasional pale seed heads and tiny cream clover speckles, narrow green range in muted olive and gold. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.91,
+      "gain_relief": 0.18,
+      "cartes": {
+        "color": {
+          "fichier": "prairie_color.jpg",
+          "sha256": "9e50866c2d8dfc1f9b015440715221b409beec23db946ea5b7173dea728988dc"
+        },
+        "normal": {
+          "fichier": "prairie_normal.jpg",
+          "sha256": "2640341e6f2dadd6462aeb1b13e2950a8f7852698f5ee801374995a7ed0e26b5"
+        },
+        "rugosite": {
+          "fichier": "prairie_rugosite.jpg",
+          "sha256": "ebee718711f86f58015a2339fc6702dcca8662558f704719cb25264d03698ee1"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "sous-bois",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "e13a576026ea7af6f0e3e904db97c04be65a84f3dd43a0e2c04d2e73cdfe6df8",
+      "prompt": "French woodland floor seen straight down, muted warm brown beech leaf litter, scattered twigs and subtle moss, very little saturated green, real fine organic structure. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail. Regeneration focused on seam continuity. Maintain the exact same texture phase, feature alignment, density and color on opposite edges. Make the top and bottom as well as left and right edge match perfectly in a 3×3 repetition. Keep everything edge-to-edge without any border.",
+      "essai_retenu": 2,
+      "correction_bords": true,
+      "rugosite_base": 0.93,
+      "gain_relief": 0.24,
+      "cartes": {
+        "color": {
+          "fichier": "sous-bois_color.jpg",
+          "sha256": "cb35e7200fc43129a1d6cb5fcba088309b9a77f11d6a2cc1818cc88bfd32bfea"
+        },
+        "normal": {
+          "fichier": "sous-bois_normal.jpg",
+          "sha256": "456559a6b6e454d191d906f4d1b79640465a09fd5fd203562f2c00a64c840ea9"
+        },
+        "rugosite": {
+          "fichier": "sous-bois_rugosite.jpg",
+          "sha256": "c960fa5036c241fd434b111914a79af9c9d4be0b4dc069bce34cd46f766d22e0"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "calcaire-alpin",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "ab36ba67c646f11397609518d8544b44f452dc7612d3078b1f872521941ad99c",
+      "prompt": "Natural pale gray French Alpine limestone rock surface, fine strata and weathered thin fractures, restrained warm mineral variety, microdetails across a nearly flat continuous stone field. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.82,
+      "gain_relief": 0.29,
+      "cartes": {
+        "color": {
+          "fichier": "calcaire-alpin_color.jpg",
+          "sha256": "165df45773155a1bc6b6d7c6b51e89a3c79cba0989231b5c4df5beabde75041d"
+        },
+        "normal": {
+          "fichier": "calcaire-alpin_normal.jpg",
+          "sha256": "f70d9282af4be731dfb65ed39e73639f79cb18a871d6f5a907d6e992c542706c"
+        },
+        "rugosite": {
+          "fichier": "calcaire-alpin_rugosite.jpg",
+          "sha256": "11963d46cf26f0a3ee83de619e7fa5d058b6906b8ddac7aea357e4aa95b111a3"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "eboulis",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "4e60e1a0f5a28bfb160301c7e5f5d56c65bcfdb4a26ae53dbf7515c395601526",
+      "prompt": "French Alpine limestone scree terrain from overhead, evenly stratified distribution of small angular gray and beige stones with gritty spaces, credible muted neutral coloration. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.88,
+      "gain_relief": 0.24,
+      "cartes": {
+        "color": {
+          "fichier": "eboulis_color.jpg",
+          "sha256": "32d715a0b1ebb387a65d212fc7bbd5b0d94923eafa77c5adf57ede4ebd28c3fd"
+        },
+        "normal": {
+          "fichier": "eboulis_normal.jpg",
+          "sha256": "c960d1ceab8f9df6b536699782f30c85938a8dadf34e39e450f07b8976ec3e68"
+        },
+        "rugosite": {
+          "fichier": "eboulis_rugosite.jpg",
+          "sha256": "81603aac4c5bd8ad49acbc892553cd3b4bc9e430625137bf209a16d713088110"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "neige",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "d2bb7e72cee7f2cd9f8a97fa093a2b4a1ecfb74966a479b6f9b9a5c70dd5e989",
+      "prompt": "Fresh fine French Alpine snow surface from directly above, uniform clean neutral off-white color, minute granular compacted crystallization, very subtle surface structure. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.72,
+      "gain_relief": 0.07,
+      "cartes": {
+        "color": {
+          "fichier": "neige_color.jpg",
+          "sha256": "73843a03634c33409bb597fa728cc4470526de96f5f6b2c11bceed65165304c7"
+        },
+        "normal": {
+          "fichier": "neige_normal.jpg",
+          "sha256": "dbd0a226ac329a2b69c1b1bb1d5fa6396a8cfbe20ea4fe4a14c162076981470d"
+        },
+        "rugosite": {
+          "fichier": "neige_rugosite.jpg",
+          "sha256": "275429cd697843edc48b54fedbbb6dcb9b1973b6bfce72109092dfd694cd0160"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "eau-lac",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        2048,
+        2048
+      ],
+      "sha256_source": "2bcd2f9479aa3f1c9e75c8b7ecbbedbfcb606ae8ef4d1b908a0396f26c61cff6",
+      "prompt": "A uniform French lake surface seen from vertically above used as a PBR base color, muted deep blue-green water with extremely subtle fine capillary structure, flat diffuse color, no white patches, no reflections or glints. Target 2048 × 2048. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": true,
+      "rugosite_base": 0.22,
+      "gain_relief": 0.07,
+      "cartes": {
+        "color": {
+          "fichier": "eau-lac_color.jpg",
+          "sha256": "1d6d836ddcb32f311fa4dcb90738dc5d44118fc58283b2bbc1bf7af4ee25325c"
+        },
+        "normal": {
+          "fichier": "eau-lac_normal.jpg",
+          "sha256": "a1a2831ae7da6712e70e64847b7fcfafa03e0070e02d9d46765f33cad8831e48"
+        },
+        "rugosite": {
+          "fichier": "eau-lac_rugosite.jpg",
+          "sha256": "16316fc67639a59ae3c835321f5c386d707939b53cc9dbe393d96f51a9fe9341"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "gelcoat",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        1024,
+        1024
+      ],
+      "sha256_source": "10b71393b9ef5a4a42905840c0685658889c72583a7d973bdbe1fb7e915c587c",
+      "prompt": "White fiberglass glider airframe gelcoat material, almost smooth neutral warm white, extremely subtle orange-peel microtexture and fine uniform appearance. Target 1024 × 1024. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": false,
+      "rugosite_base": 0.26,
+      "gain_relief": 0.025,
+      "cartes": {
+        "color": {
+          "fichier": "gelcoat_color.jpg",
+          "sha256": "3d8831daa109e4669d111f9958d2b56e147c6907ce472858366d41c5f668caa0"
+        },
+        "normal": {
+          "fichier": "gelcoat_normal.jpg",
+          "sha256": "56fe5b823bb5ea8e38c970c5273f5f028809c25ddcd6130f3013fdcc9a3f029c"
+        },
+        "rugosite": {
+          "fichier": "gelcoat_rugosite.jpg",
+          "sha256": "5926ce1ed811acf6108fd78d2d891f85c15d963b6b3bafd1c3e62df0dbc9ecb4"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "tissu-siege",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        1024,
+        1024
+      ],
+      "sha256_source": "4c1f63ae9289e3a5a528a295176b75b8f17db754b793e4b6b20e95e459d015a4",
+      "prompt": "Charcoal medium gray glider seat fabric, small tightly interwoven upholstery textile loops, subtle cross grain, uniform material. Target 1024 × 1024. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": false,
+      "rugosite_base": 0.86,
+      "gain_relief": 0.18,
+      "cartes": {
+        "color": {
+          "fichier": "tissu-siege_color.jpg",
+          "sha256": "d11d7ed732e1958336f438449b2b8b3fca0710dca51b1b4a1e655f34f636e1cf"
+        },
+        "normal": {
+          "fichier": "tissu-siege_normal.jpg",
+          "sha256": "399738768e390ac0eb5ac0ebc3b06002afef93be223f4e63a71941b72e637b3c"
+        },
+        "rugosite": {
+          "fichier": "tissu-siege_rugosite.jpg",
+          "sha256": "0f2e97377c58a746dd84f3f72151a1e021187661da70a3f0a2aa44645e981cd6"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "peinture-tableau",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        1024,
+        1024
+      ],
+      "sha256_source": "818d63a5209164c94a7553f5919adef3b3aad88a384275544e648b945ab59d52",
+      "prompt": "Matte anthracite glider instrument panel coating, charcoal gray low-sheen stippled fine powder paint, fine grain throughout, plain coating. Target 1024 × 1024. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": false,
+      "rugosite_base": 0.87,
+      "gain_relief": 0.09,
+      "cartes": {
+        "color": {
+          "fichier": "peinture-tableau_color.jpg",
+          "sha256": "4e20e32316d8eb2767d763710753a2aed868e055cb0086c58e756a0a3750e4bc"
+        },
+        "normal": {
+          "fichier": "peinture-tableau_normal.jpg",
+          "sha256": "812b109ce71d2ac0ef87c33f1be2eb6d07ab682c9e493115b77c310c63005385"
+        },
+        "rugosite": {
+          "fichier": "peinture-tableau_rugosite.jpg",
+          "sha256": "67cf92f901976340df321fbb0ac29de0895b2988cdd1e70c323a11849c9977e2"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "caoutchouc",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        1024,
+        1024
+      ],
+      "sha256_source": "9ec339a7119352cedbf7a02b2f95e64a74254489808811c7858a692301e79f4d",
+      "prompt": "Aviation matte medium-charcoal rubber with very fine irregular stippling and subtle uniform fine grains, no molded design, plain material. Target 1024 × 1024. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail. Regeneration focused on seam continuity. Maintain the exact same texture phase, feature alignment, density and color on opposite edges. Make the top and bottom as well as left and right edge match perfectly in a 3×3 repetition. Keep everything edge-to-edge without any border.",
+      "essai_retenu": 2,
+      "correction_bords": false,
+      "rugosite_base": 0.84,
+      "gain_relief": 0.12,
+      "cartes": {
+        "color": {
+          "fichier": "caoutchouc_color.jpg",
+          "sha256": "9c197d9a5ffafafb75385d6289d625af724523c45d30f1bb18a9339b0d333027"
+        },
+        "normal": {
+          "fichier": "caoutchouc_normal.jpg",
+          "sha256": "9890ae6c5873feda072fd8212d25328c9dd544e8a52261f1f937ea9bb719ec07"
+        },
+        "rugosite": {
+          "fichier": "caoutchouc_rugosite.jpg",
+          "sha256": "835f0664c0694e9728685553e60a3ba35380e7c6df08c8a7cdc9c182f9f8ae3d"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    },
+    {
+      "materiau": "plexiglas",
+      "dimensions_source": [
+        1254,
+        1254
+      ],
+      "dimensions_cartes": [
+        1024,
+        1024
+      ],
+      "sha256_source": "43ec10cc3c14e602891fd71c29d6864d605dc318ae0d2cf12b170635c9e9c080",
+      "prompt": "Fine irregular wispy scuff and scratch intensity mask for a glider canopy, a few subtle hairline light-gray micro-scratches in slightly different directions on a very dark neutral gray field, sparse, no discernible objects. Target 1024 × 1024. Create one square seamless Flight Glider PBR base color map, filled edge to edge by this single material. Orthographic camera perpendicular to surface. True opposite-edge wrap on both axes with feature spacing continuing through the edges. Uniform diffuse ambient albedo only. No deep crevice shadows, directional light, highlights, scene framing, props, labels, text, watermarks or logos. Photorealistic scanned-material detail.",
+      "essai_retenu": 1,
+      "correction_bords": false,
+      "rugosite_base": 0.17,
+      "gain_relief": 0.002,
+      "cartes": {
+        "color": {
+          "fichier": "plexiglas_color.jpg",
+          "sha256": "4ba2f172ba614f7a39f98089a21d5b3d6d9b0dcb22fe87bf2d5bb8afc197e0eb"
+        },
+        "normal": {
+          "fichier": "plexiglas_normal.jpg",
+          "sha256": "d00f752f7ef3763f4f4ea6a2c051e0696117a40189d4ed2675b2367dbc62696b"
+        },
+        "rugosite": {
+          "fichier": "plexiglas_rugosite.jpg",
+          "sha256": "19e75294d0c773459c7671c3e35556d3c6360df7e9db072af7f3719505357b2d"
+        }
+      },
+      "dimensions_normale_rugosite": [
+        1024,
+        1024
+      ]
+    }
+  ]
+}

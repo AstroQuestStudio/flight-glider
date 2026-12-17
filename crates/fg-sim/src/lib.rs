@@ -43,6 +43,9 @@ pub enum FlightModel {
     Rigid = 1,
 }
 
+/// Constante de temps (s) du lissage de la dérivée de vitesse du variomètre à énergie totale.
+const TE_TAU_S: f64 = 1.0;
+
 /// Cellule aérodynamique sélectionnée pour le corps rigide.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[repr(u8)]
@@ -185,7 +188,8 @@ pub struct Sim {
     trim_pull: f64,
     last_air: Air,
     last_aero: Aero,
-    prev_airspeed: f64,
+    /// Vitesse air lissée (constante de temps `TE_TAU_S`) : sa dérive donne la dérivée de la vitesse du variomètre TE.
+    speed_smooth: f64,
     te_vario: f64,
     /// Remorquage : remorqueur à IA et câble (corps rigide seulement).
     pub tow: Option<Tow>,
@@ -390,7 +394,7 @@ impl Sim {
             trim_pull,
             last_air: Air::default(),
             last_aero: Aero::default(),
-            prev_airspeed: START_SPEED,
+            speed_smooth: START_SPEED,
             te_vario: 0.0,
             tow,
             power: (sc.model == FlightModel::Rigid && sc.powered).then(Powerplant::ash31mi),
@@ -542,10 +546,13 @@ impl Sim {
             rg.status = Status::Landed;
         }
         let aero = rg.aero;
-        let dv = (aero.airspeed - self.prev_airspeed) / DT;
+        // Dérivée de la vitesse par filtre passe-haut du premier ordre : bornée par l'écart à la vitesse lissée, là où la
+        // différence d'un pas à l'autre amplifiait par 1/DT chaque à-coup du câble (mesuré : TE brut de −763 à +677 m/s
+        // en remorquage, |TE| > 5 m/s sur la moitié des pas). Même amortissement qu'un variomètre réel.
+        let dv = (aero.airspeed - self.speed_smooth) / TE_TAU_S;
+        self.speed_smooth += (aero.airspeed - self.speed_smooth) * (DT / TE_TAU_S);
         // Énergie totale : on retire de la vitesse verticale la part venant d'un échange vitesse-hauteur au manche.
         self.te_vario = rg.state.vel.z + aero.airspeed * dv / fg_base::G;
-        self.prev_airspeed = aero.airspeed;
         self.last_air = air;
         self.last_aero = aero;
     }
@@ -1908,6 +1915,22 @@ mod tests {
             }
         }
         (sim, serie)
+    }
+
+    /// CA-04/V3 : le variomètre TE ne doit plus afficher de valeurs absurdes en remorquage. Seuil écrit avant la mesure :
+    /// pendant les 25 premières secondes (montée tractée sans à-coup), |TE| reste sous 12 m/s. Avant le lissage de la
+    /// dérivée de vitesse, le même scénario donnait des extrêmes de −763 et +677 m/s sur 60 s (mesuré le 17/12/2026).
+    #[test]
+    fn le_vario_te_reste_plausible_pendant_la_montee_tractee() {
+        let mut sim = Sim::new(Scenario::remorque());
+        let mut pire = 0.0f64;
+        for _ in 0..(25.0 / DT) as usize {
+            let s = sim.snapshot();
+            sim.set_controls(tow::autopilot_with(&s, false));
+            sim.step();
+            pire = pire.max(sim.snapshot().te_vario.abs());
+        }
+        assert!(pire < 12.0, "|TE| max {pire:.1} m/s en montée tractée");
     }
 
     fn moyenne(serie: &[(f64, f64)], de: usize, a: usize) -> (f64, f64) {

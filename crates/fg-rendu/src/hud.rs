@@ -897,13 +897,22 @@ mod tests {
         let mut s = Sim::new(Scenario::demo()).snapshot();
         s.agl = 0.0;
         s.airspeed = 1.0;
-        assert!(au_roulage(&s), "à l'arrêt au sol : pas d'alerte de décrochage");
+        assert!(
+            au_roulage(&s),
+            "à l'arrêt au sol : pas d'alerte de décrochage"
+        );
         s.agl = 150.0;
         s.airspeed = 8.0;
-        assert!(!au_roulage(&s), "en l'air, même lent : l'alerte reste permise");
+        assert!(
+            !au_roulage(&s),
+            "en l'air, même lent : l'alerte reste permise"
+        );
         s.agl = 0.5;
         s.airspeed = 25.0;
-        assert!(!au_roulage(&s), "roulage rapide (décollage) : l'alerte reste permise");
+        assert!(
+            !au_roulage(&s),
+            "roulage rapide (décollage) : l'alerte reste permise"
+        );
     }
 
     #[test]

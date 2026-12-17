@@ -312,6 +312,43 @@ fn decrochage_en_virage(masse: f64, inclinaison: f64) -> Option<(f64, f64, f64)>
     None
 }
 
+/// Finesse aérofreins sortis à vitesse stabilisée `vitesse_kmh` (vitesse air indiquée au niveau de la mer ≈ vitesse équivalente) :
+/// (finesse = vitesse horizontale / chute, chute en m/s positive) à la masse `masse`. Départ à 2 500 m, 60 s, mesure sur les 15 dernières
+/// secondes. Régulateur d'assiette (la consigne dépend de l'écart de vitesse) avec intégrale, comme pour le piqué : un régulateur
+/// proportionnel sur la vitesse diverge en phugoïde.
+fn finesse_aerofreins(masse: f64, vitesse_kmh: f64) -> (f64, f64) {
+    let mut cellule = Airframe::ask21_estimate();
+    cellule.mass = masse;
+    let cible_v = vitesse_kmh / 3.6;
+    let (mut g, pull) = RigidGlider::trimmed(cellule, DVec3::new(0.0, 0.0, 2500.0), 0.0, cible_v);
+    let sigma = |z: f64| fg_base::geo::isa::density(z.max(0.0)) / fg_base::geo::isa::RHO0;
+    let pas_total = (60.0 / DT) as usize;
+    let fin = (15.0 / DT) as usize;
+    let (mut integrale, mut somme_h, mut somme_chute, mut n) = (0.0, 0.0, 0.0, 0usize);
+    for pas in 0..pas_total {
+        let (_, assiette, _) = g.state.euler();
+        let eas = g.aero.airspeed * sigma(g.state.pos.z).sqrt();
+        let consigne = (0.02 * (eas - cible_v)).clamp(-0.4, 0.4);
+        integrale += (consigne - assiette) * DT;
+        let elevator = (pull + 4.0 * (consigne - assiette) + 0.5 * integrale
+            - 0.6 * g.state.omega.y)
+            .clamp(-1.0, 1.0);
+        let c = Controls6 {
+            elevator,
+            airbrake: 1.0,
+            ..Default::default()
+        };
+        g.step(&c, DVec3::ZERO, &Plat);
+        if pas >= pas_total - fin {
+            somme_h += (g.state.vel.x.powi(2) + g.state.vel.y.powi(2)).sqrt();
+            somme_chute += -g.state.vel.z;
+            n += 1;
+        }
+    }
+    let (h, chute) = (somme_h / n as f64, somme_chute / n as f64);
+    (h / chute, chute)
+}
+
 #[test]
 fn polaire_de_l_ask21_contre_la_polaire_publiee() {
     let masse_sim = Airframe::ask21_estimate().mass;
@@ -497,6 +534,28 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
             assert!(recup_ok, "sortie de vrille : {:.2} tour (max 1,5)", v.recup_tours);
         }
     }
+    // Finesse aérofreins sortis : borne réglementaire, pas une donnée constructeur.
+    md.push_str("\n## Finesse aérofreins sortis (borne réglementaire)\n\n");
+    md.push_str("Source : le manuel de navigabilité canadien (chapitre 522, sous-chapitre B, planeurs) exige une pente de descente **pas plus plate que 1:7 à 1,3·Vso, aérofreins sortis, à la masse maximale** ; le CS-22.75 de l'AESA contient la même exigence d'après une publication secondaire (texte exact du CS-22.75 non relu). **C'est une borne que tout planeur certifié respecte, pas la finesse de l'ASK 21** : on vérifie seulement que le modèle n'est pas trop plat. Méthode : 600 kg, 1,3 × 77 km/h (Vso avec aérofreins du manuel) ≈ 100 km/h, régulateur d'assiette, mesure sur 15 s après 45 s.\n\n");
+    md.push_str("| Vitesse (1,3·Vso avec Vso …) | Exigence | Modèle (finesse, chute) | Verdict |\n|---|---|---|---|\n");
+    let mut finesses_freins = Vec::new();
+    for (vitesse, origine) in [
+        (96.0, "74 km/h, sans aérofreins"),
+        (100.0, "77 km/h, avec aérofreins"),
+        (105.0, "81 km/h, hypothèse haute sans source"),
+    ] {
+        let (finesse, chute) = finesse_aerofreins(600.0, vitesse);
+        finesses_freins.push(finesse);
+        md.push_str(&format!(
+            "| {vitesse:.0} km/h (Vso {origine}) | ≤ 7 | {finesse:.1} ({chute:.1} m/s) | {} |\n",
+            if finesse <= 7.0 {
+                "atteint"
+            } else {
+                "**NON atteint**"
+            }
+        ));
+    }
+    md.push_str("\n**Lecture** : à la masse maximale, le modèle donne une finesse de 7,0 à 7,6 selon le choix de Vso, soit jusqu'à 9 % plus plat que la borne de 7. Un ASK 21 certifié la respecte par construction : le modèle a donc probablement des aérofreins un peu trop peu efficaces à ces vitesses (la traînée des aérofreins est calée sur le seul point du piqué à 45° à 232 km/h, voir plus haut ; à basse vitesse la finesse dépend aussi de `cl_brake`, la perte de portance). **Aucun recalage** : une exigence minimale ne donne pas de valeur cible, et deux contraintes (piqué à 232 km/h et finesse à 100 km/h) sur la même paire de paramètres demandent une vraie source constructeur. **Limites** : une borne supérieure, donc un modèle bien plus pentu la passerait aussi ; la valeur réelle de l'ASK 21 n'est pas connue (aucune donnée trouvée, la TN 4b n'en contient pas) ; texte exact du CS-22.75 non relu ; la mesure est stabilisée sur 15 s avec un régulateur d'assiette, à 2 500 m.\n");
     // Décrochage en virage incliné : la vitesse de décrochage croît comme la racine du facteur de charge (V = Vs·√n).
     md.push_str("\n## Décrochage en virage incliné\n\n");
     md.push_str("Principe (aérodynamique classique, pas une donnée du manuel) : à coefficient de portance maximal constant, la vitesse de décrochage vaut Vs·√n, donc **V/√n ne dépend pas de l'inclinaison**. Méthode : ASK 21 à 600 kg, 2 500 m, inclinaison tenue par un régulateur simple, manche tiré par paliers jusqu'au décrochage (écoulement attaché < 0,5). La vitesse à laquelle le décrochage survient dépend du facteur de charge réellement atteint à cet instant (la vitesse oscille : phugoïde) ; c'est pourquoi on compare V/√n, pas V. Critère (écrit avant) : V/√n à ±3 % de la valeur ailes à plat.\n\n");
@@ -602,6 +661,11 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
         "piqué à 45° : écart {:.1} % (max {:.0} %), sous VNE : {sous_vne}",
         pire_pique * 100.0,
         SEUIL_PIQUE * 100.0
+    );
+    // Garde-fou large : seule une panne grossière du modèle d'aérofreins le fait tomber (le verdict détaillé est dans le rapport).
+    assert!(
+        finesses_freins.iter().all(|f| (3.0..=12.0).contains(f)),
+        "finesse aérofreins hors de 3 à 12 : {finesses_freins:?}"
     );
     assert!(
         pire_virage <= 0.03,

@@ -84,6 +84,18 @@ Méthode : ASK 21 à 520 kg, 2 500 m, décélération douce depuis 75 km/h, puis
 
 **Écarts connus, non corrigés** (voir TODO FID-01) : les lignes « NON atteint » ci-dessus. En particulier la vrille simulée est parfaitement régulière (le manuel décrit une oscillation en tangage à chaque tour ou tous les trois tours selon le centrage). Seuls la vitesse de rotation et la sortie sont assertés par le test ; les autres lignes sont rapportées sans faire échouer la CI. Aucun recalage : régler la traînée décrochée et l'inertie sur ces seules valeurs serait circulaire, et le manuel montre que la vrille dépend du centrage et de l'inertie, que le modèle fixe.
 
+## Finesse aérofreins sortis (borne réglementaire)
+
+Source : le manuel de navigabilité canadien (chapitre 522, sous-chapitre B, planeurs) exige une pente de descente **pas plus plate que 1:7 à 1,3·Vso, aérofreins sortis, à la masse maximale** ; le CS-22.75 de l'AESA contient la même exigence d'après une publication secondaire (texte exact du CS-22.75 non relu). **C'est une borne que tout planeur certifié respecte, pas la finesse de l'ASK 21** : on vérifie seulement que le modèle n'est pas trop plat. Méthode : 600 kg, 1,3 × 77 km/h (Vso avec aérofreins du manuel) ≈ 100 km/h, régulateur d'assiette, mesure sur 15 s après 45 s.
+
+| Vitesse (1,3·Vso avec Vso …) | Exigence | Modèle (finesse, chute) | Verdict |
+|---|---|---|---|
+| 96 km/h (Vso 74 km/h, sans aérofreins) | ≤ 7 | 7.6 (3.8 m/s) | **NON atteint** |
+| 100 km/h (Vso 77 km/h, avec aérofreins) | ≤ 7 | 7.3 (4.0 m/s) | **NON atteint** |
+| 105 km/h (Vso 81 km/h, hypothèse haute sans source) | ≤ 7 | 7.0 (4.3 m/s) | **NON atteint** |
+
+**Lecture** : à la masse maximale, le modèle donne une finesse de 7,0 à 7,6 selon le choix de Vso, soit jusqu'à 9 % plus plat que la borne de 7. Un ASK 21 certifié la respecte par construction : le modèle a donc probablement des aérofreins un peu trop peu efficaces à ces vitesses (la traînée des aérofreins est calée sur le seul point du piqué à 45° à 232 km/h, voir plus haut ; à basse vitesse la finesse dépend aussi de `cl_brake`, la perte de portance). **Aucun recalage** : une exigence minimale ne donne pas de valeur cible, et deux contraintes (piqué à 232 km/h et finesse à 100 km/h) sur la même paire de paramètres demandent une vraie source constructeur. **Limites** : une borne supérieure, donc un modèle bien plus pentu la passerait aussi ; la valeur réelle de l'ASK 21 n'est pas connue (aucune donnée trouvée, la TN 4b n'en contient pas) ; texte exact du CS-22.75 non relu ; la mesure est stabilisée sur 15 s avec un régulateur d'assiette, à 2 500 m.
+
 ## Décrochage en virage incliné
 
 Principe (aérodynamique classique, pas une donnée du manuel) : à coefficient de portance maximal constant, la vitesse de décrochage vaut Vs·√n, donc **V/√n ne dépend pas de l'inclinaison**. Méthode : ASK 21 à 600 kg, 2 500 m, inclinaison tenue par un régulateur simple, manche tiré par paliers jusqu'au décrochage (écoulement attaché < 0,5). La vitesse à laquelle le décrochage survient dépend du facteur de charge réellement atteint à cet instant (la vitesse oscille : phugoïde) ; c'est pourquoi on compare V/√n, pas V. Critère (écrit avant) : V/√n à ±3 % de la valeur ailes à plat.

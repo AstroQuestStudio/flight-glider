@@ -53,7 +53,7 @@ const SCENES: [(&str, &str, &str); 17] = [
     ),
     (
         "menu/scene7.jpg",
-        "Lyon-Est & Calculateur NAV LX",
+        "Lyon-Est & Navigateur de bord",
         "Cumulus à bourgeons, brume de vallée et calculateur de finesse",
     ),
     (
@@ -98,7 +98,7 @@ const SCENES: [(&str, &str, &str); 17] = [
     ),
     (
         "menu/scene2.jpg",
-        "Poste de pilotage & LX9000",
+        "Poste de pilotage & navigateur",
         "Tableau de bord carbone, carte déroulante et cadrans 3D",
     ),
     (

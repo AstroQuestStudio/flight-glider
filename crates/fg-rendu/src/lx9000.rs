@@ -56,7 +56,7 @@ pub fn setup(
             crate::cockpit_view::ClickableControl {
                 action: crate::cockpit_view::CockpitClickAction::LxZoomNext,
                 radius_m: 0.085,
-                label_fr: "Écran LX9000 · Zoom carte [Clic]",
+                label_fr: "Écran navigateur · Zoom carte [Clic]",
             },
             Mesh3d(quad),
             MeshMaterial3d(mat),
@@ -257,7 +257,14 @@ pub fn rasterize_lx9000(
     );
 
     // En-tête LX9000 + données numériques.
-    draw_text(&mut buf, 10, 8, "LX9000 FLARM", [110, 200, 255, 255], 1);
+    draw_text(
+        &mut buf,
+        10,
+        8,
+        "NAVIGATEUR TRAFIC",
+        [110, 200, 255, 255],
+        1,
+    );
     let kmh = (airspeed_ms * 3.6).round() as i32;
     let ld = if vario_ms < -0.15 {
         ((airspeed_ms / -vario_ms).round() as i32).clamp(1, 99)
@@ -367,15 +374,15 @@ pub fn update(
         let vhf = fg_avionique::instruments::VhfRadio::format_mhz(st.radio.active_khz);
         let fl = match st.flarm.level {
             fg_avionique::instruments::FlarmAlertLevel::Alarm => {
-                ("FLARM ALARME", [255, 65, 65, 255])
+                ("TRAFIC ALARME", [255, 65, 65, 255])
             }
             fg_avionique::instruments::FlarmAlertLevel::Alert => {
-                ("FLARM ALERTE", [255, 165, 50, 255])
+                ("TRAFIC ALERTE", [255, 165, 50, 255])
             }
             fg_avionique::instruments::FlarmAlertLevel::Advisory => {
-                ("FLARM TRAFIC", [240, 225, 90, 255])
+                ("TRAFIC PRESENT", [240, 225, 90, 255])
             }
-            _ => ("FLARM OK", [90, 220, 145, 255]),
+            _ => ("TRAFIC OK", [90, 220, 145, 255]),
         };
         draw_text(
             &mut rgba,

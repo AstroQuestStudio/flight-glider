@@ -150,9 +150,11 @@ impl Iterator for WindDecoder {
         if self.phase > 10.0 {
             self.phase -= 10.0;
         }
-        let stall_mod = (self.phase * std::f64::consts::TAU * 22.0).sin() as f32 * (bf as f32) * 0.085;
+        let stall_mod =
+            (self.phase * std::f64::consts::TAU * 22.0).sin() as f32 * (bf as f32) * 0.085;
         let wheel_roll = ((self.phase * std::f64::consts::TAU * 15.0).sin()
-            + 0.5 * (self.phase * std::f64::consts::TAU * 31.0).sin()) as f32
+            + 0.5 * (self.phase * std::f64::consts::TAU * 31.0).sin())
+            as f32
             * (rb as f32)
             * 0.065;
         Some((base + stall_mod + wheel_roll).clamp(-1.0, 1.0))

@@ -699,8 +699,10 @@ mod tests {
                 0.0
             }
         }
-        let mut p = CableParams::default();
-        p.weak_link = 2_000.0;
+        let p = CableParams {
+            weak_link: 2_000.0,
+            ..CableParams::default()
+        };
         let a = DVec3::new(0.0, 0.0, 300.0);
         // Étire excessivement pour déclencher la rupture localisée du faible maillon.
         let b = DVec3::new(p.length + 3.0, 0.0, 300.0);

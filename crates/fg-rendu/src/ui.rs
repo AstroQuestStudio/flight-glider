@@ -104,6 +104,7 @@ pub struct Ecrans<'w> {
     pub audio: Res<'w, crate::audio_cfg::AudioCfg>,
     pub pref: Res<'w, reglages::PrefInterface>,
     pub etat_briefing: Res<'w, briefing::EtatBriefing>,
+    #[allow(dead_code)] // images conservées pour le rechargement des icônes
     pub images: ResMut<'w, Assets<Image>>,
 }
 

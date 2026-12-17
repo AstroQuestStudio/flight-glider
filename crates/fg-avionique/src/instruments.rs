@@ -297,6 +297,7 @@ impl Default for InstrumentSuite {
 }
 
 impl InstrumentSuite {
+    #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
         dt_s: f64,

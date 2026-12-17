@@ -2181,8 +2181,10 @@ mod tests {
         assert_eq!(sim.snapshot().tow.unwrap().tension, 0.0);
 
         // 2. Attache -> HookCheck -> SlackTakeup -> ReadyForTakeoff (tension sans choc < 600 N).
-        let mut ready_cmd = Controls::default();
-        ready_cmd.tow_ready = 1.0;
+        let ready_cmd = Controls {
+            tow_ready: 1.0,
+            ..Controls::default()
+        };
         record_step(&mut sim, &mut rec, &mut phases_seen, ready_cmd);
         let mut peak_slack_tension = 0.0_f64;
         for _ in 0..(240 * 20) {
@@ -2218,8 +2220,10 @@ mod tests {
         assert!(phases_seen.contains(&TowPhase::Climb));
 
         // 4. Largage -> Released -> Separation -> TugReturn.
-        let mut rel = Controls::default();
-        rel.release = 1.0;
+        let rel = Controls {
+            release: 1.0,
+            ..Controls::default()
+        };
         record_step(&mut sim, &mut rec, &mut phases_seen, rel);
         for _ in 0..(240 * 14) {
             record_step(&mut sim, &mut rec, &mut phases_seen, Controls::default());
@@ -2256,8 +2260,10 @@ mod tests {
                 break;
             }
         }
-        let mut attach = Controls::default();
-        attach.tow_ready = 1.0;
+        let attach = Controls {
+            tow_ready: 1.0,
+            ..Controls::default()
+        };
         sim.set_controls(attach);
         sim.step();
         sim.set_controls(Controls::default());
@@ -2278,9 +2284,11 @@ mod tests {
         for _ in 0..240 {
             sim.step();
         }
-        let mut abort = Controls::default();
-        abort.tow_abort = 1.0;
-        abort.airbrake = 1.0;
+        let abort = Controls {
+            tow_abort: 1.0,
+            airbrake: 1.0,
+            ..Controls::default()
+        };
         sim.set_controls(abort);
         for _ in 0..(240 * 10) {
             sim.step();

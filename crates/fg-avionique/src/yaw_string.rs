@@ -99,6 +99,7 @@ impl YawStringFilter {
 
     /// Avance l'état du fil de `dt` secondes et renvoie l'angle d'orientation du brin (rad) dans le
     /// repère verrière (positif vers la droite du pilote, négatif vers la gauche : `-β + flottement`).
+    #[allow(clippy::too_many_arguments)]
     pub fn step(
         &mut self,
         vel_world: DVec3,
@@ -115,8 +116,13 @@ impl YawStringFilter {
         let k = 1.0 - libm::exp(-dt / tau);
         self.filtered_beta += (beta - self.filtered_beta) * k;
 
-        let v_rel =
-            relative_airflow_body(vel_world, wind_world, quat, omega_body, self.params.mount_body);
+        let v_rel = relative_airflow_body(
+            vel_world,
+            wind_world,
+            quat,
+            omega_body,
+            self.params.mount_body,
+        );
         let speed = v_rel.length();
         let airflow_gain = (speed / 12.0).clamp(0.0, 1.0);
         let alpha_mag = if alpha_rad.is_finite() {
@@ -181,7 +187,10 @@ mod tests {
         let vel_right_slip = DVec3::new(25.0, -5.0, 0.0);
         let params = YawStringParams::default();
         let beta = sideslip_at_canopy_rad(vel_right_slip, DVec3::ZERO, q, DVec3::ZERO, params);
-        assert!(beta > 0.15, "β doit être positif en glissade droite : {beta}");
+        assert!(
+            beta > 0.15,
+            "β doit être positif en glissade droite : {beta}"
+        );
 
         let mut filter = YawStringFilter::default();
         let mut angle = 0.0;

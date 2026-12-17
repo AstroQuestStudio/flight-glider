@@ -46,12 +46,7 @@ pub fn ground_effect_factor(agl_m: f64, wingspan_m: f64) -> f64 {
 
 /// Sillage combiné du remorqueur (souffle d'hélice axial + paire de tourbillons marginaux contrarotatifs)
 /// au point `point` (repère monde +Z haut). Retourne nul devant ou très loin du remorqueur.
-pub fn tug_wake_field(
-    point: DVec3,
-    tug_pos: DVec3,
-    tug_vel: DVec3,
-    tug_span_m: f64,
-) -> WakeSample {
+pub fn tug_wake_field(point: DVec3, tug_pos: DVec3, tug_vel: DVec3, tug_span_m: f64) -> WakeSample {
     let v = tug_vel.length();
     if v < 8.0 || tug_span_m <= 1.0 {
         return WakeSample::default();
@@ -111,7 +106,7 @@ mod tests {
 
         assert_eq!(ground_effect_factor(25.0, 17.0), 1.0);
         let close = ground_effect_factor(1.2, 17.0);
-        assert!(close < 0.55 && close >= 0.32);
+        assert!((0.32..0.55).contains(&close));
     }
 
     #[test]
@@ -122,7 +117,14 @@ mod tests {
         assert_eq!(ahead.wind_delta, DVec3::ZERO);
 
         let behind = tug_wake_field(tug_pos - DVec3::new(45.0, 0.0, 0.0), tug_pos, tug_vel, 8.72);
-        assert!(behind.wind_delta.z < -0.1, "descente attendue dans l'axe sillage: {:?}", behind);
-        assert!(behind.wind_delta.x < -0.2, "souffle hélice vers l'arrière attendu");
+        assert!(
+            behind.wind_delta.z < -0.1,
+            "descente attendue dans l'axe sillage: {:?}",
+            behind
+        );
+        assert!(
+            behind.wind_delta.x < -0.2,
+            "souffle hélice vers l'arrière attendu"
+        );
     }
 }

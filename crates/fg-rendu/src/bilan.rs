@@ -292,8 +292,8 @@ impl FlightStats {
         }
         let (w, h) = (320usize, 140usize);
         let mut rgba = vec![0u8; w * h * 4];
-        for px in rgba.chunks_exact_mut(4) {
-            px.copy_from_slice(&[14, 22, 36, 235]);
+        for px in rgba.as_chunks_mut::<4>().0 {
+            *px = [14, 22, 36, 235];
         }
         let (mut min_x, mut max_x) = (f64::INFINITY, f64::NEG_INFINITY);
         let (mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY);

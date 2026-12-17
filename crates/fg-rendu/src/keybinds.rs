@@ -301,6 +301,7 @@ impl Keybinds {
         }
     }
 
+    #[allow(dead_code)] // disposition QWERTY choisie par réglage futur
     pub fn qwerty() -> Self {
         Self {
             preset: Preset::Qwerty,

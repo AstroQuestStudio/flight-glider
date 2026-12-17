@@ -217,8 +217,14 @@ impl Atmosphere {
         // Les origines possibles sont le rectangle décalé de 0 à −dérive maximale.
         let (ox0, ox1) = (xmin - dx.max(0.0), xmax - dx.min(0.0));
         let (oy0, oy1) = (ymin - dy.max(0.0), ymax - dy.min(0.0));
-        let (cx0, cx1) = ((ox0 / cell).floor() as i64 - 1, (ox1 / cell).floor() as i64 + 1);
-        let (cy0, cy1) = ((oy0 / cell).floor() as i64 - 1, (oy1 / cell).floor() as i64 + 1);
+        let (cx0, cx1) = (
+            (ox0 / cell).floor() as i64 - 1,
+            (ox1 / cell).floor() as i64 + 1,
+        );
+        let (cy0, cy1) = (
+            (oy0 / cell).floor() as i64 - 1,
+            (oy1 / cell).floor() as i64 + 1,
+        );
         let wmag = (wx * wx + wy * wy).sqrt();
         let street_k = if wmag > 3.5 {
             ((wmag - 3.5) / 6.0).clamp(0.0, 0.52)

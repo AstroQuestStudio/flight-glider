@@ -60,8 +60,7 @@ pub fn setup(
             },
             Mesh3d(quad),
             MeshMaterial3d(mat),
-            Transform::from_xyz(0.0, 0.23, -1.28)
-                .with_rotation(Quat::from_rotation_x(-0.22)),
+            Transform::from_xyz(0.0, 0.23, -1.28).with_rotation(Quat::from_rotation_x(-0.22)),
             Visibility::Hidden,
         ))
         .id();
@@ -173,8 +172,8 @@ pub fn rasterize_lx9000(
     tow_xy: Option<(f64, f64)>,
 ) -> Vec<u8> {
     let mut buf = vec![0u8; SIZE * SIZE * 4];
-    for p in buf.chunks_exact_mut(4) {
-        p.copy_from_slice(&[9, 17, 29, 255]);
+    for p in buf.as_chunks_mut::<4>().0 {
+        *p = [9, 17, 29, 255];
     }
     let cx = SIZE as i32 / 2;
     let cy = SIZE as i32 / 2 + 4;
@@ -222,9 +221,23 @@ pub fn rasterize_lx9000(
     }
 
     // Planeur au centre.
-    draw_line(&mut buf, cx - 9, cy + 2, cx + 9, cy + 2, [255, 255, 255, 255]);
+    draw_line(
+        &mut buf,
+        cx - 9,
+        cy + 2,
+        cx + 9,
+        cy + 2,
+        [255, 255, 255, 255],
+    );
     draw_line(&mut buf, cx, cy - 8, cx, cy + 8, [255, 255, 255, 255]);
-    draw_line(&mut buf, cx - 4, cy + 7, cx + 4, cy + 7, [255, 255, 255, 255]);
+    draw_line(
+        &mut buf,
+        cx - 4,
+        cy + 7,
+        cx + 4,
+        cy + 7,
+        [255, 255, 255, 255],
+    );
 
     // Vecteur vent en haut à droite.
     let w_right = wind_xy.0 * ch - wind_xy.1 * sh;
@@ -252,7 +265,14 @@ pub fn rasterize_lx9000(
         99
     };
     let foot = format!("V:{kmh}  LD:{ld}  {:+.1}", vario_ms);
-    draw_text(&mut buf, 10, SIZE as i32 - 18, &foot, [240, 248, 255, 255], 1);
+    draw_text(
+        &mut buf,
+        10,
+        SIZE as i32 - 18,
+        &foot,
+        [240, 248, 255, 255],
+        1,
+    );
     buf
 }
 
@@ -304,10 +324,17 @@ pub fn update(
     let powered = inst.as_ref().is_none_or(|i| i.0.bus.alive());
     if !powered {
         let mut off = vec![0u8; SIZE * SIZE * 4];
-        for px in off.chunks_exact_mut(4) {
-            px.copy_from_slice(&[8, 10, 14, 255]);
+        for px in off.as_chunks_mut::<4>().0 {
+            *px = [8, 10, 14, 255];
         }
-        draw_text(&mut off, 64, SIZE as i32 / 2 - 4, "BAT OFF", [150, 70, 70, 255], 2);
+        draw_text(
+            &mut off,
+            64,
+            SIZE as i32 / 2 - 4,
+            "BAT OFF",
+            [150, 70, 70, 255],
+            2,
+        );
         if let Some(mut img) = images.get_mut(&scr.image) {
             img.data = Some(off);
         }
@@ -328,14 +355,7 @@ pub fn update(
     let tow_xy = s.tow.as_ref().map(|t| (t.tug_pos.x, t.tug_pos.y));
     let heading = s.vel.x.atan2(s.vel.y);
     let mut rgba = rasterize_lx9000(
-        s.pos.x,
-        s.pos.y,
-        heading,
-        s.airspeed,
-        s.te_vario,
-        wind,
-        &thermals,
-        tow_xy,
+        s.pos.x, s.pos.y, heading, s.airspeed, s.te_vario, wind, &thermals, tow_xy,
     );
     if let Some(inst) = inst.as_ref() {
         let st = &inst.0;
@@ -346,12 +366,25 @@ pub fn update(
         draw_text(&mut rgba, 8, 22, &top, [170, 220, 255, 255], 1);
         let vhf = fg_avionique::instruments::VhfRadio::format_mhz(st.radio.active_khz);
         let fl = match st.flarm.level {
-            fg_avionique::instruments::FlarmAlertLevel::Alarm => ("FLARM ALARME", [255, 65, 65, 255]),
-            fg_avionique::instruments::FlarmAlertLevel::Alert => ("FLARM ALERTE", [255, 165, 50, 255]),
-            fg_avionique::instruments::FlarmAlertLevel::Advisory => ("FLARM TRAFIC", [240, 225, 90, 255]),
+            fg_avionique::instruments::FlarmAlertLevel::Alarm => {
+                ("FLARM ALARME", [255, 65, 65, 255])
+            }
+            fg_avionique::instruments::FlarmAlertLevel::Alert => {
+                ("FLARM ALERTE", [255, 165, 50, 255])
+            }
+            fg_avionique::instruments::FlarmAlertLevel::Advisory => {
+                ("FLARM TRAFIC", [240, 225, 90, 255])
+            }
             _ => ("FLARM OK", [90, 220, 145, 255]),
         };
-        draw_text(&mut rgba, 8, SIZE as i32 - 32, &vhf, [180, 210, 240, 255], 1);
+        draw_text(
+            &mut rgba,
+            8,
+            SIZE as i32 - 32,
+            &vhf,
+            [180, 210, 240, 255],
+            1,
+        );
         draw_text(&mut rgba, 96, SIZE as i32 - 32, fl.0, fl.1, 1);
     }
     if let Some(mut img) = images.get_mut(&scr.image) {
@@ -376,6 +409,6 @@ mod tests {
             Some((0.0, 400.0)),
         );
         assert_eq!(img.len(), SIZE * SIZE * 4);
-        assert!(img.chunks_exact(4).any(|p| p[0] > 200));
+        assert!(img.as_chunks::<4>().0.iter().any(|p| p[0] > 200));
     }
 }

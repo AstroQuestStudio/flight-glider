@@ -21,14 +21,22 @@ fn read_asset_bytes(rel: &str) -> Option<Vec<u8>> {
     std::fs::read(path).ok()
 }
 
-fn classify_glb_material(node_name: &str, mat_name: Option<&str>, base_alpha: f32) -> AcMaterialKind {
+fn classify_glb_material(
+    node_name: &str,
+    mat_name: Option<&str>,
+    base_alpha: f32,
+) -> AcMaterialKind {
     let m = mat_name.unwrap_or("").to_ascii_lowercase();
     let n = node_name.to_ascii_lowercase();
     if base_alpha < 0.95 || m.contains("canopy") || n.contains("canopy") || m.contains("glass") {
         AcMaterialKind::Canopy
     } else if m.contains("trim") || n.contains("trim") || n.contains("spinner") {
         AcMaterialKind::Trim
-    } else if m.contains("dark") || n.contains("wheel") || n.contains("cockpit_tub") || n.contains("tow_hook") {
+    } else if m.contains("dark")
+        || n.contains("wheel")
+        || n.contains("cockpit_tub")
+        || n.contains("tow_hook")
+    {
         AcMaterialKind::Dark
     } else {
         AcMaterialKind::Body
@@ -63,7 +71,11 @@ fn visit_node(
             let normal_mat = Mat3::from_mat4(world);
             let normals: Vec<[f32; 3]> = match reader.read_normals() {
                 Some(ns) => ns
-                    .map(|n| (normal_mat * Vec3::from(n)).normalize_or(Vec3::Y).to_array())
+                    .map(|n| {
+                        (normal_mat * Vec3::from(n))
+                            .normalize_or(Vec3::Y)
+                            .to_array()
+                    })
                     .collect(),
                 None => vec![[0.0, 1.0, 0.0]; positions.len()],
             };

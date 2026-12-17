@@ -167,7 +167,12 @@ pub fn setup(
         extension: TreeFoliageExtension {
             cam_fade: Vec4::new(0.0, 0.0, 0.0, IMPOSTOR_RADIUS as f32),
             wind_info: Vec4::new(0.0, 3.0, 0.0, 750.0),
-            flags: Vec4::new(if has_f { 1.0 } else { 0.0 }, if has_c { 1.0 } else { 0.0 }, 0.0, 0.0),
+            flags: Vec4::new(
+                if has_f { 1.0 } else { 0.0 },
+                if has_c { 1.0 } else { 0.0 },
+                0.0,
+                0.0,
+            ),
             feuillus_tex: has_f.then(|| asset_server.load(f_path)),
             coniferes_tex: has_c.then(|| asset_server.load(c_path)),
         },
@@ -649,14 +654,10 @@ pub fn update(
     let max_radius = data.radius.max(IMPOSTOR_RADIUS);
     if let Some(mut mat) = materials.get_mut(&view.material) {
         let cam_render = to_render(cam.pos, origin.0);
-        mat.extension.cam_fade = Vec4::new(cam_render.x, cam_render.y, cam_render.z, max_radius as f32);
+        mat.extension.cam_fade =
+            Vec4::new(cam_render.x, cam_render.y, cam_render.z, max_radius as f32);
         let w = clock.sim.atmo.cond.wind;
-        mat.extension.wind_info = Vec4::new(
-            time.elapsed_secs(),
-            w.0 as f32,
-            -(w.1 as f32),
-            750.0,
-        );
+        mat.extension.wind_info = Vec4::new(time.elapsed_secs(), w.0 as f32, -(w.1 as f32), 750.0);
     }
     if data.cells.is_empty() {
         return;

@@ -6,7 +6,6 @@
 // Les systèmes Bevy prennent beaucoup de paramètres (requêtes, ressources) et ont des types de requêtes composés :
 // ces deux lints, systématiques avec Bevy, sont écartés pour tout le client.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
-
 mod ac3d;
 mod airfield_view;
 mod arbres_modeles;
@@ -242,10 +241,10 @@ fn ensure_project_root_cwd() {
     if std::path::Path::new("assets").is_dir() {
         return;
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(root) = find_project_root(&exe) {
-            let _ = std::env::set_current_dir(root);
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(root) = find_project_root(&exe)
+    {
+        let _ = std::env::set_current_dir(root);
     }
 }
 
@@ -266,11 +265,7 @@ fn flarm_targets(s: &fg_sim::Snapshot) -> Vec<fg_avionique::instruments::FlarmTa
         .collect()
 }
 
-fn update_instruments(
-    time: Res<Time>,
-    clock: Res<Clock>,
-    mut inst: Option<ResMut<Instruments>>,
-) {
+fn update_instruments(time: Res<Time>, clock: Res<Clock>, mut inst: Option<ResMut<Instruments>>) {
     let Some(inst) = inst.as_deref_mut() else {
         return;
     };
@@ -537,7 +532,10 @@ fn inflight_stream_tick(clock: Res<Clock>, mut ctx: ResMut<session::StreamContex
     };
     let pos = clock.cur.pos;
     let vel = clock.cur.vel;
-    let tile = ((pos.x / 1280.0).floor() as i32, (pos.y / 1280.0).floor() as i32);
+    let tile = (
+        (pos.x / 1280.0).floor() as i32,
+        (pos.y / 1280.0).floor() as i32,
+    );
     if ctx.last_tile == Some(tile) {
         return;
     }
@@ -662,7 +660,8 @@ fn advance_sim(
     if !args.lancement.tug_pilot
         && let Some(a) = &assists
     {
-        c = a.0.apply_runtime(c, clock.cur.pitch, clock.cur.tow, clock.cur.pos);
+        c =
+            a.0.apply_runtime(c, clock.cur.pitch, clock.cur.tow, clock.cur.pos);
     }
     clock.sim.set_controls(c);
     let mut n = 0;

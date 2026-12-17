@@ -486,14 +486,11 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
                 }
             }
             "--lyon" => {
-                a.lancement.lyon = Some(
-                    it.next_if(|v| !v.starts_with("--"))
-                        .unwrap_or_else(|| {
-                            crate::donnees_joueur::existing("mnt")
-                                .to_string_lossy()
-                                .into_owned()
-                        }),
-                )
+                a.lancement.lyon = Some(it.next_if(|v| !v.starts_with("--")).unwrap_or_else(|| {
+                    crate::donnees_joueur::existing("mnt")
+                        .to_string_lossy()
+                        .into_owned()
+                }))
             }
             // Le nom du remorqueur est facultatif : sans lui, le Commodore 180.
             "--remorque" => {

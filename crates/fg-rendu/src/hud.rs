@@ -231,12 +231,7 @@ pub fn setup(mut commands: Commands) {
 
     // Info-bulle discrète de commande cockpit cliquable (active même en vue pure sans HUD).
     let hover_txt = commands
-        .spawn((
-            HoverBannerText,
-            Text::new(""),
-            face(15.0),
-            TextColor(ICE),
-        ))
+        .spawn((HoverBannerText, Text::new(""), face(15.0), TextColor(ICE)))
         .id();
     commands
         .spawn((
@@ -473,7 +468,8 @@ pub fn update(
     // Fiche d'informations : une ligne par sujet actif.
     let mut lines: Vec<String> = Vec::new();
     if let Some(tow) = s.tow {
-        let rel_key = crate::keybinds::key_label(env.keybinds.key(crate::keybinds::BindAction::Release));
+        let rel_key =
+            crate::keybinds::key_label(env.keybinds.key(crate::keybinds::BindAction::Release));
         let ready_key =
             crate::keybinds::key_label(env.keybinds.key(crate::keybinds::BindAction::TowReady));
         let abort_key =
@@ -540,7 +536,7 @@ pub fn update(
             },
         }
     }
-    if let Some(guide) = beginner_guidance(&s, &clock.sim.atmo, env.fai.as_deref(), &env.keybinds) {
+    if let Some(guide) = beginner_guidance(s, &clock.sim.atmo, env.fai.as_deref(), &env.keybinds) {
         lines.push(guide);
     }
     if let Some(p) = s.power {
@@ -597,7 +593,9 @@ pub fn update(
         && salon.active
     {
         let rem = salon.remaining_s().ceil() as u64;
-        let tow_att = s.tow.is_some_and(|t| t.status == fg_sim::TowStatus::Attached);
+        let tow_att = s
+            .tow
+            .is_some_and(|t| t.status == fg_sim::TowStatus::Attached);
         lines.push(format!(
             "SALON {:02}:{:02} · {}",
             rem / 60,
@@ -807,7 +805,9 @@ pub fn beginner_guidance(
                 s.agl
             ));
         }
-        return Some("CONSEIL · Maintenez les ailes à plat et suivez l'avion remorqueur.".to_string());
+        return Some(
+            "CONSEIL · Maintenez les ailes à plat et suivez l'avion remorqueur.".to_string(),
+        );
     }
     let gear_key = key_label(keybinds.key(BindAction::Gear));
     if s.gear > 0.5 && s.agl > 60.0 {

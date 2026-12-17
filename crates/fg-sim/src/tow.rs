@@ -370,15 +370,7 @@ impl Tow {
         let left = (-s, c);
         // Planeur placé sur la piste en `(gx, gy)`, exactement `setup.rope_m` derrière le futur point d'arrêt.
         let model = setup.tug.model();
-        let ref_tug = TugAi::parked(
-            model.clone(),
-            x,
-            y,
-            h_g,
-            setup.heading,
-            TOW_SPEED,
-            frame.mass,
-        );
+        let ref_tug = TugAi::parked(model, x, y, h_g, setup.heading, TOW_SPEED, frame.mass);
         let (ht_ref, _) = ref_tug.hook_world();
         let back = setup.rope_m + frame.hook.x;
         let (gx, gy) = (ht_ref.x - back * c, ht_ref.y - back * s);
@@ -565,11 +557,9 @@ impl Tow {
                         self.set_phase(TowPhase::ReadyForTakeoff);
                     }
                 }
-                TowPhase::ReadyForTakeoff => {
-                    if ready_edge {
-                        self.tug.phase = TugPhase::GroundRoll;
-                        self.set_phase(TowPhase::TakeoffRoll);
-                    }
+                TowPhase::ReadyForTakeoff if ready_edge => {
+                    self.tug.phase = TugPhase::GroundRoll;
+                    self.set_phase(TowPhase::TakeoffRoll);
                 }
                 _ => {}
             }

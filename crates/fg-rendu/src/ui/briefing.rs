@@ -241,7 +241,15 @@ pub fn construire(c: &mut Commands, ic: &Icones, e: &mut super::Ecrans) -> Entit
             ..default()
         });
         let t = texte(c, "Prévol", T_SOUS_TITRE - 2.0, Graisse::Gras, TEXTE);
-        let mut cases = vec![t];
+        // CA-07 : ces cases sont déclaratives, le simulateur ne les contrôle pas. On le dit, pour qu'aucune ne passe pour une preuve.
+        let note = texte(
+            c,
+            "À cocher vous-même : le simulateur ne les vérifie pas.",
+            T_PETIT,
+            Graisse::Normal,
+            TEXTE_2,
+        );
+        let mut cases = vec![t, note];
         for (i, nom) in PREVOL.iter().enumerate() {
             cases.push(case(c, ic, nom, coches[i], act(ECRAN, A_CASE + i as u32)));
         }

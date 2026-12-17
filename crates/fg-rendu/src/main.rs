@@ -252,6 +252,19 @@ fn ensure_project_root_cwd() {
 #[derive(Resource, Default, Deref, DerefMut)]
 pub struct Instruments(pub fg_avionique::instruments::InstrumentSuite);
 
+/// Cibles vues par le radar de trafic. Le remorqueur n'en est pas une tant que le câble est attaché : il vole en
+/// formation par construction (CA-24) ; il le redevient une fois largué ou rompu, pour éviter la collision au dégagement.
+fn flarm_targets(s: &fg_sim::Snapshot) -> Vec<fg_avionique::instruments::FlarmTarget> {
+    s.tow
+        .filter(|t| !matches!(t.status, fg_sim::TowStatus::Attached))
+        .map(|t| fg_avionique::instruments::FlarmTarget {
+            pos: t.tug_pos,
+            vel: t.tug_vel,
+        })
+        .into_iter()
+        .collect()
+}
+
 fn update_instruments(time: Res<Time>, clock: Res<Clock>, mut inst: Option<ResMut<Instruments>>) {
     let Some(inst) = inst.as_deref_mut() else {
         return;
@@ -261,13 +274,7 @@ fn update_instruments(time: Res<Time>, clock: Res<Clock>, mut inst: Option<ResMu
     let wind = clock.sim.atmo.mean_wind((s.pos.z - gh).max(0.0));
     let head = s.heading.sin_cos();
     let headwind = wind.0 * head.1 + wind.1 * head.0;
-    let mut targets = Vec::new();
-    if let Some(tow) = s.tow {
-        targets.push(fg_avionique::instruments::FlarmTarget {
-            pos: tow.tug_pos,
-            vel: tow.tug_vel,
-        });
-    }
+    let targets = flarm_targets(s);
     inst.0.step(
         time.delta_secs_f64(),
         s.pos,
@@ -694,7 +701,30 @@ pub fn make_terrain(ts: &TerrainSeed, material: Handle<ground_detail::GroundMate
 
 #[cfg(test)]
 mod tests {
-    use super::find_project_root;
+    use super::{find_project_root, flarm_targets};
+
+    #[test]
+    fn le_remorqueur_n_est_une_cible_radar_qu_une_fois_le_cable_libre() {
+        use fg_sim::{Scenario, Sim, TowSetup, TowStatus};
+        let sc = Scenario {
+            tow: Some(TowSetup::commodore()),
+            ..Scenario::rigid()
+        };
+        let mut s = Sim::new(sc).snapshot();
+        s.tow.as_mut().expect("remorquage").status = TowStatus::Attached;
+        assert!(
+            flarm_targets(&s).is_empty(),
+            "attaché : pas de fausse alarme"
+        );
+        s.tow.as_mut().unwrap().status = TowStatus::Released;
+        assert_eq!(
+            flarm_targets(&s).len(),
+            1,
+            "largué : le remorqueur redevient une cible"
+        );
+        s.tow = None;
+        assert!(flarm_targets(&s).is_empty());
+    }
 
     #[test]
     fn find_project_root_from_target_release_exe() {

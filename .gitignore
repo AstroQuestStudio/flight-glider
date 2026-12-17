@@ -26,3 +26,6 @@ traces/
 
 # Catalogue de textures ambientCG telecharge a l installation (tools/telecharger-textures.ps1), jamais versionne
 assets/textures/catalogue/
+
+# Fichier généré par le menu Commandes
+crates/fg-rendu/config/

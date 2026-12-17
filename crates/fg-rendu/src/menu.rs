@@ -1315,7 +1315,7 @@ fn spawn_controls_card(
     });
     kids.push(head);
 
-    let shown_actions: [BindAction; 18] = [
+    let shown_actions: [BindAction; 19] = [
         BindAction::RollLeft,
         BindAction::RollRight,
         BindAction::PitchDown,
@@ -1333,6 +1333,7 @@ fn spawn_controls_card(
         BindAction::ThrottleUp,
         BindAction::ThrottleDown,
         BindAction::Camera,
+        BindAction::Radio,
         BindAction::QuickHelp,
     ];
 

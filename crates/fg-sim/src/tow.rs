@@ -27,7 +27,9 @@ pub struct TowSetup {
     pub rope_m: f64,
     /// Hauteur (m au-dessus du sol) au-delà de laquelle le remorqueur largue lui-même, après 150 m de grâce.
     pub release_agl: f64,
-    /// Tension de rupture du faible maillon (N). Hypothèse : 6 kN ≈ 1,1 fois le poids du planeur.
+    /// Tension de rupture du faible maillon (N). 6 kN ≈ 1,1 fois le poids du planeur. Ordre de grandeur cohérent avec le TCDS EASA A.221
+    /// (ASK 21, 24/07/2024, page 5) qui cite des résistances à la rupture de 600 ± 60 daN et de 1 000 ± 100 daN ; la mise en page du PDF
+    /// ne permet pas de lire laquelle correspond au remorquage par avion (la plus faible, 600 daN, est la lecture retenue : NON CONFIRMÉ).
     pub weak_link_n: f64,
     /// Panne moteur du remorqueur à cet instant (s depuis le début du remorquage) ; `None` = pas de panne.
     pub tug_failure_at_s: Option<f64>,

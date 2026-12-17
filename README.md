@@ -160,6 +160,34 @@ Une interface refaite (accueil, hangar, carte du monde, réglages, briefing de r
 - **Radar de trafic** : le remorqueur encore attelé n'est plus compté comme une cible (PR #272, CA-24).
 - **Qualité** : formatage et lints stricts vérifiés en CI, plus un test anti-mojibake qui avait manqué à un fichier de menu (PR #271, en cours de fusion le 17/12/2026).
 
+## Fidélité du modèle de vol, mesurée contre des sources (17/12/2026)
+
+Premier banc reproductible : `cargo test -p fg-vol --test fidelite_ask21` (rapport généré : [`docs/mesures/fidelite-ask21.md`](docs/mesures/fidelite-ask21.md)). Il compare l'ASK 21 simulé à des références **écrites**, avec un seuil fixé **avant** la mesure.
+
+| Grandeur (ASK 21) | Référence | Simulateur | Écart |
+|---|---|---|---|
+| Taux de chute à 74 / 102 / 167 km/h (468 kg) | polaire du catalogue XCSoar (3 points), ramenée à 520 kg | 0,67 / 0,92 / 2,78 m/s | −4,8 % / −3,3 % / −1,7 % |
+| Finesse maximale | 32,8 (XCSoar) ; 34 (constructeur) | 34,1 à 92 km/h | +4,1 % / +0,3 % |
+| Chute minimale | 0,70 m/s (XCSoar, 520 kg) | 0,67 m/s | −3,9 % |
+| Décrochage à 470 kg, sans aérofreins | 65 km/h (manuel de vol, TN 4b) | 60,3 km/h | −4,7 km/h |
+| Décrochage à 600 kg, sans aérofreins | 74 km/h (manuel de vol, TN 4b) | 69,3 km/h | −4,7 km/h |
+
+**Lecture honnête** : le modèle est **un peu optimiste partout** (il chute moins et décroche plus bas que les références) mais reste dans les seuils (10 % sur la chute, 5 km/h sur le décrochage). Limites : XCSoar ne cite pas l'origine de ses trois points ; le manuel donne des vitesses *indiquées* (erreur de position de l'anémomètre non modélisée) ; aucun vol réel n'est comparé ; ni la vrille ni le remorquage ne sont validés par ce banc. Le décrochage (PR #282).
+
+## Débrief de vol (17/12/2026)
+
+- **Outil** : `cargo run -p fg-es --bin fg-debrief -- vol.igc` lit une trace IGC (simulée ou réelle, avec consentement écrit des pilotes) et donne les ascendances (durée, gain, taux), les transitions (distance, perte, finesse) et la part du temps en spirale.
+- **Dans le jeu** : l'écran de bilan affiche « Ascendances » et « Finesse en transition » pour les vols de plus de 60 s. L'export IGC porte maintenant la date réelle (il écrivait toujours le 6/12/2026).
+- **Vérifié** : trace synthétique connue (taux 2,0 et 1,0 m/s, finesse 35,7), passage de minuit, trace vide ; sur un vol réellement simulé, la finesse lue dans l'IGC (54,40) égale celle du simulateur (54,42).
+- **NON vérifié** : aucune trace de vol réel n'a été analysée (aucune dans le dépôt) ; les seuils (spirale > 4 °/s sur 12 s, ascendance ≥ 20 s) sont des choix, pas calés sur des vols ; pas de capture de l'écran de bilan avec les nouvelles lignes.
+
+## Corrections de la journée (17/12/2026)
+
+- **Vario TE en remorquage** : la dérivée de la vitesse était calculée pas à pas et amplifiait chaque à-coup du câble ; mesuré avant correctif, TE de −763 à +677 m/s sur 60 s de remorquage (|TE| > 5 m/s sur 49,7 % des pas). Désormais lissée (τ = 1 s) : montée tractée sous 12 m/s en valeur absolue. Des pics de +51 / −16 m/s subsistent après le largage dans le scénario de test (PR #277).
+- **Checklist de prévol** : plus de « faux vert » : les trois axes doivent bouger, « aérofreins fermés » (le verrou n'est pas modélisé), le QNH n'est plus validé par l'altitude ; les cases du briefing sont dites « à cocher vous-même » (PR #276, CA-07 partiel).
+- **Radio** : la touche d'émission (PTT) n'est plus la touche de pause (PR #273). **Radar de trafic** : le remorqueur attelé n'est plus une cible (PR #272). **HUD** : plus de « DÉCROCHAGE ! » ni d'incidence de −177° à l'arrêt au sol (PR #274). **Marques tierces** : FLARM, LX9000 et NAV LX ne sont plus affichés (PR #278).
+- **Intégration continue** : formatage et lints stricts, test anti-mojibake, job de rendu Windows (PR #271). Mesuré : le job Windows prend 35 à 45 min à froid et environ 3 min avec le cache.
+
 ## Le parcours « Voler » : zone, vol, météo, briefing, « Prêt à voler » (06/12/2026)
 
 Le menu a été refait : **police Barlow avec tous les accents** (l'ancienne police intégrée n'en avait pas), ouverture animée (fondu depuis le noir, titre, boutons en cascade), et un **parcours en quatre étapes** avec des puces cliquables en haut. Rien n'est inventé : les cartes de droite affichent des valeurs réelles du simulateur.

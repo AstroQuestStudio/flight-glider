@@ -329,8 +329,8 @@
       "status": "approved",
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-019",
-      "size_bytes": 82938,
-      "sha256": "06f4501dda1da554b9a0d92f56e67c9e2efc357fac358a2fcc375b1293b33efc"
+      "size_bytes": 85105,
+      "sha256": "1aea9b6071a3d14724bd4967ad273a154442df1d8cf3b9a707ed42101bb67089"
     },
     {
       "path": "assets/menu/logo.png",

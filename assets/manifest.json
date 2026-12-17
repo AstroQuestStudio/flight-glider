@@ -40,8 +40,8 @@
       "status": "approved",
       "notes": "Manifeste Aircraft SDK (NG-04/NG-05)",
       "asset_id": "AST-002",
-      "size_bytes": 1165,
-      "sha256": "25481a429f777b26d8f9cf1b01a92d4e209006126b1ef4b5b93e9b810606caa4"
+      "size_bytes": 9128,
+      "sha256": "b46113c495d7fc8c068193154154c465051a301850b2b9922aebe04b8d612fcf"
     },
     {
       "path": "assets/aircraft/ask21/aircraft.toml",
@@ -57,8 +57,8 @@
       "status": "approved",
       "notes": "Manifeste Aircraft SDK (NG-04/NG-05)",
       "asset_id": "AST-003",
-      "size_bytes": 3039,
-      "sha256": "0c929f345ad966ccb71a9e9d4cf04c615e8c4fe0115594f047b8e4f87caabbd8"
+      "size_bytes": 7637,
+      "sha256": "17b80e973d69aefebcc2bbdfa7420f279ee5e66e9f1433a901fb5af5247dbd5c"
     },
     {
       "path": "assets/aircraft/asw20/aircraft.toml",
@@ -74,8 +74,8 @@
       "status": "approved",
       "notes": "Manifeste Aircraft SDK (NG-04/NG-05)",
       "asset_id": "AST-004",
-      "size_bytes": 1165,
-      "sha256": "19d04527e5b9985dfbc7a63717b601402d9b2cf4a34900573e20ca254c014699"
+      "size_bytes": 8150,
+      "sha256": "b2fc5424e97121f494887ef89cc62ff9b3ad59bab6076a32d5316bd49823e3ce"
     },
     {
       "path": "assets/aircraft/dg101g/aircraft.toml",
@@ -91,8 +91,8 @@
       "status": "approved",
       "notes": "Manifeste Aircraft SDK (NG-04/NG-05)",
       "asset_id": "AST-005",
-      "size_bytes": 1663,
-      "sha256": "13039970495d0535d64e250cfa0747efcdd984131a11b49899e66ca35d8b83fc"
+      "size_bytes": 6165,
+      "sha256": "2062af8063cd15ef553a69dcbb2c633f9827a0b606878a4679ab930f9d2e11ea"
     },
     {
       "path": "assets/aircraft/discus2c/aircraft.toml",
@@ -108,8 +108,8 @@
       "status": "approved",
       "notes": "Manifeste Aircraft SDK (NG-04/NG-05)",
       "asset_id": "AST-006",
-      "size_bytes": 1149,
-      "sha256": "ec80e8e23469ef10ee13ec1419cb4025848915833319605fc253d5096bc5fb86"
+      "size_bytes": 9282,
+      "sha256": "8f471dd0d90c6ddad740e8bd13be72e1784955e8113f64ab7064a62347219ece"
     },
     {
       "path": "assets/aircraft/dr400_180r/aircraft.toml",
@@ -125,8 +125,8 @@
       "status": "approved",
       "notes": "Manifeste Aircraft SDK (NG-04/NG-05)",
       "asset_id": "AST-007",
-      "size_bytes": 1157,
-      "sha256": "eafc70ad6d828e665e822ff5c669d3a9dda078960e8b6a5f2de556ab36b890f9"
+      "size_bytes": 4644,
+      "sha256": "6258149db1793e362379369959e146427d981e539aacc9472841a1f7b68bd2a2"
     },
     {
       "path": "assets/carte/aerodromes.csv",
@@ -296,7 +296,7 @@
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-017",
       "size_bytes": 82938,
-      "sha256": "cd17ebbeccea1b2a559e60e3e52c94ade97104b4f2d1e88de951e1688428d9f0"
+      "sha256": "06f4501dda1da554b9a0d92f56e67c9e2efc357fac358a2fcc375b1293b33efc"
     },
     {
       "path": "assets/menu/logo.png",

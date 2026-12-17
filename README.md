@@ -171,8 +171,27 @@ Premier banc reproductible : `cargo test -p fg-vol --test fidelite_ask21` (rappo
 | Chute minimale | 0,70 m/s (XCSoar, 520 kg) | 0,67 m/s | −3,9 % |
 | Décrochage à 470 kg, sans aérofreins | 65 km/h (manuel de vol, TN 4b) | 60,3 km/h | −4,7 km/h |
 | Décrochage à 600 kg, sans aérofreins | 74 km/h (manuel de vol, TN 4b) | 69,3 km/h | −4,7 km/h |
+| Décrochage aérofreins sortis, 470 / 600 kg | 68 / 77 km/h (manuel) | 65,6 / 73,7 km/h | −2,4 / −3,3 km/h |
+| Piqué à 45° aérofreins sortis, 600 kg | 232 km/h (manuel, § IV.7) | 232 km/h (**calé**, avant : 311 km/h) | 0,0 % par construction |
+| Vrille : vitesse de rotation | 90 à 140 °/s (annexe 2 de la TN 4b) | 110 °/s | dans la plage |
+| Vrille : assiette moyenne | 40 à 50° nez bas | −51,8° | dans la tolérance (±5°) |
+| Vrille : perte d'altitude par tour | ≈ 60 m (46 à 79) | **89 m** | **hors plage** |
+| Vrille : oscillation d'assiette | ±15° à ±30° | **0,4°** (vrille parfaitement régulière) | **absente** |
+| Vrille : sortie par palonnier inverse | ≤ 1,5 tour, ≈ 5 s | 0,25 tour en 1,8 s | atteint |
 
 **Lecture honnête** : le modèle est **un peu optimiste partout** (il chute moins et décroche plus bas que les références) mais reste dans les seuils (10 % sur la chute, 5 km/h sur le décrochage). Limites : XCSoar ne cite pas l'origine de ses trois points ; le manuel donne des vitesses *indiquées* (erreur de position de l'anémomètre non modélisée) ; aucun vol réel n'est comparé ; ni la vrille ni le remorquage ne sont validés par ce banc. Le décrochage (PR #282).
+
+**Ce que le banc a corrigé** (PR #287, #288) : le piqué à 45° aérofreins sortis donnait **311 km/h au lieu de 232** (+34 %, au-delà de VNE) : la traînée des aérofreins de l'ASK 21 était 2,6 fois trop faible. Elle est maintenant **calée sur ce seul point** du manuel (l'accord à 600 kg est donc obtenu par construction ; les contrôles indépendants sont le décrochage aérofreins sortis, à −2,4 et −3,3 km/h, et les masses plus légères, sous VNE). La finesse à 100 km/h aérofreins à fond passe de 15 à 6 : plausible, **non vérifiée**. Le manuel limite aussi la charge à **+3,5 g aérofreins sortis** : le cœur casse maintenant les ailes à 5,25 g dans ce cas (mesuré : rupture à 5,3 g, alors que le même geste sans aérofreins donne 6,2 g et le vol continue).
+
+**Écarts connus, non corrigés** : en vrille, la perte d'altitude par tour (89 m contre ≈ 60 m) et l'absence d'oscillation en tangage (le manuel décrit une oscillation à chaque tour ou tous les trois tours selon le centrage). Les recaler sur ces seules valeurs serait circulaire : le manuel montre que la vrille dépend du centrage et de l'inertie, fixes dans le modèle.
+
+## Robustesse du cœur (17/12/2026)
+
+`cargo test -p fg-sim --test robustesse` : 30 scénarios de 300 s (ASK 21 et ASH 31 Mi, air calme / belle journée / journée violente, vol libre à 800 m et à 50 m, remorquage depuis le sol) menés par un pilote aléatoire reproductible (« pilote fou ») ou par un régulateur simple (« pilote stabilisé »). Vérifié à chaque pas : aucune valeur non finie, quaternion normé, pas de pénétration du sol (> 2 m), gain d'énergie ≤ 3 000 W/kg par pas (seuil fixé avant ; maximum observé 1 487), `Crashed` absorbant, impact près du sol, collision près du remorqueur, **pas de largage fantôme** (les remorquages complets larguent à 723–740 m). Rapport : [`docs/mesures/robustesse-coeur.md`](docs/mesures/robustesse-coeur.md). **Ce que ça ne prouve pas** : le pilote fou finit presque toujours détruit (attendu) ; le pilote stabilisé crashe aussi parfois (c'est un régulateur proportionnel très simple, pas une mesure de la qualité de pilotage du simulateur) ; pas d'autre panne que celle du remorqueur, ni d'onde, de pente ou d'atterrissage en campagne.
+
+## Livraison des images 2D de l'interface (17/12/2026)
+
+Un brief complet pour la génération d'images (`_agents/interface/BRIEF-GEMINI.md`, non versionné) et un **validateur automatique** (`python tools/valider_livraison_ui.py`, PR #285, 15 tests en intégration continue) : nommage, format réel, dimensions, poids, transparence, contraste du blanc sur le tiers gauche des fonds sombres (≥ 4,5:1), raccord des textures tuilables et des panoramas, nuages non coupés, icônes SVG (viewBox 24, `currentColor`, trait 1,75, ni script ni lien) et `PROVENANCE.csv` complet. L'intégration (`--integrer`) est **refusée** tant que les droits d'usage des images générées ne sont pas confirmés (`--droits-confirmes`). Il ne contrôle **pas** l'absence de texte, de marque, de visage ou de pastiche : relecture humaine obligatoire. Aucune image réelle n'a encore été validée : les seuils sont des choix à recaler sur le premier lot.
 
 ## Débrief de vol (17/12/2026)
 
@@ -186,7 +205,7 @@ Premier banc reproductible : `cargo test -p fg-vol --test fidelite_ask21` (rappo
 
 ## Corrections de la journée (17/12/2026)
 
-- **Vario TE en remorquage** : la dérivée de la vitesse était calculée pas à pas et amplifiait chaque à-coup du câble ; mesuré avant correctif, TE de −763 à +677 m/s sur 60 s de remorquage (|TE| > 5 m/s sur 49,7 % des pas). Désormais lissée (τ = 1 s) : montée tractée sous 12 m/s en valeur absolue. Des pics de +51 / −16 m/s subsistent après le largage dans le scénario de test (PR #277).
+- **Vario TE en remorquage** : la dérivée de la vitesse était calculée pas à pas et amplifiait chaque à-coup du câble ; mesuré avant correctif, TE de −763 à +677 m/s sur 60 s de remorquage (|TE| > 5 m/s sur 49,7 % des pas). Désormais lissée (τ = 1 s) : montée tractée sous 12 m/s en valeur absolue. Des pics de +51 / −16 m/s subsistaient dans le scénario du test de la PR #277 ; **non reproduits** dans un remorquage stabilisé de 260 s depuis le sol (mesuré à 240 Hz : pic de 8,9 m/s pendant 0,6 s au décollage, 3,7 m/s autour du largage) : la cause des pics du premier scénario n'est pas élucidée.
 - **Checklist de prévol** : plus de « faux vert » : les trois axes doivent bouger, « aérofreins fermés » (le verrou n'est pas modélisé), le QNH n'est plus validé par l'altitude ; les cases du briefing sont dites « à cocher vous-même » (PR #276, CA-07 partiel).
 - **Radio** : la touche d'émission (PTT) n'est plus la touche de pause (PR #273). **Radar de trafic** : le remorqueur attelé n'est plus une cible (PR #272). **HUD** : plus de « DÉCROCHAGE ! » ni d'incidence de −177° à l'arrêt au sol (PR #274). **Marques tierces** : FLARM, LX9000 et NAV LX ne sont plus affichés (PR #278).
 - **Intégration continue** : formatage et lints stricts, test anti-mojibake, job de rendu Windows (PR #271). Mesuré : le job Windows prend 35 à 45 min à froid et environ 3 min avec le cache.

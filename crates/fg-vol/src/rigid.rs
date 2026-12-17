@@ -569,7 +569,11 @@ impl Airframe {
             cn_r_tail: -2.0 * eta * vv * (arm / b) * cla_v,
             cn_aileron: -0.011,
             cn_rudder: cla_v * vv * eta * 0.5 * 0.45,
-            cd_brake: 0.48 * 1.15 / s,
+            // Aérofreins : ΔCD = 0,080, CALIBRÉ sur un seul point du manuel de vol (TN 4b, § IV.7) : en piqué à 45° aérofreins sortis,
+            // 232 km/h à 600 kg (`crates/fg-vol/tests/fidelite_ask21.rs`). L'estimation précédente (0,48 m² × CD 1,15, ΔCD ≈ 0,031)
+            // donnait 311 km/h, +34 % et au-dessus de V_NE. Cette ligne est donc ajustée, pas validée : à 100 km/h aérofreins
+            // à fond la finesse devient 6,1 (NON VÉRIFIÉ : le manuel extrait ne donne pas la pente d'approche).
+            cd_brake: 0.080,
             cl_brake: -0.07,
             flap_d_alpha0: 0.0,
             flap_d_cl_max: 0.0,

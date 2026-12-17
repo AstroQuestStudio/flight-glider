@@ -29,3 +29,4 @@ assets/textures/catalogue/
 
 # Fichier généré par le menu Commandes
 crates/fg-rendu/config/
+__pycache__/

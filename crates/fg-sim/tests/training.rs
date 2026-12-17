@@ -139,9 +139,21 @@ fn rupture_du_faible_maillon() {
     let m = &r.metriques;
     assert_eq!(m.largage, Largage::RuptureFaibleMaillon);
     let t = m.largage_t_s.expect("instant de la rupture");
-    assert!((5.0..sc.duree_s()).contains(&t), "rupture à {t} s");
+    assert!(
+        (29.0..32.0).contains(&t),
+        "rupture programmée à 30 s, observée à {t} s"
+    );
     assert!(m.largage_agl_m.expect("hauteur") > 60.0);
-    assert!(r.remarques[0].texte.contains("Rupture du faible maillon"));
+    assert!(
+        r.remarques[0].texte.contains("Rupture du câble"),
+        "{}",
+        r.remarques[0].texte
+    );
+    assert!(
+        r.remarques[0].texte.contains("de lui-même"),
+        "la traction reste sous le faible maillon : {}",
+        r.remarques[0].texte
+    );
     assert!(r.note < 80.0, "note {}", r.note);
 }
 
@@ -188,8 +200,8 @@ fn les_scenarios_sont_documentes_et_distincts() {
         assert!(sc.scenario().tow.is_some(), "{} sans remorquage", sc.nom());
         assert!(sc.duree_s() > 0.0);
     }
-    // Les trois scénarios qui remplacent une panne absente du cœur le disent.
-    assert!(TrainingScenario::RuptureDuFaibleMaillon.a_faire().is_some());
+    // Les deux scénarios qui remplacent une panne absente du cœur le disent ; la rupture du câble existe maintenant dans le cœur.
+    assert!(TrainingScenario::RuptureDuFaibleMaillon.a_faire().is_none());
     assert!(
         TrainingScenario::LargagePrematureDuPlaneur
             .a_faire()

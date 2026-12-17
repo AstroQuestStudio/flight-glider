@@ -45,7 +45,7 @@ La position du planeur est l'angle, vu du remorqueur, entre la ligne remorqueur-
 | `Standard` | `Scenario::remorque()`, belle journée, Commodore 180, câble de 60 m, palonnier automatique du planeur | — | — |
 | `VentDeTravers` | vent de 8 m/s perpendiculaire au cap de piste | — | l'IA du remorqueur régule sa vitesse sol et ne dérive pas : le vent déporte seulement le planeur (ce qui pénalise la position latérale) |
 | `Turbulence` | turbulence ×1,5, w* = 2,5 m/s | — | — |
-| `RuptureDuFaibleMaillon` | faible maillon 4 kN, turbulence ×2, w* = 3 m/s : rupture vers 29 s | — | **À faire : rupture déclenchée à un instant donné** (aujourd'hui seule la panne moteur du remorqueur l'est). Mesuré : à 2,5 kN le câble casse dès le premier pas, à 3 kN il tient. |
+| `RuptureDuFaibleMaillon` | base, `rope_break_at_s` = 30 s | rupture du câble en plein brin à 30 s, indépendante de la tension (18/12/2026, PR rupture programmée ; avant : faible maillon 4 kN en forte turbulence, rupture vers 29 s) | Mesuré : rupture à 172 m de hauteur, traction maximale 2 058 N sous les 6 000 N du faible maillon ; le compte rendu écrit « rupture du câble » (et non « du faible maillon ») quand la traction reste sous 90 % de la limite. Le nom du scénario garde « faible maillon » pour la compatibilité de la ligne de commande. |
 | `LargagePrematureDuPlaneur` | base | le planeur tire la poignée à 25 s (≈ 150 m) | **À faire : un planeur à IA qui largue par erreur** (aujourd'hui, commande scriptée) |
 | `CableMou` | base | gaz du remorqueur à 70 % de 20 s à 24 s (commande `tug_throttle` existante) | **À faire : une vraie panne propre au cœur** (aujourd'hui, baisse de gaz scriptée) ; à 60 % ou moins, le câble casse ou le planeur largue |
 

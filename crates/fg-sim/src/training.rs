@@ -1028,7 +1028,7 @@ impl TrainingScenario {
     pub fn a_faire(&self) -> Option<&'static str> {
         match self {
             Self::RuptureDuFaibleMaillon => Some(
-                "À faire : rupture déclenchée à un instant donné (TowSetup n'a que tug_failure_at_s). Remplacée par un faible maillon réduit à 4 kN dans une forte turbulence, qui casse à la première rafale assez forte.",
+                "À faire : basculer cette leçon sur `TowSetup::rope_break_at_s` (rupture à un instant donné, disponible dans le cœur) ; changer le scénario change son empreinte et ses mentions. Pour l'instant : faible maillon réduit à 4 kN dans une forte turbulence, qui casse à la première rafale assez forte.",
             ),
             Self::LargagePrematureDuPlaneur => Some(
                 "À faire : un vrai pilote de planeur à IA qui largue par erreur (raisons, hésitation). Remplacé par une commande de largage scriptée.",

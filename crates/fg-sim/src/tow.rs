@@ -33,6 +33,9 @@ pub struct TowSetup {
     pub weak_link_n: f64,
     /// Panne moteur du remorqueur à cet instant (s depuis le début du remorquage) ; `None` = pas de panne.
     pub tug_failure_at_s: Option<f64>,
+    /// Rupture du câble en plein brin à cet instant (s depuis le début du remorquage) ; `None` = pas de rupture programmée.
+    /// Indépendante du faible maillon : elle reproduit un câble qui lâche (usure, nœud) sans dépendre de la tension.
+    pub rope_break_at_s: Option<f64>,
     /// Départ au sol : les deux appareils sont arrêtés sur la piste, câble tendu, et décollent en remorquage.
     pub ground_start: bool,
     /// Cycle d'attelage complet au sol (NG-08) : parking, mise en place, câble libre, vérification crochet, reprise du mou, départ, séparation et retour.
@@ -54,6 +57,7 @@ impl TowSetup {
             release_agl: 600.0,
             weak_link_n: 6_000.0,
             tug_failure_at_s: None,
+            rope_break_at_s: None,
             ground_start: false,
             ground_cycle: false,
             tug_6dof: false,
@@ -572,6 +576,13 @@ impl Tow {
             && t - t0 >= at
         {
             self.tug.fail_engine(t);
+        }
+        if let Some(at) = self.setup.rope_break_at_s
+            && t - t0 >= at
+            && self.status == TowStatus::Attached
+            && !self.cable.is_broken()
+        {
+            self.cable.decouple_at(self.cable.params().segments / 2);
         }
         if release && self.status == TowStatus::Attached {
             self.release(t);

@@ -15,7 +15,7 @@ use fg_zone::tile::crc32;
 use crate::{Difficulty, FlightModel, Recording, Scenario, TowSetup};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 15;
+const SCHEMA: u16 = 16;
 
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
@@ -94,6 +94,7 @@ impl Replay {
                     w.release_agl,
                     w.weak_link_n,
                     w.tug_failure_at_s.unwrap_or(-1.0),
+                    w.rope_break_at_s.unwrap_or(-1.0),
                 ] {
                     o.extend_from_slice(&v.to_le_bytes());
                 }
@@ -207,6 +208,7 @@ impl Replay {
                     release_agl: r.f64()?,
                     weak_link_n: r.f64()?,
                     tug_failure_at_s: Some(r.f64()?).filter(|v| *v >= 0.0),
+                    rope_break_at_s: Some(r.f64()?).filter(|v| *v >= 0.0),
                     ground_start: r.u8()? != 0,
                     ground_cycle: r.u8()? != 0,
                     tug_6dof: r.u8()? != 0,
@@ -414,6 +416,22 @@ mod tests {
             r.fingerprint,
             Replay::record(Scenario::remorque(), commandes(1.0)).fingerprint
         );
+    }
+
+    #[test]
+    fn la_rupture_programmee_du_cable_se_rejoue_exactement() {
+        let mut sc = Scenario::remorque();
+        sc.tow = Some(TowSetup {
+            rope_break_at_s: Some(6.0),
+            ..sc.tow.expect("scénario de remorquage")
+        });
+        let r = Replay::record(sc, vol(10.0));
+        let relu = Replay::from_bytes(&r.to_bytes()).expect("relisible");
+        assert_eq!(relu.scenario.tow.unwrap().rope_break_at_s, Some(6.0));
+        assert!(relu.verify(), "le rejeu avec rupture doit être exact");
+        // Sans la rupture, l'état final diffère : le champ fait bien partie du rejeu.
+        let sans = Scenario::remorque();
+        assert_ne!(r.fingerprint, Replay::record(sans, vol(10.0)).fingerprint);
     }
 
     #[test]

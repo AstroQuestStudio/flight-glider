@@ -1172,6 +1172,34 @@ mod tests {
     }
 
     #[test]
+    fn une_rupture_programmee_survient_a_l_instant_demande_et_pas_avant() {
+        let mut sc = scenario_remorque();
+        sc.tow = Some(TowSetup {
+            rope_break_at_s: Some(25.0),
+            ..TowSetup::commodore()
+        });
+        let (avant, _) = vole_en_remorque(sc, 24.0, None);
+        assert_eq!(
+            avant.snapshot().tow.unwrap().status,
+            TowStatus::Attached,
+            "pas de rupture avant l'instant programmé"
+        );
+        let (apres, _) = vole_en_remorque(sc, 28.0, None);
+        let s = apres.snapshot();
+        let tow = s.tow.unwrap();
+        assert_eq!(tow.status, TowStatus::Broken, "rupture à 25 s");
+        assert_eq!(tow.tension, 0.0);
+        assert_eq!(
+            s.status,
+            Status::Flying,
+            "le planeur continue en vol libre après la rupture"
+        );
+        // Contre-épreuve : sans rupture programmée, le même vol reste attaché (la rupture vient bien du champ, pas de la tension).
+        let (sans, _) = vole_en_remorque(scenario_remorque(), 28.0, None);
+        assert_eq!(sans.snapshot().tow.unwrap().status, TowStatus::Attached);
+    }
+
+    #[test]
     fn le_largage_libere_le_planeur_et_le_remorqueur_degage() {
         let (sim, _) = vole_en_remorque(scenario_remorque(), 60.0, Some(30.0));
         let s = sim.snapshot();

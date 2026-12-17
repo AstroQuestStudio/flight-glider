@@ -257,6 +257,12 @@ pub fn setup(mut commands: Commands) {
 }
 
 /// Réel signé à la française (`+1,5`, `−0,3` avec le vrai signe moins).
+/// Roulage au sol (vitesse air sous la vitesse de décrochage, roues au sol) : l'incidence et la fraction
+/// d'écoulement attaché n'ont alors aucun sens (incidence –177° à l'arrêt) et ne doivent pas déclencher d'alerte.
+fn au_roulage(s: &fg_sim::Snapshot) -> bool {
+    s.agl < 2.0 && s.airspeed < 12.0
+}
+
 fn signed(x: f64, decimals: usize) -> String {
     let s = fr(x.abs(), decimals);
     // Un zéro affiché (`0,0`) ne porte pas de signe.
@@ -404,6 +410,7 @@ pub fn update(
     }
     for (g, mut t) in &mut subs {
         t.0 = match g.0 {
+            Gauge::Speed if au_roulage(s) => "incidence —".to_string(),
             Gauge::Speed => format!("incidence {}°", signed(s.alpha.to_degrees(), 1)),
             Gauge::Altitude => format!("sol {:.0} m · QNH {:.0}", s.agl, qnh_hpa),
             Gauge::Vario => format!("TE {}   air {}", signed(s.te_vario, 1), signed(s.air_w, 1)),
@@ -431,8 +438,12 @@ pub fn update(
             },
             RED,
         ),
-        fg_sim::fg_vol::Status::Flying if s.attached < 0.5 => ("DÉCROCHAGE !", RED),
-        fg_sim::fg_vol::Status::Flying if s.attached < 0.9 => ("ALERTE DÉCROCHAGE", ACCENT),
+        fg_sim::fg_vol::Status::Flying if !au_roulage(s) && s.attached < 0.5 => {
+            ("DÉCROCHAGE !", RED)
+        }
+        fg_sim::fg_vol::Status::Flying if !au_roulage(s) && s.attached < 0.9 => {
+            ("ALERTE DÉCROCHAGE", ACCENT)
+        }
         fg_sim::fg_vol::Status::Flying => {
             if let Some(i) = env.inst.as_ref()
                 && matches!(
@@ -878,6 +889,30 @@ mod tests {
         );
         assert_eq!(v, "30:1");
         assert!(sub.contains("10.0 km au 270°"), "{sub}");
+    }
+
+    #[test]
+    fn le_roulage_n_est_pas_un_decrochage() {
+        use fg_sim::{Scenario, Sim};
+        let mut s = Sim::new(Scenario::demo()).snapshot();
+        s.agl = 0.0;
+        s.airspeed = 1.0;
+        assert!(
+            au_roulage(&s),
+            "à l'arrêt au sol : pas d'alerte de décrochage"
+        );
+        s.agl = 150.0;
+        s.airspeed = 8.0;
+        assert!(
+            !au_roulage(&s),
+            "en l'air, même lent : l'alerte reste permise"
+        );
+        s.agl = 0.5;
+        s.airspeed = 25.0;
+        assert!(
+            !au_roulage(&s),
+            "roulage rapide (décollage) : l'alerte reste permise"
+        );
     }
 
     #[test]

@@ -1,12 +1,22 @@
-//! `fg-debrief vol.igc` : le débrief d'une trace IGC (ascendances, transitions, finesse), simulée ou réelle.
+//! `fg-debrief vol.igc [--html rapport.html]` : le débrief d'une trace IGC (ascendances, transitions, finesse), simulée ou
+//! réelle ; avec `--html`, écrit aussi un rapport autonome (carte, profil d'altitude, tableaux).
 
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let Some(chemin) = std::env::args().nth(1) else {
-        eprintln!("usage : fg-debrief <trace.igc>");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let sortie_html = args
+        .iter()
+        .position(|a| a == "--html")
+        .and_then(|i| args.get(i + 1).cloned());
+    let Some(chemin) = args.first().filter(|a| *a != "--html").cloned() else {
+        eprintln!("usage : fg-debrief <trace.igc> [--html rapport.html]");
         return ExitCode::from(2);
     };
+    if args.iter().any(|a| a == "--html") && sortie_html.is_none() {
+        eprintln!("--html demande un nom de fichier de sortie");
+        return ExitCode::from(2);
+    }
     let texte = match std::fs::read(&chemin) {
         // Les traces IGC sont en ASCII ; un octet isolé hors ASCII (commentaire accentué) ne doit pas faire échouer la lecture.
         Ok(octets) => String::from_utf8_lossy(&octets).into_owned(),
@@ -20,9 +30,18 @@ fn main() -> ExitCode {
         eprintln!("{chemin} : aucun enregistrement B lu.");
         return ExitCode::FAILURE;
     }
-    print!(
-        "{}",
-        fg_es::analyse::rapport(&fg_es::analyse::analyser(&fixes))
-    );
+    let analyse = fg_es::analyse::analyser(&fixes);
+    print!("{}", fg_es::analyse::rapport(&analyse));
+    if let Some(sortie) = sortie_html {
+        let nom = std::path::Path::new(&chemin)
+            .file_name()
+            .map_or_else(|| chemin.clone(), |n| n.to_string_lossy().into_owned());
+        let html = fg_es::html::rapport_html(&nom, &fixes, &analyse);
+        if let Err(e) = std::fs::write(&sortie, html) {
+            eprintln!("écriture de {sortie} impossible : {e}");
+            return ExitCode::FAILURE;
+        }
+        eprintln!("Rapport HTML écrit : {sortie}");
+    }
     ExitCode::SUCCESS
 }

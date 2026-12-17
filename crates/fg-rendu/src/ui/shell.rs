@@ -394,7 +394,9 @@ fn lancer(
 ) {
     if let Some(args) = demande.0.take() {
         eprintln!("interface : chargement du vol avec {args:?}");
-        commands.insert_resource(crate::menu::PendingFlight(args));
+        commands.insert_resource(crate::menu::PendingFlight(crate::cli::parse_args_from(
+            args,
+        )));
         next.set(AppState::Loading);
     }
 }

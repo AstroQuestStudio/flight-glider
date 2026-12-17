@@ -151,6 +151,108 @@ fn pique_aerofreins(masse: f64) -> (f64, f64, f64) {
     (v_fin * 3.6, assiette_fin, (v_fin - v_avant) / 5.0)
 }
 
+/// Mesures d'une vrille entretenue puis de sa sortie.
+struct MesureVrille {
+    /// Vitesse de rotation moyenne (°/s) sur la fenêtre de mesure.
+    taux_deg_s: f64,
+    /// Perte d'altitude par tour (m).
+    perte_par_tour_m: f64,
+    /// Assiette moyenne (° ; négatif = nez bas) et vitesse indiquée moyenne (km/h).
+    assiette_deg: f64,
+    ias_kmh: f64,
+    /// Tours et durée entre l'application du palonnier inverse et l'arrêt de la rotation (< 20°/s pendant 1 s).
+    recup_tours: f64,
+    recup_s: f64,
+    /// Amplitude (crête à crête, °) des oscillations d'assiette sur la fenêtre de mesure.
+    oscillation_deg: f64,
+}
+
+/// Vrille à gauche de l'ASK 21 à `masse` : décélération douce depuis 75 km/h à 2 500 m, puis plein cabré et plein palonnier ;
+/// mesures de 25 s à 40 s (vrille établie), puis sortie : palonnier inverse à fond, manche maintenu 0,5 s (la pause que le
+/// manuel impose) puis relâché à −0,3, ailerons neutres. `None` si la vrille ne s'établit pas (moins de 3 tours en 40 s).
+fn vrille(masse: f64) -> Option<MesureVrille> {
+    let mut cellule = Airframe::ask21_estimate();
+    cellule.mass = masse;
+    let (mut g, _) = RigidGlider::trimmed(cellule, DVec3::new(0.0, 0.0, 2500.0), 0.0, 75.0 / 3.6);
+    let sigma = |z: f64| fg_base::geo::isa::density(z.max(0.0)) / fg_base::geo::isa::RHO0;
+    let (t_mes_a, t_mes_b, t_recup) = (25.0, 40.0, 40.0);
+    let mut cap_prec = g.state.euler().0;
+    let mut cap_cumul = 0.0;
+    let (mut cap_a, mut cap_b, mut z_a, mut z_b) = (None, None, 0.0, 0.0);
+    let (mut somme_ass, mut somme_ias, mut n) = (0.0, 0.0, 0usize);
+    let (mut ass_min, mut ass_max) = (f64::MAX, f64::MIN);
+    let mut historique: Vec<f64> = Vec::new();
+    let mut recup: Option<(f64, f64)> = None; // (cap cumulé, temps) au début de la sortie
+    let mut resultat_recup = None;
+    for pas in 0..(70.0 / DT) as usize {
+        let t = pas as f64 * DT;
+        let (elevator, rudder) = if t < 6.0 {
+            ((0.02 * t).min(0.3) + 0.1, 0.0)
+        } else if t < t_recup {
+            (1.0, 1.0)
+        } else if t < t_recup + 0.5 {
+            (1.0, -1.0)
+        } else {
+            (-0.3, -1.0)
+        };
+        let c = Controls6 {
+            elevator,
+            rudder,
+            ..Default::default()
+        };
+        g.step(&c, DVec3::ZERO, &Plat);
+        let (cap, assiette, _) = g.state.euler();
+        let mut d = cap - cap_prec;
+        while d > std::f64::consts::PI {
+            d -= std::f64::consts::TAU;
+        }
+        while d < -std::f64::consts::PI {
+            d += std::f64::consts::TAU;
+        }
+        cap_prec = cap;
+        cap_cumul += d;
+        historique.push(cap_cumul);
+        if t >= t_mes_a && t < t_mes_b {
+            if cap_a.is_none() {
+                cap_a = Some(cap_cumul);
+                z_a = g.state.pos.z;
+            }
+            cap_b = Some(cap_cumul);
+            z_b = g.state.pos.z;
+            somme_ass += assiette.to_degrees();
+            somme_ias += g.aero.airspeed * sigma(g.state.pos.z).sqrt() * 3.6;
+            ass_min = ass_min.min(assiette.to_degrees());
+            ass_max = ass_max.max(assiette.to_degrees());
+            n += 1;
+        }
+        if t >= t_recup && recup.is_none() {
+            recup = Some((cap_cumul, t));
+        }
+        if let Some((cap0, t0)) = recup {
+            let il_y_a_1s = historique.len().saturating_sub((1.0 / DT) as usize + 1);
+            if t - t0 > 1.0 && (cap_cumul - historique[il_y_a_1s]).abs() < 20f64.to_radians() {
+                resultat_recup = Some(((cap_cumul - cap0).abs() / std::f64::consts::TAU, t - t0));
+                break;
+            }
+        }
+    }
+    let (a, b) = (cap_a?, cap_b?);
+    let tours = (b - a).abs() / std::f64::consts::TAU;
+    if tours < 3.0 * (t_mes_b - t_mes_a) / 40.0 || n == 0 {
+        return None;
+    }
+    let (recup_tours, recup_s) = resultat_recup.unwrap_or((f64::NAN, f64::NAN));
+    Some(MesureVrille {
+        taux_deg_s: (b - a).abs().to_degrees() / (t_mes_b - t_mes_a),
+        perte_par_tour_m: (z_a - z_b) / tours,
+        assiette_deg: somme_ass / n as f64,
+        ias_kmh: somme_ias / n as f64,
+        recup_tours,
+        recup_s,
+        oscillation_deg: ass_max - ass_min,
+    })
+}
+
 #[test]
 fn polaire_de_l_ask21_contre_la_polaire_publiee() {
     let masse_sim = Airframe::ask21_estimate().mass;
@@ -310,6 +412,32 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
         (lim.v_a * 3.6 - 180.0).abs() < 0.5 && (lim.vne * 3.6 - 280.0).abs() < 0.5,
         "VA/VNE du code différents du TCDS"
     );
+    // Vrille : annexe 2 de la TN 4b au manuel de vol (résumé du rapport d'essais en vol de l'US Air Force sur l'ASK 21).
+    md.push_str("\n## Vrille (annexe 2 de la TN 4b du manuel de vol)\n\n");
+    md.push_str("Source : annexe 2 de la TN 4b (« Spin training with the ASK 21 »), résumé d'essais en vol. Valeurs de la vrille normale : assiette moyenne 40 à 50° nez bas (oscillation de ±15° à ±30°), vitesse de rotation de 90 à 140 °/s, perte d'altitude ≈ 60 m par tour (46 à 79 m), vitesse indiquée oscillant entre 56 et 74 km/h (et « peu fiable » d'après le manuel lui-même), sortie par palonnier inverse suivi, après une courte pause, du manche en avant : jusqu'à 1,5 tour supplémentaire, ≈ 5 s.\n\n");
+    md.push_str("Méthode : ASK 21 à 520 kg, 2 500 m, décélération douce depuis 75 km/h, puis plein cabré et plein palonnier à gauche ; mesures de 25 s à 40 s ; sortie : palonnier inverse à fond, manche maintenu 0,5 s puis à −0,3, ailerons neutres. **Limites** : un seul centrage et une seule masse (le manuel montre une forte dépendance au centrage et à l'inertie) ; une seule entrée ; pas de vrille sur le dos ; la sortie est mesurée jusqu'à l'arrêt de la rotation, pas jusqu'au vol horizontal (le manuel ne chiffre pas cette perte d'altitude pour la vrille normale).\n\n");
+    match vrille(520.0) {
+        None => md.push_str("**La vrille ne s'établit pas dans le modèle** (moins de 3 tours en 40 s) : NON atteint.\n"),
+        Some(v) => {
+            let oui = |ok: bool| if ok { "atteint" } else { "NON atteint" };
+            let rotation_ok = (90.0..=140.0).contains(&v.taux_deg_s);
+            let assiette_ok = (-55.0..=-35.0).contains(&v.assiette_deg);
+            let perte_ok = (41.4..=86.9).contains(&v.perte_par_tour_m);
+            let ias_ok = (56.0..=74.0).contains(&v.ias_kmh);
+            let oscillation_ok = v.oscillation_deg >= 20.0;
+            let recup_ok = v.recup_tours <= 1.5;
+            md.push_str("| Grandeur | Manuel | Modèle | Critère (écrit avant) | Verdict |\n|---|---|---|---|---|\n");
+            md.push_str(&format!("| Vitesse de rotation | 90 à 140 °/s | {:.0} °/s | dans la plage | {} |\n", v.taux_deg_s, oui(rotation_ok)));
+            md.push_str(&format!("| Assiette moyenne | 40 à 50° nez bas | {:.1}° | plage ± 5° | {} |\n", v.assiette_deg, oui(assiette_ok)));
+            md.push_str(&format!("| Perte d'altitude par tour | ≈ 60 m (46 à 79) | {:.0} m | plage ± 10 % | {} |\n", v.perte_par_tour_m, oui(perte_ok)));
+            md.push_str(&format!("| Vitesse indiquée | 56 à 74 km/h (peu fiable) | {:.0} km/h | dans la plage | {} |\n", v.ias_kmh, oui(ias_ok)));
+            md.push_str(&format!("| Oscillation d'assiette (crête à crête) | ±15° à ±30° (≥ 30° crête à crête) | {:.1}° | ≥ 20° | {} |\n", v.oscillation_deg, oui(oscillation_ok)));
+            md.push_str(&format!("| Sortie après palonnier inverse | ≤ 1,5 tour, ≈ 5 s | {:.2} tour en {:.1} s | ≤ 1,5 tour | {} |\n", v.recup_tours, v.recup_s, oui(recup_ok)));
+            md.push_str("\n**Écarts connus, non corrigés** (voir TODO FID-01) : les lignes « NON atteint » ci-dessus. En particulier la vrille simulée est parfaitement régulière (le manuel décrit une oscillation en tangage à chaque tour ou tous les trois tours selon le centrage). Seuls la vitesse de rotation et la sortie sont assertés par le test ; les autres lignes sont rapportées sans faire échouer la CI. Aucun recalage : régler la traînée décrochée et l'inertie sur ces seules valeurs serait circulaire, et le manuel montre que la vrille dépend du centrage et de l'inertie, que le modèle fixe.\n");
+            assert!(rotation_ok, "vitesse de rotation en vrille {:.0} °/s hors de 90 à 140", v.taux_deg_s);
+            assert!(recup_ok, "sortie de vrille : {:.2} tour (max 1,5)", v.recup_tours);
+        }
+    }
     println!("{md}");
     if std::env::var_os("FG_FIDELITE_ECRIRE").is_some() {
         std::fs::write(

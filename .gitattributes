@@ -16,3 +16,6 @@
 *.tif binary
 *.tiff binary
 *.pdf binary
+
+# Données du globe : octets identiques partout (empreintes SHA-256 du manifeste)
+assets/carte/aerodromes_monde.csv -text

@@ -158,6 +158,31 @@ def classify_asset(rel: str) -> dict:
             fidelity="Estime (données OurAirports non recoupées SIA)",
             status="approved",
         )
+    elif rel == "assets/carte/aerodromes_monde.csv":
+        rec.update(
+            upstream_url="https://davidmegginson.github.io/ourairports-data/airports.csv",
+            author="OurAirports contributors",
+            date="2026-12-08",
+            spdx="CC0-1.0",
+            editable_source=rel,
+            modifications="48 091 aérodromes du monde réduits à neuf colonnes pour le globe terrestre",
+            attribution="Data derived from OurAirports (Public Domain)",
+            fidelity="Estime (OurAirports non recoupé)",
+            status="approved",
+        )
+    elif rel == "assets/carte/terre_4096.jpg":
+        rec.update(
+            upstream_url="https://www.naturalearthdata.com/downloads/10m-natural-earth-1/10m-natural-earth-1-with-shaded-relief-and-water/",
+            author="Natural Earth (Tom Patterson, NACIS)",
+            date="2026-12-08",
+            spdx="CC0-1.0",
+            editable_source=rel,
+            modifications="Natural Earth I, réduit à 4096 x 2048 pour le globe terrestre",
+            attribution="Made with Natural Earth (domaine public)",
+            fidelity="Estime (illustration cartographique, pas une mesure)",
+            status="approved",
+            notes="Natural Earth est placé dans le domaine public ; page de licence non rouverte pour cette PR",
+        )
     elif rel in ("assets/carte/terrains_fr.csv", "assets/carte/pistes_sia_fr.csv"):
         rec.update(
             upstream_url="https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/FRANCE/AIRAC-2026-11-26/html/eAIP/FR-AD-1.3-fr-FR.html",

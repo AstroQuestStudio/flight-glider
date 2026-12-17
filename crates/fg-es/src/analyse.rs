@@ -62,6 +62,10 @@ pub struct Analyse {
     pub part_spirale: f64,
     pub montees: Vec<Montee>,
     pub transitions: Vec<Transition>,
+    /// Distance libre estimée avec jusqu'à trois points tournants (m), voir `distance`.
+    pub distance_libre_m: f64,
+    /// Meilleur triangle FAI estimé (périmètre en m), s'il y en a un.
+    pub triangle_fai_m: Option<f64>,
 }
 
 impl Analyse {
@@ -95,7 +99,7 @@ pub fn lire_igc(texte: &str) -> Vec<Fix> {
 }
 
 /// Distance en grand cercle (m).
-fn distance_m(a: &Fix, b: &Fix) -> f64 {
+pub(crate) fn distance_m(a: &Fix, b: &Fix) -> f64 {
     let (p1, p2) = (a.lat.to_radians(), b.lat.to_radians());
     let dl = (b.lon - a.lon).to_radians();
     let h = ((p2 - p1) / 2.0).sin().powi(2) + p1.cos() * p2.cos() * (dl / 2.0).sin().powi(2);
@@ -268,6 +272,7 @@ pub fn analyser(fixes: &[Fix]) -> Analyse {
 
     let temps_spirale: f64 = plages.iter().map(|&(a, b)| vol[b].0 - vol[a].0).sum();
     let duree = vol[n - 1].0 - t0;
+    let trace_vol: Vec<Fix> = vol.iter().map(|p| p.1).collect();
     Analyse {
         fixes: pts.len(),
         duree_s: duree,
@@ -287,6 +292,8 @@ pub fn analyser(fixes: &[Fix]) -> Analyse {
         },
         montees,
         transitions,
+        distance_libre_m: crate::distance::distance_libre_m(&trace_vol).unwrap_or(0.0),
+        triangle_fai_m: crate::distance::triangle_fai_m(&trace_vol),
     }
 }
 
@@ -335,6 +342,17 @@ pub fn rapport(a: &Analyse) -> String {
     }
     if let Some(f) = a.finesse_transitions() {
         let _ = writeln!(o, "Finesse moyenne des transitions : {f:.0}.");
+    }
+    if a.distance_libre_m >= 10_000.0 {
+        let _ = write!(
+            o,
+            "Distance libre estimée (3 points tournants) : {:.1} km",
+            a.distance_libre_m / 1000.0
+        );
+        if let Some(t) = a.triangle_fai_m {
+            let _ = write!(o, " ; meilleur triangle FAI estimé : {:.1} km", t / 1000.0);
+        }
+        let _ = writeln!(o, " (estimation, ni OLC ni homologuée).");
     }
     for (i, t) in a.transitions.iter().enumerate() {
         let _ = writeln!(

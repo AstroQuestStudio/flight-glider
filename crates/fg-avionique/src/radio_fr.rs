@@ -52,12 +52,12 @@ impl RadioCallsign {
             return None;
         }
         let freq_mhz = format!("{:.3}", active_khz as f64 / 1000.0);
-        let station = match active_khz {
-            118_150 => "Saint-Auban Info",
-            121_250 => "Corbas Trafic",
-            122_400 => "Fréquence Travail",
-            _ => &self.airfield_name,
-        };
+        let station = crate::terrains::station(&self.airfield_name, active_khz).map_or_else(
+            || std::borrow::Cow::Borrowed(self.airfield_name.as_str()),
+            |(terrain, canal)| {
+                std::borrow::Cow::Owned(format!("{} ({})", terrain.nom, canal.service.label()))
+            },
+        );
         let (sender, text) = match event {
             RadioEvent::HookupReady => (
                 self.registration.clone(),
@@ -191,16 +191,23 @@ mod tests {
                 .is_none()
         );
         let msg = call
-            .format_transmission(RadioEvent::TowRelease(520), true, 121_250)
+            .format_transmission(RadioEvent::TowRelease(520), true, 119_055)
             .expect("message radio attendu");
-        assert_eq!(msg.freq_mhz, "121.250");
+        assert_eq!(msg.freq_mhz, "119.055");
         assert!(msg.text.contains("520 m"));
         assert!(msg.trigger_squelch);
 
-        let ptt = call
-            .format_transmission(RadioEvent::PttCircuitReport { agl_m: 260 }, true, 118_150)
+        let saint_auban = RadioCallsign {
+            airfield_name: "LFMX".to_owned(),
+            ..call
+        };
+        let ptt = saint_auban
+            .format_transmission(RadioEvent::PttCircuitReport { agl_m: 260 }, true, 122_305)
             .unwrap();
-        assert!(ptt.text.contains("Saint-Auban Info") && ptt.text.contains("vent arrière"));
+        assert!(
+            ptt.text.contains("Saint-Auban (auto-information)")
+                && ptt.text.contains("vent arrière")
+        );
     }
 
     #[test]

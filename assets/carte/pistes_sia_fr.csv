@@ -1,0 +1,126 @@
+# Source : DGAC / Service de l'Information Aéronautique, Atlas VAC et eAIP France AD 1.3, AIRAC 12/26 (2026-11-26).
+# Licence Ouverte du SIA : https://www.sia.aviation-civile.gouv.fr/pub/media/news/file/l/i/licenceopendata-vf_2.pdf
+# eAIP AD 1.3 (coordonnées de référence et données de pistes recoupées) : https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/FRANCE/AIRAC-2026-11-26/html/eAIP/FR-AD-1.3-fr-FR.html
+# Relevé du 2026-12-08. Données de simulation, ne pas utiliser pour la navigation réelle.
+# Les liens VAC par terrain figurent dans terrains_fr.csv. QFU magnétiques dans l'ordre des désignations.
+# Champs vides : renseignement non publié ou inconnu. « planeur » signale une affectation, y compris mixte.
+# Les deux lignes LFHJ de pistes_fr.csv utilisent les dimensions et les extrémités publiées à l'AD 1.3.
+# LFOI 13/31 : la VAC donne 570 m et l'AD 1.3 donne 560 m ; cette table retient la VAC.
+# LFTP 16/34 : la VAC donne 73 m de large et l'AD 1.3 donne 80 m ; cette table retient la VAC.
+# LFGA, QFU : https://www.sia.aviation-civile.gouv.fr/media/dvd/eAIP_26_NOV_2026/FRANCE/AIRAC-2026-11-26/pdf/FR-AD-2.LFGA-fr-FR.pdf#page=4
+ident;designation;qfu1_deg;qfu2_deg;longueur_m;largeur_m;revetement;usage;nature
+LFLE;14/32;141;321;990;20;revêtue;;piste
+LFLE;14L/32R;141;321;890;80;non revêtue;;piste
+LFMX;02/20;021;201;926;;non revêtue;;piste
+LFMX;Bande Sud Whisky;188;;350;7;bitume;planeur;bande
+LFMX;Bande Nord Whisky;031;;300;7;bitume;planeur;bande
+LFMX;Bande Nord Echo;013;;290;7;bitume;planeur;bande
+LFMX;Bande 230;226;;350;7;bitume;planeur;bande
+LFMX;Bande 240;237;;360;7;bitume;planeur;bande
+LFNF;02/20;021;201;1250;130;non revêtue;;piste
+LFNF;10/28;100;280;1054;167;non revêtue;;piste
+LFNF;16/34;159;339;780;146;non revêtue;;piste
+LFMF;10L/28R;098;278;785;160;non revêtue;planeur;piste
+LFMF;10R/28L;098;278;830;60;non revêtue;;piste
+LFMF;32;317;;650;80;non revêtue;planeur;piste
+LFNA;02/20;023;203;945;30;revêtue;;piste
+LFNA;02L/20R;023;203;700;80;non revêtue;;piste
+LFNA;02R/20L;023;203;400;60;non revêtue;planeur;piste
+LFNA;Bande d’accélération;;;443;10;;planeur;bande
+LFNC;16/34;159;339;845;30;revêtue;;piste
+LFNC;16L/34R;159;339;628;80;non revêtue;;piste
+LFNC;Tiroir en herbe RWY 16;;;200;50;herbe;;bande
+LFNS;17/35;173;353;950;80;non revêtue;;piste
+LFNS;Bande planeurs;;;700;10;revêtue;planeur;bande
+LFMR;09/27;089;269;800;30;revêtue;;piste
+LFTP;07/25;074;254;800;80;non revêtue;;piste
+LFTP;16/34;158;338;530;73;non revêtue;;piste
+LFTP;Bande 655 m;;;655;7;;;bande
+LFTP;Bande 480 m;;;480;5;;;bande
+LFNJ;10/28;101;281;650;100;non revêtue;;piste
+LFNJ;18/36;182;002;895;100;non revêtue;;piste
+LFNJ;Bande d’accélération;;;200;5;;planeur;bande
+LFTM;18/36;181;001;650;90;non revêtue;;piste
+LFTM;Bande d’accélération RWY 36;;;200;5;revêtue;planeur;bande
+LFKA;05/23;049;229;800;21;revêtue;;piste
+LFKD;01/19;013;193;705;60;non revêtue;;piste
+LFLG;04/22;042;222;900;30;revêtue;;piste
+LFLG;04L/22R;042;222;893;80;non revêtue;planeur;piste
+LFKR;16/34;155;335;847;45;non revêtue;;piste
+LFCG;15/33;152;332;1100;30;revêtue;;piste
+LFCG;15R/33L;152;332;997;50;non revêtue;planeur;piste
+LFCB;01/19;007;187;750;50;non revêtue;;piste
+LFCO;07L/25R;069;249;1080;50;non revêtue;;piste
+LFCO;07R/25L;069;249;1030;70;non revêtue;;piste
+LFMG;03/21;032;212;380;20;revêtue;;piste
+LFMG;12/30;119;299;500;20;revêtue;;piste
+LFMG;36;002;;275;20;revêtue;;piste
+LFCN;14/32;135;315;999;23;revêtue;;piste
+LFCN;14R/32L;135;315;950;65;non revêtue;planeur;piste
+LFCN;Bande d’accélération;;;;;;planeur;bande
+LFCH;07/25;072;252;1347;23;revêtue;;piste
+LFCH;07R/25L;072;252;1284;60;non revêtue;planeur;piste
+LFHA;18L/36R;175;355;855;70;non revêtue;;piste
+LFHA;18R/36L;175;355;855;70;non revêtue;planeur;piste
+LFHT;02/20;015;195;736;18;revêtue;;piste
+LFHQ;01/19;007;187;1310;30;revêtue;;piste
+LFLN;15/33;146;326;720;70;non revêtue;;piste
+LFLN;15L/33R;146;326;2034;45;revêtue;;piste
+LFLN;15R/33L;146;326;1200;30;revêtue;;piste
+LFBK;17/35;166;346;1900;45;revêtue;;piste
+LFBK;17R/35L;166;346;1000;80;non revêtue;;piste
+LFHJ;18L/36R;178;358;900;85;non revêtue;;piste
+LFHJ;18R/36L;178;358;900;100;non revêtue;planeur;piste
+LFHE;02/20;019;199;500;80;non revêtue;;piste
+LFHE;06L/24R;060;240;940;50;non revêtue;;piste
+LFHE;06R/24L;060;240;890;80;non revêtue;planeur;piste
+LFHO;18/36;182;002;1425;30;revêtue;;piste
+LFLO;01/19;014;194;1450;30;revêtue;;piste
+LFLO;01L/19R;014;194;740;100;non revêtue;;piste
+LFSP;02/20;019;199;1000;30;revêtue;;piste
+LFSP;02L/20R;019;199;875;80;non revêtue;;piste
+LFHN;18/36;183;003;670;18;revêtue;;piste
+LFHS;18/36;178;358;1139;30;revêtue;;piste
+LFHS;18R/36L;178;358;725;80;non revêtue;planeur;piste
+LFQM;05/23;051;231;1400;23;revêtue;;piste
+LFGA;01/19;009;189;1610;30;revêtue;;piste
+LFGA;01L/19R;009;189;950;80;non revêtue;;piste
+LFSH;03/21;026;206;1000;18;revêtue;;piste
+LFSH;03L/21R;026;206;880;80;non revêtue;;piste
+LFSV;06/24;061;241;1152;100;non revêtue;;piste
+LFSV;18/36;181;001;693;80;non revêtue;;piste
+LFSJ;08/26;076;256;800;30;revêtue;;piste
+LFSJ;08L/26R;076;256;1000;80;non revêtue;;piste
+LFFB;01/19;011;191;620;80;non revêtue;;piste
+LFFB;10/28;097;277;790;100;non revêtue;;piste
+LFPF;12/30;115;295;1000;80;non revêtue;;piste
+LFPF;Bande de remorquage;;;;;revêtue;planeur;bande
+LFFC;04/22;035;215;900;100;non revêtue;;piste
+LFFC;12/30;120;300;900;100;non revêtue;;piste
+LFXU;10L/28R;098;278;1950;50;non revêtue;;piste
+LFXU;10R/28L;098;278;1950;50;non revêtue;;piste
+LFOR;09/27;091;271;840;25;revêtue;;piste
+LFOR;09L/27R;091;271;900;100;non revêtue;;piste
+LFOZ;05/23;052;232;1600;30;revêtue;;piste
+LFOZ;05R/23L;052;232;1252;70;non revêtue;;piste
+LFEK;06/24;058;238;700;100;non revêtue;;piste
+LFEK;11/29;111;291;920;100;non revêtue;;piste
+LFEK;17/35;174;354;950;100;non revêtue;;piste
+LFEL;04/22;040;220;800;20;revêtue;;piste
+LFEL;04R/22L;040;220;1050;80;non revêtue;;piste
+LFFK;08/26;083;263;970;23;revêtue;;piste
+LFFK;08R/26L;084;264;960;80;non revêtue;;piste
+LFRP;09/27;095;275;800;50;non revêtue;;piste
+LFAU;07/25;074;254;440;60;non revêtue;;piste
+LFAU;10/28;104;284;350;60;non revêtue;;piste
+LFAU;15/33;148;328;565;60;non revêtue;;piste
+LFOI;02/20;021;201;1250;23;revêtue;;piste
+LFOI;02L/20R;021;201;900;100;non revêtue;;piste
+LFOI;13/31;132;312;570;80;non revêtue;;piste
+LFYG;07/25;073;253;873;18;revêtue;;piste
+LFYG;07R/25L;073;253;1019;100;non revêtue;;piste
+LFJS;07/25;068;248;870;60;non revêtue;;piste
+LFKG;18/36;181;001;800;18;revêtue;;piste
+LFKT;12/30;123;303;950;20;revêtue;;piste
+LFYR;04L/22R;044;224;1100;100;non revêtue;;piste
+LFYR;04R/22L;044;224;950;100;non revêtue;;piste

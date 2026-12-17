@@ -274,8 +274,8 @@ struct MenuState {
 pub struct PendingFlight(pub Args);
 
 /// Écran du menu à l'ouverture (`--reglages`, `--carte`, sinon l'accueil).
-#[derive(Resource, Clone, Copy)]
-struct StartScreen(Screen, bool);
+#[derive(Resource)]
+struct StartScreen(Screen, bool, Option<String>);
 
 /// Entités du menu : détruites en quittant l'état `Menu`.
 #[derive(Component)]
@@ -375,8 +375,13 @@ pub fn plugin(app: &mut App) {
         _ if args.iter().any(|a| a == "--carte") => Screen::Zone,
         _ => Screen::Main,
     };
+    // Sélection initiale reproductible avec --carte --menu-terrain <OACI>.
+    let terrain = args
+        .windows(2)
+        .find(|pair| pair[0] == "--menu-terrain")
+        .map(|pair| pair[1].clone());
     let cycle_express_complet = !args.iter().any(|a| a == SANS_CYCLE_COMPLET);
-    app.insert_resource(StartScreen(screen, cycle_express_complet))
+    app.insert_resource(StartScreen(screen, cycle_express_complet, terrain))
         .add_observer(on_ui_over)
         .add_observer(on_ui_out)
         .add_observer(on_ui_click)
@@ -489,9 +494,15 @@ fn setup(
     adapter: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
 ) {
     let sites = menu_map::parse_sites(menu_map::AERODROMES);
-    let default_site = sites
-        .iter()
-        .position(|s| s.ident == "LFHJ")
+    let default_site = start
+        .2
+        .as_ref()
+        .and_then(|ident| {
+            sites
+                .iter()
+                .position(|s| s.ident.eq_ignore_ascii_case(ident))
+        })
+        .or_else(|| sites.iter().position(|s| s.ident == "LFHJ"))
         .or_else(|| sites.iter().position(|s| s.playable()))
         .unwrap_or(0);
     commands.insert_resource(MenuState {
@@ -855,7 +866,8 @@ fn step_entries(state: &MenuState) -> Vec<(String, String, Action, bool)> {
                 .pack_progress
                 .total
                 .load(std::sync::atomic::Ordering::Relaxed);
-            let cache_gb = crate::ign_stream::total_cache_bytes() as f64 / (1024.0 * 1024.0 * 1024.0);
+            let cache_gb =
+                crate::ign_stream::total_cache_bytes() as f64 / (1024.0 * 1024.0 * 1024.0);
             let pack_label = if active {
                 format!("Téléchargement région ({done}/{total})…")
             } else {
@@ -1851,7 +1863,12 @@ fn rebuild(
         Screen::Zone | Screen::Vol | Screen::Meteo | Screen::Briefing => {
             if state.screen == Screen::Zone {
                 let site = state.site().clone();
-                let elev = crate::globe_3d::france_elevation_m(site.lat, site.lon);
+                let altitude = fg_avionique::terrains::terrain(&site.ident)
+                    .and_then(|terrain| terrain.altitude_ft.zip(terrain.altitude_m()))
+                    .map_or_else(
+                        || "Altitude inconnue".to_owned(),
+                        |(ft, m)| format!("Altitude AD {ft} ft ({m:.0} m)"),
+                    );
                 let head = text(
                     &mut commands,
                     format!("GLOBE FRANCE 3D · {}", site.region().label().to_uppercase()),
@@ -1862,10 +1879,9 @@ fn rebuild(
                 let ident = text(
                     &mut commands,
                     format!(
-                        "{}  ·  {}  ·  Altitude ~{:.0} m",
+                        "{}  ·  {}  ·  {altitude}",
                         site.ident,
-                        coord_text(site.lat, site.lon),
-                        elev
+                        coord_text(site.lat, site.lon)
                     ),
                     15.0,
                     ICE,
@@ -1949,7 +1965,21 @@ fn rebuild(
                     commands.entity(regions_row).add_child(pill);
                 }
 
-                kids.extend([head, name, ident, meteo_preview, status, regions_row]);
+                let navigation = text(
+                    &mut commands,
+                    "Ne pas utiliser pour la navigation réelle",
+                    12.0,
+                    GREY,
+                );
+                kids.extend([
+                    head,
+                    name,
+                    ident,
+                    navigation,
+                    meteo_preview,
+                    status,
+                    regions_row,
+                ]);
             } else {
                 let title = match state.screen {
                     Screen::Vol => "VOTRE VOL",

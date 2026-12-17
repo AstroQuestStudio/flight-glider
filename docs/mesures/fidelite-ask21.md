@@ -66,3 +66,20 @@ Source : fiche de données de certification de type EASA de l'ASK 21 (TCDS) : VA
 | VNE | 280 km/h | 280 km/h |
 
 Les facteurs de charge du code (+6,5/−4,0 g à VA, +5,3/−3,0 g à VNE) **ne sont confirmés par aucun des deux documents téléchargés** : le manuel (extrait) ne donne que +3,5 g / −0 g aérofreins sortis, que le code ne modélise pas (voir TODO FID-01).
+
+## Vrille (annexe 2 de la TN 4b du manuel de vol)
+
+Source : annexe 2 de la TN 4b (« Spin training with the ASK 21 »), résumé d'essais en vol. Valeurs de la vrille normale : assiette moyenne 40 à 50° nez bas (oscillation de ±15° à ±30°), vitesse de rotation de 90 à 140 °/s, perte d'altitude ≈ 60 m par tour (46 à 79 m), vitesse indiquée oscillant entre 56 et 74 km/h (et « peu fiable » d'après le manuel lui-même), sortie par palonnier inverse suivi, après une courte pause, du manche en avant : jusqu'à 1,5 tour supplémentaire, ≈ 5 s.
+
+Méthode : ASK 21 à 520 kg, 2 500 m, décélération douce depuis 75 km/h, puis plein cabré et plein palonnier à gauche ; mesures de 25 s à 40 s ; sortie : palonnier inverse à fond, manche maintenu 0,5 s puis à −0,3, ailerons neutres. **Limites** : un seul centrage et une seule masse (le manuel montre une forte dépendance au centrage et à l'inertie) ; une seule entrée ; pas de vrille sur le dos ; la sortie est mesurée jusqu'à l'arrêt de la rotation, pas jusqu'au vol horizontal (le manuel ne chiffre pas cette perte d'altitude pour la vrille normale).
+
+| Grandeur | Manuel | Modèle | Critère (écrit avant) | Verdict |
+|---|---|---|---|---|
+| Vitesse de rotation | 90 à 140 °/s | 110 °/s | dans la plage | atteint |
+| Assiette moyenne | 40 à 50° nez bas | -51.8° | plage ± 5° | atteint |
+| Perte d'altitude par tour | ≈ 60 m (46 à 79) | 89 m | plage ± 10 % | NON atteint |
+| Vitesse indiquée | 56 à 74 km/h (peu fiable) | 95 km/h | dans la plage | NON atteint |
+| Oscillation d'assiette (crête à crête) | ±15° à ±30° (≥ 30° crête à crête) | 0.4° | ≥ 20° | NON atteint |
+| Sortie après palonnier inverse | ≤ 1,5 tour, ≈ 5 s | 0.25 tour en 1.8 s | ≤ 1,5 tour | atteint |
+
+**Écarts connus, non corrigés** (voir TODO FID-01) : les lignes « NON atteint » ci-dessus. En particulier la vrille simulée est parfaitement régulière (le manuel décrit une oscillation en tangage à chaque tour ou tous les trois tours selon le centrage). Seuls la vitesse de rotation et la sortie sont assertés par le test ; les autres lignes sont rapportées sans faire échouer la CI. Aucun recalage : régler la traînée décrochée et l'inertie sur ces seules valeurs serait circulaire, et le manuel montre que la vrille dépend du centrage et de l'inertie, que le modèle fixe.

@@ -308,6 +308,8 @@ pub struct Airframe {
     /// Traînée de profil que retire le train rentré (NON VÉRIFIÉ, petite : environ 1,5 % de CD0). Le train sorti est
     /// déjà dans la polaire calée : il n'ajoute rien.
     pub cd_gear: f64,
+    /// Train rentrant (ASH 31 Mi) ou fixe (ASK 21). Fixe : la commande de train est sans effet, il reste sorti (CA-05).
+    pub gear_retractable: bool,
     /// Frottement de glissement du ventre (patin, fuselage) sur l'herbe quand le train est rentré (NON VÉRIFIÉ).
     /// Plus fort que le patin seul (0,35) : c'est une surface de fibre qui frotte, sans roue qui roule.
     pub belly_friction: f64,
@@ -442,6 +444,7 @@ impl Airframe {
             flap_negative_ratio: 0.25,
             // Train rentré : −1,0e-4 sur un CD0 de 6,5e-3 (NON VÉRIFIÉ).
             cd_gear: 1.0e-4,
+            gear_retractable: true,
             // Ventre sur l'herbe : 0,55 (NON VÉRIFIÉ ; patin seul 0,35).
             belly_friction: 0.55,
             // Décrochage par demi-ailes (tous NON VÉRIFIÉS, voir `docs/recherche/14-vrille.md`) : modèle actif de 90 à
@@ -574,6 +577,8 @@ impl Airframe {
             flap_d_cd0: 0.0,
             flap_negative_ratio: 0.0,
             cd_gear: 0.0,
+            // Train fixe (roue principale et roulette avant fixes) : ne se rentre pas (CA-05).
+            gear_retractable: false,
             belly_friction: 0.55,
             half_wing_stall: true,
             post_stall_onset: 0.90,
@@ -1094,7 +1099,12 @@ impl RigidGlider {
         // Configuration : les volets décalent α0, CLmax, Cm0 et CD0 ; le train rentré retire un peu de traînée de profil
         // (train sorti = polaire de référence, volets neutres = polaire de référence, tout décalage est alors nul).
         let fe = f.flap_effect(c.flap);
-        let gear = c.gear.clamp(0.0, 1.0);
+        // Un train fixe reste sorti, quelle que soit la commande reçue (le cœur refuse ce que l'appareil n'a pas).
+        let gear = if f.gear_retractable {
+            c.gear.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         let gear_up = gear < GEAR_DOWN_MIN;
         let alpha0 = f.alpha0 + fe.d_alpha0;
         let cl_max = f.cl_max + fe.d_cl_max;
@@ -1343,7 +1353,11 @@ impl RigidGlider {
     /// Avance d'un pas fixe dans un écoulement non uniforme : vent au centre de gravité et gradients sur l'envergure
     /// et le long du fuselage (rafales, bords de thermique).
     pub fn step_flow(&mut self, c: &Controls6, flow: &Airflow, ground: &dyn Ground) {
-        self.gear = c.gear.clamp(0.0, 1.0);
+        self.gear = if self.frame.gear_retractable {
+            c.gear.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
         if self.status != Status::Flying {
             // Une machine posée ou détruite ne bouge plus : l'arrêt et le roulage fin viendront avec M1.
             self.state.vel = DVec3::ZERO;
@@ -3561,6 +3575,7 @@ mod tests {
         assert!((frame.mass - 520.0).abs() < 1e-6);
 
         let mut best_ld = 0.0_f64;
+        let mut best_kmh = 0_i32;
         let mut min_sink = f64::MAX;
         for kmh in 68..=140 {
             let v = f64::from(kmh) / 3.6;
@@ -3581,13 +3596,22 @@ mod tests {
             let sink = (z0 - g.state.pos.z) / 10.0;
             let dist = (g.state.pos - p0).truncate().length();
             if sink > 0.1 {
-                best_ld = best_ld.max(dist / (z0 - g.state.pos.z));
+                let ld = dist / (z0 - g.state.pos.z);
+                if ld > best_ld {
+                    best_ld = ld;
+                    best_kmh = kmh;
+                }
                 min_sink = min_sink.min(sink);
             }
         }
+        // Source : constructeur (34 à environ 90 km/h) ; polaire XCSoar « ASK-21 » (32,8 à 88,5 km/h).
         assert!(
-            (best_ld - 34.0).abs() <= 1.5,
-            "finesse max ASK 21 mesurée = {best_ld:.2}, attendue 34 ± 1,5"
+            (32.0..=36.0).contains(&best_ld),
+            "finesse max ASK 21 mesurée = {best_ld:.2}, attendue dans [32 ; 36]"
+        );
+        assert!(
+            (best_kmh - 90).abs() <= 8,
+            "la finesse max de l'ASK 21 est atteinte à {best_kmh} km/h, la source donne environ 90 km/h"
         );
         assert!(
             (min_sink - 0.65).abs() <= 0.05,

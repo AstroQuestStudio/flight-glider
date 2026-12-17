@@ -72,3 +72,85 @@ fn la_finesse_lue_dans_la_trace_igc_est_celle_du_vol_simule() {
     );
     println!("finesse simulation {finesse_directe:.2}, lue dans l'IGC {f:.2}");
 }
+
+/// Vol simulé avec thermiques : un pilote minimal vole droit, puis spirale (35° d'inclinaison) dès que le variomètre à
+/// énergie totale dépasse +1 m/s, et sort de la spirale quand la montée tombe sous +0,3 m/s. La trace IGC doit alors
+/// contenir au moins une ascendance, et chacune doit tomber sur un moment où le planeur spirale réellement. Le pilote est
+/// rudimentaire (gains de 0,1 à 0,4 m/s mesurés) : ce test valide la détection, pas la qualité du pilotage.
+#[test]
+fn le_debrief_trouve_les_ascendances_d_un_vol_simule_avec_thermiques() {
+    let sc = Scenario {
+        start_agl: 1_200.0,
+        conditions: Conditions::belle_journee(),
+        ..Scenario::rigid()
+    };
+    let mut sim = Sim::new(sc);
+    let ancre = GeoAnchor::corbas();
+    let mut texte = String::from("HFDTE211126\n");
+    let par_seconde = DT.recip().round() as usize;
+    let (mut spirale, mut depuis_s) = (false, 0.0f64);
+    let mut te_lisse = 0.0f64;
+    // Vérité terrain : à chaque seconde, le planeur est-il réellement incliné de plus de 20° ?
+    let mut incline: std::collections::HashMap<u32, bool> = Default::default();
+    for i in 0..(1_500.0 / DT) as usize {
+        let s = sim.snapshot();
+        te_lisse += (s.te_vario - te_lisse) * DT / 3.0;
+        depuis_s += DT;
+        if !spirale && te_lisse > 1.0 {
+            (spirale, depuis_s) = (true, 0.0);
+        } else if spirale && depuis_s > 40.0 && te_lisse < 0.3 {
+            (spirale, depuis_s) = (false, 0.0);
+        }
+        let bank_voulue = if spirale { 35f64.to_radians() } else { 0.0 };
+        sim.set_controls(Controls {
+            roll: (1.5 * (bank_voulue - s.bank) - 0.4 * s.omega.x).clamp(-1.0, 1.0),
+            ..Controls::default()
+        });
+        sim.step();
+        if i % par_seconde == 0 {
+            let s = sim.snapshot();
+            let fix = feed_fix(
+                &ancre,
+                &FeedSample {
+                    time_s: 36_000.0 + s.time,
+                    x: s.pos.x,
+                    y: s.pos.y,
+                    alt_m: s.pos.z,
+                    vx: s.vel.x,
+                    vy: s.vel.y,
+                    vario: s.vario,
+                    ias_ms: s.airspeed,
+                    heading_deg: 0.0,
+                },
+            );
+            incline.insert(fix.time_s, s.bank.abs() > 20f64.to_radians());
+            texte.push_str(&format_b(&fix));
+            texte.push('\n');
+        }
+        if s.status != fg_sim::fg_vol::Status::Flying {
+            break;
+        }
+    }
+    let a = analyse::analyser(&analyse::lire_igc(&texte));
+    println!("{}", analyse::rapport(&a));
+    assert!(!a.montees.is_empty(), "aucune ascendance détectée\n{a:#?}");
+    assert!(
+        a.montees
+            .iter()
+            .all(|m| m.taux_ms > 0.0 && m.duree_s >= 20.0)
+    );
+    // Chaque ascendance détectée tombe sur un moment où le planeur spirale vraiment (au moins 80 % de sa durée).
+    for m in &a.montees {
+        let secondes: Vec<u32> = (m.debut_s..m.debut_s + m.duree_s as u32).collect();
+        let vraies = secondes
+            .iter()
+            .filter(|t| incline.get(t).copied().unwrap_or(false))
+            .count();
+        assert!(
+            vraies as f64 >= 0.8 * secondes.len() as f64,
+            "ascendance à {} s : seulement {vraies}/{} s réellement inclinées",
+            m.debut_s,
+            secondes.len()
+        );
+    }
+}

@@ -142,8 +142,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-008",
-      "size_bytes": 3167,
-      "sha256": "2d619849e0b03ab4f2c9492a09e6ab7567a413c6a2fe0c3e1db4f642fc01bf16"
+      "size_bytes": 3109,
+      "sha256": "30e65723648a12a1ba98059f94d2f90e6052e9a662038b76142000b4b7c45ad9"
     },
     {
       "path": "assets/carte/france_contour.txt",
@@ -159,8 +159,8 @@
       "status": "approved",
       "notes": "Licence Ouverte vérifiée dans README.md et composer.json du dépôt amont",
       "asset_id": "AST-009",
-      "size_bytes": 13400,
-      "sha256": "db2b3d155b151a8c8c42b61cad625c221da869135de88a7615aaad10dd7150ca"
+      "size_bytes": 12616,
+      "sha256": "e667c8af7f785cc18032e87c58406c8351be6b82269268b6d8a0e5d5ab070a9d"
     },
     {
       "path": "assets/carte/pistes_fr.csv",
@@ -176,8 +176,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-010",
-      "size_bytes": 3366,
-      "sha256": "c7ed6a1ad5ef750be2fb7ce08bc08364d5a4e0e7176de72dc46fdf87d1daf1a2"
+      "size_bytes": 3318,
+      "sha256": "2162d1e67f007768e7816f60209576c9971c0d4e0e195b285eee1e94f66b5405"
     },
     {
       "path": "assets/fonts/Barlow-Bold.ttf",
@@ -278,8 +278,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-016",
-      "size_bytes": 4470,
-      "sha256": "b4cc842153e834885f3f9385ce26de4e1213d3ffbe473a6c0519e5522a8e3608"
+      "size_bytes": 4377,
+      "sha256": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f"
     },
     {
       "path": "assets/manifest.json",
@@ -295,8 +295,8 @@
       "status": "approved",
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-017",
-      "size_bytes": 84170,
-      "sha256": "09388600059daeb34d383efc8e503f87bed2c429820d25ea81830125c0be2412"
+      "size_bytes": 82938,
+      "sha256": "34d8ab0f23c0c18d0dbcf3e2a75f2c875cb9dff0e34d3f23e8eeec6ebd60a82b"
     },
     {
       "path": "assets/menu/logo.png",
@@ -992,8 +992,8 @@
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
       "asset_id": "AST-058",
-      "size_bytes": 123851,
-      "sha256": "d44e89673118b65aef75e412c3a1bd908dcc716bb91e138d659bb9d5717d86e4"
+      "size_bytes": 117535,
+      "sha256": "bcc9ef3d48b5d83fde3a9e2234f2116fdcdfc48f3633437ca78603d888e6e2b7"
     },
     {
       "path": "assets/models/cockpit/ball.ac",
@@ -1009,8 +1009,8 @@
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
       "asset_id": "AST-059",
-      "size_bytes": 12757,
-      "sha256": "15774a8847659f6123f2616dbdd6e7c3a4d6dd67e357764b117da72ea5478d13"
+      "size_bytes": 12191,
+      "sha256": "b08e1c4520e057a35f2d88c2460d0e48f0b307e41c5ab07556ff7be976f4d3a6"
     },
     {
       "path": "assets/models/cockpit/interior.ac",
@@ -1026,8 +1026,8 @@
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
       "asset_id": "AST-060",
-      "size_bytes": 1775946,
-      "sha256": "a60e560c7fc9cba83de54cc9f92ba64a5fbeda17a87ea675b9597c71e18426dd"
+      "size_bytes": 1684394,
+      "sha256": "a2239f73acf2231a9c9664126fc4ac8c859327ae43aea7d0000c999edce90386"
     },
     {
       "path": "assets/models/cockpit/panelF.ac",
@@ -1043,8 +1043,8 @@
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
       "asset_id": "AST-061",
-      "size_bytes": 123047,
-      "sha256": "ad0a084106a6843b8eade78dcddfa9ecc850a1109f0cbcaa867271e23c77004e"
+      "size_bytes": 116498,
+      "sha256": "3f4f21d0b6e15c275684b10e2fae66b8e0384f49d19faf0b07406f7c168503c4"
     },
     {
       "path": "assets/models/cockpit/pilots.ac",
@@ -1060,8 +1060,8 @@
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
       "asset_id": "AST-062",
-      "size_bytes": 561950,
-      "sha256": "fb77205ad0bc1c869c413a80d049ae8891551fc913d4d7383a5c9c7ddd795e2a"
+      "size_bytes": 532219,
+      "sha256": "9c275cc9384f5d4cfef1dd5a32ccc154d533747bf042e1a8f3c7f9d33113be1e"
     },
     {
       "path": "assets/models/cockpit/winter-4110.ac",
@@ -1077,8 +1077,8 @@
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
       "asset_id": "AST-063",
-      "size_bytes": 48835,
-      "sha256": "4d0c4c607b00a09fd03dda567a2ac338d93aec47fe412787b573f3deaa577c9c"
+      "size_bytes": 46273,
+      "sha256": "9e6ccd139ee0d8c4b7c357e849ec1f2f3bb8e5fa58757f77e71a9f717aa19d1d"
     },
     {
       "path": "assets/models/cockpit/winter-asi-6221.ac",
@@ -1094,8 +1094,8 @@
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
       "asset_id": "AST-064",
-      "size_bytes": 34014,
-      "sha256": "3364811e004a2bbaa60532ce78325c1fa3fadac0af5cb8530e603e86e93f11b6"
+      "size_bytes": 32522,
+      "sha256": "06546d0e9d5da8956520d3d8c1381334f5e6fbbec7c53bdffff5a473786da3a3"
     },
     {
       "path": "assets/models/cockpit/winter-vario-5stv5.ac",
@@ -1111,8 +1111,8 @@
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
       "asset_id": "AST-065",
-      "size_bytes": 68689,
-      "sha256": "0a8f93829164ec4f0efef87efef9d73d9aa5c2f2b4ed2996759edc4bcafce15a"
+      "size_bytes": 65039,
+      "sha256": "df8377069a1b5ca44c8ce50b0c3d3f08eb330388e27d5d61df2a897ae120b068"
     },
     {
       "path": "assets/models/cockpit/wool-thread.ac",
@@ -1128,8 +1128,8 @@
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
       "asset_id": "AST-066",
-      "size_bytes": 24538,
-      "sha256": "7980245e2e9e325969ce9101a3acd8ff8e39e6fdc749335203fdf8fe58fb038f"
+      "size_bytes": 23496,
+      "sha256": "fe7c49034ca7a19c0a16752d5fa1bb62bd52508938047b604e5ec5f3e043d4e4"
     },
     {
       "path": "assets/models/pilote.glb",
@@ -1179,8 +1179,8 @@
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
       "asset_id": "AST-069",
-      "size_bytes": 2525375,
-      "sha256": "60876a8fb8adde3fdc004d50e078e14ecdc3b9a48f9620a5bf6667f1ffcb52ea"
+      "size_bytes": 2394976,
+      "sha256": "cd7667b88de9a39346d584a70043e0ae2ce4798c2a68bfa323e18817f43a172e"
     },
     {
       "path": "assets/models/planeurs/asw20.glb",

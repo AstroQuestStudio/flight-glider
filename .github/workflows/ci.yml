@@ -23,4 +23,4 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Tests crates sans rendu GPU
-        run: cargo test -j 2 --workspace --exclude fg-rendu
+        run: cargo test -j 2 --workspace --exclude fg-rendu --no-fail-fast

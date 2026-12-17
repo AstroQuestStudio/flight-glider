@@ -171,8 +171,17 @@ struct MesureVrille {
 /// mesures de 25 s à 40 s (vrille établie), puis sortie : palonnier inverse à fond, manche maintenu 0,5 s (la pause que le
 /// manuel impose) puis relâché à −0,3, ailerons neutres. `None` si la vrille ne s'établit pas (moins de 3 tours en 40 s).
 fn vrille(masse: f64) -> Option<MesureVrille> {
+    let c = Airframe::ask21_estimate();
+    vrille_avec(masse, c.plate_cd90, c.post_stall_drop)
+}
+
+/// Même mesure que `vrille`, avec la traînée de plaque plane des demi-ailes décrochées (`plate_cd90`) et la chute relative de portance
+/// après le décrochage (`post_stall_drop`) imposées : étude de sensibilité, jamais un recalage.
+fn vrille_avec(masse: f64, plate_cd90: f64, post_stall_drop: f64) -> Option<MesureVrille> {
     let mut cellule = Airframe::ask21_estimate();
     cellule.mass = masse;
+    cellule.plate_cd90 = plate_cd90;
+    cellule.post_stall_drop = post_stall_drop;
     let (mut g, _) = RigidGlider::trimmed(cellule, DVec3::new(0.0, 0.0, 2500.0), 0.0, 75.0 / 3.6);
     let sigma = |z: f64| fg_base::geo::isa::density(z.max(0.0)) / fg_base::geo::isa::RHO0;
     let (t_mes_a, t_mes_b, t_recup) = (25.0, 40.0, 40.0);
@@ -505,6 +514,37 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
         }
     }
     md.push_str("\n**Limites** : à 60° le régulateur tient l'inclinaison (facteur de charge ≈ 2,0) mais l'écoulement n'a pas franchi le seuil de 0,5 en 300 s (la vitesse remonte avant) ; le début de décrochage y est visible vers 108 km/h (écoulement attaché ≈ 0,83), proche du seuil théorique Vs·√2 ≈ 104 km/h, mais ce n'est pas un décrochage mesuré. Aucune donnée du manuel de vol n'est comparée ici : le test vérifie la **cohérence interne** du modèle (la portance maximale ne dépend pas de l'inclinaison), pas la fidélité à l'ASK 21 réel. Au moment du décrochage, l'inclinaison dépasse la valeur visée (54° pour 30° visés, 71° pour 45°, mesuré) : le régulateur ne la tient plus quand l'aile décroche, ce banc ne mesure donc pas un virage stabilisé jusqu'au bout.\n");
+    // Sensibilité de la vrille aux deux paramètres du décrochage des demi-ailes (aucune assertion : c'est une étude, pas un critère).
+    md.push_str(
+        "
+### Sensibilité de la vrille (étude, aucun recalage)
+
+",
+    );
+    md.push_str("Le modèle de décrochage par demi-ailes a deux paramètres non sourcés pour l'ASK 21 (copiés de l'ASH 31) : `plate_cd90` (traînée de la plaque plane à 90° d'incidence, 1,6 ici ; **2,0 est le maximum physique d'une plaque d'allongement infini**) et `post_stall_drop` (chute relative de portance après le décrochage, 0,15). Même entrée de vrille, ASK 21 à 520 kg :
+
+");
+    md.push_str("| plate_cd90 | post_stall_drop | Rotation | Perte par tour | Assiette | Vitesse indiquée | Oscillation d'assiette |
+|---|---|---|---|---|---|---|
+");
+    for cd90 in [1.6, 1.9, 2.2] {
+        for chute in [0.15, 0.30] {
+            match vrille_avec(520.0, cd90, chute) {
+                None => md.push_str(&format!(
+                    "| {cd90:.1} | {chute:.2} | pas de vrille | | | | |
+"
+                )),
+                Some(v) => md.push_str(&format!(
+                    "| {cd90:.1} | {chute:.2} | {:.0} °/s | {:.0} m | {:.1}° | {:.0} km/h | {:.1}° |
+",
+                    v.taux_deg_s, v.perte_par_tour_m, v.assiette_deg, v.ias_kmh, v.oscillation_deg
+                )),
+            }
+        }
+    }
+    md.push_str("
+**Lecture** : la rotation et la vitesse indiquée répondent à `plate_cd90` (110 → 90 °/s, 95 → 77 km/h entre 1,6 et 2,2), mais la **perte par tour reste de 88 à 94 m** (manuel : ≈ 60 m) quels que soient les deux paramètres : l'écart de descente n'est pas un problème de réglage de la traînée de plaque, la cause n'est pas identifiée (pistes **non testées** : traînée du fuselage et des empennages dans l'écoulement décroché, inertie, centrage). Dépasser 2,0 pour `plate_cd90` pour se rapprocher de la vitesse indiquée du manuel n'aurait pas de sens physique. Oscillation d'assiette : ≤ 2° partout (manuel : ±15 à ±30°).
+");
     println!("{md}");
     if std::env::var_os("FG_FIDELITE_ECRIRE").is_some() {
         std::fs::write(

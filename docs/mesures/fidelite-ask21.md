@@ -96,3 +96,18 @@ Principe (aérodynamique classique, pas une donnée du manuel) : à coefficient 
 | 60° | pas de décrochage franc en 300 s | | | NON atteint |
 
 **Limites** : à 60° le régulateur tient l'inclinaison (facteur de charge ≈ 2,0) mais l'écoulement n'a pas franchi le seuil de 0,5 en 300 s (la vitesse remonte avant) ; le début de décrochage y est visible vers 108 km/h (écoulement attaché ≈ 0,83), proche du seuil théorique Vs·√2 ≈ 104 km/h, mais ce n'est pas un décrochage mesuré. Aucune donnée du manuel de vol n'est comparée ici : le test vérifie la **cohérence interne** du modèle (la portance maximale ne dépend pas de l'inclinaison), pas la fidélité à l'ASK 21 réel. Au moment du décrochage, l'inclinaison dépasse la valeur visée (54° pour 30° visés, 71° pour 45°, mesuré) : le régulateur ne la tient plus quand l'aile décroche, ce banc ne mesure donc pas un virage stabilisé jusqu'au bout.
+
+### Sensibilité de la vrille (étude, aucun recalage)
+
+Le modèle de décrochage par demi-ailes a deux paramètres non sourcés pour l'ASK 21 (copiés de l'ASH 31) : `plate_cd90` (traînée de la plaque plane à 90° d'incidence, 1,6 ici ; **2,0 est le maximum physique d'une plaque d'allongement infini**) et `post_stall_drop` (chute relative de portance après le décrochage, 0,15). Même entrée de vrille, ASK 21 à 520 kg :
+
+| plate_cd90 | post_stall_drop | Rotation | Perte par tour | Assiette | Vitesse indiquée | Oscillation d'assiette |
+|---|---|---|---|---|---|---|
+| 1.6 | 0.15 | 110 °/s | 89 m | -51.8° | 95 km/h | 0.4° |
+| 1.6 | 0.30 | 107 °/s | 94 m | -52.2° | 97 km/h | 0.7° |
+| 1.9 | 0.15 | 99 °/s | 88 m | -49.9° | 84 km/h | 0.4° |
+| 1.9 | 0.30 | 95 °/s | 94 m | -50.3° | 86 km/h | 0.6° |
+| 2.2 | 0.15 | 90 °/s | 89 m | -47.7° | 77 km/h | 1.0° |
+| 2.2 | 0.30 | 87 °/s | 93 m | -48.2° | 78 km/h | 1.6° |
+
+**Lecture** : la rotation et la vitesse indiquée répondent à `plate_cd90` (110 → 90 °/s, 95 → 77 km/h entre 1,6 et 2,2), mais la **perte par tour reste de 88 à 94 m** (manuel : ≈ 60 m) quels que soient les deux paramètres : l'écart de descente n'est pas un problème de réglage de la traînée de plaque, la cause n'est pas identifiée (pistes **non testées** : traînée du fuselage et des empennages dans l'écoulement décroché, inertie, centrage). Dépasser 2,0 pour `plate_cd90` pour se rapprocher de la vitesse indiquée du manuel n'aurait pas de sens physique. Oscillation d'assiette : ≤ 2° partout (manuel : ±15 à ±30°).

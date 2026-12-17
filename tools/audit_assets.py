@@ -39,12 +39,21 @@ FRANCE_GEOJSON_REPO = "https://github.com/gregoiredavid/france-geojson"
 FRANCE_GEOJSON_COMMIT = "5d34ee6d0140c29f785fdb047d9329f1aab58833"
 
 
+TEXT_EXTENSIONS = {".ac", ".csv", ".txt", ".toml", ".json", ".md"}
+
+
+def canonical_bytes(path: Path) -> bytes:
+    """Octets tels que Git les stocke : `* text=auto` convertit CRLF en LF à
+    l'archivage, donc une copie Windows (autocrlf) et une copie Linux (CI)
+    doivent donner la même empreinte. Les binaires restent intacts."""
+    data = path.read_bytes()
+    if path.suffix.lower() in TEXT_EXTENSIONS:
+        data = data.replace(b"\r\n", b"\n")
+    return data
+
+
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
+    return hashlib.sha256(canonical_bytes(path)).hexdigest()
 
 
 def git_tracked_assets() -> list[str]:
@@ -340,7 +349,7 @@ def build_manifest() -> dict:
         rec = classify_asset(rel)
         p = ROOT / rel
         rec["asset_id"] = f"AST-{i:03d}"
-        rec["size_bytes"] = p.stat().st_size
+        rec["size_bytes"] = len(canonical_bytes(p))
         rec["sha256"] = sha256_file(p)
         entries.append(rec)
 

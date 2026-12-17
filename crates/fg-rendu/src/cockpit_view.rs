@@ -249,7 +249,7 @@ pub fn setup(
     mut images: ResMut<Assets<Image>>,
 ) {
     let Ok(root) = glider.single() else { return };
-    let kind = crate::menu_data::GliderKind::parse(args.glider.as_deref().unwrap_or("ask21"));
+    let kind = args.lancement.glider_kind();
     if kind == crate::menu_data::GliderKind::Ask21
         && let Some(cockpit_ac) = crate::ac3d::load_ac_raw("assets/models/cockpit/interior.ac")
     {

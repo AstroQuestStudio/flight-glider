@@ -152,6 +152,7 @@ pub fn setup(
     args: Res<crate::Args>,
 ) {
     let (ident, site_lat, site_lon) = args
+        .lancement
         .stream_site
         .as_ref()
         .map(|(id, la, lo)| (id.as_str(), *la, *lo))

@@ -218,6 +218,7 @@ impl FaiTask {
 
 pub fn setup(mut commands: Commands, args: Res<Args>) {
     let preset = args
+        .lancement
         .circuit
         .as_deref()
         .and_then(TaskPreset::parse)

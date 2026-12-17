@@ -563,7 +563,7 @@ pub fn update(
             p.temp_c
         ));
     }
-    if env.args.tug_pilot {
+    if env.args.lancement.tug_pilot {
         lines.push(
             "VOUS PILOTEZ LE REMORQUEUR : A/D virage, W/S tangage, U/J gaz, L largage · instructeur : 1 largage du planeur, 2 baisse de gaz"
                 .to_string(),
@@ -619,11 +619,11 @@ pub fn update(
     }
 
     // Ligne d'état.
-    let glider_kind =
-        crate::menu_data::GliderKind::parse(env.args.glider.as_deref().unwrap_or("ask21"));
+    let glider_kind = env.args.lancement.glider_kind();
     let proto_badge = if glider_kind.is_prototype()
         || env
             .args
+            .lancement
             .tow
             .is_some_and(|t| crate::ac3d::towplane_ac_path(t).is_none())
     {

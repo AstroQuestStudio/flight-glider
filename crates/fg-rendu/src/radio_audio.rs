@@ -108,11 +108,13 @@ pub fn setup(
     }
 
     let airfield_name = args
+        .lancement
         .stream_site
         .as_ref()
         .map(|z| z.0.clone())
         .unwrap_or_else(|| "Corbas".to_string());
     let glider_type = args
+        .lancement
         .glider
         .as_deref()
         .unwrap_or("ASK 21")

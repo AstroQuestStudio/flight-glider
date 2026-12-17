@@ -10,3 +10,6 @@ fg-base.workspace = true
 fg-vol.workspace = true
 glam.workspace = true
 libm.workspace = true
+
+[dev-dependencies]
+fg-zone.workspace = true

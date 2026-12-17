@@ -145,6 +145,57 @@ impl FlightStats {
         self.landed.is_some()
     }
 
+    /// Débrief de la trace (ascendances, finesse en transition) : lignes ajoutées au bilan. Vide si le vol est trop court ou
+    /// sans ascendance ni transition exploitable. Seuils de l'analyse : voir `fg_es::analyse`.
+    fn debrief_rows(&self) -> Vec<(String, String)> {
+        use fg_es::{FeedSample, GeoAnchor, analyse};
+        // L'analyse ne lit que la géométrie relative : l'ancre importe peu.
+        let anchor = GeoAnchor::corbas();
+        let fixes: Vec<_> = self
+            .track
+            .iter()
+            .map(|p| {
+                fg_es::feed_fix(
+                    &anchor,
+                    &FeedSample {
+                        time_s: p.time_s,
+                        x: p.x,
+                        y: p.y,
+                        alt_m: p.z,
+                        vx: 0.0,
+                        vy: 0.0,
+                        vario: p.vario,
+                        ias_ms: 0.0,
+                        heading_deg: 0.0,
+                    },
+                )
+            })
+            .collect();
+        let a = analyse::analyser(&fixes);
+        let mut v = Vec::new();
+        if a.duree_s < 60.0 {
+            return v;
+        }
+        if !a.montees.is_empty() {
+            v.push((
+                "Ascendances".to_string(),
+                format!(
+                    "{} · gain {} m · meilleure {} m/s",
+                    a.montees.len(),
+                    fr_int(a.gain_total_m().round() as i64),
+                    fr(a.meilleur_taux_ms().unwrap_or(0.0), 1)
+                ),
+            ));
+        }
+        if let Some(f) = a.finesse_transitions() {
+            v.push((
+                "Finesse en transition".to_string(),
+                fr_int(f.round() as i64),
+            ));
+        }
+        v
+    }
+
     /// Lignes (étiquette, valeur) du bilan.
     pub fn rows(&self) -> Vec<(String, String)> {
         let mut v = vec![
@@ -189,6 +240,7 @@ impl FlightStats {
             "Facteur de charge".to_string(),
             format!("de {} à {} g", fr(self.min_g, 2), fr(self.max_g, 2)),
         ));
+        v.extend(self.debrief_rows());
         if let Some(t) = self.touchdown {
             v.push((
                 if self.landed == Some(true) {
@@ -373,7 +425,13 @@ impl FlightStats {
             .map_or(0, |d| d.as_secs());
         let name = format!("traces/vol-{secs}.igc");
         let _ = std::fs::create_dir_all("traces");
-        let mut w = IgcWriter::new((26, 12, 6), "Pilote Flight Glider", "Planeur 21m", "FG1");
+        // Date réelle de l'export (elle valait toujours le 6/12/2026) ; le type n'est pas connu ici, on ne l'invente pas.
+        let mut w = IgcWriter::new(
+            fg_es::date_from_unix(secs),
+            "Pilote Flight Glider",
+            "Planeur (simulation)",
+            "FG1",
+        );
         for p in &self.track {
             w.push(fg_es::feed_fix(
                 &anchor,
@@ -647,6 +705,48 @@ mod tests {
         assert_eq!(st.max_g, 1.5);
         assert!(!st.ended());
         assert!((st.climb_m() - 50.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn le_bilan_affiche_le_debrief_d_une_trace_avec_ascendance() {
+        let mut st = FlightStats::default();
+        let (mut x, mut y, mut z, mut cap) = (0.0f64, 0.0f64, 1_000.0f64, 0.0f64);
+        let mut temps = 0.0;
+        // 120 s de transition (finesse 25 / 0,7), 200 s de spirale à +2 m/s, 120 s de transition.
+        for (secondes, virage, vz) in [(120, 0.0, -0.7), (200, 12.0f64, 2.0), (120, 0.0, -0.7)] {
+            for _ in 0..secondes {
+                cap += virage.to_radians();
+                x += 25.0 * cap.sin();
+                y += 25.0 * cap.cos();
+                z += vz;
+                temps += 1.0;
+                st.track.push(TrackSample {
+                    x,
+                    y,
+                    z,
+                    vario: vz,
+                    time_s: 40_000.0 + temps,
+                });
+            }
+        }
+        let rows = st.rows();
+        let ligne = |nom: &str| rows.iter().find(|(k, _)| k == nom).map(|(_, v)| v.clone());
+        let asc = ligne("Ascendances").expect("ligne Ascendances");
+        assert!(
+            asc.starts_with("1 ·") && asc.contains("meilleure 2,0 m/s"),
+            "{asc}"
+        );
+        let f: i64 = ligne("Finesse en transition")
+            .expect("ligne finesse")
+            .parse()
+            .unwrap();
+        assert!((33..=38).contains(&f), "finesse {f}");
+    }
+
+    #[test]
+    fn un_vol_trop_court_n_a_pas_de_debrief() {
+        let st = FlightStats::default();
+        assert!(st.rows().iter().all(|(k, _)| k != "Ascendances"));
     }
 
     #[test]

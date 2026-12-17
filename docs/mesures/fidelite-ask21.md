@@ -35,8 +35,8 @@ Méthode : décélération progressive depuis 110 km/h (le manche est tiré par 
 |---|---|---|---|---|---|
 | 470 kg | rentrés | 65 km/h | 57.5 km/h | 60.3 km/h | -4.7 km/h |
 | 600 kg | rentrés | 74 km/h | 65.0 km/h | 69.3 km/h | -4.7 km/h |
-| 470 kg | sortis | 68 km/h | 57.5 km/h | 68.9 km/h | +0.9 km/h |
-| 600 kg | sortis | 77 km/h | 65.0 km/h | 76.5 km/h | -0.5 km/h |
+| 470 kg | sortis | 68 km/h | 57.5 km/h | 70.2 km/h | +2.2 km/h |
+| 600 kg | sortis | 77 km/h | 65.0 km/h | 78.4 km/h | +1.4 km/h |
 
 **Seuil écrit avant la mesure** : écart ≤ 5 km/h aux deux masses. **Résultat** : pire écart 4.7 km/h → atteint.
 
@@ -50,11 +50,11 @@ Méthode : lancé à 100 km/h à 3 000 m, assiette tenue à −45° par un régu
 
 | Masse | Manuel | Modèle | Écart | Assiette tenue | Accélération résiduelle |
 |---|---|---|---|---|---|
-| 600 kg | 232 km/h | 233 km/h | +0.5 % | -45.0° | +0.01 m/s² |
+| 600 kg | 232 km/h | 234 km/h | +0.7 % | -45.0° | +0.01 m/s² |
 | 520 kg | (non donné) | 217 km/h | — | -45.0° | +0.00 m/s² |
 | 470 kg | (non donné) | 206 km/h | — | -45.0° | -0.00 m/s² |
 
-**Seuil écrit avant la mesure** : écart ≤ 10 % à 600 kg et vitesse < VNE aux trois masses. **Résultat** : pire écart 0.5 % ; sous VNE : oui → atteint.
+**Seuil écrit avant la mesure** : écart ≤ 10 % à 600 kg et vitesse < VNE aux trois masses. **Résultat** : pire écart 0.7 % ; sous VNE : oui → atteint.
 
 ## Limites de vitesse (certificat de type EASA)
 
@@ -84,35 +84,34 @@ Méthode : ASK 21 à 520 kg, 2 500 m, décélération douce depuis 75 km/h, puis
 
 **Écarts connus, non corrigés** (voir TODO FID-01) : les lignes « NON atteint » ci-dessus. En particulier la vrille simulée est parfaitement régulière (le manuel décrit une oscillation en tangage à chaque tour ou tous les trois tours selon le centrage). Seuls la vitesse de rotation et la sortie sont assertés par le test ; les autres lignes sont rapportées sans faire échouer la CI. Aucun recalage : régler la traînée décrochée et l'inertie sur ces seules valeurs serait circulaire, et le manuel montre que la vrille dépend du centrage et de l'inertie, que le modèle fixe.
 
-## Finesse aérofreins sortis (borne réglementaire)
+## Finesse aérofreins sortis (CS-22.75)
 
-Source : le manuel de navigabilité canadien (chapitre 522, sous-chapitre B, planeurs) exige une pente de descente **pas plus plate que 1:7 à 1,3·Vso, aérofreins sortis, à la masse maximale** ; le CS-22.75 de l'AESA contient la même exigence d'après une publication secondaire (texte exact du CS-22.75 non relu). **C'est une borne que tout planeur certifié respecte, pas la finesse de l'ASK 21** : on vérifie seulement que le modèle n'est pas trop plat. Méthode : 600 kg, 1,3 × 77 km/h (Vso avec aérofreins du manuel) ≈ 100 km/h, régulateur d'assiette, mesure sur 15 s après 45 s.
+Source, relue le 18/12/2026 dans le CS-22 amendement 3 de l'AESA (annexe à la décision ED 2021/013/R) : **CS 22.75** « It must be shown that the sailplane has a glide slope not flatter than one in seven at a speed of 1.3 VS0 with air brakes extended at maximum weight. » ; **CS 22.49(a)** « VS0 is the stalling speed (CAS) [...] with: (1) landing gear extended; (2) wing-flaps in the landing position; (3) air brakes retracted or extended whichever position results in the lowest value of VS0; (4) maximum weight; and (5) c.g. in the most unfavourable position ». VS0 est donc la vitesse de décrochage **la plus basse** des deux positions d'aérofreins, au poids maximal (600 kg) et au centrage le plus défavorable ; pour l'ASK 21 le manuel donne 74 km/h (aérofreins rentrés), d'où 1,3·VS0 ≈ 96,2 km/h. **C'est une borne que tout planeur certifié respecte, pas la finesse de l'ASK 21.** Le centrage le plus défavorable n'est pas modélisé (un seul centrage).
 
-| Vitesse (1,3·Vso avec Vso …) | Exigence | Modèle (finesse, chute) | Verdict |
-|---|---|---|---|
-| 96 km/h (Vso 74 km/h, sans aérofreins) | ≤ 7 | 7.13 (4.1 m/s) | **NON atteint** |
-| 100 km/h (Vso 77 km/h, avec aérofreins) | ≤ 7 | 6.90 (4.3 m/s) | atteint |
-| 105 km/h (Vso 81 km/h, hypothèse haute sans source) | ≤ 7 | 6.63 (4.6 m/s) | atteint |
+| Vitesse d'essai (1,3·VS0) | Origine de VS0 | Exigence | Modèle (finesse, chute) | Verdict |
+|---|---|---|---|---|
+| 90.1 km/h | VS0 du modèle (69.3 km/h mesuré) | ≤ 7 | 7.29 (3.9 m/s) | **NON atteint** |
+| 96.2 km/h | VS0 du manuel (74 km/h) : l'avion réel | ≤ 7 | 6.96 (4.2 m/s) | atteint |
 
-**Lecture** : à la masse maximale, le modèle tient la borne à 100 et 105 km/h et la dépasse de peu à 96 km/h (Vso pris sans aérofreins, 74 km/h) ; selon le choix de Vso le verdict change, ce que le texte réglementaire relu pourrait trancher. Avec la perte de portance d'origine (`cl_brake` = −0,07) le modèle donnait 7,6 / 7,3 / 7,0, jusqu'à 9 % plus plat que la borne : `cl_brake` a été porté à −0,18 d'après le tableau de frontière ci-dessous. **Limites** : une borne supérieure, donc un modèle bien plus pentu la passerait aussi ; la valeur réelle de l'ASK 21 n'est pas connue (aucune donnée trouvée, la TN 4b n'en contient pas) ; texte exact du CS-22.75 non relu ; la mesure est stabilisée sur 15 s avec un régulateur d'assiette, à 2 500 m.
+**Autres bornes du CS-22 vérifiées ici** : CS 22.49(b)(1), décrochage ≤ 80 km/h aérofreins rentrés au poids maximal (le modèle donne 69.3 km/h) ; CS 22.73, pas de dépassement de VNE en piqué à 45° aérofreins sortis (voir le piqué plus haut : 232 km/h pour VNE = 280).
 
-### Frontière des aérofreins (étude, aucun recalage)
+### Frontière des aérofreins (étude)
 
-Les aérofreins du modèle ont deux coefficients : la traînée supplémentaire `cd_brake` (calée sur le piqué à 45° du manuel, 232 km/h) et la perte de portance `cl_brake` (non sourcée). Trois exigences portent sur eux : le **piqué à 45°** (232 km/h à 600 kg, manuel), le **décrochage aérofreins sortis** (77 km/h à 600 kg, manuel) et la **finesse ≤ 7** à 100 km/h (exigence réglementaire). Mesures à 600 kg :
+Les aérofreins du modèle ont deux coefficients : la traînée supplémentaire `cd_brake` (calée sur le piqué à 45° du manuel, 232 km/h) et la perte de portance `cl_brake` (non sourcée à l'origine, −0,07). Trois exigences portent sur eux : le **piqué à 45°** (232 km/h à 600 kg, manuel), le **décrochage aérofreins sortis** (68 / 77 km/h à 470 / 600 kg, manuel) et la **finesse ≤ 7** à 1,3·VS0 (CS 22.75). Mesures à 600 kg :
 
-| `cd_brake` | `cl_brake` | Piqué à 45° | Décrochage aérofreins 600 kg | Décrochage aérofreins 470 kg | Finesse à 100 km/h | Exigences tenues |
-|---|---|---|---|---|---|---|
-| 0.080 | -0.07 | 232 km/h (-0.0 %) | 73.7 km/h (-3.3) | 65.6 km/h (-2.4) | 7.33 | piqué ±10 %, décrochage ±5 km/h |
-| 0.080 | -0.12 | 233 km/h (+0.3 %) | 74.1 km/h (-2.9) | 66.6 km/h (-1.4) | 7.14 | piqué ±10 %, décrochage ±5 km/h |
-| 0.080 | -0.14 | 233 km/h (+0.4 %) | 75.3 km/h (-1.7) | 67.8 km/h (-0.2) | 7.06 | piqué ±10 %, décrochage ±5 km/h, décrochage ±2 km/h |
-| 0.080 | -0.16 | 233 km/h (+0.5 %) | 75.9 km/h (-1.1) | 68.1 km/h (+0.1) | 6.98 | piqué ±10 %, décrochage ±5 km/h, décrochage ±2 km/h, finesse ≤ 7 |
-| 0.080 | -0.18 | 233 km/h (+0.5 %) | 76.5 km/h (-0.5) | 68.9 km/h (+0.9) | 6.90 | piqué ±10 %, décrochage ±5 km/h, décrochage ±2 km/h, finesse ≤ 7 |
-| 0.080 | -0.20 | 233 km/h (+0.6 %) | 79.7 km/h (+2.7) | 69.5 km/h (+1.5) | 6.83 | piqué ±10 %, décrochage ±5 km/h, finesse ≤ 7 |
-| 0.087 | -0.07 | 224 km/h (-3.7 %) | 73.7 km/h (-3.3) | 65.7 km/h (-2.3) | 6.96 | piqué ±10 %, décrochage ±5 km/h, finesse ≤ 7 |
-| 0.090 | -0.07 | 220 km/h (-5.1 %) | 72.9 km/h (-4.1) | 65.8 km/h (-2.2) | 6.82 | piqué ±10 %, décrochage ±5 km/h, finesse ≤ 7 |
-| 0.100 | -0.07 | 210 km/h (-9.5 %) | 75.5 km/h (-1.5) | 65.9 km/h (-2.1) | 6.39 | piqué ±10 %, décrochage ±5 km/h, finesse ≤ 7 |
+| `cd_brake` | `cl_brake` | Piqué à 45° | Décrochage aérofreins 600 kg | Décrochage aérofreins 470 kg | Finesse à 96,2 km/h | Finesse à 90,1 km/h | Exigences tenues |
+|---|---|---|---|---|---|---|---|
+| 0.080 | -0.07 | 232 km/h (-0.0 %) | 73.7 km/h (-3.3) | 65.6 km/h (-2.4) | 7.57 | 7.94 | piqué ±10 %, décrochage ±5 km/h |
+| 0.080 | -0.18 | 233 km/h (+0.5 %) | 76.5 km/h (-0.5) | 68.9 km/h (+0.9) | 7.12 | 7.46 | piqué ±10 %, décrochage ±5 km/h, décrochage ±2 km/h |
+| 0.080 | -0.22 | 234 km/h (+0.7 %) | 78.4 km/h (+1.4) | 70.2 km/h (+2.2) | 6.96 | 7.29 | piqué ±10 %, décrochage ±5 km/h, finesse (manuel) ≤ 7 |
+| 0.080 | -0.24 | 234 km/h (+0.7 %) | 81.6 km/h (+4.6) | 70.8 km/h (+2.8) | 6.88 | 7.21 | piqué ±10 %, décrochage ±5 km/h, finesse (manuel) ≤ 7 |
+| 0.080 | -0.26 | 234 km/h (+0.8 %) | 79.2 km/h (+2.2) | 71.4 km/h (+3.4) | 6.80 | 7.12 | piqué ±10 %, décrochage ±5 km/h, finesse (manuel) ≤ 7 |
+| 0.080 | -0.28 | 234 km/h (+0.8 %) | 79.9 km/h (+2.9) | 72.1 km/h (+4.1) | 6.72 | 7.04 | piqué ±10 %, décrochage ±5 km/h, finesse (manuel) ≤ 7 |
+| 0.080 | -0.30 | 234 km/h (+0.8 %) | 80.6 km/h (+3.6) | 72.8 km/h (+4.8) | 6.64 | 6.95 | piqué ±10 %, décrochage ±5 km/h, finesse (manuel) ≤ 7, finesse (modèle) ≤ 7 |
+| 0.090 | -0.07 | 220 km/h (-5.1 %) | 72.9 km/h (-4.1) | 65.8 km/h (-2.2) | 7.03 | 7.39 | piqué ±10 %, décrochage ±5 km/h |
+| 0.100 | -0.07 | 210 km/h (-9.5 %) | 75.5 km/h (-1.5) | 65.9 km/h (-2.1) | 6.59 | 6.92 | piqué ±10 %, décrochage ±5 km/h, finesse (manuel) ≤ 7, finesse (modèle) ≤ 7 |
 
-**Lecture** : `cl_brake` n'agit pas sur le piqué (la portance y est fixée par l'équilibre) : le piqué ne dépend que de `cd_brake`, calée sur le manuel. Une perte de portance plus forte aplatit moins la finesse **et** rapproche le décrochage aérofreins sortis du manuel (−3,3 / −2,4 km/h avec −0,07, +0,9 / −0,5 avec −0,18). Les trois exigences tiennent ensemble pour `cl_brake` entre −0,16 et −0,18 avec `cd_brake` = 0,080 : valeur retenue **−0,18** (finesse 6,90, marge de 1,4 % sur la borne ; −0,16 la franchit de justesse). **Bruit du banc** : à −0,20 le décrochage mesuré à 600 kg saute à +2,7 km/h (contre −0,5 à −0,18), alors que la loi de portance est monotone : la détection du décrochage (écoulement attaché sous 0,5, avec une décélération par paliers) dépend de la phase de la phugoïde, d'où une incertitude de 1 à 3 km/h sur chaque ligne ; les écarts de décrochage de ce tableau ne distinguent pas finement deux valeurs voisines. **Ce qui reste hypothèse** : `cl_brake` = −0,18 est choisi, pas mesuré sur l'avion ; tenir la finesse par `cd_brake` coûte du piqué (≈ −1,2 km/h par 0,001) et laisse le décrochage inchangé : c'est un choix moins bon.
+**Lecture** : **Lecture** : `cl_brake` n'agit pas sur le piqué (la portance y est fixée par l'équilibre) : le piqué ne dépend que de `cd_brake`, calée sur le manuel. Au VS0 de l'avion réel (96,2 km/h) la borne du CS 22.75 n'est tenue qu'à partir de `cl_brake` ≈ −0,21 avec `cd_brake` = 0,080 (7,12 à −0,18, 6,96 à −0,22) : valeur retenue **−0,22**, marge de 0,6 % seulement, et le piqué reste à +0,7 %. Au VS0 mesuré du modèle (90,1 km/h, car le modèle décroche 4,7 km/h trop bas), la borne n'est tenue qu'à −0,30, ce qui éloigne le décrochage aérofreins sortis du manuel (+3,6 / +4,8 km/h) : ce critère-là n'est pas retenu, le modèle étant celui de l'avion réel. Tenir la borne par `cd_brake` (0,100 avec `cl_brake` = −0,07) coûte 9,5 % sur le piqué, à la limite du critère de 10 %. **Bruit du banc** : le décrochage aérofreins sortis mesuré saute de +4,6 (−0,24) à +2,2 km/h (−0,26) alors que la loi de portance est monotone : la détection du décrochage (écoulement attaché sous 0,5, décélération par paliers) dépend de la phase de la phugoïde, d'où 1 à 3 km/h d'incertitude par ligne ; **ce critère ne départage donc pas** deux valeurs voisines de `cl_brake`, et son écart à −0,22 (+1,4 / +2,2 km/h, contre −3,3 / −2,4 pour −0,07) ne prouve pas une amélioration. **Ce qui reste hypothèse** : `cl_brake` = −0,22 est choisi pour passer une borne, pas mesuré sur l'avion ; le centrage le plus défavorable (que la borne exige) n'est pas modélisé ; une polaire constructeur avec aérofreins reste nécessaire.
 
 ## Décrochage en virage incliné
 

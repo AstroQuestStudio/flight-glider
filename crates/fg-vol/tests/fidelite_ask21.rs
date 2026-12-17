@@ -22,6 +22,8 @@ const MASSE_REFERENCE_KG: f64 = 468.0;
 /// Points publiés (km/h, m/s négatif vers le bas), masse de référence 468 kg.
 const POINTS: [(f64, f64); 3] = [(74.1, -0.67), (101.9, -0.90), (166.7, -2.68)];
 const SEUIL_ECART: f64 = 0.10;
+/// Écart de vitesse de décrochage toléré par rapport au manuel (km/h), fixé avant la mesure.
+const SEUIL_DECROCHAGE_KMH: f64 = 5.0;
 
 struct Plat;
 impl Ground for Plat {
@@ -71,6 +73,42 @@ fn mesure(kmh: f64) -> (f64, f64) {
     let perte = z0 - g.state.pos.z;
     let dist = (g.state.pos - p0).truncate().length();
     (perte / 10.0, dist / perte)
+}
+
+/// Vitesse de décrochage (km/h IAS) à la masse `masse` : (théorique du modèle, mesurée en décélération lente).
+/// La mesure part de 110 km/h et tire sur le manche par paliers tant que la vitesse ne baisse pas d'au moins 1 km/h par seconde ; « décroché » = fraction
+/// d'écoulement attaché sous 0,5. La vitesse indiquée se déduit de la vitesse vraie et de la densité à l'altitude courante.
+fn decrochage_kmh(masse: f64) -> (f64, f64) {
+    let mut cellule = Airframe::ask21_estimate();
+    cellule.mass = masse;
+    let theorique = cellule.stall_speed(1.0) * 3.6;
+    let (mut g, pull) =
+        RigidGlider::trimmed(cellule, DVec3::new(0.0, 0.0, 900.0), 0.0, 110.0 / 3.6);
+    let mut manche = pull;
+    let sigma = |z: f64| fg_base::geo::isa::density(z.max(0.0)) / fg_base::geo::isa::RHO0;
+    let mut v_prec = g.aero.airspeed;
+    for pas in 0..(300.0 / DT) as usize {
+        let c = Controls6 {
+            elevator: manche,
+            ..Default::default()
+        };
+        g.step(&c, DVec3::ZERO, &Plat);
+        if g.aero.attached < 0.5 && pas as f64 * DT > 5.0 {
+            return (
+                theorique,
+                g.aero.airspeed * sigma(g.state.pos.z).sqrt() * 3.6,
+            );
+        }
+        // Une seconde sur DT pas : on compare la vitesse à celle d'il y a une seconde.
+        if pas % (DT.recip().round() as usize) == 0 {
+            let perte = v_prec - g.aero.airspeed;
+            if perte < 0.28 {
+                manche += 0.012;
+            }
+            v_prec = g.aero.airspeed;
+        }
+    }
+    (theorique, f64::NAN)
 }
 
 #[test]
@@ -148,6 +186,32 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
         100.0 * pire_ancrage,
         if pire_ancrage <= SEUIL_ECART { "atteint" } else { "NON atteint" }
     ));
+
+    // Décrochage : manuel de vol de l'ASK 21 (TN 4b, 12/12/2012), page « Spinning with spin ballast » : « The speed at which the
+    // stall takes place depends on the payload », valeurs types sans aérofreins : 65 km/h à 470 kg (monoplace), 74 km/h à 600 kg
+    // (biplace plein). Avec aérofreins : 68 et 77 km/h.
+    md.push_str("\n## Décrochage (manuel de vol, sans aérofreins)\n\n");
+    md.push_str("Source : manuel de vol de l'ASK 21, révision TN 4b du 12/12/2012 (alexander-schleicher.de, `210_TM04B_E_HB.pdf`) : « The speed at which the stall takes place depends on the payload », 65 km/h à 470 kg, 74 km/h à 600 kg (68 et 77 km/h aérofreins sortis).\n\n");
+    md.push_str("Méthode : décélération progressive depuis 110 km/h (le manche est tiré par paliers de 0,012 par seconde tant que la vitesse ne baisse pas d'au moins 1 km/h par seconde) ; « décroché » = fraction d'écoulement attaché sous 0,5 ; vitesse indiquée déduite de la vitesse vraie et de la densité. **Limites** : le manuel donne des vitesses *indiquées*, donc avec l'erreur de position de l'anémomètre (page « Airspeed position error ») que le modèle n'a pas ; le seuil 0,5 et la vitesse de décélération sont des choix, la vitesse mesurée en dépend de quelques km/h ; la vitesse « théorique » est celle de CLmax en vol rectiligne, sans dynamique.\n\n");
+    md.push_str("| Masse | Manuel | Modèle (théorique, CLmax) | Modèle (mesuré) | Écart mesuré |\n|---|---|---|---|---|\n");
+    let mut pire_decrochage: f64 = 0.0;
+    for (masse, manuel) in [(470.0, 65.0), (600.0, 74.0)] {
+        let (theo, mesure_v) = decrochage_kmh(masse);
+        let ecart = mesure_v - manuel;
+        // `f64::max` ignore les NaN : une mesure manquée doit faire échouer le banc, pas passer sous silence.
+        pire_decrochage = if ecart.is_nan() {
+            f64::INFINITY
+        } else {
+            pire_decrochage.max(ecart.abs())
+        };
+        md.push_str(&format!(
+            "| {masse:.0} kg | {manuel:.0} km/h | {theo:.1} km/h | {mesure_v:.1} km/h | {ecart:+.1} km/h |\n"
+        ));
+    }
+    md.push_str(&format!(
+        "\n**Seuil écrit avant la mesure** : écart ≤ {SEUIL_DECROCHAGE_KMH:.0} km/h aux deux masses. **Résultat** : pire écart {pire_decrochage:.1} km/h → {}.\n",
+        if pire_decrochage <= SEUIL_DECROCHAGE_KMH { "atteint" } else { "NON atteint" }
+    ));
     println!("{md}");
     if std::env::var_os("FG_FIDELITE_ECRIRE").is_some() {
         std::fs::write(
@@ -159,6 +223,10 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
         )
         .expect("écriture du rapport");
     }
+    assert!(
+        pire_decrochage <= SEUIL_DECROCHAGE_KMH,
+        "écart de décrochage {pire_decrochage:.1} km/h > {SEUIL_DECROCHAGE_KMH:.0} km/h"
+    );
     assert!(
         pire_ancrage <= SEUIL_ECART,
         "écart de chute {:.1} % > {:.0} % à un point publié",

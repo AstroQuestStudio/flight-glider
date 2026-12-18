@@ -111,6 +111,7 @@ class Rapport(unittest.TestCase):
 
     def test_le_rapport_est_en_utf8_sans_mojibake(self) -> None:
         md = self.rendre()
+        # Échappements : écrire les séquences en clair ferait signaler ce fichier par le contrôle d'encodage.
         for suspect in ("Ã", "â€", "�"):
             self.assertNotIn(suspect, md)
 

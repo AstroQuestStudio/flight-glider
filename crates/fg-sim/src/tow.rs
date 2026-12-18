@@ -685,7 +685,7 @@ impl Tow {
                     on_tug,
                     tug_ground,
                     self.tug.heading,
-                    self.tug.pitch,
+                    self.tug.pitch + (0.03 * (d6.airspeed_ms - TOW_SPEED)).clamp(-0.2, 0.2),
                 );
             }
         }

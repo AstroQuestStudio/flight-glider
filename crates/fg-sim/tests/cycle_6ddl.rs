@@ -191,18 +191,9 @@ fn verifier(tug: TugKind) {
 fn le_cycle_complet_tient_avec_chaque_remorqueur_de_la_flotte_en_6ddl() {
     // Avant la correction du crochet, le WT9 Dynamic cassait le câble à la bascule sol -> vol : le crochet du modèle simple
     // (codé en dur) différait de 0,3 m de celui de son profil 6 DDL ; seul le Commodore, dont les deux valeurs coïncidaient,
-    // passait. Chaque type est essayé : la liste vient de `TugKind::ALL`, un type ajouté plus tard l'est aussi.
+    // passait. Avant la correction de la portance, de la vitesse et du tangage, le Commodore 150 n'atteignait pas 60 m en
+    // 240 s. Chaque type est essayé : la liste vient de `TugKind::ALL`, un type ajouté plus tard l'est aussi.
     for tug in TugKind::ALL {
-        if tug == TugKind::Commodore150 {
-            // Limite connue du modèle 6 DDL (mesurée le 18/12/2026) : ce type n'atteint pas 60 m en 240 s (9,7 m à 33 m/s, la
-            // puissance part en vitesse plutôt qu'en montée). Le cycle ne peut donc pas être mené jusqu'au largage à 60 m.
-            // Cette assertion casse le jour où la montée est corrigée : retirer alors le type de cette exception.
-            assert!(
-                Cycle::nouveau(tug, true).jusqu_au_largage().is_none(),
-                "le 6 DDL du Commodore 150 monte enfin : le retirer de l'exception"
-            );
-            continue;
-        }
         verifier(tug);
     }
 }

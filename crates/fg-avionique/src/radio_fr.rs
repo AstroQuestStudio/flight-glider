@@ -75,10 +75,7 @@ impl RadioCallsign {
             ),
             RadioEvent::AirborneClimb => (
                 self.tug_callsign.clone(),
-                format!(
-                    "{}, passage 150 m en montée initiale, secteur dégagé",
-                    self.tug_callsign
-                ),
+                format!("{}, passage 150 m en montée initiale", self.tug_callsign),
             ),
             RadioEvent::TowRelease(alt_m) => (
                 self.tug_callsign.clone(),
@@ -94,22 +91,14 @@ impl RadioCallsign {
                     new_khz as f64 / 1000.0
                 ),
             ),
-            RadioEvent::PttCircuitReport { agl_m } => {
-                let leg = if agl_m > 400 {
-                    "en vol local"
-                } else if agl_m > 180 {
-                    "vent arrière"
-                } else {
-                    "en finale piste"
-                };
-                (
-                    self.registration.clone(),
-                    format!(
-                        "{station}, {} ({}), {leg} à {agl_m} m",
-                        self.registration, self.glider_type
-                    ),
-                )
-            }
+            // Seule la hauteur est observée : la branche du circuit (vent arrière, finale) n'est pas connue du message, donc pas annoncée.
+            RadioEvent::PttCircuitReport { agl_m } => (
+                self.registration.clone(),
+                format!(
+                    "{station}, {} ({}), hauteur {agl_m} m",
+                    self.registration, self.glider_type
+                ),
+            ),
             RadioEvent::CableBreak => (
                 self.registration.clone(),
                 format!(
@@ -212,8 +201,30 @@ mod tests {
             .unwrap();
         assert!(
             ptt.text.contains("Saint-Auban (auto-information)")
-                && ptt.text.contains("vent arrière")
+                && ptt.text.contains("hauteur 260 m")
         );
+    }
+
+    #[test]
+    fn la_radio_n_annonce_que_ce_qui_est_observe() {
+        // Aucune branche de circuit devinée de la hauteur, aucun « secteur dégagé » sans observation de ce secteur.
+        let call = RadioCallsign::default();
+        for agl in [0, 90, 200, 260, 500, 1200] {
+            let t = call
+                .format_transmission(RadioEvent::PttCircuitReport { agl_m: agl }, true, 119_055)
+                .unwrap()
+                .text;
+            for interdit in ["vent arrière", "finale", "vol local", "dégagé"] {
+                assert!(!t.contains(interdit), "« {interdit} » dans « {t} »");
+            }
+            assert!(t.contains(&format!("hauteur {agl} m")), "{t}");
+        }
+        let montee = call
+            .format_transmission(RadioEvent::AirborneClimb, true, 119_055)
+            .unwrap()
+            .text;
+        assert!(!montee.contains("dégagé"), "{montee}");
+        assert!(montee.contains("150 m"), "{montee}");
     }
 
     #[test]

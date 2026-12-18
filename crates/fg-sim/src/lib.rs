@@ -1910,7 +1910,9 @@ mod tests {
             (
                 "Pawnee",
                 empreinte_remorquage(pawnee, 40.0, None, true),
-                0x12d8_aafd_4e9e_fd81,
+                // CA-06 (18/12/2026) : le crochet du modèle simple vient désormais du profil du type (Pawnee : 3,8 m derrière le
+                // centre, au lieu des 3,5 m communs codés en dur) : seul ce cas change, les autres types testés ici ont la même valeur.
+                0x0529_b5b2_7108_8044,
             ),
         ];
         for (nom, obtenu, attendu) in cas {

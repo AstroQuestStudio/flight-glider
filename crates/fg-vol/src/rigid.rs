@@ -350,6 +350,10 @@ pub struct Airframe {
     pub half_wing_strips: usize,
     pub wing_taper: f64,
     pub contacts: Vec<ContactPoint>,
+    /// Position du centre de gravité en arrière du centre de gravité de référence, en fraction de la corde moyenne
+    /// (négatif = avancé). 0 pour la cellule de référence : le calcul est alors exactement celui d'avant (aucun terme
+    /// ajouté). Se règle avec [`Airframe::with_cg_shift`], qui déplace aussi la géométrie ; ne pas l'écrire à la main.
+    pub cg_shift: f64,
     /// Vitesse d'impact verticale (m/s) au-delà de laquelle la roue ou la béquille casse (hypothèse).
     pub gear_limit: f64,
     /// Vitesse d'impact (m/s) au-delà de laquelle un bout d'aile ou la queue casse (hypothèse).
@@ -359,6 +363,34 @@ pub struct Airframe {
 }
 
 impl Airframe {
+    /// Cellule dont le centre de gravité est reculé de `decalage` corde(s) moyenne(s) par rapport à la référence (négatif :
+    /// avancé). Ce que le modèle change : (1) le moment de tangage de la force normale de l'aile, `decalage × CN` (en vol
+    /// attaché c'est la marge statique qui diminue de `decalage`, en décrochage profond c'est ce moment qui s'ajoute
+    /// au moment piqueur) ; (2) le bras de l'empennage `tail_arm` (raccourci d'autant), donc l'amortissement en tangage
+    /// `cm_q` (∝ bras²), l'efficacité de la profondeur `cm_pull` (∝ bras) et celle de la dérive (`cn_rudder` ∝ bras,
+    /// `cn_r_tail` ∝ bras²) ; (3) la position relative du crochet, de l'hélice et des points de contact. **Ce qu'il ne
+    /// change pas** : les inerties (le terme de Huygens est de l'ordre de 1 % pour 10 % de corde), `cn_beta` (partie
+    /// aile et partie dérive confondues dans un seul coefficient), le CLmax et la compensation de l'aile.
+    /// Valable à partir de n'importe quelle cellule : le déplacement appliqué est la différence avec `cg_shift` actuel.
+    #[must_use]
+    pub fn with_cg_shift(mut self, decalage: f64) -> Self {
+        let d = (decalage - self.cg_shift) * self.chord;
+        let (arm_ancien, arm) = (self.tail_arm, self.tail_arm - d);
+        let r = arm / arm_ancien;
+        self.tail_arm = arm;
+        self.cm_q *= r * r;
+        self.cm_pull *= r;
+        self.cn_rudder *= r;
+        self.cn_r_tail *= r * r;
+        self.hook.x += d;
+        self.thrust_point.x += d;
+        for c in &mut self.contacts {
+            c.pos.x += d;
+        }
+        self.cg_shift = decalage;
+        self
+    }
+
     /// ASH 31 Mi 21 m à 540 kg, estimation d'avant-projet. Voir l'entête du module pour ce qui est fait ou estimé.
     pub fn ash31_21m_estimate() -> Self {
         let (mass, s, b) = (REFERENCE_MASS_KG, 13.16, 21.0);
@@ -467,6 +499,7 @@ impl Airframe {
             plate_cd90: 1.6,
             half_wing_strips: 5,
             wing_taper: 0.4,
+            cg_shift: 0.0,
             contacts: vec![
                 ContactPoint {
                     pos: DVec3::new(0.15, 0.0, 0.55),
@@ -605,6 +638,7 @@ impl Airframe {
             plate_cd90: 1.6,
             half_wing_strips: 5,
             wing_taper: 0.35,
+            cg_shift: 0.0,
             contacts: vec![
                 ContactPoint {
                     pos: DVec3::new(0.12, 0.0, 0.56),
@@ -898,10 +932,14 @@ impl RigidGlider {
             let cd = frame.cd0 + fe.d_cd0 + frame.k_induced * cl * cl;
             gamma = (cd / cl).atan();
         }
-        let _ = cl;
-        let pull =
-            -(frame.cm0 + fe.d_cm0 + frame.cm_alpha * (alpha - (frame.alpha0 + fe.d_alpha0)))
-                / frame.cm_pull;
+        let cd_equilibre = frame.cd0 + fe.d_cd0 + frame.k_induced * cl * cl;
+        // Force normale de l'aile au corps (portance projetée plus traînée projetée), pour le moment du centre de gravité.
+        let cn_aile = cl * alpha.cos() + cd_equilibre * alpha.sin();
+        let pull = -(frame.cm0
+            + fe.d_cm0
+            + frame.cm_alpha * (alpha - (frame.alpha0 + fe.d_alpha0))
+            + frame.cg_shift * cn_aile)
+            / frame.cm_pull;
         let pitch = -gamma + alpha;
         let vel = DVec3::new(
             v * gamma.cos() * heading.cos(),
@@ -1186,6 +1224,8 @@ impl RigidGlider {
             qd * sref * f.chord * cm,
             qd * sref * f.span * cn,
         );
+        // Force normale de l'aile (z corps, vers le bas) : sert au moment du décalage du centre de gravité.
+        let mut aile_fz = lift_dir.z * (qd * sref * cl) - vhat.z * (qd * sref * cd);
 
         // Décrochage par demi-ailes : près et au-delà du décrochage, la portance, la traînée, l'amortissement en roulis
         // (Clp, Clr), le lacet dû au roulis (Cnp) et la part de l'aile dans l'amortissement en lacet (Cnr − Cnr dérive)
@@ -1214,6 +1254,7 @@ impl RigidGlider {
                 * ((att * f.cl_p + (1.0 - att) * f.cl_p_stalled) * ph + f.cl_r * rh);
             let wing_yaw = qd * sref * f.span * (f.cn_p * ph + (f.cn_r - f.cn_r_tail) * rh);
             aero_force_b += (hw.force - wing_force) * hw.gate;
+            aile_fz += (hw.force.z - wing_force.z) * hw.gate;
             moment_b.x += (hw.roll - wing_roll) * hw.gate;
             moment_b.z += (hw.yaw - wing_yaw) * hw.gate;
             half = (hw.gate, hw.alpha_left, hw.alpha_right);
@@ -1222,6 +1263,11 @@ impl RigidGlider {
             // elle-même, au centre de gravité. Exactement nulle sous 26° d'incidence (`deep` = 0).
             let tail_area = f.stall_pitch_extra * sref * f.chord / f.tail_arm;
             aero_force_b.z -= qd * tail_area * deep * alpha.signum() * hw.gate;
+        }
+        // Centre de gravité reculé de `cg_shift` cordes : l'aile (force normale vers le haut = z négatif) agit en avant du
+        // centre de gravité, d'où un moment cabreur. Absent (et bit pour bit sans effet) pour la cellule de référence.
+        if f.cg_shift != 0.0 {
+            moment_b.y -= f.cg_shift * f.chord * aile_fz;
         }
 
         let mut force_w = s.q * aero_force_b + DVec3::new(0.0, 0.0, -f.mass * G);
@@ -3696,6 +3742,67 @@ mod tests {
         assert!(
             (min_sink - 0.65).abs() <= 0.05,
             "chute mini ASK 21 mesurée = {min_sink:.3}, attendue 0,65 ± 0,05"
+        );
+    }
+
+    /// Manche de compensation de l'ASK 21 à `v` km/h pour une cellule donnée.
+    fn manche_de_compensation(frame: &Airframe, v_kmh: f64) -> f64 {
+        RigidGlider::trimmed(
+            frame.clone(),
+            DVec3::new(0.0, 0.0, 1_000.0),
+            0.0,
+            v_kmh / 3.6,
+        )
+        .1
+    }
+
+    #[test]
+    fn le_decalage_du_centre_de_gravite_est_neutre_a_zero_et_reversible() {
+        let base = Airframe::ask21_estimate();
+        assert_eq!(base.cg_shift, 0.0);
+        let ar = base.clone().with_cg_shift(0.05).with_cg_shift(0.0);
+        for (a, b, nom) in [
+            (ar.tail_arm, base.tail_arm, "tail_arm"),
+            (ar.cm_q, base.cm_q, "cm_q"),
+            (ar.cm_pull, base.cm_pull, "cm_pull"),
+            (ar.cn_rudder, base.cn_rudder, "cn_rudder"),
+            (ar.hook.x, base.hook.x, "hook"),
+            (ar.thrust_point.x, base.thrust_point.x, "hélice"),
+            (ar.contacts[0].pos.x, base.contacts[0].pos.x, "roue"),
+        ] {
+            assert!((a - b).abs() < 1e-12, "{nom} : {a} contre {b}");
+        }
+        // Un centre de gravité reculé raccourcit le bras de l'empennage et éloigne le crochet.
+        let arriere = base.clone().with_cg_shift(0.05);
+        assert!(arriere.tail_arm < base.tail_arm && arriere.hook.x > base.hook.x);
+    }
+
+    #[test]
+    fn au_point_neutre_la_compensation_ne_depend_plus_de_la_vitesse() {
+        // Le décalage qui annule la marge statique (−cm_alpha / cl_alpha) met le centre de gravité au foyer : la manche de
+        // compensation cesse de varier avec la vitesse (critère classique du point neutre à manche bloquée).
+        let base = Airframe::ask21_estimate();
+        let marge = -base.cm_alpha / base.cl_alpha;
+        let ecart = |f: &Airframe| {
+            (manche_de_compensation(f, 80.0) - manche_de_compensation(f, 140.0)).abs()
+        };
+        let normal = ecart(&base);
+        let neutre = ecart(&base.clone().with_cg_shift(marge));
+        let recule = ecart(&base.clone().with_cg_shift(1.5 * marge));
+        assert!(
+            normal > 0.02,
+            "la manche doit varier avec la vitesse au centrage de référence : {normal}"
+        );
+        assert!(
+            neutre < 0.2 * normal,
+            "au point neutre la manche varie encore de {neutre:.4} contre {normal:.4} au centrage de référence"
+        );
+        // Au-delà du point neutre l'avion est instable : la manche varie en sens inverse.
+        let sens =
+            |f: &Airframe| manche_de_compensation(f, 140.0) - manche_de_compensation(f, 80.0);
+        assert!(
+            sens(&base) * sens(&base.clone().with_cg_shift(1.5 * marge)) < 0.0,
+            "le sens de variation de la manche doit s'inverser au-delà du point neutre (écart {recule:.4})"
         );
     }
 

@@ -540,7 +540,7 @@ mod tests {
     #[test]
     fn la_borne_de_longueur_laisse_passer_les_vrais_enregistrements() {
         // Un vol d'une heure à 240 Hz est loin sous la borne de 12 h.
-        assert!(3600 * 240 < MAX_PAS_ENREGISTRES);
+        const { assert!(3600 * 240 < MAX_PAS_ENREGISTRES) };
         let r = Replay::record(Scenario::decouverte(), vol(2.0));
         assert!(Replay::from_bytes(&r.to_bytes()).is_ok());
     }

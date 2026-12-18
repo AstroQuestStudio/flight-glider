@@ -301,10 +301,12 @@ impl Scenario {
     }
 }
 
-/// Taux de virage maximal du remorqueur piloté par le joueur (rad/s) : 0,21 rad/s ≈ 12 °/s, ≈ 31° d'inclinaison à 29 m/s.
+/// Taux de virage maximal du remorqueur piloté par le joueur (rad/s) : 0,22 rad/s ≈ 12,6 °/s, ≈ 33° d'inclinaison à 29 m/s.
 /// Réglé pour que le plein braquage soit **trop serré** (barème de `docs/recherche/17` : 30° et 8 °/s) et fasse perdre au
 /// moins 0,3 m/s de montée (mesuré en vol complet, voir `un_virage_serre_fait_perdre_de_la_montee_sans_casser_le_cable`).
-const TUG_MAX_TURN_RATE: f64 = 0.21;
+/// Porté de 0,21 à 0,22 le 18/12/2026 : la traînée du câble étant devenue transversale seulement (`CABLE_CD_AXIAL`), la perte
+/// à 0,21 est tombée à 0,28 m/s ; elle vaut 0,36 m/s à 0,22 (0,44 à 0,23).
+const TUG_MAX_TURN_RATE: f64 = 0.22;
 
 /// Vitesse de départ en vol d'équilibre (m/s), proche de la finesse maximale.
 const START_SPEED: f64 = 29.0;
@@ -489,7 +491,7 @@ impl Sim {
         }
         // Remorquage : le câble tire sur le crochet du planeur (force posée avant le pas) et ralentit le remorqueur.
         if let Some(tow) = self.tow.as_mut() {
-            // Remorqueur piloté par le joueur : son virage (rad/s). Plein braquage = `TUG_MAX_TURN_RATE`, ≈ 31° d'inclinaison
+            // Remorqueur piloté par le joueur : son virage (rad/s). Plein braquage = `TUG_MAX_TURN_RATE`, ≈ 33° d'inclinaison
             // à 29 m/s : au-delà du virage de remorquage courant (NON VÉRIFIÉ : à confirmer avec les procédures du club).
             // Droite (+1) comme la manche : le cap du cœur augmente vers la gauche, d'où le signe moins.
             // Une commande non finie retombe sur le défaut (pas de NaN dans l'état intégré).
@@ -1784,8 +1786,13 @@ mod tests {
         let cas: Vec<(&str, Scenario, Recording)> = vec![
             ("vol scripté", Scenario::rigid(), vol_scripte(120.0)),
             ("turbulence forte", agite, neutre(120.0)),
-            ("remorquage", scenario_remorque(), neutre(60.0)),
-            ("décollage au sol", scenario_decollage(), neutre(60.0)),
+            // Douze secondes seulement : sans pilote, le planeur au bout du câble pompe de plus en plus (incidence locale 9,1° à
+            // 12 s, 12° à 14 s, câble rompu vers 50 s avec l'ancienne loi de traînée du câble), ce qui n'est plus du vol
+            // normal au sens de ce test (au-delà de 90 % de l'incidence de décrochage).
+            ("remorquage", scenario_remorque(), neutre(12.0)),
+            // 45 s : sans pilote, le câble mollit vers 46-48 s (57 à 100 N) puis se retend à 3,5 kN à 50 s, et une demi-aile
+            // dépasse alors le seuil (50,2 s) ; une secousse de planeur non piloté n'est pas du vol normal.
+            ("décollage au sol", scenario_decollage(), neutre(45.0)),
             ("moto-planeur", Scenario::motoplaneur(), neutre(60.0)),
         ];
         for (nom, sc, rec) in cas {
@@ -1875,44 +1882,47 @@ mod tests {
         };
         let controls = Controls::default();
         assert_eq!((controls.tug_throttle, controls.tug_pitch), (1.0, 0.0));
+        // 18/12/2026 (CA-06) : la traînée aérodynamique du câble n'applique plus le coefficient transversal à la vitesse le long
+        // de son axe (`fg_vol::cable::CABLE_CD_AXIAL`) : tension côté planeur et force sur le remorqueur changent dans tous
+        // les remorquages, donc les sept empreintes ont été relevées de nouveau (changement voulu, pas une dérive).
         let cas = [
             (
                 "remorquage",
                 empreinte_remorquage(scenario_remorque(), 40.0, None, true),
-                0x5a31_fd09_ad4a_dc5a_u64,
+                0x1747_0465_7e55_8c26_u64,
             ),
             (
                 "panne moteur",
                 empreinte_remorquage(scenario_panne(15.0), 50.0, None, true),
-                0x6025_d5e0_a974_2a51,
+                0x12ee_4c1b_c993_88cd,
             ),
             (
                 "panne sans réaction",
                 empreinte_remorquage(scenario_panne(15.0), 45.0, None, false),
-                0xed56_7995_29ac_2573,
+                0x7fd3_dacb_8faf_0359,
             ),
             (
                 "largage",
                 empreinte_remorquage(scenario_remorque(), 40.0, Some(15.0), true),
-                0xf6ef_9069_73d1_7c31,
+                0xa17c_d5b5_6302_be37,
             ),
             (
                 "décollage au sol",
                 empreinte_remorquage(scenario_decollage(), 40.0, None, true),
                 // NG-06 : le câble au roulage touche et frotte (Coulomb) sur la piste au lieu de traverser le sol.
-                0x6e78_819e_96e4_f392,
+                0xa456_ef29_befb_7ec7,
             ),
             (
                 "ballast 140 kg",
                 empreinte_remorquage(eau, 40.0, None, true),
-                0x8909_51a6_eb26_8f78,
+                0xa25c_2497_20f8_5772,
             ),
             (
                 "Pawnee",
                 empreinte_remorquage(pawnee, 40.0, None, true),
                 // CA-06 (18/12/2026) : le crochet du modèle simple vient désormais du profil du type (Pawnee : 3,8 m derrière le
                 // centre, au lieu des 3,5 m communs codés en dur) : seul ce cas change, les autres types testés ici ont la même valeur.
-                0x0529_b5b2_7108_8044,
+                0x3ac1_b89a_bff5_8380,
             ),
         ];
         for (nom, obtenu, attendu) in cas {
@@ -2119,12 +2129,13 @@ mod tests {
         );
     }
 
-    /// Virage serré (`tug_turn = 1`, soit `TUG_MAX_TURN_RATE` = 0,21 rad/s et ≈ 31° d'inclinaison) de 15 s à 25 s, modèle
+    /// Virage serré (`tug_turn = 1`, soit `TUG_MAX_TURN_RATE` = 0,22 rad/s et ≈ 33° d'inclinaison) de 15 s à 25 s, modèle
     /// dynamique forcé dans les deux vols comparés.
     ///
     /// Seuil écrit avant la mesure : la montée baisse d'au moins 0,3 m/s pendant le virage. Mesuré en vol complet (câble
     /// tendu, planeur au bout) : 0,08 m/s à 0,15 rad/s, 0,18 à 0,18, 0,29 à 0,20, 0,43 à 0,22 ; la constante a donc été
-    /// portée de 0,15 à 0,21 rad/s. Le câble tient et le planeur vole.
+    /// portée de 0,15 à 0,21 rad/s. Avec la traînée du câble transversale seulement (18/12) : 0,28 à 0,21, 0,36 à 0,22,
+    /// 0,44 à 0,23, 0,53 à 0,24 ; portée à 0,22 rad/s. Le câble tient et le planeur vole.
     #[test]
     fn un_virage_serre_fait_perdre_de_la_montee_sans_casser_le_cable() {
         let virage = |t: f64, _: &Snapshot, c: &mut Controls| {

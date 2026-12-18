@@ -10,6 +10,13 @@
 
 use fg_base::{DVec3, G, Ground};
 
+/// Coefficient de traînée **axiale** du câble (frottement le long de son axe, référencé à d·L), contre `CableParams::cd`
+/// pour l'écoulement transversal. Principe d'écoulement transverse : la traînée se décompose selon la composante de la vitesse
+/// relative normale au câble (traînée de forme) et celle le long du câble (frottement seul, nettement plus faible).
+/// HYPOTHÈSE d'ordre de grandeur (un cylindre long dans l'écoulement axial a un coefficient de frottement de l'ordre de
+/// 0,01 à 0,05), NON VÉRIFIÉE sur une corde de remorquage.
+pub const CABLE_CD_AXIAL: f64 = 0.03;
+
 /// Caractéristiques du câble.
 #[derive(Clone, Copy, Debug)]
 pub struct CableParams {
@@ -221,6 +228,7 @@ impl Cable {
         let n = self.nodes.len() - 1;
         let radius = 0.5 * self.p.diameter;
         let drag_k = 0.5 * 1.225 * self.p.cd * self.p.diameter * self.seg_len;
+        let drag_k_axial = 0.5 * 1.225 * CABLE_CD_AXIAL * self.p.diameter * self.seg_len;
         let weight = DVec3::new(0.0, 0.0, -G * self.node_mass);
         let mu = self.p.ground_friction.max(0.0);
         let mut acc = CableLoad::default();
@@ -282,9 +290,17 @@ impl Cable {
             let start = usize::from(a_fixed);
             let end = if b_fixed { n } else { n + 1 };
             for i in start..end {
+                // Tangente du câble au nœud (différence centrée, décentrée aux extrémités).
+                let tangente = (self.nodes[(i + 1).min(n)].pos
+                    - self.nodes[i.saturating_sub(1)].pos)
+                    .normalize_or_zero();
                 let node = &mut self.nodes[i];
                 let rel = node.vel - wind;
-                self.forces[i] += weight - rel * (drag_k * rel.length());
+                let axiale = tangente * rel.dot(tangente);
+                let normale = rel - axiale;
+                self.forces[i] += weight
+                    - normale * (drag_k * normale.length())
+                    - axiale * (drag_k_axial * axiale.length());
                 let non_contact_f = self.forces[i];
                 node.vel += non_contact_f / self.node_mass * h;
                 node.pos += node.vel * h;
@@ -467,6 +483,37 @@ mod tests {
         );
     }
 
+    /// Force de traînée totale (somme des forces sur les deux extrémités, câble tendu droit, bouts imposés à `vitesse`) d'un
+    /// câble de 60 m dans l'air calme après 2 s de mise en régime.
+    fn trainee_du_cable_entraine(vitesse: DVec3) -> f64 {
+        let p = leger();
+        let mut a = DVec3::ZERO;
+        let mut b = DVec3::new(p.length, 0.0, 0.0);
+        let mut c = Cable::between(a, b, p);
+        let mut l = CableLoad::default();
+        for _ in 0..480 {
+            l = c.step(1.0 / 240.0, (a, vitesse), (b, vitesse), DVec3::ZERO);
+            a += vitesse / 240.0;
+            b += vitesse / 240.0;
+        }
+        (l.on_a + l.on_b).length()
+    }
+
+    /// Principe d'écoulement transverse : un câble entraîné le long de son axe subit bien moins de traînée qu'entraîné en
+    /// travers (frottement seul contre traînée de forme). L'ancienne loi appliquait le coefficient transversal à toute la
+    /// vitesse relative : environ 410 N sur 60 m à 32 m/s pour un câble qui file droit dans l'écoulement.
+    #[test]
+    fn un_cable_entraine_le_long_de_son_axe_traine_beaucoup_moins_qu_en_travers() {
+        let axial = trainee_du_cable_entraine(DVec3::new(32.0, 0.0, 0.0));
+        let travers = trainee_du_cable_entraine(DVec3::new(0.0, 32.0, 0.0));
+        println!("traînée du câble à 32 m/s : axiale {axial:.1} N, transversale {travers:.1} N");
+        assert!(axial.is_finite() && travers.is_finite());
+        assert!(
+            axial < 0.1 * travers,
+            "axiale {axial} N contre transversale {travers} N"
+        );
+    }
+
     #[test]
     fn le_faible_maillon_casse_et_le_cable_ne_transmet_plus_rien() {
         let p = leger(); // faible maillon à 6 kN : 6 % d'allongement
@@ -478,7 +525,15 @@ mod tests {
             "10 % d'allongement = 10 kN > 6 kN, max {}",
             l.max_tension
         );
-        let apres = c.step(1.0 / 240.0, fixe(a), fixe(b), DVec3::ZERO);
+        // Le tronçon resté accroché côté A se détend comme un ressort lâché : la force sur A ne tombe pas à zéro au pas qui
+        // suit la rupture (mesuré : 435 N au deuxième pas, 0 dès le troisième). Avec l'ancienne loi de traînée, les nœuds de ce
+        // test valaient NaN dès le premier pas (traînée quadratique appliquée à toute la vitesse d'un câble léger tendu à
+        // 10 %) et la force nulle venait de là, pas de la physique.
+        let mut apres = c.step(1.0 / 240.0, fixe(a), fixe(b), DVec3::ZERO);
+        for _ in 0..24 {
+            apres = c.step(1.0 / 240.0, fixe(a), fixe(b), DVec3::ZERO);
+        }
+        assert!(c.node_positions().all(|n| n.is_finite()), "nœuds non finis");
         assert_eq!(apres.on_a, DVec3::ZERO);
         assert_eq!(c.tension_at_a(), 0.0);
     }
@@ -624,7 +679,10 @@ mod tests {
         // Pente douce : tan(12°) ≈ 0,213 < μ = 0,55 -> le câble posé reste immobile.
         let gentle = Slope(0.213);
         let a_g = DVec3::new(0.0, 0.0, gentle.height(0.0, 0.0) + 0.02);
-        let b_g = DVec3::new(60.0, 0.0, gentle.height(60.0, 0.0) + 0.02);
+        // Distance a–b mesurée sur la pente égale à la longueur du câble (60 m) : posé sans allongement, sinon il se rétracte
+        // comme un élastique (2,3 % de tension initiale) et le test mesurerait ce recul, pas le frottement.
+        let x_b = 60.0 / (1.0 + 0.213f64 * 0.213).sqrt();
+        let b_g = DVec3::new(x_b, 0.0, gentle.height(x_b, 0.0) + 0.02);
         let mut c_g = Cable::free_on_ground(a_g, b_g, p, &gentle);
         let x0_g = c_g.node_positions().nth(8).unwrap().x;
         for _ in 0..(3 * 240) {

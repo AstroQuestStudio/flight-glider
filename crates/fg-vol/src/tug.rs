@@ -1331,6 +1331,13 @@ pub struct Tug6Dof {
     pub hook_moment_body: DVec3,
 }
 
+/// Plafond de la poussée de l'hélice (N par cheval), qui borne `eta·P/v` quand la vitesse est faible. Valeur **choisie, NON
+/// VÉRIFIÉE** (ordre de grandeur de la poussée statique d'une hélice à pas variable de 180 ch, environ 4,5 kN). Il valait
+/// 14 N/ch : à vitesse de remorquage (30 m/s) cela bornait la poussée sous `eta·P/v` pour les remorqueurs les plus puissants,
+/// donc sous la puissance utile du rendement calibré, et le Husky comme le Do 27 montaient à 4,4 et 5,7 m/s au lieu des 6,2 et
+/// 6,5 m/s du modèle simple. À 25 N/ch, comme à 40, le plafond ne lie plus à vitesse de remorquage (mesuré le 18/12/2026).
+const STATIC_THRUST_N_PER_HP: f64 = 25.0;
+
 impl Tug6Dof {
     pub fn airborne(kind: TugKind, pos: DVec3, heading: f64) -> Self {
         let profile = kind.profile();
@@ -1381,7 +1388,7 @@ impl Tug6Dof {
         // Hélice & moteur selon la manette et l'altitude.
         let thr = self.throttle.clamp(0.0, 1.0);
         let p_shaft = power_at(self.model.power_w, self.pos.z.max(0.0)) * thr;
-        let static_cap_n = 14.0 * (self.model.power_w / 735.5);
+        let static_cap_n = STATIC_THRUST_N_PER_HP * (self.model.power_w / 735.5);
         let thrust = (self.model.eta * p_shaft / v.max(12.0)).clamp(0.0, static_cap_n);
         self.rpm = (0.35 + 0.65 * thr) * self.profile.prop_rpm_climb;
 
@@ -1391,10 +1398,13 @@ impl Tug6Dof {
         } else {
             0.0
         };
+        // Train fixe : sa traînée est déjà dans `cd0s`, recalé sur la vitesse maximale publiée de l'avion tel qu'il est ; la
+        // recompter doublait ce terme (0,11 à 0,14 m² de plus pour des `cd0s` de l'ordre de 0,5 m²). Train rétractable : la
+        // vitesse maximale est publiée train rentré, la traînée du train sorti s'y ajoute.
         let gear_eff = if self.profile.retractable_gear {
             self.gear.clamp(0.0, 1.0)
         } else {
-            1.0
+            0.0
         };
 
         let cl0 = 0.42 + 0.35 * flap_eff;

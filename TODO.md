@@ -229,8 +229,8 @@ AstroQuestStudio dirige le simulateur indépendamment de ses utilisateurs associ
 - [ ] (IA) `zonegen` : corridor Lyon–Pilat depuis RGE ALTI + BD ORTHO + BD TOPO, en tuiles versionnées
 - [ ] (IA) Visionneuse de terrain, banc n°1 : `bevytiles` contre terrain maison
 - [ ] (IA) `fg-vol` M0 : corps rigide ancré sur la polaire ASH 31 Mi 21 m (tests bloquants : finesse 56 ± 1,5 ; chute mini 0,47 ± 0,03 m/s)
-- [ ] (IA) Table climat mois × heure × régime (ERA5, 1991–2020) et thermiques d'Allen sans état
-- [ ] (IA) Instruments, export IGC, sortie NMEA vers XCSoar
+- [x] (IA) Table climat mois × heure × régime (ERA5) et thermiques d'Allen sans état — *vérifié le 18/12 : `fg-atmo/src/climate.rs` charge `data/climat/era5-lyon.csv` (10 776 jours, 1995 à 2024, pas 1991–2020 comme prévu ; le fichier est ignoré par git, donc le test sur les vraies données est sauté sur une machine sans lui) ; profil vertical d'Allen (2006) dans `fg-atmo/src/lib.rs`, tel que cité dans `docs/recherche/08`, article non relu*
+- [x] (IA) Instruments, export IGC, sortie NMEA vers XCSoar — *vérifié le 18/12 : `fg-es` écrit et relit l'IGC (enregistrements B, FXA/SIU), émet GGA, RMC et LXWP0 (format LXNAV connu par le code de XCSoar, sans spécification publiée) ; trace de simulation jamais présentée comme homologuée FAI ; **jamais essayé avec un vrai XCSoar** (tests de format seulement)*
 - [ ] (M) Démo J7 : go / no-go
 
 ## 3. Codec, remorquage, difficulté
@@ -238,7 +238,7 @@ AstroQuestStudio dirige le simulateur indépendamment de ses utilisateurs associ
 - [ ] (IA) Banc n°2 codec : 4 candidats, 3 altitudes, mesures de `decisions/0005` §2
 - [ ] (IA) Veille technologique : DirectStorage, mesh shaders, work graphs, compression de textures neuronale, état dans wgpu/Bevy 0.20 — note dans `docs/recherche/`
 - [ ] (IA) Cœur multi-corps : liaison câble (masse-ressort-amortisseur), remorqueur à IA
-- [ ] (IA) Profils de difficulté par axes (aides hors du cœur)
+- [x] (IA) Profils de difficulté par axes (aides hors du cœur) — *vérifié le 18/12 : `fg-sim/src/difficulty.rs`, six profils (découverte, pilote, compétition, expert, salon, instructeur) ; aides = fonctions pures sur les commandes, le rejeu reste exact*
 - [ ] (M/Phys) Relevés d'un vrai remorquage avec le club (tension du câble, vitesses) (Q4, Q5)
 
 ## 4. Planeurs
@@ -324,7 +324,7 @@ Après téléchargement du jeu, le client choisit : **cuire** (télécharger et 
 
 - [ ] (IA) Maillage de terrain plus fin : `--maille n` fait et mesuré (+0,7 ms GPU à 128) ; **reste** : le juger visuellement en relief réel (Pilat), le limiter aux abords des pistes, choisir le défaut par palier de qualité (ADR 0007).
 
-- [ ] (IA) **Vrille : ramener la perte par tour (122 m après calage du CD90 à 1,6, 133 m avant) à ≤ 79 m** (la rotation, 96 °/s, est maintenant dans la plage des manuels) (références publiées dans `docs/recherche/14-vrille.md` § 8 ter) ; demande de la physique post-décrochage (polaires), pas un réglage.
+- [ ] (IA) **Vrille : ramener la perte par tour à ≤ 79 m** — *état mesuré le 18/12 : 89 m par tour à 520 kg (122 m au moment où la ligne a été écrite), référence ASK 21 = 60 m (46 à 79) ; leviers essayés sans la ramener dans la plage sans casser autre chose : `plate_cd90` et `post_stall_drop` (88 à 94 m), inerties ×0,6 à ×1,6 (97 à 81 m), moment piqueur ×0,55 (79 m mais plus de sortie à ×0,54), traînée de fuselage (88 à 83 m), centrage reculé de 12 % de corde (82 m, sortie plus longue) ; cible ≤ 79 m = haut de la plage de l'ASK 21 à 17 m, pas à 21 m (voir la ligne suivante)* —  (la rotation, 96 °/s, est maintenant dans la plage des manuels) (références publiées dans `docs/recherche/14-vrille.md` § 8 ter) ; demande de la physique post-décrochage (polaires), pas un réglage.
 
 - [x] (IA) **Tuiles des toits** : fait et constaté sur capture rapprochée (`toits_tuiles.rs`, `--sans-tuiles`, `--cam-fixe`) ; **reste** : faîtières et rives, textures PBR réelles, valeurs mesurées.
 

@@ -764,6 +764,43 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
         }
     }
     md.push_str("\n**Lecture du tableau de centrage** : le centrage commande la forme et la sortie de la vrille, comme le manuel de vol le décrit qualitativement, mais **il n'explique pas l'écart de descente**. **Reculer** le centre de gravité de 0 à 12 % de corde (jusqu'au foyer) aplatit à peine la vrille (89 → 82 m par tour, assiette −52° → −48°) et la ralentit (95 → 85 km/h indiqués), alors que la rotation reste de 108 à 110 °/s ; surtout, la sortie **s'allonge presque de moitié** (0,25 → 0,44 tour pour arrêter la rotation) : c'est le sens du danger d'un centrage arrière. Aucune valeur n'approche les ≈ 60 m par tour du manuel : l'écart de 89 m reste inexpliqué. **Avancer** de 2 % (marge 14 %) ne change presque rien ; à 4 % (marge 16 %) et au-delà **le planeur ne décroche plus** manche à fond (écoulement attaché 0,99, 109 à 110 km/h, rotation 29 à 36 °/s : un virage glissé, pas une vrille) : la gouverne n'a plus l'autorité d'amener l'aile au décrochage, c'est le mécanisme réel d'une limite avant de centrage. C'est très probablement la cause des anciennes lignes à 15 et 20 % de marge de l'étude précédente (mêmes vitesses de 106 à 117 km/h, assiette moyenne proche de 0 ; la fraction attachée n'y était pas mesurée) : des vols qui ne décrochaient pas, pas des vrilles instables. **Limites** : les décalages sont relatifs au centrage de **référence du modèle**, qui n'est pas un point connu de la plage réelle de l'ASK 21 (la TN 4b lue n'en donne pas) : « 4 % en avant » ne se compare donc pas à une limite du manuel ; la marge statique de référence (12 %) est elle-même une estimation ; les inerties ne bougent pas.\n");
+    // Masse : la perte par tour dépend de la charge alaire (doc 23 : exposant 2,1 sur le Blanik, solo contre double).
+    md.push_str("
+Même entrée (`plate_cd90` 1,6, `post_stall_drop` 0,15, centrage de référence), avec la **masse** variable : 440 kg (un pilote léger, avant seul) à 600 kg (masse maximale du TCDS) ; la TN 4b ne donne pas la masse de ses essais de vrille.
+
+");
+    md.push_str(
+        "| Masse | Rotation | Perte par tour | Assiette | Vitesse indiquée | Oscillation | Sortie |
+|---|---|---|---|---|---|---|
+",
+    );
+    for masse in [440.0, 470.0, 520.0, 560.0, 600.0] {
+        match vrille(masse) {
+            None => md.push_str(&format!(
+                "| {masse:.0} kg | pas de vrille | | | | | |
+"
+            )),
+            Some(v) => md.push_str(&format!(
+                "| {masse:.0} kg | {:.0} °/s | {:.0} m | {:.1}° | {:.0} km/h | {:.1}° | {} |
+",
+                v.taux_deg_s,
+                v.perte_par_tour_m,
+                v.assiette_deg,
+                v.ias_kmh,
+                v.oscillation_deg,
+                if v.recup_tours.is_nan() {
+                    "pas de sortie en 30 s".to_string()
+                } else {
+                    format!("{:.2} tour", v.recup_tours)
+                }
+            )),
+        }
+    }
+    md.push_str(
+        "
+**Lecture du tableau de masse** : la masse **n'est pas le levier** : de 440 à 600 kg la perte par tour ne varie que de 85 à 93 m (exposant d'environ 0,3 sur la masse), la rotation de 104 à 115 °/s, la sortie reste à un quart de tour. Même à la masse la plus faible aucune valeur n'entre dans la plage 46 à 79 m. Le doc 23 rapporte pour le Blanik (un seul planeur, solo contre double) une perte multipliée par 1,5 pour une masse multipliée par 1,22 (exposant 2,1) : le modèle ne reproduit pas cette sensibilité, **mais ce point unique mêle masse et centrage** (le double change aussi le centrage), donc il ne démontre pas un défaut du modèle. Reste vrai : la perte par tour de la vrille établie est dans le modèle presque indépendante de la masse, de `plate_cd90`, de `post_stall_drop` et du centrage ; elle bouge avec les inerties (×0,6 à ×1,6 : 97 à 81 m) et le moment piqueur (79 m à ×0,55), qui changent aussi la forme de la vrille.
+",
+    );
     println!("{md}");
     if std::env::var_os("FG_FIDELITE_ECRIRE").is_some() {
         std::fs::write(

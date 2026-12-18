@@ -20,10 +20,11 @@ jobs:
         run: |
           python tools/audit_assets.py --check
           python -c "import json; d=json.load(open('assets/manifest.json')); assert d['counts'].get('quarantine', 0) == 0, d['counts']"
-      - name: Validateur de livraison d'images 2D (tests)
+      - name: Validateur de livraison d'images 2D et script de banc NG-09 (tests)
         run: |
           pip install pillow
           python -m unittest tools.test_valider_livraison_ui
+          python -m unittest tools.test_bench_ng09
       - name: Validateur Aircraft SDK (SI)
         run: python tools/validate_aircraft.py
       - uses: dtolnay/rust-toolchain@stable

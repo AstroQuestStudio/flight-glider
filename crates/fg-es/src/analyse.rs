@@ -516,4 +516,118 @@ mod tests {
         assert_eq!(lus.len(), 1);
         assert_eq!(lus[0].gnss_alt, 505);
     }
+
+    /// Générateur congruentiel déterministe : le test rejoue exactement la même suite de mutations.
+    fn lcg(x: &mut u64) -> u64 {
+        *x = x
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        *x >> 33
+    }
+
+    #[test]
+    fn une_trace_mutee_au_hasard_ne_fait_jamais_paniquer_la_lecture_ni_l_analyse() {
+        let mut tr = Trace::new();
+        tr.rouler(30);
+        tr.planer(80, 25.0, -2.0);
+        tr.spiraler(120, 25.0, 2.0);
+        tr.planer(80, 25.0, 0.7);
+        let mut w = crate::IgcWriter::new((18, 12, 26), "Pilote d'essai", "ASK 21", "SIM");
+        for f in &tr.fixes {
+            w.push(*f);
+        }
+        let base = w.render();
+        let morceaux = [
+            "é",
+            "日本",
+            "\u{0}",
+            "B",
+            "9",
+            "N",
+            "-",
+            " ",
+            "\r",
+            "\n",
+            "\u{1F6E9}",
+        ];
+        let mut x = 0x5eed_u64;
+        let (mut lues, mut analysees) = (0usize, 0usize);
+        for _ in 0..3_000 {
+            let mut s = base.clone();
+            for _ in 0..1 + lcg(&mut x) % 5 {
+                let octets: Vec<usize> = s.char_indices().map(|(i, _)| i).collect();
+                if octets.is_empty() {
+                    break;
+                }
+                let i = octets[(lcg(&mut x) as usize) % octets.len()];
+                match lcg(&mut x) % 5 {
+                    0 => s.insert_str(i, morceaux[(lcg(&mut x) as usize) % morceaux.len()]),
+                    1 => {
+                        let c = s[i..].chars().next().map_or(0, char::len_utf8);
+                        s.replace_range(
+                            i..i + c,
+                            morceaux[(lcg(&mut x) as usize) % morceaux.len()],
+                        );
+                    }
+                    2 => s.truncate(i),
+                    3 => {
+                        let fin = octets
+                            .iter()
+                            .copied()
+                            .find(|&o| o > i + (lcg(&mut x) as usize) % 200)
+                            .unwrap_or(s.len());
+                        s.replace_range(i..fin, "");
+                    }
+                    _ => {
+                        let ligne: String = s[i..].lines().next().unwrap_or("").to_string();
+                        s.insert_str(i, &format!("{ligne}\n"));
+                    }
+                }
+            }
+            let fixes = lire_igc(&s);
+            lues += fixes.len();
+            let a = analyser(&fixes);
+            analysees += a.montees.len();
+        }
+        // Le test ne vaut que si la lecture lit encore quelque chose.
+        assert!(
+            lues > 100_000,
+            "mutations trop destructrices : {lues} fixations lues"
+        );
+        let _ = analysees;
+    }
+
+    #[test]
+    fn des_fixations_aux_valeurs_extremes_ne_font_pas_paniquer_l_analyse() {
+        let valeurs_i32 = [i32::MIN, -1, 0, 1, i32::MAX];
+        let valeurs_f = [
+            -90.0,
+            -180.0,
+            0.0,
+            180.0,
+            90.0,
+            1e300,
+            -1e300,
+            f64::NAN,
+            f64::INFINITY,
+        ];
+        let mut x = 7u64;
+        for _ in 0..200 {
+            let mut fixes = Vec::new();
+            for k in 0..40u32 {
+                fixes.push(Fix {
+                    time_s: if lcg(&mut x).is_multiple_of(8) {
+                        u32::MAX - k
+                    } else {
+                        40_000 + k
+                    },
+                    lat: valeurs_f[(lcg(&mut x) as usize) % valeurs_f.len()],
+                    lon: valeurs_f[(lcg(&mut x) as usize) % valeurs_f.len()],
+                    press_alt: valeurs_i32[(lcg(&mut x) as usize) % valeurs_i32.len()],
+                    gnss_alt: valeurs_i32[(lcg(&mut x) as usize) % valeurs_i32.len()],
+                });
+            }
+            let _ = analyser(&fixes);
+        }
+    }
 }

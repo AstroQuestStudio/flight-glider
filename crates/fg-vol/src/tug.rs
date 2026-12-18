@@ -182,11 +182,15 @@ pub fn catalog() -> Vec<TugSpec> {
             name: "Piper PA-18-150 Super Cub",
             engine: "Lycoming O-320",
             power_hp: sv(150.0, Fait, WIKI_SUPERCUB),
+            // Colonne « PA-18-150 landplane », d'après Jane's 1976-77 (secondaire), relue le 18/12/2026 : 930 lb = 422 kg, sans la
+            // mention « à vide standard ». Le 453 kg (1 000 lb) du TODO n'a été retrouvé pour aucune variante ; aucune source
+            // primaire (TCDS FAA 1A2, manuel Piper) n'a pu être ouverte (rgl.faa.gov injoignable, faa.gov en 403).
             empty_kg: Some(sv(422.0, Fait, WIKI_SUPERCUB)),
             mtow_kg: Some(sv(794.0, Fait, WIKI_SUPERCUB)),
             wing_area_m2: Some(sv(16.58, Fait, WIKI_SUPERCUB)),
             span_m: Some(sv(10.732, Fait, WIKI_SUPERCUB)),
             vmax_kmh: Some(sv(209.0, Fait, WIKI_SUPERCUB)),
+            // 960 ft/min imprimé sans « niveau de la mer » ni masse : le recalage de η la suppose au niveau de la mer à la masse max.
             climb_ms: Some(sv(4.9, Fait, WIKI_SUPERCUB)),
         },
         TugSpec {
@@ -218,6 +222,9 @@ pub fn catalog() -> Vec<TugSpec> {
             name: "Dornier Do 27A",
             engine: "Lycoming GO-480-B1A6",
             power_hp: sv(275.0, Fait, WIKI_DO27),
+            // Colonne « Do 27A » de Wikipédia d'après Jane's 1959-60 (secondaire), relue le 18/12/2026 : la page ne dit pas s'il
+            // s'agit du A-1, du A-3 ou du A-4 (les deux derniers ont une masse au décollage accrue, sans chiffre). Aucune source
+            // primaire (LBA, EASA) ni limite de remorquage de planeur trouvée.
             empty_kg: Some(sv(985.0, Fait, WIKI_DO27)),
             mtow_kg: Some(sv(1_570.0, Fait, WIKI_DO27)),
             wing_area_m2: Some(sv(19.4, Fait, WIKI_DO27)),

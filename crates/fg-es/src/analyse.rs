@@ -302,6 +302,133 @@ fn hms(s: u32) -> String {
 }
 
 /// Le débrief en texte, pour le terminal ou l'écran de bilan.
+/// Tableau comparatif de deux vols : une ligne par indicateur, avec l'écart de B par rapport à A. Les indicateurs absents d'un
+/// vol (pas d'ascendance, pas de transition chiffrée, pas de triangle) s'affichent « — » et n'ont pas d'écart. Une analyse vide
+/// (trace trop courte) rend un message à la place du tableau.
+pub fn comparer(a: &Analyse, b: &Analyse) -> String {
+    use std::fmt::Write;
+    if a.duree_s <= 0.0 || b.duree_s <= 0.0 {
+        return "Comparaison impossible : une des deux traces est trop courte ou sans vol détecté.\n".to_string();
+    }
+    fn ligne(
+        o: &mut String,
+        nom: &str,
+        a: Option<f64>,
+        b: Option<f64>,
+        decimales: usize,
+        unite: &str,
+    ) {
+        let cellule = |v: Option<f64>| {
+            v.map_or_else(|| "—".to_string(), |v| format!("{v:.decimales$} {unite}"))
+        };
+        let ecart = match (a, b) {
+            (Some(a), Some(b)) => format!("{:+.decimales$} {unite}", b - a),
+            _ => "—".to_string(),
+        };
+        let _ = writeln!(
+            o,
+            "{nom:<32} {:>14} {:>14} {ecart:>14}",
+            cellule(a),
+            cellule(b)
+        );
+    }
+    let mut o = String::new();
+    let _ = writeln!(
+        o,
+        "{:<32} {:>14} {:>14} {:>14}",
+        "", "Vol A", "Vol B", "B − A"
+    );
+    ligne(
+        &mut o,
+        "Durée",
+        Some(a.duree_s / 60.0),
+        Some(b.duree_s / 60.0),
+        0,
+        "min",
+    );
+    ligne(
+        &mut o,
+        "Distance parcourue",
+        Some(a.distance_m / 1000.0),
+        Some(b.distance_m / 1000.0),
+        1,
+        "km",
+    );
+    ligne(
+        &mut o,
+        "Altitude maximale",
+        Some(a.alt_max_m),
+        Some(b.alt_max_m),
+        0,
+        "m",
+    );
+    ligne(
+        &mut o,
+        "Part de spirale",
+        Some(100.0 * a.part_spirale),
+        Some(100.0 * b.part_spirale),
+        0,
+        "%",
+    );
+    ligne(
+        &mut o,
+        "Ascendances exploitées",
+        Some(a.montees.len() as f64),
+        Some(b.montees.len() as f64),
+        0,
+        "",
+    );
+    ligne(
+        &mut o,
+        "Gain total des ascendances",
+        Some(a.gain_total_m()),
+        Some(b.gain_total_m()),
+        0,
+        "m",
+    );
+    ligne(
+        &mut o,
+        "Taux moyen de montée",
+        a.taux_moyen_ms(),
+        b.taux_moyen_ms(),
+        1,
+        "m/s",
+    );
+    ligne(
+        &mut o,
+        "Meilleure ascendance",
+        a.meilleur_taux_ms(),
+        b.meilleur_taux_ms(),
+        1,
+        "m/s",
+    );
+    ligne(
+        &mut o,
+        "Finesse des transitions",
+        a.finesse_transitions(),
+        b.finesse_transitions(),
+        0,
+        "",
+    );
+    ligne(
+        &mut o,
+        "Distance libre estimée",
+        Some(a.distance_libre_m / 1000.0),
+        Some(b.distance_libre_m / 1000.0),
+        1,
+        "km",
+    );
+    ligne(
+        &mut o,
+        "Triangle FAI estimé",
+        a.triangle_fai_m.map(|m| m / 1000.0),
+        b.triangle_fai_m.map(|m| m / 1000.0),
+        1,
+        "km",
+    );
+    o
+}
+
 pub fn rapport(a: &Analyse) -> String {
     use std::fmt::Write;
     let mut o = String::new();
@@ -629,5 +756,64 @@ mod tests {
             }
             let _ = analyser(&fixes);
         }
+    }
+
+    fn vol_avec_ascendance(taux: f64) -> Analyse {
+        let mut t = Trace::new();
+        t.rouler(30);
+        t.planer(100, 25.0, -2.0);
+        t.spiraler(200, 25.0, taux);
+        t.planer(200, 25.0, 0.7);
+        analyser(&t.fixes)
+    }
+
+    #[test]
+    fn la_comparaison_donne_l_ecart_de_b_par_rapport_a() {
+        let a = vol_avec_ascendance(1.0);
+        let b = vol_avec_ascendance(2.5);
+        let c = comparer(&a, &b);
+        assert!(
+            c.contains("Vol A") && c.contains("Vol B") && c.contains("B − A"),
+            "{c}"
+        );
+        let l = c
+            .lines()
+            .find(|l| l.starts_with("Taux moyen de montée"))
+            .expect("ligne du taux moyen");
+        // B monte plus vite : l'écart est positif et de l'ordre de +1,5 m/s.
+        let ecart: f64 = l
+            .split_whitespace()
+            .rev()
+            .nth(1)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(f64::NAN);
+        assert!((ecart - 1.5).abs() < 0.3, "écart {ecart} dans « {l} »");
+        // Un vol comparé à lui-même : écarts nuls.
+        let m = comparer(&a, &a);
+        assert!(m.contains("+0 min") && m.contains("+0.0 km"), "{m}");
+    }
+
+    #[test]
+    fn la_comparaison_signale_les_indicateurs_absents_et_les_traces_vides() {
+        let sans_ascendance = {
+            let mut t = Trace::new();
+            t.rouler(30);
+            t.planer(300, 25.0, 0.7);
+            analyser(&t.fixes)
+        };
+        let avec = vol_avec_ascendance(2.0);
+        let c = comparer(&sans_ascendance, &avec);
+        let l = c
+            .lines()
+            .find(|l| l.starts_with("Meilleure ascendance"))
+            .expect("ligne de la meilleure ascendance");
+        assert!(l.contains('—'), "{l}");
+        assert!(
+            l.trim_end().ends_with('—'),
+            "pas d'écart sans les deux valeurs : {l}"
+        );
+        let vide = analyser(&[]);
+        assert!(comparer(&vide, &avec).starts_with("Comparaison impossible"));
+        assert!(comparer(&avec, &vide).starts_with("Comparaison impossible"));
     }
 }

@@ -1338,6 +1338,11 @@ pub struct Tug6Dof {
 /// 6,5 m/s du modèle simple. À 25 N/ch, comme à 40, le plafond ne lie plus à vitesse de remorquage (mesuré le 18/12/2026).
 const STATIC_THRUST_N_PER_HP: f64 = 25.0;
 
+/// Hauteur au-dessus du sol (m) à partir de laquelle le pilote rentre un train rétractable, et vitesse de rentrée (1/s, soit
+/// 4 s pour la course complète). Valeurs choisies, NON VÉRIFIÉES.
+const GEAR_RETRACT_AGL_M: f64 = 10.0;
+const GEAR_RETRACT_RATE: f64 = 0.25;
+
 impl Tug6Dof {
     pub fn airborne(kind: TugKind, pos: DVec3, heading: f64) -> Self {
         let profile = kind.profile();
@@ -1401,6 +1406,11 @@ impl Tug6Dof {
         // Train fixe : sa traînée est déjà dans `cd0s`, recalé sur la vitesse maximale publiée de l'avion tel qu'il est ; la
         // recompter doublait ce terme (0,11 à 0,14 m² de plus pour des `cd0s` de l'ordre de 0,5 m²). Train rétractable : la
         // vitesse maximale est publiée train rentré, la traînée du train sorti s'y ajoute.
+        // Train rétractable : le pilote le rentre une fois en montée franche (`GEAR_RETRACT_AGL_M` au-dessus du sol), en
+        // `1 / GEAR_RETRACT_RATE` secondes. Sans cela, la traînée du train sorti restait comptée pendant tout le remorquage.
+        if self.profile.retractable_gear && self.pos.z - ground_h > GEAR_RETRACT_AGL_M {
+            self.gear = (self.gear - GEAR_RETRACT_RATE * dt).max(0.0);
+        }
         let gear_eff = if self.profile.retractable_gear {
             self.gear.clamp(0.0, 1.0)
         } else {

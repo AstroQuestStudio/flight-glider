@@ -292,6 +292,9 @@ pub struct TugModel {
     pub mtow_kg: f64,
     /// L'η a-t-il pu être recalé sur une montée publiée ?
     pub calibrated: bool,
+    /// Position du crochet de queue dans le repère du corps (m). Valeur par défaut d'un modèle construit seul ;
+    /// `TugKind::model` la remplace par celle du profil 6 DDL, **seule source** pour les deux modèles (voir `tail_hook_body`).
+    pub hook_body: DVec3,
 }
 
 const HP: f64 = 745.7;
@@ -342,6 +345,7 @@ impl TugModel {
                 operating_kg: operating,
                 mtow_kg: mtow,
                 calibrated: false,
+                hook_body: DVec3::new(-3.5, 0.0, 0.3),
             }
         };
 
@@ -506,6 +510,13 @@ impl TugKind {
 
     /// Modèle de performance de ce remorqueur.
     pub fn model(self) -> TugModel {
+        TugModel {
+            hook_body: self.profile().tail_hook_body,
+            ..self.model_sans_crochet()
+        }
+    }
+
+    fn model_sans_crochet(self) -> TugModel {
         let c180 = TugModel::new(&find("rallye-commodore-180").expect("catalogue"))
             .expect("données du 180");
         match self {
@@ -756,7 +767,7 @@ impl TugAi {
             model,
             glider_kg,
             min_agl: 3.0,
-            hook: DVec3::new(-3.5, 0.0, 0.3),
+            hook: model.hook_body,
         }
     }
 
@@ -2265,5 +2276,16 @@ mod tests {
             tug.pos
         );
         assert!(tug.pos.z >= 100.0 + 3.0);
+    }
+
+    #[test]
+    fn le_crochet_du_modele_simple_est_celui_du_profil_6ddl_pour_chaque_type() {
+        // Deux crochets différents faisaient sauter l'extrémité du câble à la bascule du roulage au vol (CA-06).
+        for kind in TugKind::ALL {
+            let m = kind.model();
+            assert_eq!(m.hook_body, kind.profile().tail_hook_body, "{kind:?}");
+            let ai = TugAi::new(m, DVec3::new(0.0, 0.0, 300.0), 0.0, V_TOW, 540.0);
+            assert_eq!(ai.hook, kind.profile().tail_hook_body, "{kind:?}");
+        }
     }
 }

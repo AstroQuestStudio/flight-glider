@@ -89,9 +89,8 @@ impl Cycle {
         }
     }
 
-    /// Parking -> mise en place -> attache -> reprise du mou -> départ -> montée jusqu'à `HAUTEUR_LARGAGE_M`. Renvoie le
-    /// temps de montée depuis le départ (s), ou `None` si la hauteur n'est pas atteinte en `MONTEE_MAX_S`.
-    fn jusqu_au_largage(&mut self) -> Option<f64> {
+    /// Parking -> mise en place -> attache -> reprise du mou -> ordre de départ. Renvoie l'instant du départ (s).
+    fn jusqu_au_depart(&mut self) -> f64 {
         for _ in 0..(240 * 20) {
             self.pas(Controls::default());
             if self.phase() == Some(TowPhase::CableFree) {
@@ -110,7 +109,13 @@ impl Cycle {
             }
         }
         self.pas(pret);
-        let t_depart = self.sim.snapshot().time;
+        self.sim.snapshot().time
+    }
+
+    /// Départ puis montée jusqu'à `HAUTEUR_LARGAGE_M`. Renvoie le temps de montée depuis le départ (s), ou `None` si la
+    /// hauteur n'est pas atteinte en `MONTEE_MAX_S`.
+    fn jusqu_au_largage(&mut self) -> Option<f64> {
+        let t_depart = self.jusqu_au_depart();
         for _ in 0..(240.0 * MONTEE_MAX_S) as usize {
             let snap = self.sim.snapshot();
             let mut c = autopilot(&snap);

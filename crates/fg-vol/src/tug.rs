@@ -1409,9 +1409,12 @@ impl Tug6Dof {
         let side_force = -q_dyn * self.model.wing_area * 1.4 * beta;
 
         let flow_dir = (vb / v).normalize_or(DVec3::X);
-        // En repère corps (+X avant, +Y droite, +Z bas), la portance pousse vers -Z (haut).
+        // En repère corps (+X avant, +Y droite, +Z bas), la portance est **perpendiculaire à l'écoulement** : à l'incidence
+        // alpha elle vaut L·(sin alpha, 0, -cos alpha). L'appliquer le long de -Z du corps ajoutait une traînée parasite
+        // L·sin alpha (environ 770 N pour 7 kN de portance à 0,1 rad), en double de la traînée induite déjà comptée, et
+        // bridait la montée de tous les remorqueurs 6 DDL (CA-06, mesuré le 18/12/2026).
         let f_aero_body = DVec3::new(thrust, side_force, 0.0) - flow_dir * drag_total
-            + DVec3::new(0.0, 0.0, -lift_total);
+            + DVec3::new(alpha.sin(), 0.0, -alpha.cos()) * lift_total;
 
         let f_hook_body = self.q.conjugate() * cable_force_world;
         let m_hook = self.profile.tail_hook_body.cross(f_hook_body);
@@ -1437,7 +1440,7 @@ impl Tug6Dof {
 
         let m_aero = DVec3::new(
             2_400.0 * (target_bank - bank) - 900.0 * self.omega.x,
-            4_200.0 * (target_pitch_rad - pitch) - 1_600.0 * self.omega.y - 250.0 * alpha,
+            12_600.0 * (target_pitch_rad - pitch) - 4_800.0 * self.omega.y - 250.0 * alpha,
             // En repère corps (+X avant, +Y droite, +Z bas) : beta > 0 (vent venant de droite)
             // crée un moment de girouette vers la droite (+omega.z > 0), d'où +4800 * beta.
             4_800.0 * beta - 1_800.0 * self.omega.z - 900.0 * err_hdg + 0.02 * thrust,

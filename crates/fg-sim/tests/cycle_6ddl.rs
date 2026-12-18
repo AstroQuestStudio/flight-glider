@@ -28,6 +28,9 @@ struct Cycle {
     sc: Scenario,
     phases: Vec<TowPhase>,
     tension_max: f64,
+    /// Instants (s depuis le départ) où la phase `Climb` commence et où le planeur passe 20 m ; pour les mesures.
+    t_envol: Option<f64>,
+    t_20_m: Option<f64>,
 }
 
 impl Cycle {
@@ -47,6 +50,8 @@ impl Cycle {
             sc,
             phases: Vec::new(),
             tension_max: 0.0,
+            t_envol: None,
+            t_20_m: None,
         }
     }
 
@@ -121,6 +126,13 @@ impl Cycle {
             let mut c = autopilot(&snap);
             c.release = 0.0;
             self.pas(c);
+            let ecoule = self.sim.snapshot().time - t_depart;
+            if self.t_envol.is_none() && snap.tow.is_some_and(|t| t.phase == TowPhase::Climb) {
+                self.t_envol = Some(ecoule);
+            }
+            if self.t_20_m.is_none() && snap.agl > 20.0 {
+                self.t_20_m = Some(ecoule);
+            }
             if snap.tow.is_some_and(|t| t.phase == TowPhase::Climb) && snap.agl > HAUTEUR_LARGAGE_M
             {
                 return Some(self.sim.snapshot().time - t_depart);
@@ -201,19 +213,25 @@ fn le_cycle_complet_tient_avec_chaque_remorqueur_de_la_flotte_en_6ddl() {
 #[test]
 #[ignore = "mesure, pas une vérification : temps de montée à 60 m, 3 DDL contre 6 DDL"]
 fn mesure_de_la_montee_3ddl_contre_6ddl() {
-    // Le modèle simple est recalé sur des montées publiées ; le 6 DDL ne l'est pas. Sortie : une ligne par remorqueur.
+    // Le modèle simple est recalé sur des montées publiées ; le 6 DDL ne l'est pas. Une ligne par remorqueur : durée jusqu'à
+    // 60 m, durée du roulage (jusqu'à la phase `Climb`) et taux de montée moyen entre 20 et 60 m.
     for tug in TugKind::ALL {
-        let mut t = [None, None];
-        for (i, six) in [false, true].into_iter().enumerate() {
-            t[i] = Cycle::nouveau(tug, six).jusqu_au_largage();
+        let mut sortie = Vec::new();
+        for six in [false, true] {
+            let mut c = Cycle::nouveau(tug, six);
+            let t60 = c.jusqu_au_largage();
+            let taux = match (t60, c.t_20_m) {
+                (Some(t60), Some(t20)) if t60 > t20 => format!("{:.2}", 40.0 / (t60 - t20)),
+                _ => "n/d".to_string(),
+            };
+            let roulage = c
+                .t_envol
+                .map_or_else(|| "n/d".to_string(), |v| format!("{v:.0}"));
+            let t60 = t60.map_or_else(|| format!("> {MONTEE_MAX_S:.0}"), |v| format!("{v:.0}"));
+            sortie.push(format!(
+                "{t60} s (roulage {roulage} s, montée 20-60 m {taux} m/s)"
+            ));
         }
-        let f = |v: Option<f64>| {
-            v.map_or_else(|| format!("> {MONTEE_MAX_S:.0}"), |v| format!("{v:.0}"))
-        };
-        println!(
-            "MESURE {tug:?} : 60 m depuis le départ en {} s (3 DDL) et {} s (6 DDL)",
-            f(t[0]),
-            f(t[1])
-        );
+        println!("MESURE {tug:?} : 3 DDL {} | 6 DDL {}", sortie[0], sortie[1]);
     }
 }

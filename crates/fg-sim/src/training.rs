@@ -1104,7 +1104,7 @@ impl TrainingScenario {
                 ..ScriptedEvents::default()
             },
             Self::CableMou => ScriptedEvents {
-                tug_throttle_dip: Some((20.0, 4.0, 0.7)),
+                tug_throttle_dip: Some((20.0, 4.0, 0.5)),
                 ..ScriptedEvents::default()
             },
             _ => ScriptedEvents::default(),

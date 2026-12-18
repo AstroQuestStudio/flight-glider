@@ -523,6 +523,75 @@ impl TugKind {
     }
 }
 
+const TCDS_A379: &str =
+    "EASA TCDS EASA.A.379 éd. 07 (24/04/2026), Note 5, p. 48-50 (docs/recherche/22 S1)";
+
+/// Limites de remorquage du certificat de type : ce que le remorqueur a le droit de tirer, et à quelle vitesse.
+/// Seuls les types dont le certificat donne un chiffre en ont ; les autres restent `None` (le code ne les invente pas).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TowLimits {
+    /// Masse maximale du remorqueur en remorquage (kg), très inférieure à sa masse maximale au décollage.
+    pub tug_max_kg: Sourced,
+    /// Masse maximale du planeur remorqué (kg).
+    pub glider_max_kg: Sourced,
+    /// Plage de vitesse indiquée de remorquage (km/h) : « 100 < IAS < 120 selon les limites du planeur ».
+    pub speed_min_kmh: Sourced,
+    pub speed_max_kmh: Sourced,
+}
+
+impl TowLimits {
+    /// Écarts à ces limites pour un remorquage donné (masse du remorqueur et du planeur en kg, vitesse indiquée en km/h).
+    /// Liste vide si tout est dans le certificat ; chaque phrase dit la limite, sa valeur et sa source.
+    pub fn violations(&self, tug_kg: f64, glider_kg: f64, speed_kmh: f64) -> Vec<String> {
+        let mut v = Vec::new();
+        if tug_kg > self.tug_max_kg.value {
+            v.push(format!(
+                "masse du remorqueur {tug_kg:.0} kg au-dessus de la masse maximale en remorquage ({:.0} kg, {})",
+                self.tug_max_kg.value, self.tug_max_kg.source
+            ));
+        }
+        if glider_kg > self.glider_max_kg.value {
+            v.push(format!(
+                "planeur de {glider_kg:.0} kg au-dessus de la masse maximale du planeur remorqué ({:.0} kg, {})",
+                self.glider_max_kg.value, self.glider_max_kg.source
+            ));
+        }
+        if speed_kmh < self.speed_min_kmh.value {
+            v.push(format!(
+                "vitesse de remorquage {speed_kmh:.0} km/h sous le minimum ({:.0} km/h, {})",
+                self.speed_min_kmh.value, self.speed_min_kmh.source
+            ));
+        }
+        if speed_kmh > self.speed_max_kmh.value {
+            v.push(format!(
+                "vitesse de remorquage {speed_kmh:.0} km/h au-dessus du maximum ({:.0} km/h, {})",
+                self.speed_max_kmh.value, self.speed_max_kmh.source
+            ));
+        }
+        v
+    }
+}
+
+impl TugKind {
+    /// Limites de remorquage du certificat, si le certificat les donne. Rallye Commodore 180 (MS 893) et 150 (MS 892) :
+    /// le MS 893 tracte 600 kg à 780 kg au plus, le MS 892 500 kg à 760 kg au plus. Les autres types : `None`
+    /// (le DR400/180R renvoie au manuel de vol sans chiffre ; les autres n'ont pas été relevés).
+    pub fn tow_limits(self) -> Option<TowLimits> {
+        use Confidence::Fait;
+        let (tug, glider) = match self {
+            Self::Commodore180 => (780.0, 600.0),
+            Self::Commodore150 => (760.0, 500.0),
+            _ => return None,
+        };
+        Some(TowLimits {
+            tug_max_kg: sv(tug, Fait, TCDS_A379),
+            glider_max_kg: sv(glider, Fait, TCDS_A379),
+            speed_min_kmh: sv(100.0, Fait, TCDS_A379),
+            speed_max_kmh: sv(120.0, Fait, TCDS_A379),
+        })
+    }
+}
+
 /// Paramètres configurables de séparation et de retour circuit du remorqueur (NG-17).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SeparationConfig {

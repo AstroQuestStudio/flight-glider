@@ -49,6 +49,16 @@ pub struct TowSetup {
 }
 
 impl TowSetup {
+    /// Écarts de ce remorquage aux limites du certificat du remorqueur (masse du planeur en kg, vitesse de travail
+    /// [`TOW_SPEED`]). Vide si tout est dans le certificat **ou** si le certificat n'en donne pas pour ce type
+    /// (`TugKind::tow_limits` = `None`) : une liste vide ne prouve alors rien. Le cœur n'interdit rien, il signale.
+    pub fn ecarts_au_certificat(&self, glider_kg: f64) -> Vec<String> {
+        match self.tug.tow_limits() {
+            Some(l) => l.violations(self.tug.model().operating_kg, glider_kg, TOW_SPEED * 3.6),
+            None => Vec::new(),
+        }
+    }
+
     /// Commodore 180, câble de 60 m, largage automatique vers 600 m.
     pub fn commodore() -> Self {
         Self {
@@ -825,5 +835,35 @@ mod tests {
         }
         assert_eq!(tow.status, TowStatus::Broken);
         assert!(tow.snapshot().break_segment.is_some());
+    }
+
+    #[test]
+    fn les_masses_et_la_vitesse_de_remorquage_respectent_le_certificat_des_commodore() {
+        // Le planeur à la masse maximale du 180 (ASK 21, 600 kg) : dans le certificat ; la vitesse de travail aussi.
+        let c180 = TowSetup::commodore();
+        assert_eq!(c180.ecarts_au_certificat(600.0), Vec::<String>::new());
+        // Le même planeur derrière le Commodore 150 (500 kg au plus) dépasse : un seul écart, qui nomme la limite et la source.
+        let c150 = TowSetup {
+            tug: TugKind::Commodore150,
+            ..TowSetup::commodore()
+        };
+        let ecarts = c150.ecarts_au_certificat(600.0);
+        assert_eq!(ecarts.len(), 1, "{ecarts:?}");
+        assert!(
+            ecarts[0].contains("500 kg") && ecarts[0].contains("EASA.A.379"),
+            "{ecarts:?}"
+        );
+        assert!(c150.ecarts_au_certificat(500.0).is_empty());
+        // Au-delà de 600 kg même le 180 est dépassé.
+        assert_eq!(c180.ecarts_au_certificat(650.0).len(), 1);
+        // Le remorqueur lui-même reste sous sa masse maximale en remorquage (780 / 760 kg) : masse d'exploitation du modèle.
+        for k in [TugKind::Commodore180, TugKind::Commodore150] {
+            let limites = k.tow_limits().expect("limites du certificat");
+            let m = k.model().operating_kg;
+            assert!(m <= limites.tug_max_kg.value, "{} : {m} kg", k.name());
+        }
+        // Un type sans chiffre dans le certificat n'en reçoit pas : on ne l'invente pas.
+        assert!(TugKind::Dr400_180R.tow_limits().is_none());
+        assert!(TugKind::Wt9Dynamic.tow_limits().is_none());
     }
 }

@@ -82,7 +82,7 @@ Les masses sont en kg, les vitesses en km/h (conversions faites par l'agent : 1 
 | Surface alaire | 12,28 m² | 12,28 m² | [C] S1 p. 23 (MS 893), p. 16 (MS 892) ; le catalogue du simulateur dit 12,3 (Jane's « 180 GT »), compatible |
 | Envergure | 9,740 m (grands saumons) ou 9,600 m (petits) | idem | [C] S1 p. 23 et p. 16 |
 | Masse max au décollage | 1 050 kg (atterrissage 1 000 kg) | 980 kg | [C] S1 p. 25 et p. 18 |
-| **Masse max en remorquage** | **780 kg** | **760 kg** | [C] S1 Note 5, p. 48. **Très inférieure à la masse max de la fiche ; le simulateur ne la connaît pas.** |
+| **Masse max en remorquage** | **780 kg** | **760 kg** | [C] S1 Note 5, p. 48. **Très inférieure à la masse max de la fiche.** Le simulateur la connaît depuis le 18/12/2026 (`TugKind::tow_limits`, `TowSetup::ecarts_au_certificat`) : il signale, il n'interdit rien. |
 | Masse max du planeur remorqué | 600 kg | 500 kg | [C] S1 Note 5, p. 49-50 |
 | Masse à vide | absent dans la TCDS ; 570 kg (Wikipédia, fiche « 180 GT » de Jane's 1976-77) | absent ; 586 kg d'une annonce de vente non relue | [S] / absent |
 | Vitesse de décrochage | absent (92 km/h pour le « 180 GT » dans Wikipédia/Jane's, sans masse ni configuration : **non utilisable**) | absent | absent |

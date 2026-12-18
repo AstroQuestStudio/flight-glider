@@ -190,6 +190,13 @@ struct MesureVrille {
     oscillation_deg: f64,
     /// Fraction d'écoulement attaché moyenne sur la fenêtre (0 = décroché partout) : distingue une vrille d'un vol en dérapage.
     attache_moy: f64,
+    /// Bilan des forces sur la fenêtre : vitesse vraie (m/s), vitesse de chute (m/s), incidence et dérapage moyens (°),
+    /// coefficient de force normale équivalent `m g / (q S)` à la vitesse vraie (si la poussée verticale était tout entière aérodynamique).
+    tas_ms: f64,
+    chute_ms: f64,
+    alpha_deg: f64,
+    beta_deg: f64,
+    cn_equiv: f64,
 }
 
 /// Vrille à gauche de l'ASK 21 à `masse` : décélération douce depuis 75 km/h à 2 500 m, puis plein cabré et plein palonnier ;
@@ -225,6 +232,7 @@ fn vrille_avec(
     let mut cap_cumul = 0.0;
     let (mut cap_a, mut cap_b, mut z_a, mut z_b) = (None, None, 0.0, 0.0);
     let (mut somme_ass, mut somme_ias, mut somme_att, mut n) = (0.0, 0.0, 0.0, 0usize);
+    let (mut s_tas, mut s_chute, mut s_alpha, mut s_beta, mut s_cn) = (0.0, 0.0, 0.0, 0.0, 0.0);
     let (mut ass_min, mut ass_max) = (f64::MAX, f64::MIN);
     let mut historique: Vec<f64> = Vec::new();
     let mut recup: Option<(f64, f64)> = None; // (cap cumulé, temps) au début de la sortie
@@ -267,6 +275,13 @@ fn vrille_avec(
             somme_ass += assiette.to_degrees();
             somme_ias += g.aero.airspeed * sigma(g.state.pos.z).sqrt() * 3.6;
             somme_att += g.aero.attached;
+            let rho = fg_base::geo::isa::density(g.state.pos.z.max(0.0));
+            s_tas += g.aero.airspeed;
+            s_chute += -g.state.vel.z;
+            s_alpha += g.aero.alpha.to_degrees();
+            s_beta += g.aero.beta.to_degrees();
+            s_cn += masse * fg_base::G
+                / (0.5 * rho * g.aero.airspeed * g.aero.airspeed * g.frame.wing_area);
             ass_min = ass_min.min(assiette.to_degrees());
             ass_max = ass_max.max(assiette.to_degrees());
             n += 1;
@@ -297,6 +312,11 @@ fn vrille_avec(
         recup_s,
         oscillation_deg: ass_max - ass_min,
         attache_moy: somme_att / n as f64,
+        tas_ms: s_tas / n as f64,
+        chute_ms: s_chute / n as f64,
+        alpha_deg: s_alpha / n as f64,
+        beta_deg: s_beta / n as f64,
+        cn_equiv: s_cn / n as f64,
     })
 }
 
@@ -764,6 +784,28 @@ fn polaire_de_l_ask21_contre_la_polaire_publiee() {
         }
     }
     md.push_str("\n**Lecture du tableau de centrage** : le centrage commande la forme et la sortie de la vrille, comme le manuel de vol le décrit qualitativement, mais **il n'explique pas l'écart de descente**. **Reculer** le centre de gravité de 0 à 12 % de corde (jusqu'au foyer) aplatit à peine la vrille (89 → 82 m par tour, assiette −52° → −48°) et la ralentit (95 → 85 km/h indiqués), alors que la rotation reste de 108 à 110 °/s ; surtout, la sortie **s'allonge presque de moitié** (0,25 → 0,44 tour pour arrêter la rotation) : c'est le sens du danger d'un centrage arrière. Aucune valeur n'approche les ≈ 60 m par tour du manuel : l'écart de 89 m reste inexpliqué. **Avancer** de 2 % (marge 14 %) ne change presque rien ; à 4 % (marge 16 %) et au-delà **le planeur ne décroche plus** manche à fond (écoulement attaché 0,99, 109 à 110 km/h, rotation 29 à 36 °/s : un virage glissé, pas une vrille) : la gouverne n'a plus l'autorité d'amener l'aile au décrochage, c'est le mécanisme réel d'une limite avant de centrage. C'est très probablement la cause des anciennes lignes à 15 et 20 % de marge de l'étude précédente (mêmes vitesses de 106 à 117 km/h, assiette moyenne proche de 0 ; la fraction attachée n'y était pas mesurée) : des vols qui ne décrochaient pas, pas des vrilles instables. **Limites** : les décalages sont relatifs au centrage de **référence du modèle**, qui n'est pas un point connu de la plage réelle de l'ASK 21 (la TN 4b lue n'en donne pas) : « 4 % en avant » ne se compare donc pas à une limite du manuel ; la marge statique de référence (12 %) est elle-même une estimation ; les inerties ne bougent pas.\n");
+    // Bilan des forces en vrille établie : pourquoi le modèle chute à 27 m/s alors que les références donnent 13 à 24 m/s (doc 23).
+    md.push_str(
+        "
+### Bilan des forces en vrille établie (étude)
+
+",
+    );
+    md.push_str("| Masse | Vitesse vraie | Vitesse de chute | Incidence moyenne | Dérapage moyen | CN équivalent (m g / q S) |
+|---|---|---|---|---|---|
+");
+    for masse in [470.0, 520.0, 600.0] {
+        if let Some(v) = vrille(masse) {
+            md.push_str(&format!(
+                "| {masse:.0} kg | {:.1} m/s | {:.1} m/s | {:.0}° | {:.0}° | {:.2} |
+",
+                v.tas_ms, v.chute_ms, v.alpha_deg, v.beta_deg, v.cn_equiv
+            ));
+        }
+    }
+    md.push_str("
+**Lecture du bilan** : en vrille établie le modèle vole à une incidence de 34°, en dérapage de −13°, à 29 m/s de vitesse vraie (520 kg) et chute à 27 m/s ; la force normale équivalente est `m g / (q S)` = 0,67 (indépendante de la masse : la vitesse s'ajuste). Ce qu'on peut en dire **sans** données d'essai : le modèle n'est pas hors de la dispersion des références publiées pour les biplaces. Les « perte par tour » citées par le doc 23 vont de 60 m (annexe 2 de la TN 4b, ASK 21 seul, plage 46 à 79 m) à 100 m (Twin Astir), 101 m (Puchatek), 119 m (Blanik en double) et ≈ 122 m (article d'instructeur de G. Gertsen : 100 ft/s × 4 s par tour), soit 89 m pour le modèle contre une médiane de 101 m pour les cinq autres biplaces (Blanik solo 79 m compris) ; la vitesse de chute du modèle (27 m/s) est sous les 30 m/s de Gertsen, du Twin Astir (30,5 à 33,3) et du Blanik en double (34,0), au-dessus de celle du Blanik en solo (22,6) et de l'ASK 21 de l'annexe (13 à 24, déduite d'une perte par tour et d'une durée de tour). **La cible ≤ 79 m est celle de l'ASK 21 seul, la plus basse des six : elle n'est pas une mesure du modèle contre une référence unique et concordante.** Cela n'établit pas que le modèle est juste : l'annexe 2 de la TN 4b est la source propre à l'avion et donne 46 à 79 m ; le modèle la dépasse de 13 %. Aucun recalage n'est fait.
+");
     // Masse : la perte par tour dépend de la charge alaire (doc 23 : exposant 2,1 sur le Blanik, solo contre double).
     md.push_str("
 Même entrée (`plate_cd90` 1,6, `post_stall_drop` 0,15, centrage de référence), avec la **masse** variable : 440 kg (un pilote léger, avant seul) à 600 kg (masse maximale du TCDS) ; la TN 4b ne donne pas la masse de ses essais de vrille.

@@ -17,6 +17,10 @@ use crate::{Difficulty, FlightModel, Recording, Scenario, TowSetup};
 const MAGIC: [u8; 4] = *b"FGR1";
 const SCHEMA: u16 = 16;
 
+/// Longueur maximale acceptée d'un enregistrement : 12 heures de vol, bien au-delà d'un vol à voile réel (record du monde
+/// d'environ 14 h de distance libre, dont une partie hors simulateur).
+const MAX_PAS_ENREGISTRES: usize = (12.0 * 3600.0 / fg_base::DT) as usize;
+
 #[derive(Debug, PartialEq)]
 pub enum ReplayError {
     TooShort,
@@ -222,8 +226,13 @@ impl Replay {
         let airframe = crate::AirframeKind::from_u8(r.u8()?).ok_or(ReplayError::Inconsistent)?;
         let water_kg = r.f64()?;
         let total = r.u64()? as usize;
+        // Un fichier forgé (CRC recalculé) pourrait annoncer des centaines de millions de pas : chaque pas pèse 128 octets une
+        // fois déployé, soit plusieurs gigaoctets pour quelques centaines d'octets de fichier. On refuse avant d'allouer.
+        if total > MAX_PAS_ENREGISTRES {
+            return Err(ReplayError::Inconsistent);
+        }
         let n_runs = r.u32()? as usize;
-        let mut controls = Vec::with_capacity(total.min(100_000_000));
+        let mut controls = Vec::with_capacity(total.min(1 << 20));
         for _ in 0..n_runs {
             let c = Controls {
                 roll: r.f64()?,
@@ -493,5 +502,46 @@ mod tests {
         // La difficulté Découverte survit à l'aller-retour (limite d'inclinaison comprise).
         let ok = Replay::from_bytes(&r.to_bytes()).unwrap();
         assert_eq!(ok.scenario.difficulty, Difficulty::decouverte());
+    }
+
+    /// Rejeu à la taille réelle, mais dont le champ de longueur annonce `faux_total` pas ; CRC recalculé donc valide.
+    fn rejeu_forge(faux_total: u64) -> Vec<u8> {
+        let r = Replay::record(Scenario::decouverte(), vol(2.0));
+        let b = r.to_bytes();
+        let vrai = r.controls.controls.len() as u64;
+        // Dernière plage : sa longueur est le u32 juste avant l'empreinte (8 octets) et le CRC (4 octets).
+        let fin = b.len() - 4 - 8;
+        let derniere = u32::from_le_bytes(b[fin - 4..fin].try_into().unwrap()) as u64;
+        let mut f = b[..b.len() - 4].to_vec();
+        // Champ « total » : le u64 qui vaut `vrai` et que suit le nombre de plages.
+        let motif = vrai.to_le_bytes();
+        let pos = (0..f.len() - 8)
+            .find(|&i| f[i..i + 8] == motif)
+            .expect("champ total");
+        f[pos..pos + 8].copy_from_slice(&faux_total.to_le_bytes());
+        let nouvelle = (faux_total - (vrai - derniere)) as u32;
+        let n = f.len() - 8;
+        f[n - 4..n].copy_from_slice(&nouvelle.to_le_bytes());
+        let crc = crc32(&f);
+        f.extend_from_slice(&crc.to_le_bytes());
+        f
+    }
+
+    #[test]
+    fn un_fichier_forge_qui_annonce_des_centaines_de_millions_de_pas_est_refuse_sans_allouer() {
+        // 300 millions de pas déployés pèseraient 38 Go : refusé avant toute allocation.
+        let f = rejeu_forge(300_000_000);
+        assert_eq!(Replay::from_bytes(&f), Err(ReplayError::Inconsistent));
+        // Juste au-dessus de la borne : refusé aussi ; la borne elle-même n'est pas testée (elle allouerait 1,3 Go).
+        let f = rejeu_forge(MAX_PAS_ENREGISTRES as u64 + 1);
+        assert_eq!(Replay::from_bytes(&f), Err(ReplayError::Inconsistent));
+    }
+
+    #[test]
+    fn la_borne_de_longueur_laisse_passer_les_vrais_enregistrements() {
+        // Un vol d'une heure à 240 Hz est loin sous la borne de 12 h.
+        const { assert!(3600 * 240 < MAX_PAS_ENREGISTRES) };
+        let r = Replay::record(Scenario::decouverte(), vol(2.0));
+        assert!(Replay::from_bytes(&r.to_bytes()).is_ok());
     }
 }

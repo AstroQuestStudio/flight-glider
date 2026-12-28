@@ -6,6 +6,7 @@ import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
+import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_BASE_COLOR_TEXTURE_BIT;
 import bevy_pbr::render::mesh_view_bindings::view;
 
 struct Detail {
@@ -242,7 +243,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let snow_noise = vnoise(p_t * 0.0045) * 320.0 - 160.0;
         let alt_snow = smoothstep(1950.0, 2480.0, world.y + snow_noise);
         let slope_keep = smoothstep(0.58, 0.78, abs(in.world_normal.y));
-        let snow_w = alt_snow * slope_keep * 0.88;
+        var snow_w = alt_snow * slope_keep * 0.88;
+        // Sur une photo, la neige ne s'ajoute que là où l'image est déjà blanche : sinon l'altitude seule
+        // recouvrirait de neige des versants verts ou rocheux, quelle que soit la saison ou la latitude.
+        if detail.photo.x > 0.5 || (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_BASE_COLOR_TEXTURE_BIT) != 0u {
+            snow_w *= smoothstep(0.30, 0.60, min(rgb.r, min(rgb.g, rgb.b)));
+        }
         if snow_w > 0.01 {
             let sastrugi = 0.94 + 0.08 * vnoise(p_t * 0.12);
             let proc_snow = vec3<f32>(0.85, 0.90, 0.96) * sastrugi;

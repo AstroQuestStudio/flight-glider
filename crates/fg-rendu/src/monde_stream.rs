@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -58,6 +59,22 @@ fn dans_anneau(lon: f64, lat: f64, pts: &[(f64, f64)]) -> bool {
 /// Le point est couvert par les données de l'IGN (France métropolitaine et Corse) : dans le contour simplifié, ou à
 /// moins de 12 km d'un aérodrome français (côtes et petites îles que le contour rogne).
 pub fn couvert_par_ign(lat: f64, lon: f64) -> bool {
+    // La réponse parcourt toute la base des aérodromes (1,8 ms mesurée) et un même site est redemandé à chaque point
+    // converti par `local_site` : la dernière est gardée.
+    static DERNIERE: Mutex<Option<((u64, u64), bool)>> = Mutex::new(None);
+    let cle = (lat.to_bits(), lon.to_bits());
+    let mut derniere = DERNIERE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((c, r)) = *derniere
+        && c == cle
+    {
+        return r;
+    }
+    let r = chercher_couverture(lat, lon);
+    *derniere = Some((cle, r));
+    r
+}
+
+fn chercher_couverture(lat: f64, lon: f64) -> bool {
     if !crate::ui::monde::en_france(lat, lon) {
         return false;
     }

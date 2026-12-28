@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use bevy::audio::{AddAudioSource, AudioPlayer, Decodable};
 use bevy::prelude::*;
+use fg_avionique::ambiance::{Ambiance, Choc, Entrees, REGIME_PLEIN};
 use fg_avionique::audio::{StfStyle, StfVoice, VarioProfile, VarioSpec, VarioVoice, WindVoice};
 use fg_avionique::cable::CableVoice;
 use fg_sim::Status;
@@ -46,6 +47,7 @@ fn fleet_spec() -> Option<VarioSpec> {
 /// Source audio infinie : le variomètre.
 #[derive(Asset, TypePath, Clone)]
 pub struct VarioTone {
+    gain: Arc<AtomicU64>,
     vz: Arc<AtomicU64>,
     spec: VarioSpec,
     /// Vitesse à voler (m/s), vitesse air (m/s) et mode du son : 0 variomètre, 1 vitesse (style XCSoar), 2 vitesse (style Borgelt).
@@ -55,6 +57,7 @@ pub struct VarioTone {
 }
 
 pub struct VarioDecoder {
+    gain: Arc<AtomicU64>,
     vz: Arc<AtomicU64>,
     voice: VarioVoice,
     target: Arc<AtomicU64>,
@@ -69,7 +72,8 @@ impl Iterator for VarioDecoder {
 
     fn next(&mut self) -> Option<f32> {
         let sr = SAMPLE_RATE as f64;
-        Some(match self.mode.load(Ordering::Relaxed) {
+        let gain = f64::from_bits(self.gain.load(Ordering::Relaxed)) as f32;
+        let s = match self.mode.load(Ordering::Relaxed) {
             1 | 2 => {
                 let target = f64::from_bits(self.target.load(Ordering::Relaxed));
                 let air = f64::from_bits(self.airspeed.load(Ordering::Relaxed));
@@ -83,7 +87,8 @@ impl Iterator for VarioDecoder {
                 let vz = f64::from_bits(self.vz.load(Ordering::Relaxed));
                 self.voice.sample(vz, sr)
             }
-        })
+        };
+        Some(s * gain)
     }
 }
 
@@ -107,6 +112,7 @@ impl Decodable for VarioTone {
 
     fn decoder(&self) -> VarioDecoder {
         VarioDecoder {
+            gain: self.gain.clone(),
             vz: self.vz.clone(),
             voice: VarioVoice::with_spec(self.spec),
             target: self.target.clone(),
@@ -121,19 +127,16 @@ impl Decodable for VarioTone {
 /// Source audio infinie : le bruit de l'air (vitesse air partagée comme pour le variomètre).
 #[derive(Asset, TypePath, Clone)]
 pub struct WindTone {
+    gain: Arc<AtomicU64>,
     airspeed: Arc<AtomicU64>,
     airbrake: Arc<AtomicU64>,
-    buffet: Arc<AtomicU64>,
-    rumble: Arc<AtomicU64>,
 }
 
 pub struct WindDecoder {
+    gain: Arc<AtomicU64>,
     airspeed: Arc<AtomicU64>,
     airbrake: Arc<AtomicU64>,
-    buffet: Arc<AtomicU64>,
-    rumble: Arc<AtomicU64>,
     voice: WindVoice,
-    phase: f64,
 }
 
 impl Iterator for WindDecoder {
@@ -142,22 +145,10 @@ impl Iterator for WindDecoder {
     fn next(&mut self) -> Option<f32> {
         let v = f64::from_bits(self.airspeed.load(Ordering::Relaxed));
         let ab = f64::from_bits(self.airbrake.load(Ordering::Relaxed)).clamp(0.0, 1.0);
-        let bf = f64::from_bits(self.buffet.load(Ordering::Relaxed)).clamp(0.0, 1.0);
-        let rb = f64::from_bits(self.rumble.load(Ordering::Relaxed)).clamp(0.0, 1.0);
-        // Aérofreins : augmente le souffle et module une turbulence haute fréquence sans allocation.
-        let base = self.voice.sample(v * (1.0 + 0.32 * ab), SAMPLE_RATE as f64);
-        self.phase += 1.0 / SAMPLE_RATE as f64;
-        if self.phase > 10.0 {
-            self.phase -= 10.0;
-        }
-        let stall_mod =
-            (self.phase * std::f64::consts::TAU * 22.0).sin() as f32 * (bf as f32) * 0.085;
-        let wheel_roll = ((self.phase * std::f64::consts::TAU * 15.0).sin()
-            + 0.5 * (self.phase * std::f64::consts::TAU * 31.0).sin())
-            as f32
-            * (rb as f32)
-            * 0.065;
-        Some((base + stall_mod + wheel_roll).clamp(-1.0, 1.0))
+        let gain = f64::from_bits(self.gain.load(Ordering::Relaxed)) as f32;
+        // Aérofreins : le souffle général monte ; leur bruit propre, le buffet et le roulement sont dans l'ambiance.
+        let s = self.voice.sample(v * (1.0 + 0.32 * ab), SAMPLE_RATE as f64);
+        Some((s * gain).clamp(-1.0, 1.0))
     }
 }
 
@@ -181,12 +172,10 @@ impl Decodable for WindTone {
 
     fn decoder(&self) -> WindDecoder {
         WindDecoder {
+            gain: self.gain.clone(),
             airspeed: self.airspeed.clone(),
             airbrake: self.airbrake.clone(),
-            buffet: self.buffet.clone(),
-            rumble: self.rumble.clone(),
             voice: WindVoice::new(),
-            phase: 0.0,
         }
     }
 }
@@ -194,11 +183,13 @@ impl Decodable for WindTone {
 /// Source audio infinie : le câble de remorquage (tension et niveau d'à-coup partagés avec le fil audio).
 #[derive(Asset, TypePath, Clone)]
 pub struct CableTone {
+    gain: Arc<AtomicU64>,
     tension: Arc<AtomicU64>,
     jerk: Arc<AtomicU64>,
 }
 
 pub struct CableDecoder {
+    gain: Arc<AtomicU64>,
     tension: Arc<AtomicU64>,
     jerk: Arc<AtomicU64>,
     voice: CableVoice,
@@ -210,7 +201,8 @@ impl Iterator for CableDecoder {
     fn next(&mut self) -> Option<f32> {
         let t = f64::from_bits(self.tension.load(Ordering::Relaxed));
         let j = f64::from_bits(self.jerk.load(Ordering::Relaxed));
-        Some(self.voice.sample(t, j, SAMPLE_RATE as f64))
+        let gain = f64::from_bits(self.gain.load(Ordering::Relaxed)) as f32;
+        Some(self.voice.sample(t, j, SAMPLE_RATE as f64) * gain)
     }
 }
 
@@ -234,11 +226,181 @@ impl Decodable for CableTone {
 
     fn decoder(&self) -> CableDecoder {
         CableDecoder {
+            gain: self.gain.clone(),
             tension: self.tension.clone(),
             jerk: self.jerk.clone(),
             voice: CableVoice::new(),
         }
     }
+}
+
+/// Valeurs partagées avec le fil audio de l'ambiance : les neuf champs d'[`Entrees`], puis le gain et les compteurs de
+/// chocs (toucher, avec sa vitesse ; largage).
+#[derive(Default)]
+struct Partage {
+    valeurs: [AtomicU64; 9],
+    gain: AtomicU64,
+    touchers: AtomicU64,
+    vz_toucher: AtomicU64,
+    largages: AtomicU64,
+}
+
+impl Partage {
+    fn ecrire(&self, e: &Entrees) {
+        let v = [
+            e.regime,
+            e.gaz,
+            e.distance,
+            e.rapprochement,
+            e.roulage,
+            e.buffet,
+            e.aerofreins,
+            e.a_coup,
+            e.sol,
+        ];
+        for (a, v) in self.valeurs.iter().zip(v) {
+            a.store(v.to_bits(), Ordering::Relaxed);
+        }
+    }
+
+    fn lire(&self) -> Entrees {
+        let v: [f64; 9] =
+            std::array::from_fn(|i| f64::from_bits(self.valeurs[i].load(Ordering::Relaxed)));
+        Entrees {
+            regime: v[0],
+            gaz: v[1],
+            distance: v[2],
+            rapprochement: v[3],
+            roulage: v[4],
+            buffet: v[5],
+            aerofreins: v[6],
+            a_coup: v[7],
+            sol: v[8],
+        }
+    }
+}
+
+/// Source audio infinie : moteur, roulement, chocs, grincements, buffet, oiseaux.
+#[derive(Asset, TypePath, Clone)]
+pub struct AmbianceTone {
+    partage: Arc<Partage>,
+}
+
+pub struct AmbianceDecoder {
+    partage: Arc<Partage>,
+    voix: Ambiance,
+    touchers: u64,
+    largages: u64,
+}
+
+impl Iterator for AmbianceDecoder {
+    type Item = f32;
+
+    fn next(&mut self) -> Option<f32> {
+        let t = self.partage.touchers.load(Ordering::Acquire);
+        if t != self.touchers {
+            self.touchers = t;
+            self.voix.choc(Choc::Toucher(f64::from_bits(
+                self.partage.vz_toucher.load(Ordering::Relaxed),
+            )));
+        }
+        let l = self.partage.largages.load(Ordering::Relaxed);
+        if l != self.largages {
+            self.largages = l;
+            self.voix.choc(Choc::Largage);
+        }
+        let gain = f64::from_bits(self.partage.gain.load(Ordering::Relaxed)) as f32;
+        Some(
+            self.voix
+                .echantillon(&self.partage.lire(), SAMPLE_RATE as f64)
+                * gain,
+        )
+    }
+}
+
+impl rodio::Source for AmbianceDecoder {
+    fn current_span_len(&self) -> Option<usize> {
+        None
+    }
+    fn channels(&self) -> rodio::ChannelCount {
+        NonZero::new(1).expect("un canal")
+    }
+    fn sample_rate(&self) -> rodio::SampleRate {
+        NonZero::new(SAMPLE_RATE).expect("fréquence non nulle")
+    }
+    fn total_duration(&self) -> Option<Duration> {
+        None
+    }
+}
+
+impl Decodable for AmbianceTone {
+    type Decoder = AmbianceDecoder;
+
+    fn decoder(&self) -> AmbianceDecoder {
+        AmbianceDecoder {
+            partage: self.partage.clone(),
+            voix: Ambiance::new(),
+            touchers: self.partage.touchers.load(Ordering::Relaxed),
+            largages: self.partage.largages.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// État d'une image à l'autre pour détecter les événements.
+#[derive(Default, Clone, Copy)]
+pub struct Memoire {
+    au_sol: bool,
+    attele: bool,
+    vz: f64,
+    charge: f64,
+    a_coup: f64,
+    instant: f64,
+}
+
+/// Ce que l'ambiance doit jouer pour cet instant de la simulation.
+fn entrees(s: &fg_sim::Snapshot, a_coup: f64) -> Entrees {
+    let mut e = Entrees {
+        a_coup,
+        ..Entrees::default()
+    };
+    if let Some(t) = s.tow {
+        let vers = t.tug_pos - s.pos;
+        let d = vers.length().max(1.0);
+        e.distance = d;
+        e.rapprochement = -(t.tug_vel - s.vel).dot(vers / d);
+        let (regime, gaz) = if t.tug_failed {
+            (0.0, 0.0)
+        } else {
+            use fg_sim::TowPhase as P;
+            match t.phase {
+                P::Parking | P::CableFree | P::HookCheck | P::Aborted => (900.0, 0.1),
+                P::TugTaxi | P::SlackTakeup | P::ReadyForTakeoff => (1_200.0, 0.2),
+                P::TakeoffRoll | P::Climb => (REGIME_PLEIN, 1.0),
+                P::Released | P::Broken | P::Separation | P::TugReturn => (1_900.0, 0.35),
+            }
+        };
+        (e.regime, e.gaz) = (regime, gaz);
+    }
+    // Moto-planeur : son propre moteur, derrière la tête du pilote, l'emporte sur un remorqueur lointain.
+    if let Some(p) = s.power.filter(|p| p.rpm > 100.0) {
+        e.regime = p.rpm;
+        e.gaz = p.throttle;
+        e.distance = 3.0;
+        e.rapprochement = 0.0;
+    }
+    let sol = s.agl < 0.6;
+    let vitesse_sol = s.vel.truncate().length();
+    if sol && vitesse_sol > 1.0 {
+        e.roulage = vitesse_sol;
+    }
+    if s.status == Status::Flying && !sol && s.attached < 0.82 {
+        e.buffet = ((0.82 - s.attached) / 0.5).clamp(0.0, 1.0);
+    }
+    e.aerofreins = s.controls.airbrake.clamp(0.0, 1.0) * (s.airspeed / 40.0).clamp(0.0, 1.0);
+    if s.agl < 25.0 {
+        e.sol = (1.0 - vitesse_sol / 8.0).clamp(0.0, 1.0) * (1.0 - s.agl / 25.0).clamp(0.0, 1.0);
+    }
+    e
 }
 
 /// Vitesse verticale et vitesse air envoyées au fil audio, et interrupteur du son.
@@ -247,10 +409,12 @@ pub struct VarioAudio {
     vz: Arc<AtomicU64>,
     airspeed: Arc<AtomicU64>,
     airbrake: Arc<AtomicU64>,
-    buffet: Arc<AtomicU64>,
-    rumble: Arc<AtomicU64>,
     target: Arc<AtomicU64>,
     mode: Arc<AtomicU64>,
+    /// Gains des curseurs variomètre, vent et câble (0 à 1).
+    gains: [Arc<AtomicU64>; 3],
+    ambiance: Arc<Partage>,
+    memoire: Memoire,
     /// Tension du câble (N) et niveau d'à-coup (0 à 1) pour le son du câble.
     tension: Arc<AtomicU64>,
     jerk: Arc<AtomicU64>,
@@ -271,10 +435,64 @@ impl VarioAudio {
     }
 }
 
+fn gain(pour_cent: u32) -> f64 {
+    f64::from(pour_cent.min(100)) / 100.0
+}
+
+fn gains_de(c: crate::audio_cfg::AudioCfg) -> [f64; 3] {
+    [gain(c.vario), gain(c.wind), gain(c.cable)]
+}
+
+fn jouer_ambiance(audio: &mut VarioAudio, s: &fg_sim::Snapshot, actif: bool, volume: f64) {
+    let m = audio.memoire;
+    let au_sol = s.agl < 0.6;
+    let attele = s
+        .tow
+        .is_some_and(|t| matches!(t.status, fg_sim::TowStatus::Attached));
+    // Variation du facteur de charge par seconde de simulation, lissée.
+    let dt = s.time - m.instant;
+    let a_coup = if dt > 1e-4 && dt < 0.5 {
+        let brut = (s.load_factor - m.charge) / dt;
+        m.a_coup + (brut - m.a_coup) * (dt / 0.1).min(1.0)
+    } else {
+        m.a_coup
+    };
+    // Aucun choc au premier passage ni après un saut dans le temps.
+    let continu = dt > 0.0 && dt < 0.5;
+    if actif && continu {
+        if au_sol && !m.au_sol && m.vz < -0.25 {
+            audio
+                .ambiance
+                .vz_toucher
+                .store(m.vz.to_bits(), Ordering::Relaxed);
+            audio.ambiance.touchers.fetch_add(1, Ordering::Release);
+        }
+        if m.attele && !attele {
+            audio.ambiance.largages.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    if dt.abs() > 1e-4 {
+        audio.memoire = Memoire {
+            au_sol,
+            attele,
+            vz: s.vel.z,
+            charge: s.load_factor,
+            a_coup,
+            instant: s.time,
+        };
+    }
+    audio.ambiance.ecrire(&entrees(s, a_coup));
+    audio.ambiance.gain.store(
+        (if actif { volume } else { 0.0 }).to_bits(),
+        Ordering::Relaxed,
+    );
+}
+
 pub fn plugin(app: &mut App) {
     app.add_audio_source::<VarioTone>()
         .add_audio_source::<WindTone>()
-        .add_audio_source::<CableTone>();
+        .add_audio_source::<CableTone>()
+        .add_audio_source::<AmbianceTone>();
 }
 
 pub fn setup(
@@ -282,17 +500,22 @@ pub fn setup(
     mut tones: ResMut<Assets<VarioTone>>,
     mut winds: ResMut<Assets<WindTone>>,
     mut cables: ResMut<Assets<CableTone>>,
+    mut ambiances: ResMut<Assets<AmbianceTone>>,
+    cfg: Res<crate::audio_cfg::AudioCfg>,
     args: Res<Args>,
 ) {
     let vz = Arc::new(AtomicU64::new(0f64.to_bits()));
     let airspeed = Arc::new(AtomicU64::new(0f64.to_bits()));
     let airbrake = Arc::new(AtomicU64::new(0f64.to_bits()));
-    let buffet = Arc::new(AtomicU64::new(0f64.to_bits()));
-    let rumble = Arc::new(AtomicU64::new(0f64.to_bits()));
     let target = Arc::new(AtomicU64::new(0f64.to_bits()));
     let mode = Arc::new(AtomicU64::new(0));
     let tension = Arc::new(AtomicU64::new(0f64.to_bits()));
     let jerk = Arc::new(AtomicU64::new(0f64.to_bits()));
+    let gains = gains_de(*cfg).map(|g| Arc::new(AtomicU64::new(g.to_bits())));
+    let ambiance = Arc::new(Partage::default());
+    ambiance
+        .gain
+        .store(gain(cfg.ambiance).to_bits(), Ordering::Relaxed);
     // Pas de son pendant les captures et le banc.
     if args.capture.is_none() && args.bench.is_none() {
         // Priorité : `--vario` ; sinon le fichier du club (`config/vario-par-planeur.txt`) pour ce planeur ; sinon le
@@ -304,6 +527,7 @@ pub fn setup(
         let profile = spec.profile;
         eprintln!("variomètre sonore : profil {}", profile.name());
         let handle = tones.add(VarioTone {
+            gain: gains[0].clone(),
             vz: vz.clone(),
             spec,
             target: target.clone(),
@@ -315,13 +539,20 @@ pub fn setup(
             crate::session::FlightEntity,
         ));
         let wind = winds.add(WindTone {
+            gain: gains[1].clone(),
             airspeed: airspeed.clone(),
             airbrake: airbrake.clone(),
-            buffet: buffet.clone(),
-            rumble: rumble.clone(),
         });
         commands.spawn((AudioPlayer::<WindTone>(wind), crate::session::FlightEntity));
+        let amb = ambiances.add(AmbianceTone {
+            partage: ambiance.clone(),
+        });
+        commands.spawn((
+            AudioPlayer::<AmbianceTone>(amb),
+            crate::session::FlightEntity,
+        ));
         let cable = cables.add(CableTone {
+            gain: gains[2].clone(),
             tension: tension.clone(),
             jerk: jerk.clone(),
         });
@@ -334,10 +565,11 @@ pub fn setup(
         vz,
         airspeed,
         airbrake,
-        buffet,
-        rumble,
         target,
         mode,
+        gains,
+        ambiance,
+        memoire: Memoire::default(),
         tension,
         jerk,
         on: true,
@@ -350,6 +582,7 @@ pub fn update(
     keys: Res<ButtonInput<KeyCode>>,
     keybinds: Res<crate::keybinds::Keybinds>,
     feel: Res<crate::tow_feel::TowFeel>,
+    cfg: Res<crate::audio_cfg::AudioCfg>,
 ) {
     let _prof = crate::prof::scope("vario_audio::update");
     if keys.just_pressed(keybinds.key(crate::keybinds::BindAction::VarioProfile)) {
@@ -375,19 +608,11 @@ pub fn update(
     };
     audio.airspeed.store(air.to_bits(), Ordering::Relaxed);
     let ab = if active { s.controls.airbrake } else { 0.0 };
-    let bf = if active && s.status == Status::Flying && s.attached < 0.78 {
-        ((0.78 - s.attached) / 0.55).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let rb = if active && s.agl < 0.48 && s.vel.truncate().length() > 1.2 {
-        (s.vel.truncate().length() / 22.0).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
     audio.airbrake.store(ab.to_bits(), Ordering::Relaxed);
-    audio.buffet.store(bf.to_bits(), Ordering::Relaxed);
-    audio.rumble.store(rb.to_bits(), Ordering::Relaxed);
+    for (a, g) in audio.gains.iter().zip(gains_de(*cfg)) {
+        a.store(g.to_bits(), Ordering::Relaxed);
+    }
+    jouer_ambiance(&mut audio, s, active, gain(cfg.ambiance));
     // Son du câble : tension câble tendu seulement, silence sinon (largué, rompu, mou, son coupé par V).
     let (tension, jerk) = match s.tow {
         Some(t) if audio.on && !clock.paused && matches!(t.status, fg_sim::TowStatus::Attached) => {

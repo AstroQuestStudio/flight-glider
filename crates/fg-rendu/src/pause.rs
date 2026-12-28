@@ -136,7 +136,7 @@ fn label(e: Entry, gfx: &GfxSettings, fullscreen: bool, audio: AudioCfg) -> (Str
         ),
         Entry::Volume => (
             format!("Volume général : {}", audio.label()),
-            "Variomètre, vent, câble".into(),
+            "Variomètre, vent, câble, moteur".into(),
         ),
         Entry::Fullscreen => (
             format!(

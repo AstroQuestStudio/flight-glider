@@ -20,6 +20,8 @@ pub struct AudioCfg {
     pub wind: u32,
     /// Volume du câble de remorquage (0 à 100).
     pub cable: u32,
+    /// Volume du moteur et de l'ambiance (roulement, chocs, buffet, oiseaux).
+    pub ambiance: u32,
 }
 
 impl Default for AudioCfg {
@@ -29,6 +31,7 @@ impl Default for AudioCfg {
             vario: 100,
             wind: 100,
             cable: 100,
+            ambiance: 100,
         }
     }
 }
@@ -46,7 +49,7 @@ fn pct_label(p: u32) -> String {
 }
 
 impl AudioCfg {
-    /// Lit `volume=NN`, `vario=NN`, `wind=NN`, `cable=NN`.
+    /// Lit `volume=NN`, `vario=NN`, `wind=NN`, `cable=NN`, `ambiance=NN`.
     pub fn parse(text: &str) -> Self {
         let mut c = Self::default();
         for line in text.lines() {
@@ -67,6 +70,10 @@ impl AudioCfg {
                 && let Ok(n) = v.trim().parse::<u32>()
             {
                 c.cable = n.min(100);
+            } else if let Some(v) = line.strip_prefix("ambiance=")
+                && let Ok(n) = v.trim().parse::<u32>()
+            {
+                c.ambiance = n.min(100);
             }
         }
         c
@@ -74,8 +81,8 @@ impl AudioCfg {
 
     pub fn to_text(self) -> String {
         format!(
-            "# Volumes audio (écrit par le menu) : pour cent, de 0 à 100.\nvolume={}\nvario={}\nwind={}\ncable={}\n",
-            self.percent, self.vario, self.wind, self.cable
+            "# Volumes audio (écrit par le menu) : pour cent, de 0 à 100.\nvolume={}\nvario={}\nwind={}\ncable={}\nambiance={}\n",
+            self.percent, self.vario, self.wind, self.cable, self.ambiance
         )
     }
 
@@ -184,6 +191,7 @@ mod tests {
                 vario: p,
                 wind: p,
                 cable: p,
+                ambiance: p,
             };
             assert_eq!(AudioCfg::parse(&c.to_text()), c);
         }

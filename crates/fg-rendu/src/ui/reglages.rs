@@ -36,6 +36,7 @@ const A_VOL_GENERAL: Act = act(ECRAN, 20);
 const A_VARIO: Act = act(ECRAN, 21);
 const A_VENT: Act = act(ECRAN, 22);
 const A_CABLE: Act = act(ECRAN, 23);
+const A_AMBIANCE: Act = act(ECRAN, 24);
 const A_ASSISTANCE: Act = act(ECRAN, 30);
 const A_AIDE_REMORQUAGE: Act = act(ECRAN, 31);
 const A_METEO_LIVE: Act = act(ECRAN, 32);
@@ -425,6 +426,15 @@ fn audio(c: &mut Commands, a: &AudioCfg) -> Vec<Entity> {
         curseur_rangee(c, "Variomètre", r, a.vario as f32, "%", 0, A_VARIO),
         curseur_rangee(c, "Vent relatif", r, a.wind as f32, "%", 0, A_VENT),
         curseur_rangee(c, "Câble de remorquage", r, a.cable as f32, "%", 0, A_CABLE),
+        curseur_rangee(
+            c,
+            "Moteur et ambiance",
+            r,
+            a.ambiance as f32,
+            "%",
+            0,
+            A_AMBIANCE,
+        ),
     ]
 }
 
@@ -571,6 +581,10 @@ pub fn gerer(
             }
             A_CABLE => {
                 audio.cable = e.val as u32;
+                audio.save();
+            }
+            A_AMBIANCE => {
+                audio.ambiance = e.val as u32;
                 audio.save();
             }
             A_ASSISTANCE => prep.loadout.assist = oui,

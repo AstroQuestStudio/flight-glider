@@ -160,10 +160,23 @@ impl Head {
 /// Direction du regard par rapport à l'avant du planeur (degrés) : lacet (positif vers la droite) et tangage (positif vers le
 /// haut). Clic droit maintenu + souris pour regarder autour, clic du milieu pour revenir devant ; `--regard lacet tangage`
 /// fixe la valeur de départ. Le futur suivi de tête (OpenTrack, TrackIR) écrira ici.
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Default)]
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct HeadLook {
     pub yaw_deg: f32,
     pub pitch_deg: f32,
+}
+
+/// Tangage du regard de repos (degrés) : un pilote regarde l'horizon les yeux un peu baissés, ce qui lui garde le tableau
+/// de bord, les rebords du poste et le cadre de la verrière dans le champ.
+pub const REGARD_REPOS_DEG: f32 = -10.0;
+
+impl Default for HeadLook {
+    fn default() -> Self {
+        Self {
+            yaw_deg: 0.0,
+            pitch_deg: REGARD_REPOS_DEG,
+        }
+    }
 }
 
 impl HeadLook {
@@ -431,14 +444,15 @@ pub fn setup(
     commands.remove_resource::<CockpitFidele>();
     commands.remove_resource::<OeilCockpit>();
     commands.remove_resource::<AncrageFil>();
-    if installer_cockpit_fidele(
+    let fidele = installer_cockpit_fidele(
         kind,
         root,
         &mut commands,
         &mut meshes,
         &mut materials,
         &mut images,
-    ) {
+    );
+    if fidele {
     } else if kind == crate::menu_data::GliderKind::Ask21
         && let Some(cockpit_ac) = crate::ac3d::load_ac_raw("assets/models/cockpit/interior.ac")
     {
@@ -813,41 +827,45 @@ pub fn setup(
         }
     }
     // Avant-bras & gants du pilote animés en vue cockpit (suivi du manche, aérofreins et double à-coup de largage).
-    let sleeve_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.14, 0.16, 0.21),
-        perceptual_roughness: 0.85,
-        ..default()
-    });
-    let glove_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.08, 0.08, 0.09),
-        perceptual_roughness: 0.68,
-        ..default()
-    });
-    let arm_mesh = meshes.add(Capsule3d::new(0.032, 0.22));
-    let hand_mesh = meshes.add(Sphere::new(0.038));
-    for is_left in [false, true] {
-        let sx = if is_left { -0.17 } else { 0.07 };
-        commands
-            .spawn((
-                Transform::from_translation(EYE + Vec3::new(sx, -0.26, -0.24))
-                    .with_rotation(Quat::from_rotation_x(1.15)),
-                Visibility::Hidden,
-                PilotRoot,
-                PilotArm { is_left },
-                ChildOf(root),
-            ))
-            .with_children(|p| {
-                p.spawn((
-                    Mesh3d(arm_mesh.clone()),
-                    MeshMaterial3d(sleeve_mat.clone()),
-                    Transform::default(),
-                ));
-                p.spawn((
-                    Mesh3d(hand_mesh.clone()),
-                    MeshMaterial3d(glove_mat.clone()),
-                    Transform::from_xyz(0.0, 0.13, 0.0),
-                ));
-            });
+    // Un cockpit fidèle a son propre point d'œil : ces bras provisoires, posés pour l'œil générique, viendraient devant les
+    // yeux. Ils ne servent donc qu'au cockpit de repli.
+    if !fidele {
+        let sleeve_mat = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.14, 0.16, 0.21),
+            perceptual_roughness: 0.85,
+            ..default()
+        });
+        let glove_mat = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.08, 0.08, 0.09),
+            perceptual_roughness: 0.68,
+            ..default()
+        });
+        let arm_mesh = meshes.add(Capsule3d::new(0.032, 0.22));
+        let hand_mesh = meshes.add(Sphere::new(0.038));
+        for is_left in [false, true] {
+            let sx = if is_left { -0.17 } else { 0.07 };
+            commands
+                .spawn((
+                    Transform::from_translation(EYE + Vec3::new(sx, -0.26, -0.24))
+                        .with_rotation(Quat::from_rotation_x(1.15)),
+                    Visibility::Hidden,
+                    PilotRoot,
+                    PilotArm { is_left },
+                    ChildOf(root),
+                ))
+                .with_children(|p| {
+                    p.spawn((
+                        Mesh3d(arm_mesh.clone()),
+                        MeshMaterial3d(sleeve_mat.clone()),
+                        Transform::default(),
+                    ));
+                    p.spawn((
+                        Mesh3d(hand_mesh.clone()),
+                        MeshMaterial3d(glove_mat.clone()),
+                        Transform::from_xyz(0.0, 0.13, 0.0),
+                    ));
+                });
+        }
     }
     // Fil de laine : laine rouge, segments fins qui suivent l'écoulement de l'air.
     let wool = materials.add(StandardMaterial {
@@ -1472,7 +1490,16 @@ mod tests {
 
     #[test]
     fn le_regard_par_defaut_est_vers_l_avant_et_tourne_du_bon_cote() {
-        let avant = HeadLook::default().rotation() * Vec3::NEG_Z;
+        // Au repos : devant, un peu baissé (tableau de bord et rebords du poste dans le champ).
+        let repos = HeadLook::default().rotation() * Vec3::NEG_Z;
+        assert!(repos.x.abs() < 1e-5 && repos.z < -0.9);
+        assert!((repos.y - REGARD_REPOS_DEG.to_radians().sin()).abs() < 1e-5);
+        let avant = HeadLook {
+            yaw_deg: 0.0,
+            pitch_deg: 0.0,
+        }
+        .rotation()
+            * Vec3::NEG_Z;
         assert!((avant - Vec3::NEG_Z).length() < 1e-5);
         // 90° à droite : le regard va vers +X ; 90° vers le haut : vers +Y.
         let droite = HeadLook {

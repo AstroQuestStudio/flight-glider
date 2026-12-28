@@ -10,6 +10,10 @@ use crate::scene::{CamMode, GliderRoot};
 
 const SIZE: usize = 256;
 
+/// Dans un cockpit fidèle, place de l'écran par rapport à l'œil avant : sur le rebord gauche, à côté du tableau de bord et
+/// sous l'horizon, comme un support de verrière.
+const SUR_LE_REBORD: Vec3 = Vec3::new(-0.27, -0.20, -0.60);
+
 #[derive(Resource)]
 pub struct Lx9000Screen {
     pub image: Handle<Image>,
@@ -64,6 +68,26 @@ pub fn setup(
             Visibility::Hidden,
         ))
         .id();
+    // Boîtier et pied : l'écran est un instrument monté, pas une image en l'air.
+    let noir = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.03, 0.03, 0.035),
+        perceptual_roughness: 0.6,
+        ..default()
+    });
+    let boitier = meshes.add(Cuboid::new(0.154, 0.119, 0.022));
+    let pied = meshes.add(Cylinder::new(0.008, 0.09));
+    commands.entity(screen).with_children(|p| {
+        p.spawn((
+            Mesh3d(boitier),
+            MeshMaterial3d(noir.clone()),
+            Transform::from_xyz(0.0, 0.0, -0.013),
+        ));
+        p.spawn((
+            Mesh3d(pied),
+            MeshMaterial3d(noir),
+            Transform::from_xyz(0.0, -0.10, -0.015),
+        ));
+    });
     if let Ok(root) = glider.single() {
         commands.entity(root).add_child(screen);
     }
@@ -335,11 +359,20 @@ pub fn update(
     inst: Option<Res<crate::Instruments>>,
     mut screen: Option<ResMut<Lx9000Screen>>,
     mut images: ResMut<Assets<Image>>,
-    mut q: Query<&mut Visibility, With<Lx9000Mesh>>,
+    oeil: Option<Res<crate::cockpit_view::OeilCockpit>>,
+    mut q: Query<(&mut Visibility, &mut Transform), With<Lx9000Mesh>>,
     mut trouvees: Local<Trouvees>,
 ) {
     let visible = *mode == CamMode::Cockpit;
-    for mut v in &mut q {
+    for (mut v, mut t) in &mut q {
+        if let Some(oeil) = &oeil {
+            let place = oeil.avant + SUR_LE_REBORD;
+            // Tourné vers l'œil.
+            let voulue = Transform::from_translation(place).looking_to(place - oeil.avant, Vec3::Y);
+            if t.translation != voulue.translation {
+                *t = voulue;
+            }
+        }
         *v = if visible {
             Visibility::Inherited
         } else {

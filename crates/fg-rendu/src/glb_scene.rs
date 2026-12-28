@@ -132,6 +132,10 @@ impl Textures<'_> {
     }
 }
 
+/// Gain des faces émissives des cockpits (cadrans et aiguilles) : 0,05 dans le fichier, 0,25 à l'écran, pour rester lisibles
+/// quand le tableau de bord est à contre-jour.
+const REHAUT: f32 = 5.0;
+
 fn materiau(
     m: &gltf::Material<'_>,
     t: &mut Textures,
@@ -155,7 +159,10 @@ fn materiau(
         normal_map_texture: m
             .normal_texture()
             .and_then(|i| t.image(i.texture(), false, images)),
-        emissive: LinearRgba::rgb(er, eg, eb),
+        emissive: LinearRgba::rgb(er, eg, eb) * REHAUT,
+        // Le fichier donne une luminosité « à l'écran » (cadrans à l'ombre du poste) : elle ne passe pas par l'exposition du
+        // ciel, qui la rendrait noire.
+        emissive_exposure_weight: 0.0,
         emissive_texture: m
             .emissive_texture()
             .and_then(|i| t.image(i.texture(), true, images)),

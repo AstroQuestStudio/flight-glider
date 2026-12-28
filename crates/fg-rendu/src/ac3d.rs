@@ -1216,26 +1216,61 @@ kids 0
     #[test]
     fn ng11_ask21_extrait_toutes_les_gouvernes_et_limites() {
         let ask21 = load_glider_ac(GliderKind::Ask21).expect("ASK 21 chargé");
-        let expected = [
-            ControlSurfaceRole::AileronLeft,
-            ControlSurfaceRole::AileronRight,
-            ControlSurfaceRole::Elevator,
-            ControlSurfaceRole::Rudder,
-            ControlSurfaceRole::AirbrakeLeft,
-            ControlSurfaceRole::AirbrakeRight,
-        ];
-        for role in expected {
-            let matching: Vec<_> = ask21
-                .articulated
+        use crate::mobiles::{Canal, Etat};
+        // Chaque gouverne est une pièce mobile du fichier : présente (des deux côtés s'il y a lieu), avec une
+        // géométrie, et braquée dans le bon sens. `sens` : déplacement attendu du milieu de la pièce (x droite, y haut)
+        // pour une commande à +1.
+        let pousse = |e: &mut Etat, canal: Canal| match canal {
+            Canal::Aileron => e.aileron = 1.0,
+            Canal::Profondeur => e.profondeur = 1.0,
+            Canal::Direction => e.direction = 1.0,
+            _ => e.aerofreins = 1.0,
+        };
+        for (canal, cotes) in [
+            (Canal::Aileron, 2),
+            (Canal::Profondeur, 1),
+            (Canal::Direction, 1),
+            (Canal::Aerofreins, 2),
+        ] {
+            let mut trouves = std::collections::HashSet::new();
+            let mut etat = Etat::default();
+            pousse(&mut etat, canal);
+            for p in ask21
+                .mobiles
                 .iter()
-                .filter(|p| p.role == role)
-                .collect();
-            assert!(!matching.is_empty(), "gouverne manquante : {:?}", role);
-            for part in matching {
-                assert!(mesh_vertex_count(&part.mesh) >= 6);
-                assert!(part.pivot.is_finite());
-                assert!(part.axis.length() > 0.5);
+                .filter(|p| p.commande.canal == canal && p.parent.is_none())
+            {
+                let (mut n, mut somme) = (0usize, Vec3::ZERO);
+                for (_, _, mesh) in &p.maillages {
+                    let pos = mesh
+                        .attribute(Mesh::ATTRIBUTE_POSITION)
+                        .and_then(|a| a.as_float3())
+                        .expect("sommets");
+                    n += pos.len();
+                    somme += pos.iter().map(|v| Vec3::from(*v)).sum::<Vec3>();
+                }
+                if n < 6 {
+                    continue;
+                }
+                let milieu = somme / n as f32;
+                let avant = p.repos.transform_point(milieu);
+                let apres = p.commande.placer(&p.repos, &etat).transform_point(milieu);
+                let droite = p.repos.translation.x > 0.0;
+                trouves.insert(cotes == 2 && droite);
+                assert!(p.commande.axe.length() > 0.5);
+                match canal {
+                    // Roulis à droite : l'aileron droit monte, le gauche descend.
+                    Canal::Aileron => {
+                        assert_eq!(apres.y > avant.y, droite, "aileron {avant:?} {apres:?}")
+                    }
+                    Canal::Profondeur => {
+                        assert!(apres.y > avant.y, "profondeur {avant:?} {apres:?}")
+                    }
+                    Canal::Direction => assert!(apres.x > avant.x, "direction {avant:?} {apres:?}"),
+                    _ => assert!(apres.y > avant.y, "aérofrein {avant:?} {apres:?}"),
+                }
             }
+            assert_eq!(trouves.len(), cotes, "gouverne manquante : {canal:?}");
         }
         // Roulis droite : l'aileron droit monte (angle négatif autour +X) et reste dans [min, max].
         let (min_l, max_l) = ControlSurfaceRole::AileronLeft.default_limits();

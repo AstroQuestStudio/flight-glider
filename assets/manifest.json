@@ -2,11 +2,11 @@
   "schema_version": 1,
   "generated_by": "tools/audit_assets.py",
   "counts": {
-    "approved": 196,
+    "approved": 211,
     "quarantine": 0,
     "rejected": 0
   },
-  "total_tracked_assets": 196,
+  "total_tracked_assets": 211,
   "optional_catalog": "assets/textures/manifeste-ambientcg.json",
   "entries": [
     {
@@ -381,7 +381,7 @@
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-022",
       "size_bytes": 165962,
-      "sha256": "8cab78fc279e56cb6610985f79a07005e17c1fbaa86c6399f76813a41a829206"
+      "sha256": "a8fd6cc28aeb03c88a72907bbf17411a2ed8e530ddcc251bff3302ad97e2828d"
     },
     {
       "path": "assets/menu/logo.png",
@@ -860,6 +860,142 @@
       "sha256": "fe7c49034ca7a19c0a16752d5fa1bb62bd52508938047b604e5ec5f3e043d4e4"
     },
     {
+      "path": "assets/models/foret/buisson.glb",
+      "upstream_url": "local:tools/blender/foret.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/blender/foret.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-051",
+      "size_bytes": 27808,
+      "sha256": "26dbd43fc6321cb6edd4b2204f964749f988560533356d3265dee301a132bdec"
+    },
+    {
+      "path": "assets/models/foret/chene.glb",
+      "upstream_url": "local:tools/blender/foret.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/blender/foret.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-052",
+      "size_bytes": 73236,
+      "sha256": "1faf41922c9e74950f8903a615b7e3a134e15bbb269ca19adf6ce4405f64e586"
+    },
+    {
+      "path": "assets/models/foret/epicea.glb",
+      "upstream_url": "local:tools/blender/foret.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/blender/foret.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-053",
+      "size_bytes": 24932,
+      "sha256": "aae703824bee7f8ac1182742113c86aeed0ba00527e876cd7f70b3f09c881295"
+    },
+    {
+      "path": "assets/models/foret/erable.glb",
+      "upstream_url": "local:tools/blender/foret.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/blender/foret.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-054",
+      "size_bytes": 73244,
+      "sha256": "6478b66da64eca5f5723d9e98871fcbdd876543efdeea0a9d0ee8fd2bd61961e"
+    },
+    {
+      "path": "assets/models/foret/hetre.glb",
+      "upstream_url": "local:tools/blender/foret.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/blender/foret.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-055",
+      "size_bytes": 73240,
+      "sha256": "9afdc82d97eb696370e580b58108ce6677cc530227e25252f59382d5935c5bec"
+    },
+    {
+      "path": "assets/models/foret/peuplier.glb",
+      "upstream_url": "local:tools/blender/foret.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/blender/foret.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-056",
+      "size_bytes": 58964,
+      "sha256": "739103b585217e4b390c8d329bf914be71b3eb1b91c5ef3e5a8e1262e5629cbc"
+    },
+    {
+      "path": "assets/models/foret/pin_sylvestre.glb",
+      "upstream_url": "local:tools/blender/foret.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/blender/foret.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-057",
+      "size_bytes": 65264,
+      "sha256": "662007e3b6971e0ab26127079ba8f830c3eb4bb059245a393a2137bc0b694896"
+    },
+    {
+      "path": "assets/models/foret/sapin.glb",
+      "upstream_url": "local:tools/blender/foret.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/blender/foret.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-058",
+      "size_bytes": 24928,
+      "sha256": "b86242a98943bff1583a9ea73e78188c33716709d6a8d507155b84325358a1f4"
+    },
+    {
       "path": "assets/models/pilote.glb",
       "upstream_url": "local:tools/blender/pilote.py",
       "upstream_commit": "",
@@ -872,7 +1008,7 @@
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-051",
+      "asset_id": "AST-059",
       "size_bytes": 114752,
       "sha256": "535c65233eb62344646ea34e636d75109ef056c4a6e0fea1b9dc127f49a89ae3"
     },
@@ -889,9 +1025,9 @@
       "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
       "status": "approved",
       "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
-      "asset_id": "AST-052",
-      "size_bytes": 3783848,
-      "sha256": "42df056f365d2f59fb4af8f27148c7516de070cc2676890272b78d8df8e01b31"
+      "asset_id": "AST-060",
+      "size_bytes": 5435964,
+      "sha256": "f17aa8aa0010f59a4b537394889f75bf94910c44ab8728f7c074f5a8d71f4fb7"
     },
     {
       "path": "assets/models/planeurs/ash31mi_cockpit.glb",
@@ -906,9 +1042,9 @@
       "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
       "status": "approved",
       "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
-      "asset_id": "AST-053",
-      "size_bytes": 2805900,
-      "sha256": "012041f82e1d989ed1b6ba2ffcd0588127271f7646f3e3e99d8552ee04d3bd29"
+      "asset_id": "AST-061",
+      "size_bytes": 3024252,
+      "sha256": "ca7b0c12c6818fa0a1e82c45abffd0c474d434b7c6b2af369c0d1194ec3d8125"
     },
     {
       "path": "assets/models/planeurs/ask21.ac",
@@ -923,7 +1059,7 @@
       "fidelity": "Maillage réel FlightGear ASK21 (textures PNG amont absentes du dépôt)",
       "status": "approved",
       "notes": "En-tête AUTHORS.md amont confirme explicitement GPL-2.0-or-later. Attention : les textures référencées (blank.png, etc.) ne sont pas encore importées.",
-      "asset_id": "AST-054",
+      "asset_id": "AST-062",
       "size_bytes": 2394976,
       "sha256": "cd7667b88de9a39346d584a70043e0ae2ce4798c2a68bfa323e18817f43a172e"
     },
@@ -940,9 +1076,9 @@
       "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
       "status": "approved",
       "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
-      "asset_id": "AST-055",
-      "size_bytes": 4883824,
-      "sha256": "329c44a4a32c39caafd9ee2949ff6914d48f0159f4ee3de54e737313da28562e"
+      "asset_id": "AST-063",
+      "size_bytes": 5733324,
+      "sha256": "b56e66fe6f28f3cca514e25e28c4e2f391af0e719225663d8a583c93d1b248f9"
     },
     {
       "path": "assets/models/planeurs/ask21_cockpit.glb",
@@ -957,9 +1093,9 @@
       "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
       "status": "approved",
       "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
-      "asset_id": "AST-056",
-      "size_bytes": 5203356,
-      "sha256": "f01144b3c1f07bb3b6fee5395a8920501b2bc5202ec785ddcccbc27cd744c3d4"
+      "asset_id": "AST-064",
+      "size_bytes": 5292540,
+      "sha256": "c05651f40188e11135edf2512659daf2474a997d2632eeaff848104c8c65eeb3"
     },
     {
       "path": "assets/models/planeurs/asw20.glb",
@@ -974,9 +1110,9 @@
       "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
       "status": "approved",
       "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
-      "asset_id": "AST-057",
-      "size_bytes": 3643772,
-      "sha256": "3a1b7d00d66e7536980dc98fd78e7f5b57c63b51f03dfe8ddb2a3b41beb4020d"
+      "asset_id": "AST-065",
+      "size_bytes": 4204928,
+      "sha256": "c7cc65ccbc2217d79259145374bf14118c8d2c0b31c7c0aa04571cad66d270b7"
     },
     {
       "path": "assets/models/planeurs/asw20_cockpit.glb",
@@ -991,9 +1127,9 @@
       "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
       "status": "approved",
       "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
-      "asset_id": "AST-058",
-      "size_bytes": 2804244,
-      "sha256": "e331a997f4caaa603c2fa9a229f948e4d064c578696245f9d16f1f923b93bb53"
+      "asset_id": "AST-066",
+      "size_bytes": 2904588,
+      "sha256": "c9a47bd81a9b5a7494ae8c57d88b01acf84cbce79fc2b50a7fb79ac6ce4db2d2"
     },
     {
       "path": "assets/models/planeurs/dg101g.glb",
@@ -1008,9 +1144,9 @@
       "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
       "status": "approved",
       "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
-      "asset_id": "AST-059",
-      "size_bytes": 3712956,
-      "sha256": "00ef34909d13998ab0872c47183489a8db916ccd7abffe49818acc44921e7ff2"
+      "asset_id": "AST-067",
+      "size_bytes": 4302668,
+      "sha256": "b6586b3d01df91a750f390069c82dd5d3eae020e5a817fe4ec3f9fc92a05d2d8"
     },
     {
       "path": "assets/models/planeurs/dg101g_cockpit.glb",
@@ -1025,9 +1161,43 @@
       "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
       "status": "approved",
       "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
-      "asset_id": "AST-060",
-      "size_bytes": 2783020,
-      "sha256": "e99e49de7d1c41aab22215919f0a5a3038a1ea68318f14d39fd8471d62f2a9da"
+      "asset_id": "AST-068",
+      "size_bytes": 2873364,
+      "sha256": "5a81cbf5a44cd3b13b9f418e8d5add82227eb09e5ca8f6605bb856fc98603eaf"
+    },
+    {
+      "path": "assets/models/planeurs/dg500.glb",
+      "upstream_url": "local:tools/blender/aeronefs/construire.py",
+      "upstream_commit": "875ee91491b99e4b4ed5a814199a67c99d1f52fb",
+      "author": "AstroQuestStudio ; pilote, instruments et habillage de référence : Heiko Schulz, Detlef Faber, Thomas Polzer, Viktor Radnai, Bea & Benedikt Wolf, Gilberto Agostinho, Patrice Poly, Herbert Wagner, Anders Gidenstam, MrChillStorm",
+      "date": "2026-12-28",
+      "spdx": "GPL-2.0-or-later",
+      "editable_source": "tools/blender/aeronefs/construire.py",
+      "modifications": "Construit sous Blender 4.0 à partir de tools/blender/aeronefs et tools/blender/pieces ; éléments FlightGear ASK 21 retouchés (maillage, matériaux, textures)",
+      "attribution": "Flight Glider, avec des éléments des modèles ASK 21 de FlightGear (https://github.com/MrChillStorm/ask21, https://github.com/viktorradnai/flightgear-ask21) — GPL-2.0-or-later",
+      "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
+      "status": "approved",
+      "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
+      "asset_id": "AST-069",
+      "size_bytes": 5827428,
+      "sha256": "0c115809206a8dc5480f3b3f2ec9c4d878ff9b128fdbb9e88a29401957c64243"
+    },
+    {
+      "path": "assets/models/planeurs/dg500_cockpit.glb",
+      "upstream_url": "local:tools/blender/aeronefs/construire.py",
+      "upstream_commit": "875ee91491b99e4b4ed5a814199a67c99d1f52fb",
+      "author": "AstroQuestStudio ; pilote, instruments et habillage de référence : Heiko Schulz, Detlef Faber, Thomas Polzer, Viktor Radnai, Bea & Benedikt Wolf, Gilberto Agostinho, Patrice Poly, Herbert Wagner, Anders Gidenstam, MrChillStorm",
+      "date": "2026-12-28",
+      "spdx": "GPL-2.0-or-later",
+      "editable_source": "tools/blender/aeronefs/construire.py",
+      "modifications": "Construit sous Blender 4.0 à partir de tools/blender/aeronefs et tools/blender/pieces ; éléments FlightGear ASK 21 retouchés (maillage, matériaux, textures)",
+      "attribution": "Flight Glider, avec des éléments des modèles ASK 21 de FlightGear (https://github.com/MrChillStorm/ask21, https://github.com/viktorradnai/flightgear-ask21) — GPL-2.0-or-later",
+      "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
+      "status": "approved",
+      "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
+      "asset_id": "AST-070",
+      "size_bytes": 4248348,
+      "sha256": "530acf5a8751030b0f1e1bc0f6cebbe5f398856908525ac6c2ac257254d3c729"
     },
     {
       "path": "assets/models/planeurs/discus2c.glb",
@@ -1042,9 +1212,9 @@
       "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
       "status": "approved",
       "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
-      "asset_id": "AST-061",
-      "size_bytes": 3720240,
-      "sha256": "d4b074dc59675512ff6c808b678da08520597c4a7dbd0a2f75540b98a4b7b1f1"
+      "asset_id": "AST-071",
+      "size_bytes": 4173208,
+      "sha256": "1708ee025ac3df1b28921c861d21496726655e4f2563f83948e68299cbcbfe20"
     },
     {
       "path": "assets/models/planeurs/discus2c_cockpit.glb",
@@ -1059,9 +1229,9 @@
       "fidelity": "Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
       "status": "approved",
       "notes": "Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
-      "asset_id": "AST-062",
-      "size_bytes": 2775664,
-      "sha256": "305543540db195769987c2065818c92bc5d1f242bd2c5088da9703adc1f4dea2"
+      "asset_id": "AST-072",
+      "size_bytes": 2837648,
+      "sha256": "394d6587d62a68ec5d18e5ffc3462b25f2767f012b363d15f646891ae5126fa9"
     },
     {
       "path": "assets/models/remorqueur/dr400_180r.glb",
@@ -1076,7 +1246,7 @@
       "fidelity": "Prototype géométrique CC0 généré par code",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-063",
+      "asset_id": "AST-073",
       "size_bytes": 495332,
       "sha256": "234f206b3562fb13764a0ab39ae9d8b9bcae68cd0abc5f033738e37014859de5"
     },
@@ -1093,7 +1263,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-064",
+      "asset_id": "AST-074",
       "size_bytes": 228125,
       "sha256": "afb307d5833f96839410f9934b2df0da75fa01ed231ea8d4461526cde445dc91"
     },
@@ -1110,7 +1280,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-065",
+      "asset_id": "AST-075",
       "size_bytes": 46168,
       "sha256": "e7782ce1baae5a0f398eba1dbb5a704ad57a8b602bad6d615328d4d4cec4e175"
     },
@@ -1127,7 +1297,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-066",
+      "asset_id": "AST-076",
       "size_bytes": 49598,
       "sha256": "746905942a69bc15e2c14cc2dc4f95228ec8c5c187df9b2a03b2fdfcc60f4d7f"
     },
@@ -1144,7 +1314,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-067",
+      "asset_id": "AST-077",
       "size_bytes": 73689,
       "sha256": "214cca5d681049894e87bc9d02c7ffa8896b24d35b3287f0f1eb4559e70ad4ba"
     },
@@ -1161,7 +1331,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-068",
+      "asset_id": "AST-078",
       "size_bytes": 37128,
       "sha256": "70f82a36e9d1ba38dadbb6f8f08e200348eb926e5bc070827d173618c09cf86f"
     },
@@ -1178,7 +1348,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-069",
+      "asset_id": "AST-079",
       "size_bytes": 14478,
       "sha256": "3837344038653300a7bca9c26d3ca9b2ba7e99c4b59480fa0e962abd0a9c0787"
     },
@@ -1195,7 +1365,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-070",
+      "asset_id": "AST-080",
       "size_bytes": 62868,
       "sha256": "ecb0ac4b3904ac3302639ea1be85fa7f42be1312365b296ad38c3db744d192a2"
     },
@@ -1212,7 +1382,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-071",
+      "asset_id": "AST-081",
       "size_bytes": 378542,
       "sha256": "ed8a69a6437de9d41d2cf380f7e6a216232fc4754f256c3405985c857547ffef"
     },
@@ -1229,7 +1399,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-072",
+      "asset_id": "AST-082",
       "size_bytes": 1115299,
       "sha256": "1bef1887c10e1ce104be1a557e4dbd7634ef6d5ece6e3b4237dab2d0962f57fa"
     },
@@ -1246,7 +1416,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-073",
+      "asset_id": "AST-083",
       "size_bytes": 193304,
       "sha256": "a83ecc2ba5b9d80bb9a27381f3389ccdb20c77ef6358b92f3d11455403d651d8"
     },
@@ -1263,7 +1433,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-074",
+      "asset_id": "AST-084",
       "size_bytes": 403258,
       "sha256": "13779a23d342e1f80001d380889744eb6795460e8b8b993f7b9bb89da78089d4"
     },
@@ -1280,7 +1450,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-075",
+      "asset_id": "AST-085",
       "size_bytes": 718594,
       "sha256": "08d9718bd62c5de5c4cc886a68cf3dbad5996136f52f16249b07a896e0c29005"
     },
@@ -1297,9 +1467,60 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-076",
+      "asset_id": "AST-086",
       "size_bytes": 564671,
       "sha256": "4cb93f5e8d84b97f3247aad4051c3805ea51f88a05a6c703abe32ab0bcec65c6"
+    },
+    {
+      "path": "assets/textures/foret/feuillage.png",
+      "upstream_url": "local:tools/blender/foret_textures.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/blender/foret_textures.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-087",
+      "size_bytes": 1514055,
+      "sha256": "d241865355fdffa61db4bd6da11781055e6a39fc9ee3f5f3abecb83c5b4aa9ac"
+    },
+    {
+      "path": "assets/textures/foret/imposteurs_couleur.png",
+      "upstream_url": "local:tools/blender/foret.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/blender/foret.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-088",
+      "size_bytes": 6715069,
+      "sha256": "d14204fef1db580c522dd499c60a15a428545ddef08b74e7f452a1e699487246"
+    },
+    {
+      "path": "assets/textures/foret/imposteurs_normale.png",
+      "upstream_url": "local:tools/blender/foret.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/blender/foret.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-089",
+      "size_bytes": 5919332,
+      "sha256": "1aae2ab4054412cd9e5a2890fea72c590aef49741e714a54a29e97cbf10d2e32"
     },
     {
       "path": "assets/textures/gen/champ_ble_sillons.jpg",
@@ -1314,7 +1535,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-077",
+      "asset_id": "AST-090",
       "size_bytes": 32186,
       "sha256": "2de79ddda7459a92ca6061d5d0d92d4fa36b8e725eb6b1a66d2125bb7b53fada"
     },
@@ -1331,7 +1552,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-078",
+      "asset_id": "AST-091",
       "size_bytes": 73187,
       "sha256": "69fb9a0de9e5e5ed0ad0566a098ab4b8c6bc5a1ff94cf10e8353a391b823ff53"
     },
@@ -1348,7 +1569,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-079",
+      "asset_id": "AST-092",
       "size_bytes": 26937,
       "sha256": "fe2bb5ef8e668af99318448497d78200791a64c69ef5b14023e6f08cda4d1530"
     },
@@ -1365,7 +1586,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-080",
+      "asset_id": "AST-093",
       "size_bytes": 21110,
       "sha256": "300dc5b5945131f78f625e3c6f4ec5cc6f112f99bc3713233ef0b4d0d7c698b0"
     },
@@ -1382,7 +1603,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-081",
+      "asset_id": "AST-094",
       "size_bytes": 43455,
       "sha256": "a641493f18f1a0278ed2beb3618324bfce3b9d555d1123bc8b5b779b5de72116"
     },
@@ -1399,7 +1620,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-082",
+      "asset_id": "AST-095",
       "size_bytes": 64510,
       "sha256": "ebc101714fecacb41d7026f1cd4c9e747cc244dbc1e9fefe5d364e03b2f8221e"
     },
@@ -1416,7 +1637,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-083",
+      "asset_id": "AST-096",
       "size_bytes": 33465,
       "sha256": "d38e9d81be155bcff5ce444774aad4b4d376002c5b7c0d0c330ac5e557fc70c6"
     },
@@ -1433,7 +1654,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-084",
+      "asset_id": "AST-097",
       "size_bytes": 29616,
       "sha256": "6a240e47d71d99c5c0cdfabed5e4b91631f9ee8574e86de4da33d2cc0725f0db"
     },
@@ -1450,7 +1671,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-085",
+      "asset_id": "AST-098",
       "size_bytes": 53149,
       "sha256": "30c323f7b38d79a745e7494aa120c74d5429b6515679b3b2cfc1f95d0af11b16"
     },
@@ -1467,7 +1688,7 @@
       "fidelity": "Texture procédurale sans couture CC0",
       "status": "approved",
       "notes": "Texture procédurale mathématique générée hors-ligne sous CC0-1.0.",
-      "asset_id": "AST-086",
+      "asset_id": "AST-099",
       "size_bytes": 32523,
       "sha256": "d67bbef1c17e3981530bdaddf3224ce84ae4461827aa10c3704d5ed86d4f1fb8"
     },
@@ -1484,9 +1705,43 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-087",
+      "asset_id": "AST-100",
       "size_bytes": 14521,
       "sha256": "dc23cb82c72eb7604ca04936f2f6e88a6f14c897e2afcecab853f8fd8755ee90"
+    },
+    {
+      "path": "assets/textures/nuages/cumulus_a.png",
+      "upstream_url": "local:tools/nuages.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/nuages.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-101",
+      "size_bytes": 2458012,
+      "sha256": "7818aaefbbd49a36de6f69ed48291b7f619bd84e1d4ff05ff05f897d42ded932"
+    },
+    {
+      "path": "assets/textures/nuages/cumulus_b.png",
+      "upstream_url": "local:tools/nuages.py",
+      "upstream_commit": "",
+      "author": "AstroQuestStudio / scripts Python et Blender",
+      "date": "2026-12-28",
+      "spdx": "LicenseRef-FlightGlider-Code",
+      "editable_source": "tools/nuages.py",
+      "modifications": "Généré de façon reproductible par code (aucune photo ni texture tierce)",
+      "attribution": "",
+      "fidelity": "Formes inventées d'après les silhouettes courantes",
+      "status": "approved",
+      "notes": "",
+      "asset_id": "AST-102",
+      "size_bytes": 1700948,
+      "sha256": "307ccf8c7fdb813c1492c33001a5d2b68b7b52bace5e16dce3158cbeba4c0dd8"
     },
     {
       "path": "assets/textures/pbr-fr/ardoise_color.jpg",
@@ -1501,7 +1756,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-088",
+      "asset_id": "AST-103",
       "size_bytes": 738924,
       "sha256": "58029981bca7abdcf11e9c5353542dc7978fa29a916d0c64371ee222b2160bcf"
     },
@@ -1518,7 +1773,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-089",
+      "asset_id": "AST-104",
       "size_bytes": 412528,
       "sha256": "5f59d860ed6554b3d03217026ddb395dc9ff04ee4e7c84458de975bc1a3a497d"
     },
@@ -1535,7 +1790,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-090",
+      "asset_id": "AST-105",
       "size_bytes": 207021,
       "sha256": "d6c90100850e71fe765c042584a6877206316fbd856b361537be8b6b01224e72"
     },
@@ -1552,7 +1807,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-091",
+      "asset_id": "AST-106",
       "size_bytes": 490492,
       "sha256": "bc3e82192be265a8347693dcceb228bd5b34771f54c7935dd3c6fbb818fc3f83"
     },
@@ -1569,7 +1824,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-092",
+      "asset_id": "AST-107",
       "size_bytes": 221249,
       "sha256": "7975ada4fd1f9a36e2f6fb5ad5e896119343ce2a6e6060b5a90b00755d98420a"
     },
@@ -1586,7 +1841,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-093",
+      "asset_id": "AST-108",
       "size_bytes": 131157,
       "sha256": "6fc63d310aba6dd6b820508e7cd4cabac336b38aaee3c55c98d0923e73518ae0"
     },
@@ -1603,7 +1858,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-094",
+      "asset_id": "AST-109",
       "size_bytes": 608898,
       "sha256": "ff54876dd04592bc55f1952b6f472b2f11e6a52a7298954ce493600467dc7288"
     },
@@ -1620,7 +1875,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-095",
+      "asset_id": "AST-110",
       "size_bytes": 445581,
       "sha256": "714c997753cf811d00140000b0a600ac0810f96d4b1f13d4f60b77b271101aaa"
     },
@@ -1637,7 +1892,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-096",
+      "asset_id": "AST-111",
       "size_bytes": 179987,
       "sha256": "2f421e04ed682abe1d951841fbb6bc17f383d946bc07369872a63214be74c0a9"
     },
@@ -1654,7 +1909,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-097",
+      "asset_id": "AST-112",
       "size_bytes": 842251,
       "sha256": "20a39e1b35620fefd7a53222963b041d414713a16f57a5671146dc7b501ddfe0"
     },
@@ -1671,7 +1926,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-098",
+      "asset_id": "AST-113",
       "size_bytes": 608351,
       "sha256": "333d8e4307ca0732b8f6fca68bce4b715b2e5576cc159df9d5d3f8e7adb9c64f"
     },
@@ -1688,7 +1943,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-099",
+      "asset_id": "AST-114",
       "size_bytes": 242771,
       "sha256": "b2a0c8b0527640a66a759ad97f2f612a6f2db25a0cfe26e60e7ace75d7ea4b79"
     },
@@ -1705,7 +1960,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-100",
+      "asset_id": "AST-115",
       "size_bytes": 907666,
       "sha256": "b3d3b74a68282d822fb716b840662434a6da6b8801f501688c8352ccad6043f0"
     },
@@ -1722,7 +1977,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-101",
+      "asset_id": "AST-116",
       "size_bytes": 133297,
       "sha256": "fdcfa23d26f69969c21e9dd2007a2291534c5a3d3a043704ab2c6c92c399dd36"
     },
@@ -1739,7 +1994,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-102",
+      "asset_id": "AST-117",
       "size_bytes": 262128,
       "sha256": "ed4793775e7f0026455604521aea7692c5624a4886c38bf678113109df7cd730"
     },
@@ -1756,7 +2011,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-103",
+      "asset_id": "AST-118",
       "size_bytes": 686628,
       "sha256": "1d0264f745781818977cf2f927b7b180c2ffcfdd88fe4e149a5dcdb7e1a84f19"
     },
@@ -1773,7 +2028,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-104",
+      "asset_id": "AST-119",
       "size_bytes": 115328,
       "sha256": "98c5bff77ec36e072f62a556ef7e2f198a2ddcffb29a5b20f215f9e5d034343e"
     },
@@ -1790,7 +2045,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-105",
+      "asset_id": "AST-120",
       "size_bytes": 188538,
       "sha256": "34390d7be89e6b994c6aadd46e437f5e6cb7fb647945d3221a1417e282dbc406"
     },
@@ -1807,7 +2062,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-106",
+      "asset_id": "AST-121",
       "size_bytes": 941168,
       "sha256": "165df45773155a1bc6b6d7c6b51e89a3c79cba0989231b5c4df5beabde75041d"
     },
@@ -1824,7 +2079,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-107",
+      "asset_id": "AST-122",
       "size_bytes": 646520,
       "sha256": "f70d9282af4be731dfb65ed39e73639f79cb18a871d6f5a907d6e992c542706c"
     },
@@ -1841,7 +2096,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-108",
+      "asset_id": "AST-123",
       "size_bytes": 266772,
       "sha256": "11963d46cf26f0a3ee83de619e7fa5d058b6906b8ddac7aea357e4aa95b111a3"
     },
@@ -1858,7 +2113,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-109",
+      "asset_id": "AST-124",
       "size_bytes": 205423,
       "sha256": "9c197d9a5ffafafb75385d6289d625af724523c45d30f1bb18a9339b0d333027"
     },
@@ -1875,7 +2130,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-110",
+      "asset_id": "AST-125",
       "size_bytes": 104067,
       "sha256": "9890ae6c5873feda072fd8212d25328c9dd544e8a52261f1f937ea9bb719ec07"
     },
@@ -1892,7 +2147,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-111",
+      "asset_id": "AST-126",
       "size_bytes": 179548,
       "sha256": "835f0664c0694e9728685553e60a3ba35380e7c6df08c8a7cdc9c182f9f8ae3d"
     },
@@ -1909,7 +2164,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-112",
+      "asset_id": "AST-127",
       "size_bytes": 1121798,
       "sha256": "4f46246781798e087408850fb2ed73d030f64eac21afd0ed09b52d9e0688af0b"
     },
@@ -1926,7 +2181,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-113",
+      "asset_id": "AST-128",
       "size_bytes": 473856,
       "sha256": "be20095afae0144494fc497a8db169c30d7a04c43622f371727c1f934ab86d61"
     },
@@ -1943,7 +2198,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-114",
+      "asset_id": "AST-129",
       "size_bytes": 274573,
       "sha256": "65270f72d0db60772621386833559baa0b07567e3f4d97df1744926bfe9bca41"
     },
@@ -1960,7 +2215,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-115",
+      "asset_id": "AST-130",
       "size_bytes": 330656,
       "sha256": "1d6d836ddcb32f311fa4dcb90738dc5d44118fc58283b2bbc1bf7af4ee25325c"
     },
@@ -1977,7 +2232,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-116",
+      "asset_id": "AST-131",
       "size_bytes": 49214,
       "sha256": "a1a2831ae7da6712e70e64847b7fcfafa03e0070e02d9d46765f33cad8831e48"
     },
@@ -1994,7 +2249,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-117",
+      "asset_id": "AST-132",
       "size_bytes": 96971,
       "sha256": "16316fc67639a59ae3c835321f5c386d707939b53cc9dbe393d96f51a9fe9341"
     },
@@ -2011,7 +2266,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-118",
+      "asset_id": "AST-133",
       "size_bytes": 1292987,
       "sha256": "32d715a0b1ebb387a65d212fc7bbd5b0d94923eafa77c5adf57ede4ebd28c3fd"
     },
@@ -2028,7 +2283,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-119",
+      "asset_id": "AST-134",
       "size_bytes": 903962,
       "sha256": "c960d1ceab8f9df6b536699782f30c85938a8dadf34e39e450f07b8976ec3e68"
     },
@@ -2045,7 +2300,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-120",
+      "asset_id": "AST-135",
       "size_bytes": 284635,
       "sha256": "81603aac4c5bd8ad49acbc892553cd3b4bc9e430625137bf209a16d713088110"
     },
@@ -2062,7 +2317,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-121",
+      "asset_id": "AST-136",
       "size_bytes": 203237,
       "sha256": "0a5a563d2de31ae2fdf4d8d5beb6251aec10134735bbdc6003a3eb56e42a5941"
     },
@@ -2079,7 +2334,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-122",
+      "asset_id": "AST-137",
       "size_bytes": 50992,
       "sha256": "1a24abe2e1d6b4da5a4257b2f1a806f93cbf446db1fea2cca4b7fa383934268a"
     },
@@ -2096,7 +2351,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-123",
+      "asset_id": "AST-138",
       "size_bytes": 166062,
       "sha256": "c0c437b27152e29c03d6bcc198a816b925e5bb899d5f33e97f89b1a4b168e795"
     },
@@ -2113,7 +2368,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-124",
+      "asset_id": "AST-139",
       "size_bytes": 243707,
       "sha256": "572b9b35a24fabd071c25f926c7b6937c7dab66a48cb1455074a85f10a772a8d"
     },
@@ -2130,7 +2385,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-125",
+      "asset_id": "AST-140",
       "size_bytes": 46698,
       "sha256": "b4ffdbde40bac00cc9c9983ffed138c37e8009d95b530ae27c174d5d67b93fb2"
     },
@@ -2147,7 +2402,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-126",
+      "asset_id": "AST-141",
       "size_bytes": 173673,
       "sha256": "daf884346cdc7f4508597e92d1f26bc311132db91a8646486180d78c4c13ddf5"
     },
@@ -2164,7 +2419,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-127",
+      "asset_id": "AST-142",
       "size_bytes": 315920,
       "sha256": "4bc7b82af6269afe3ef49e84ea55606afffded0fe4e35345f09df215e6024969"
     },
@@ -2181,7 +2436,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-128",
+      "asset_id": "AST-143",
       "size_bytes": 120775,
       "sha256": "474195e21a5d3cab11432fe4371378709566aca4966dd8dfa3e7ac2bc8cb0b8a"
     },
@@ -2198,7 +2453,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-129",
+      "asset_id": "AST-144",
       "size_bytes": 258698,
       "sha256": "cc1ecf73b9517a8d0668ca2561a2c62ade7de3e136c9d4102194fd8c1644f75a"
     },
@@ -2215,7 +2470,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-130",
+      "asset_id": "AST-145",
       "size_bytes": 1099274,
       "sha256": "3f346b95d13720a4ba84f954c45d6b3f490f1d3e59ebc6b4f0119574fdd911ad"
     },
@@ -2232,7 +2487,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-131",
+      "asset_id": "AST-146",
       "size_bytes": 405712,
       "sha256": "8e401dbce67ce1d79d1399f46bbe1c06878bd896caec227e907edef26b28f080"
     },
@@ -2249,7 +2504,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-132",
+      "asset_id": "AST-147",
       "size_bytes": 295856,
       "sha256": "e59a9ddf142b0c38dc8cb3c011bc7ad11c858af28a72cda54d910565a19ecbca"
     },
@@ -2266,7 +2521,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-133",
+      "asset_id": "AST-148",
       "size_bytes": 60836,
       "sha256": "3d8831daa109e4669d111f9958d2b56e147c6907ce472858366d41c5f668caa0"
     },
@@ -2283,7 +2538,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-134",
+      "asset_id": "AST-149",
       "size_bytes": 16942,
       "sha256": "56fe5b823bb5ea8e38c970c5273f5f028809c25ddcd6130f3013fdcc9a3f029c"
     },
@@ -2300,7 +2555,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-135",
+      "asset_id": "AST-150",
       "size_bytes": 52337,
       "sha256": "5926ce1ed811acf6108fd78d2d891f85c15d963b6b3bafd1c3e62df0dbc9ecb4"
     },
@@ -2317,7 +2572,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-136",
+      "asset_id": "AST-151",
       "size_bytes": 1200262,
       "sha256": "1535ade95e524ec15af8b75a5351af5520803afcfe4b6e3b97eca35e7ca387a6"
     },
@@ -2334,7 +2589,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-137",
+      "asset_id": "AST-152",
       "size_bytes": 727325,
       "sha256": "ab52ebac86f5672b62be9e0e12edf8cd8bf3bd9ea9575188a05ed1b56b28942e"
     },
@@ -2351,7 +2606,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-138",
+      "asset_id": "AST-153",
       "size_bytes": 292786,
       "sha256": "8654b6dababd4a95aca350316c6fb916e47510437f94472d5d02d54c8a00536e"
     },
@@ -2368,7 +2623,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-139",
+      "asset_id": "AST-154",
       "size_bytes": 1396403,
       "sha256": "217885a7f8d81d991767b1207cbb767b3130903673d8f3ba1b6203c997d78966"
     },
@@ -2385,7 +2640,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-140",
+      "asset_id": "AST-155",
       "size_bytes": 770278,
       "sha256": "9be7efcde01f5a599913e53dfdbaa1e7f2346a2c4075b6c5b444379a8cdc47a7"
     },
@@ -2402,7 +2657,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-141",
+      "asset_id": "AST-156",
       "size_bytes": 253316,
       "sha256": "e80dd79f34ba6bac5a40b7032245c053a7ba247113f462db212a2288fe3ce24a"
     },
@@ -2419,7 +2674,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-142",
+      "asset_id": "AST-157",
       "size_bytes": 1008691,
       "sha256": "d5c87885f2846f15ce6d1fbd27210b31edc7d5f73cf5d4ce901f245367bf741e"
     },
@@ -2436,7 +2691,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-143",
+      "asset_id": "AST-158",
       "size_bytes": 310916,
       "sha256": "835ae13b8f4aae7368e04a62f3282e04fa787e5f886ab8430b4a6d5062938b65"
     },
@@ -2453,7 +2708,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-144",
+      "asset_id": "AST-159",
       "size_bytes": 259727,
       "sha256": "199908635c9a94be1250d5445a65d163200cab86b66dd84b2416b4a01f5a5c6c"
     },
@@ -2470,7 +2725,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Provenance du pack PBR France",
-      "asset_id": "AST-145",
+      "asset_id": "AST-160",
       "size_bytes": 53042,
       "sha256": "ad3d311d22e4f5863fe0f5b6ba4c8a468c16743936425baa9cf695f10cc6b838"
     },
@@ -2487,7 +2742,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-146",
+      "asset_id": "AST-161",
       "size_bytes": 1376769,
       "sha256": "c672d91cfc9e72cda7b9301a83c1639162f0cd8ff66e942169445f6543ee6918"
     },
@@ -2504,7 +2759,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-147",
+      "asset_id": "AST-162",
       "size_bytes": 886739,
       "sha256": "723104c3238ec84e0b4dc83fd5a5890c82a0a6d089b15eb28b8cd7f8012da16a"
     },
@@ -2521,7 +2776,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-148",
+      "asset_id": "AST-163",
       "size_bytes": 284121,
       "sha256": "80341e4ce7d4dc701d82ad6e5972d60d4f694581f17cf16b1e9c8c5d2e740a0b"
     },
@@ -2538,7 +2793,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-149",
+      "asset_id": "AST-164",
       "size_bytes": 1023095,
       "sha256": "8d5e3f230e6bd044a5e1bc1c67aab2f3b4bc9c0b4e7c7155a8f49a98893d9220"
     },
@@ -2555,7 +2810,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-150",
+      "asset_id": "AST-165",
       "size_bytes": 506935,
       "sha256": "0ea15f9f2cb50473cb9753817c8a3ad4b4331a76525735a2b69f7d3bedfc8f49"
     },
@@ -2572,7 +2827,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-151",
+      "asset_id": "AST-166",
       "size_bytes": 272876,
       "sha256": "c35ecdeb086357ed730c62273bfa83f93521c17d73c77515cdcc6095d9f4713c"
     },
@@ -2589,7 +2844,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-152",
+      "asset_id": "AST-167",
       "size_bytes": 498282,
       "sha256": "73843a03634c33409bb597fa728cc4470526de96f5f6b2c11bceed65165304c7"
     },
@@ -2606,7 +2861,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-153",
+      "asset_id": "AST-168",
       "size_bytes": 64808,
       "sha256": "dbd0a226ac329a2b69c1b1bb1d5fa6396a8cfbe20ea4fe4a14c162076981470d"
     },
@@ -2623,7 +2878,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-154",
+      "asset_id": "AST-169",
       "size_bytes": 139940,
       "sha256": "275429cd697843edc48b54fedbbb6dcb9b1973b6bfce72109092dfd694cd0160"
     },
@@ -2640,7 +2895,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-155",
+      "asset_id": "AST-170",
       "size_bytes": 265104,
       "sha256": "4e20e32316d8eb2767d763710753a2aed868e055cb0086c58e756a0a3750e4bc"
     },
@@ -2657,7 +2912,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-156",
+      "asset_id": "AST-171",
       "size_bytes": 122492,
       "sha256": "812b109ce71d2ac0ef87c33f1be2eb6d07ab682c9e493115b77c310c63005385"
     },
@@ -2674,7 +2929,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-157",
+      "asset_id": "AST-172",
       "size_bytes": 231608,
       "sha256": "67cf92f901976340df321fbb0ac29de0895b2988cdd1e70c323a11849c9977e2"
     },
@@ -2691,7 +2946,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-158",
+      "asset_id": "AST-173",
       "size_bytes": 35019,
       "sha256": "4ba2f172ba614f7a39f98089a21d5b3d6d9b0dcb22fe87bf2d5bb8afc197e0eb"
     },
@@ -2708,7 +2963,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-159",
+      "asset_id": "AST-174",
       "size_bytes": 16945,
       "sha256": "d00f752f7ef3763f4f4ea6a2c051e0696117a40189d4ed2675b2367dbc62696b"
     },
@@ -2725,7 +2980,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-160",
+      "asset_id": "AST-175",
       "size_bytes": 14285,
       "sha256": "19e75294d0c773459c7671c3e35556d3c6360df7e9db072af7f3719505357b2d"
     },
@@ -2742,7 +2997,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-161",
+      "asset_id": "AST-176",
       "size_bytes": 495466,
       "sha256": "602ac3ee568beda3bfb8d0a01d38ae7af99ccb678c08bcbb380fec6f0e56b67d"
     },
@@ -2759,7 +3014,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-162",
+      "asset_id": "AST-177",
       "size_bytes": 173434,
       "sha256": "edbd1c87a778df77bb085e629416c3c60ef74040e10893905850a3b2d70a4f1a"
     },
@@ -2776,7 +3031,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-163",
+      "asset_id": "AST-178",
       "size_bytes": 109487,
       "sha256": "f3871342037d30c938196b222cd9724a9fa1bc9ed7e324b2136bdb1ed0247534"
     },
@@ -2793,7 +3048,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-164",
+      "asset_id": "AST-179",
       "size_bytes": 1375580,
       "sha256": "9e50866c2d8dfc1f9b015440715221b409beec23db946ea5b7173dea728988dc"
     },
@@ -2810,7 +3065,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-165",
+      "asset_id": "AST-180",
       "size_bytes": 702044,
       "sha256": "2640341e6f2dadd6462aeb1b13e2950a8f7852698f5ee801374995a7ed0e26b5"
     },
@@ -2827,7 +3082,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-166",
+      "asset_id": "AST-181",
       "size_bytes": 282241,
       "sha256": "ebee718711f86f58015a2339fc6702dcca8662558f704719cb25264d03698ee1"
     },
@@ -2844,7 +3099,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-167",
+      "asset_id": "AST-182",
       "size_bytes": 1293946,
       "sha256": "cb35e7200fc43129a1d6cb5fcba088309b9a77f11d6a2cc1818cc88bfd32bfea"
     },
@@ -2861,7 +3116,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-168",
+      "asset_id": "AST-183",
       "size_bytes": 795711,
       "sha256": "456559a6b6e454d191d906f4d1b79640465a09fd5fd203562f2c00a64c840ea9"
     },
@@ -2878,7 +3133,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-169",
+      "asset_id": "AST-184",
       "size_bytes": 245927,
       "sha256": "c960fa5036c241fd434b111914a79af9c9d4be0b4dc069bce34cd46f766d22e0"
     },
@@ -2895,7 +3150,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-170",
+      "asset_id": "AST-185",
       "size_bytes": 389271,
       "sha256": "d11d7ed732e1958336f438449b2b8b3fca0710dca51b1b4a1e655f34f636e1cf"
     },
@@ -2912,7 +3167,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-171",
+      "asset_id": "AST-186",
       "size_bytes": 400569,
       "sha256": "399738768e390ac0eb5ac0ebc3b06002afef93be223f4e63a71941b72e637b3c"
     },
@@ -2929,7 +3184,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-172",
+      "asset_id": "AST-187",
       "size_bytes": 341442,
       "sha256": "0f2e97377c58a746dd84f3f72151a1e021187661da70a3f0a2aa44645e981cd6"
     },
@@ -2946,7 +3201,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-173",
+      "asset_id": "AST-188",
       "size_bytes": 1106828,
       "sha256": "8fea70feb21e43969b61d03122fca11f94d755bd0a563155485ed0967b41aeef"
     },
@@ -2963,7 +3218,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-174",
+      "asset_id": "AST-189",
       "size_bytes": 536989,
       "sha256": "01bb487b48952bc7aa0412c83efd6b5d14880e505d648f5238cbbe017c3515b3"
     },
@@ -2980,7 +3235,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-175",
+      "asset_id": "AST-190",
       "size_bytes": 269957,
       "sha256": "21cd5cde39cb367939d689941e0d9e0b99b2e0c6abcc71cabf3c6ee802a48be1"
     },
@@ -2997,7 +3252,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-176",
+      "asset_id": "AST-191",
       "size_bytes": 1038434,
       "sha256": "c7d3b1274aabe8d2013e35bf84b994d3f8f8cabfa74de2b9d7467901b29e1e34"
     },
@@ -3014,7 +3269,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-177",
+      "asset_id": "AST-192",
       "size_bytes": 675347,
       "sha256": "4e1cfcef50900d47ca0621691c57be5670adf48e6c33439e5ba3fdcffc40691b"
     },
@@ -3031,7 +3286,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-178",
+      "asset_id": "AST-193",
       "size_bytes": 248031,
       "sha256": "b0a6318ae45416c79b82f725820f3da802234594cf1915534ed579e78e59ab39"
     },
@@ -3048,7 +3303,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-179",
+      "asset_id": "AST-194",
       "size_bytes": 1240773,
       "sha256": "507a855ec642b2d024478448b483f4d6afd39e87cb2c9e821a91fdbb4d73e081"
     },
@@ -3065,7 +3320,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-180",
+      "asset_id": "AST-195",
       "size_bytes": 682781,
       "sha256": "42fc5d558da8673040c158f16d0726f736e878b1928249de9758b2d7b9849714"
     },
@@ -3082,7 +3337,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-181",
+      "asset_id": "AST-196",
       "size_bytes": 289009,
       "sha256": "50276388164ad1590393fec3c409fe6ef653c24f1b916c0e92a6759f9febd10e"
     },
@@ -3099,7 +3354,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-182",
+      "asset_id": "AST-197",
       "size_bytes": 550026,
       "sha256": "61a7b74fed2a49b2ba7203ab0041ddf1cb1ae299c6246f379813928482237d23"
     },
@@ -3116,7 +3371,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-183",
+      "asset_id": "AST-198",
       "size_bytes": 200424,
       "sha256": "7b1303c4a39b502025c9563acc8fd514cb0e0d43adcf2b11cbc9c9c4d18ef4a1"
     },
@@ -3133,7 +3388,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "Prompt et SHA-256 de la source dans assets/textures/pbr-fr/index.json. Outil : OpenAI ImageGen intégré + NumPy/Pillow.",
-      "asset_id": "AST-184",
+      "asset_id": "AST-199",
       "size_bytes": 146418,
       "sha256": "a571cc6b3be46d2c3432f86cc7564f3c23f30c5e55ba4560c3e4caac0ce3c29a"
     },
@@ -3150,7 +3405,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-185",
+      "asset_id": "AST-200",
       "size_bytes": 621617,
       "sha256": "3a7a6f55fda1324331b1e9a9edab18aa3a42b870dce2613d2f63ab022f4288bc"
     },
@@ -3167,7 +3422,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-186",
+      "asset_id": "AST-201",
       "size_bytes": 98781,
       "sha256": "4549f4de4cc2d7d4859d549d9fe4305a51cce8e7c4159e2034aafe884ead2aa2"
     },
@@ -3184,7 +3439,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-187",
+      "asset_id": "AST-202",
       "size_bytes": 163040,
       "sha256": "6b4cf86da766dd97422203336c67a528d15621365cec383d74c7356520446e42"
     },
@@ -3201,7 +3456,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-188",
+      "asset_id": "AST-203",
       "size_bytes": 124337,
       "sha256": "6263f7211fd38a285a161f2ace39e77d3d78e2220dc38e9ec200abc76a18eed8"
     },
@@ -3218,7 +3473,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-189",
+      "asset_id": "AST-204",
       "size_bytes": 18481,
       "sha256": "9c91b5a5f159fe151418e21c89dfa7b25dfd1b6667fabeae979ff29e24a63eb8"
     },
@@ -3235,7 +3490,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-190",
+      "asset_id": "AST-205",
       "size_bytes": 855584,
       "sha256": "d8301ee35f486ba073bdd5fda3ea9ed7e40f768aa1def75c420bcc5c055e3534"
     },
@@ -3252,7 +3507,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-191",
+      "asset_id": "AST-206",
       "size_bytes": 2010745,
       "sha256": "8afb3f4090793dc9055b861220f5ada95fce232c02e3b3095e2bb10e8fc69775"
     },
@@ -3269,7 +3524,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-192",
+      "asset_id": "AST-207",
       "size_bytes": 1985561,
       "sha256": "9e1c60da44b34a9738b1256ba827541f097dc583521b1d281e61b5f4b4217bc5"
     },
@@ -3286,7 +3541,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-193",
+      "asset_id": "AST-208",
       "size_bytes": 2339612,
       "sha256": "8014a81d896a5c589b60612a769bc39eb1213e48d96f6146f485ea36e9e9610f"
     },
@@ -3303,7 +3558,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-194",
+      "asset_id": "AST-209",
       "size_bytes": 2187764,
       "sha256": "d92bec8a35b9cb16ec79b421ca0f572a7400286eae109beafa266629ef49a6cf"
     },
@@ -3320,7 +3575,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-195",
+      "asset_id": "AST-210",
       "size_bytes": 2474236,
       "sha256": "ea59dbdcfa5bf2f28bdd4aa896d4e5f96c4cce5939100dcc6db4bbbcdebfe38d"
     },
@@ -3337,7 +3592,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-196",
+      "asset_id": "AST-211",
       "size_bytes": 5080,
       "sha256": "afeff849c35d33a142555f0e00964a223f85fbeeb79153e10b44ce775f67ff93"
     }

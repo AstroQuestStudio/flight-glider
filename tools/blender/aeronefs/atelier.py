@@ -134,19 +134,54 @@ class Trame:
         self.px = 1.0 / np.maximum(self.ppm[self.id], 1e-3)  # taille d'un texel (m)
 
 
+OUVERT = dict(verriere=1, verriere_arriere=1, sortie_moteur=1, aerofreins=1, volets=1)
+
+
+def poser_pieces(mod, commandes):
+    """Points de chaque pièce avec les commandes données : [(R, t)] par pièce, x' = R x + t (repère de travail)."""
+    from mecanique import tourner
+
+    fait = {}
+
+    def etat(n):
+        if n not in fait:
+            d = mod.noeuds.get(n)
+            if d is None:
+                fait[n] = (np.eye(3), np.zeros(3))
+            else:
+                e, (R0, t0) = d.get("extras", {}), etat(d["parent"]) if d.get("parent") else (np.eye(3), np.zeros(3))
+                if "commande" not in e:
+                    fait[n] = (R0, t0)
+                    return fait[n]
+                v = commandes.get(e["commande"], 0)
+                f = np.interp(v, *np.array(e["courbe"]).T) if "courbe" in e else v
+                a, p = np.array([e["axe"][0], -e["axe"][2], e["axe"][1]]), d["pivot"]
+                if e["mouvement"] == "rotation":
+                    R = tourner(a, np.radians(f * e["course"]))
+                    t = p - R @ p
+                else:
+                    R, t = np.eye(3), a * f * e["course"]
+                fait[n] = (R0 @ R, R0 @ t + t0)
+        return fait[n]
+
+    return [etat(p.noeud) for p in mod.pieces]
+
+
 def faces_vues(mod, tri_total=None, n=128, seuil=3, tags_caches=("poste", "pilote")):
     """Lancer de rayons (verrière transparente) : retire du poste ce que rien ne montre du dehors, et marque les dos visibles."""
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
 
     d = np.cumsum([0] + [len(p.P) for p in mod.pieces])
-    arbre = BVHTree.FromPolygons(np.concatenate([p.P for p in mod.pieces]).tolist(),
-                                 np.concatenate([p.T + k for p, k in zip(mod.pieces, d)]).tolist())
+    tri = np.concatenate([p.T + k for p, k in zip(mod.pieces, d)]).tolist()
+    ouvert = poser_pieces(mod, OUVERT)
+    arbres = [BVHTree.FromPolygons(np.concatenate([p.P for p in mod.pieces]).tolist(), tri),  # au repos, puis tout ouvert
+              BVHTree.FromPolygons(np.concatenate([p.P @ R.T + t for p, (R, t) in zip(mod.pieces, ouvert)]).tolist(), tri)]
     k = np.arange(n) + 0.5
     r, ph = np.sqrt(k / n), k * 2.399963
     H = np.stack([r * np.cos(ph), r * np.sin(ph), np.sqrt(1 - k / n)], -1)
     ote = dos = 0
-    for p in mod.pieces:
+    for p, pose in zip(mod.pieces, ouvert):
         A, B, C = (p.P[p.T[:, i]] for i in range(3))
         f = np.cross(B - A, C - A)
         f /= np.linalg.norm(f, axis=1, keepdims=True) + 1e-15
@@ -156,13 +191,17 @@ def faces_vues(mod, tri_total=None, n=128, seuil=3, tags_caches=("poste", "pilot
         b = np.cross(f, t)
 
         def libres(i, sg, s):
-            R = (H[:, :1] * t[i] + H[:, 1:2] * b[i] + H[:, 2:] * f[i] * sg).tolist()
-            o, m = Vector(c[i] + f[i] * sg * 3e-4), 0
-            for q in R:
-                if arbre.ray_cast(o, Vector(q), 40.0)[0] is None:
-                    m += 1
-                    if m >= s:
-                        break
+            D = H[:, :1] * t[i] + H[:, 1:2] * b[i] + H[:, 2:] * f[i] * sg
+            o, m = c[i] + f[i] * sg * 3e-4, 0
+            for k, arbre in enumerate(arbres):
+                if k:
+                    o, D, m = pose[0] @ o + pose[1], D @ pose[0].T, 0
+                v = Vector(o)
+                for q in D.tolist():
+                    if arbre.ray_cast(v, Vector(q), 40.0)[0] is None:
+                        m += 1
+                        if m >= s:
+                            return m
             return m
 
         aire = 0.5 * np.linalg.norm(np.cross(B - A, C - A), axis=1)
@@ -317,6 +356,9 @@ def ecrire_glb(chemin, pieces, px, taille, verres, textures, teintes, extras=Non
                 noeuds[p.noeud][m].append((p.P[u] - p.N[u] * 2e-4, -p.N[u], q[u] / taille, inv.reshape(-1, 3)))
     for noeud, P, N, T in verres:
         noeuds.setdefault(noeud, {}).setdefault("Mat_Canopy", []).append((P, N, P[:, :2] * 0.3, T))
+    for n, inf in (infos or {}).items():  # nœuds sans maillage : utiles s'ils portent un enfant
+        if n not in noeuds and any(v.get("parent") == n for v in infos.values()):
+            noeuds[n] = {}
     maillages, nds, ntri, nsom = [], [], 0, 0
     rang = {n: i for i, n in enumerate(noeuds)}
     piv = lambda n: np.asarray((infos or {}).get(n, {}).get("pivot", (0, 0, 0)), float)
@@ -340,8 +382,10 @@ def ecrire_glb(chemin, pieces, px, taille, verres, textures, teintes, extras=Non
                         "indices": attribut(I.astype(np.uint16 if court else np.uint32), "SCALAR",
                                             5123 if court else 5125, 34963),
                         "material": noms.index(m)})
-        maillages.append({"name": nom, "primitives": lst})
-        nd = {"name": nom, "mesh": len(maillages) - 1}
+        nd = {"name": nom}
+        if lst:
+            maillages.append({"name": nom, "primitives": lst})
+            nd["mesh"] = len(maillages) - 1
         dep = pivot - (piv(inf["parent"]) if inf.get("parent") else 0)
         if np.abs(dep).max() > 0:
             nd["translation"] = [round(float(v), 6) + 0.0 for v in (dep[0], dep[2], -dep[1])]

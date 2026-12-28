@@ -59,7 +59,11 @@ impl Canal {
 
     /// La pièce suit la flexion de l'aile.
     fn sur_l_aile(self) -> bool {
-        matches!(self, Self::Aileron | Self::Volets | Self::Aerofreins)
+        // Les roulettes de saumon suivent aussi ; près du fuselage la flexion est nulle, les roues du train ne bougent pas.
+        matches!(
+            self,
+            Self::Aileron | Self::Volets | Self::Aerofreins | Self::Roue
+        )
     }
 }
 
@@ -366,6 +370,14 @@ pub fn animer(
     let tours = s.power.map_or(0.0, |p| p.rpm as f32 / 60.0);
     cumul.helice_rad =
         (cumul.helice_rad + tours * std::f32::consts::TAU * dt) % std::f32::consts::TAU;
+    // L'hélice ne rentre que calée à l'horizontale ou au demi-tour : arrêtée, elle y revient doucement ; mât en
+    // mouvement, elle y est.
+    if s.power.is_some_and(|p| p.mast < 0.999) {
+        cumul.helice_rad = 0.0;
+    } else if tours < 1.0 {
+        let cale = (cumul.helice_rad / std::f32::consts::PI).round() * std::f32::consts::PI;
+        cumul.helice_rad += (cale - cumul.helice_rad).clamp(-dt, dt);
+    }
     let c = s.controls;
     let etat = Etat {
         aileron: c.roll as f32,

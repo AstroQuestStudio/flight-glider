@@ -414,42 +414,126 @@ def ligne(V: Voilure, s, xc, face):
     return V.S(np.stack([s, t if face == "h" else -t], -1))
 
 
-def batir_gouverne(mod, V: Voilure, noeud, s0, s1, ch, jeu=0.004, n_s=14, mat="Mat_Body", mat_fente="Mat_Body",
-                   tag="gouverne", biais=None, rangees_sup=(), fixe=None, densite=1.0, **style):
-    """Gouverne entre s0 et s1 derrière la charnière ch(s) : peau, nez arrondi, joues ; et la gorge côté fixe.
+def charniere_droite(V: Voilure, ch, s0, s1):
+    """Fraction de corde dont le lieu est une droite en plan entre s0 et s1 : une gouverne tourne autour d'un axe droit."""
+    y = lambda s: V.ba(np.array([s]))[0] - float(ch(np.array([s]))[0]) * V.corde(np.array([s]))[0]
+    a, b = y(s0), y(s1)
+    return lambda s: (V.ba(s) - (a + (b - a) * (np.asarray(s, float) - s0) / (s1 - s0))) / V.corde(s)
 
-    `fixe` : nom du nœud qui reçoit la gorge et les joues (None : pas de gorge).
-    """
-    j2 = jeu * 0.8
-    s = np.unique(np.concatenate([np.linspace(s0 + j2, s1 - j2, n_s), [r for r in rangees_sup if s0 < r < s1]]))
-    cg = lambda q: ch(q) + jeu / V.corde(q)
-    batir_voilure(mod, V, noeud, s, [cg], [cg], lambda a, f, z: z == 1, n_col=(9, 5), tag=tag,
+
+class Gouverne:
+    """Gouverne entre s0 et s1 : axe droit, nez en arc de cercle centré sur l'axe, gorge concentrique dans la partie fixe.
+
+    face : position de l'axe, « milieu » de l'épaisseur, ou au ras de la peau « h » (extrados) ou « b » (intrados).
+    dh, db : débattements extrêmes du bord de fuite vers la face h et vers la face b (degrés). Les lèvres fixes reculent de
+    r tan(d/2) : c'est exactement ce qu'il faut pour que la peau mobile ne les traverse jamais, et le nez y reste affleurant."""
+
+    def __init__(self, V: Voilure, s0, s1, ch, dh, db, face="milieu", jeu=.0012, bout=.004):
+        self.V, self.s0, self.s1, self.face, self.jeu, self.bout = V, s0, s1, face, jeu, bout
+        self.ch = charniere_droite(V, ch, s0, s1)
+        self.dh, self.db = np.radians(dh), np.radians(db)
+        P = []
+        for s in (s0, s1):
+            A, B = (ligne(V, np.array([s]), self.ch, f)[0] for f in "hb")
+            P.append({"milieu": .5 * (A + B), "h": A, "b": B}[face])
+        self.P0, self.P1 = P
+        self.axe = (P[1] - P[0]) / np.linalg.norm(P[1] - P[0])
+
+    def epaisseur(self, s):
+        return np.linalg.norm(ligne(self.V, s, self.ch, "h") - ligne(self.V, s, self.ch, "b"), axis=1)
+
+    def coupe(self, s, f):
+        """Fraction de corde où s'arrête la peau fixe sur la face f."""
+        s = np.asarray(s, float)
+        t = self.epaisseur(s)
+        d = self.dh if f == "h" else self.db
+        if self.face == f:
+            g = 0 * t
+        else:
+            g = t * (.5 if self.face == "milieu" else 1) * np.tan(d / 2) + self.jeu
+        return self.ch(s) - g / self.V.corde(s)
+
+    def _reperes(self, s):
+        A, B = ligne(self.V, s, self.ch, "h"), ligne(self.V, s, self.ch, "b")
+        t = np.linalg.norm(A - B, axis=1, keepdims=True)
+        u = (A - B) / t
+        v = np.array([[0, 1.0, 0]]) - self.axe * self.axe[1]
+        v = v - u * (v * u).sum(1, keepdims=True)
+        return A, B, t, u, v / np.linalg.norm(v, axis=1, keepdims=True)
+
+    def nez(self, s, n=9):
+        """Courbes (len(s), k, 3) de la face h à la face b : nez de la gouverne."""
+        A, B, t, u, v = self._reperes(s)
+        if self.face == "milieu":
+            C, r = .5 * (A + B), t / 2
+            return np.stack([C + r * (np.cos(p) * u + np.sin(p) * v) for p in np.linspace(0, np.pi, n)], 1)
+        C, w, d = (A, -u, self.dh) if self.face == "h" else (B, u, self.db)
+        fin = min(d + np.radians(14), np.radians(75))
+        G = [C] + [C + t * (np.cos(p) * w + np.sin(p) * v) for p in np.linspace(fin, 0, n)]
+        return np.stack(G if self.face == "h" else G[::-1], 1)
+
+    def gorge(self, s, n=9, j=.004):
+        """Courbes de la lèvre h à la lèvre b : creux de la partie fixe, concentrique au nez."""
+        A, B, t, u, v = self._reperes(s)
+        H, L = ligne(self.V, s, lambda q: self.coupe(q, "h"), "h"), ligne(self.V, s, lambda q: self.coupe(q, "b"), "b")
+        c = self.V.corde(s)
+        gh, gb = (self.ch(s) - self.coupe(s, "h")) * c, (self.ch(s) - self.coupe(s, "b")) * c
+        a = lambda g, r: np.arcsin(np.clip(g / r, 0, .97))[:, None]
+        k = np.linspace(0, 1, n)
+        if self.face == "milieu":
+            C, r = .5 * (A + B), t / 2 + j
+            p0, p1 = a(gh, r[:, 0]) + .10, np.pi - a(gb, r[:, 0]) - .10
+            return np.stack([H] + [C + r * (np.cos(p0 + (p1 - p0) * q) * u + np.sin(p0 + (p1 - p0) * q) * v) for q in k] + [L], 1)
+        haut = self.face == "h"
+        C, w, d, o, X = (A, -u, self.dh, self.db, L) if haut else (B, u, self.db, self.dh, H)
+        r = t + j
+        fin = min(d + o + np.radians(20), np.radians(88))
+        p1 = a(gb if haut else gh, r[:, 0]) + .06
+        pts = [H if haut else L, C + w * .0025 + v * .0045] + [
+            C + r * (np.cos(fin + (p1 - fin) * q) * w + np.sin(fin + (p1 - fin) * q) * v) for q in k] + [X]
+        return np.stack(pts if haut else pts[::-1], 1)
+
+
+def batir_gouverne(mod, G: Gouverne, noeud, n_s=14, mat="Mat_Body", mat_fente="Mat_Body", tag="gouverne", rangees_sup=(),
+                   fixe=None, densite=1.0, nervures=(True, True), V=None, **style):
+    """Verse la gouverne (peau, nez, joues) dans `noeud` et sa gorge dans `fixe`. V : voilure miroir pour le côté gauche.
+
+    nervures : joues de la partie fixe aux deux bouts ; « nez » quand rien ne prolonge la partie fixe derrière la charnière."""
+    if V is not None:
+        G = Gouverne(V, G.s0, G.s1, G.ch, np.degrees(G.dh), np.degrees(G.db), G.face, G.jeu, G.bout)
+    V = G.V
+    s = np.unique(np.concatenate([np.linspace(G.s0 + G.bout, G.s1 - G.bout, n_s), [r for r in rangees_sup if G.s0 < r < G.s1]]))
+    batir_voilure(mod, V, noeud, s, [G.ch], [G.ch], lambda a, f, z: z == 1, n_col=(9, 5), tag=tag,
                   mat=(mat if callable(mat) else (lambda _: mat)), densite=densite, **style)
     av = np.array([0.0, 1.0, 0.0])
-    mm = mat if isinstance(mat, str) else mat(0.5 * (s0 + s1))
+    mm = mat if isinstance(mat, str) else mat(0.5 * (G.s0 + G.s1))
     tt = np.linspace(0, 1, 7)
 
-    def axe(se):
+    def joue(noeud_j, m, se, sens, tag_j, courbe, bande=True):
+        """Tranche fermée : bande entre les deux peaux derrière la charnière, éventail sur la courbe avant."""
         q = np.array([se - 1e-3, se + 1e-3])
-        return np.array([V.cote * np.diff(V.x(q))[0], 0.0, np.diff(V.z(q))[0]]) * 500
-
-    def joue(noeud_j, m, f, se, sens, tag_j):
-        c0 = float(np.sqrt(f(np.array([se]))[0]))
+        axe = np.array([V.cote * np.diff(V.x(q))[0], 0.0, np.diff(V.z(q))[0]]) * 500 * sens
+        c0 = float(np.sqrt(G.ch(np.array([se]))[0]))
         t = c0 + (1 - c0) * tt
-        H = V.S(np.stack([np.full(7, se), t], -1))
-        L = V.S(np.stack([np.full(7, se), -t], -1))
-        mod.nappe(noeud_j, np.stack([H, L], 1), m, densite=0.35, vers=axe(se) * sens, tag=tag_j)
+        H, L = (V.S(np.stack([np.full(7, se), z * t], -1)) for z in (1, -1))
+        if bande:
+            mod.nappe(noeud_j, np.stack([H, L], 1), m, densite=0.35, vers=axe, tag=tag_j)
+        c = courbe(np.array([se]))[0]
+        c = np.concatenate([H[:1], c, L[:1]])
+        c = c[np.concatenate([[True], np.linalg.norm(np.diff(c, axis=0), axis=1) > 1e-6])]
+        o = .5 * (H[0] + L[0])
+        mod.nappe(noeud_j, np.stack([np.repeat(o[None], len(c), 0), c], 1), m, densite=0.35, vers=axe, tag=tag_j)
 
-    A, B = ligne(V, s, cg, "h"), ligne(V, s, cg, "b")
-    mod.nappe(noeud, pont(A, B, 0.75, av), mm, densite=0.45, vers=av, tag="nez_gouverne")
-    joue(noeud, mm, cg, s[0], -1, "nez_gouverne")
-    joue(noeud, mm, cg, s[-1], 1, "nez_gouverne")
+    mod.nappe(noeud, G.nez(s), mm, densite=0.6, vers=av, tag="nez_gouverne")
+    joue(noeud, mm, s[0], -1, "nez_gouverne", G.nez)
+    joue(noeud, mm, s[-1], 1, "nez_gouverne", G.nez)
     if fixe:
-        s = np.linspace(s0, s1, max(6, n_s))
-        A, B = ligne(V, s, ch, "h"), ligne(V, s, ch, "b")
-        mod.nappe(fixe, pont(A, B, 0.72, av), mat_fente, densite=0.35, vers=-av, tag="gorge")
-        joue(fixe, mat_fente, ch, s0, 1, "gorge")
-        joue(fixe, mat_fente, ch, s1, -1, "gorge")
+        s = np.linspace(G.s0, G.s1, max(6, n_s))
+        mod.nappe(fixe, G.gorge(s), mat_fente, densite=0.35, vers=-av, tag="gorge")
+        for se, sens, ok in ((G.s0, 1, nervures[0]), (G.s1, -1, nervures[1])):
+            if ok:
+                joue(fixe, mat_fente, se, sens, "gorge", G.gorge, bande=ok != "nez")
+    return G
 
 
 def pas(*blocs):
@@ -459,4 +543,4 @@ def pas(*blocs):
     return v[np.concatenate([[True], np.diff(v) > 1e-5])]
 
 
-__all__ = ["Fuselage", "Contour", "Peau", "Voilure", "batir_voilure", "batir_gouverne", "conge", "ligne", "pas", "adouci", "lisse"]
+__all__ = ["Fuselage", "Contour", "Peau", "Voilure", "batir_voilure", "Gouverne", "batir_gouverne", "conge", "ligne", "pas", "adouci", "lisse"]

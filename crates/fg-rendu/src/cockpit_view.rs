@@ -359,6 +359,7 @@ pub fn animer_cockpit_fidele(
         let f = match nom.as_str() {
             "canopy" => ouverture,
             "compass_card" => cap / piece.mouvement.course.max(1.0),
+            "stick_roll" => c.roll as f32,
             "stick" => c.pitch as f32,
             "pedal_L" => -c.rudder as f32,
             "pedal_R" => c.rudder as f32,
@@ -366,14 +367,7 @@ pub fn animer_cockpit_fidele(
             "release_knob" => c.release as f32,
             _ => continue,
         };
-        let mut pose = piece.pose(f);
-        if let Some((axe, course)) = piece.mouvement.roulis {
-            pose.rotate_local(Quat::from_axis_angle(
-                axe,
-                (c.roll as f32 * course).to_radians(),
-            ));
-        }
-        *t = pose;
+        *t = piece.pose(f);
     }
 }
 

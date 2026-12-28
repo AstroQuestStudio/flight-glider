@@ -56,7 +56,7 @@ def paroi(S, noeud, F, contour, y0, y1, n=70, ep=.020):
     yc = contour.P[:, 0]
     a, b = yc.min(), yc.max()
     c = lambda u, v, k: 0.5 * (u + v) - 0.5 * (v - u) * np.cos(np.linspace(0, np.pi, k))
-    y = np.unique(np.concatenate([np.linspace(y0, a, 6), c(a, b, n), np.linspace(b, y1, 14)]))
+    y = np.unique(np.concatenate([np.linspace(y0, a, 6), c(a, b, n), np.linspace(b, y1, 14)] + [np.linspace(p - e, p + e, 40) for p, e in getattr(contour, "arceaux", [])]))
     ths = bord_ouverture(contour, y)
     v = np.concatenate([[0, .004, .012, .03], np.linspace(.06, .5, 13)])
     v = np.concatenate([v, 1 - v[::-1][1:]])
@@ -126,7 +126,7 @@ def dossier_sous_verriere(F, h, jeu=.030):
     return 40
 
 
-def siege(S, noeud, h, larg=.235, profil=PROFIL, tete=True, F=None):
+def siege(S, noeud, h, larg=.235, profil=PROFIL, tete=True, F=None, dos=False, bordure=None):
     """Baquet de fibre et coussins bleus matelassés ; h : point de hanche, dossier incliné (pilote semi-allongé)."""
     from noyau import lisse
 
@@ -155,6 +155,9 @@ def siege(S, noeud, h, larg=.235, profil=PROFIL, tete=True, F=None):
 
     v = np.linspace(-1, 1, 25)
     nappe(S, noeud, "Cab_Paroi", nap(v, lambda t, v: np.abs(v) ** 6 * .060 - .010 * (1 - v ** 2)), np.array([0, .6, 1]), .22)
+    if dos:  # envers du dossier, vu de la place arrière
+        q = t[t < l[4]]
+        nappe(S, noeud, "Cab_Paroi", nap(v, lambda t, v: np.abs(v) ** 6 * .060 - .010 * (1 - v ** 2) - .012, q), np.array([0, -1.0, -.4]), .22)
     k = l[-1]
     k0 = l[3] + .45 * (l[4] - l[3])  # jonction des deux coussins
 
@@ -168,13 +171,17 @@ def siege(S, noeud, h, larg=.235, profil=PROFIL, tete=True, F=None):
 
     for a, b in ((.03, k0 - .004), (k0 + .004, k - .02)):
         q = (a + b) / 2 - (b - a) / 2 * np.cos(np.linspace(.12, np.pi - .12, 44)) / np.cos(.12)
+        if bordure:  # flancs d'un autre cuir, comme sur la sellerie de l'ASH 31 Mi
+            for v0, v1, mt in ((-.86, -.50, bordure), (-.50, .50, "Cab_Toile"), (.50, .86, bordure)):
+                nappe(S, noeud, mt, nap(np.linspace(v0, v1, 11), coussin(a, b), q), np.array([0, .6, 1]), .20)
+            continue
         nappe(S, noeud, "Cab_Toile", nap(np.linspace(-.86, .86, 21), coussin(a, b), q), np.array([0, .6, 1]), .20)
     if tete:
         X, Z = np.meshgrid(np.linspace(-1, 1, 17), np.linspace(-1, 1, 13), indexing="ij")
         b = np.clip(1 - np.abs(X) ** 6, 0, 1) * np.clip(1 - np.abs(Z) ** 6, 0, 1)
         o = h + (0, c[0, 0] + .015, c[0, 1] + .075)
         G = np.stack([.098 * X, .045 * b ** .4 - .10 * Z * .35, .070 * Z], -1) + o
-        nappe(S, noeud, "Cab_Cuir", G, np.array([0, 1.0, 0]), .06)
+        nappe(S, noeud, "Cab_Toile" if bordure else "Cab_Cuir", G, np.array([0, 1.0, 0]), .20 if bordure else .06)
         G = np.stack([.098 * X, -.02 - .10 * Z * .35, .070 * Z], -1) + o
         nappe(S, noeud, "Cab_Paroi", G, np.array([0, -1.0, 0]), .16)
         pave(S, noeud, "Cab_Metal", Repere(o + (0, -.02, -.09), 0), (0, 0, 0), (.05, .012, .10), chanfrein=.002)
@@ -274,9 +281,115 @@ def cadre_verriere(S, noeud, F, contour, larg=.022, ep=.016):
         nappe(S, noeud, "Cab_Gris", g, c if i == 1 else (2 * g.mean(1) - G[:, 2] if i == 0 else 2 * g.mean(1) - G[:, 0]), .2)
 
 
-def poignee_verriere(S, noeud, p, cote, mat, long=.075):
-    """Levier pivotant plat au bord de la verrière."""
+def poignee_verriere(S, parent, nom, p, cote, mat, long=.085, avant=False, commande="verrou"):
+    """Levier de verrière : pivot vertical sur le cadre, bras plat ; il s'écarte du cadre vers l'intérieur quand on déverrouille.
+
+    avant : fermé, le levier pointe vers le nez (sinon vers l'arrière). commande None : levier de secours, sans commande."""
+    k = dict(commande=commande) if commande else {}
+    v = 1 if avant else -1
+    S.noeud(nom, pivot=p, parent=parent, axe=(0, 0, cote * v), course=75.0, mouvement="rotation", **k)
     R = Repere(p, 0)
-    vis(S, noeud, R, (0, 0, 0), .006, "Cab_Metal")
-    pave(S, noeud, mat, R, (-cote * .020, -long / 2, .004), (.012, long, .020), chanfrein=.003)
-    pave(S, noeud, "Cab_Metal", R, (-cote * .008, 0, .004), (.024, .016, .012), chanfrein=.002)
+    x = -cote * .012
+    from base import tour as tr
+
+    tr(S, nom, "Cab_Metal", R, (x, 0, 0), [(0, -.013), (.0085, -.013), (.0095, -.011), (.0095, .011), (0, .011)], n=20, axe="z")
+    pave(S, nom, mat, R, (x, v * long * .52, 0), (.007, long, .019), chanfrein=.0022)
+    pave(S, nom, mat, R, (x - cote * .004, v * long * .93, 0), (.012, .022, .021), chanfrein=.004)
+    pave(S, parent, "Cab_Gris", R, (-cote * .001, 0, 0), (.004, .040, .026), chanfrein=.001)
+
+
+def tringlerie(S, parent, nom, F, contour, cotes, y_pivot, avant=False, commande="verrou", course=.014):
+    """Tringle de verrouillage le long du cadre, avec ses doigts : elle coulisse d'un seul bloc quand le levier tourne."""
+    from commandes import tuyau
+
+    S.noeud(nom, pivot=(0, y_pivot, float(F.lignes(np.array(y_pivot))[3])), parent=parent, axe=(0, 1, 0), course=course, mouvement="translation",
+            commande=commande)
+    B = contour.P
+    yc = .5 * (B[:, 0].min() + B[:, 0].max())
+    for s in cotes:
+        a = B[(B[:, 1] * s > 0)]
+        a = a[np.argsort(a[:, 0])]
+        bas = np.abs(a[:, 1])
+        k = np.linspace(B[:, 0].min() + .22, B[:, 0].max() - .30, 18)
+        th = np.array([bas[np.abs(a[:, 0] - v) < .06].max() if (np.abs(a[:, 0] - v) < .06).any() else np.nan for v in k])
+        k, th = k[~np.isnan(th)], th[~np.isnan(th)]
+        if len(k) < 4:
+            continue
+        Q = np.stack([F.q(k), s * (th - .012) / contour.R], -1)
+        P = F.S(Q) - F.N(Q) * .021
+        tuyau(S, nom, "Cab_Metal", P, .0032, n=8, seg=30)
+        for i in (1, len(k) // 2, len(k) - 2):
+            q = P[i] + F.N(Q[i:i + 1])[0] * .002 - (0, 0, .010)
+            tuyau(S, nom, "Cab_Metal", [q + (0, -.016, 0), q + (0, .014, 0)], [.0042, .0036], n=10, seg=3)
+            tuyau(S, nom, "Cab_Metal", [q, P[i]], .003, n=8, seg=2)
+
+
+def ferrures_verriere(S, parent, F, contour, piv, axe, blanc=False):
+    """Charnières de la verrière : bras du cadre à l'axe (partie mobile) et chapes sur la structure (partie fixe)."""
+    from commandes import tuyau
+
+    piv, axe = np.asarray(piv, float), np.asarray(axe, float)
+    P = contour.P
+    Q = np.stack([F.q(P[:, 0]), P[:, 1] / contour.R], -1)
+    X = F.S(Q) - F.N(Q) * .016
+    m = "Cab_Blanc" if blanc else "Cab_Noir"
+    if abs(axe[0]) > .5:  # charnière transversale, à l'avant ou à l'arrière
+        av = piv[1] > P[:, 0].mean()
+        for s in (-1, 1):
+            k = np.where((P[:, 0] > P[:, 0].max() - .22) if av else (P[:, 0] < P[:, 0].min() + .22))[0]
+            c = X[k[np.abs(X[k, 0] - s * (.075 if av else .110)).argmin()]]
+            a = np.array([s * (.060 if av else .095), piv[1], piv[2]])
+            v = c - a
+            l = np.linalg.norm(v)
+            co = a + v * .45 + np.array([0, 0, -1.0]) * min(.35 * l, .03)
+            tuyau(S, parent, m, [a, co, c] if l > .03 else [a, c], .0095 if blanc else .0070, n=12, seg=12)
+            tuyau(S, parent, "Cab_Metal", [a - (.012, 0, 0), a + (.012, 0, 0)], .0085, n=14, seg=2)
+            z = float(F.z_dessus(a[1:2], a[:1])[0]) - .010
+            for d in (-.0155, .0155):  # chape accrochée sous la peau
+                tuyau(S, "cockpit", "Cab_Metal", [a + (d - .003, 0, 0), a + (d + .003, 0, 0)], .0105, n=14, seg=2)
+                b = np.array([a[0] + d, a[1] + (.020 if av else -.020), max(z, a[2] + .012)])
+                tuyau(S, "cockpit", "Cab_Metal", [a + (d, 0, 0), b], .004, n=8, seg=2)
+    else:  # charnière latérale
+        s = np.sign(piv[0])
+        for y in (piv[1] - .24, piv[1] + .30):
+            a = np.array([piv[0], y, piv[2]])
+            k = np.where(P[:, 1] * s > 0)[0]
+            c = X[k[np.hypot(X[k, 1] - y, (X[k, 2] - a[2]) * .5).argmin()]]
+            tuyau(S, parent, m, [a, .5 * (a + c) - (s * .006, 0, 0), c], .0055, n=10, seg=8)
+            tuyau(S, parent, "Cab_Metal", [a - (0, .014, 0), a + (0, .014, 0)], .0075, n=14, seg=2)
+            for d in (-.021, .021):
+                tuyau(S, "cockpit", "Cab_Metal", [a + (0, d - .006, 0), a + (0, d + .006, 0)], .0085, n=14, seg=2)
+                zb = a[2] - .045
+                w = float(F.demi_largeur(np.array(y + d), np.array(zb))) - .010
+                tuyau(S, "cockpit", "Cab_Metal", [a + (0, d, 0), (s * w, y + d, zb)], .0045, n=8, seg=2)
+
+
+def console_moteur(S, noeud, p, larg=.125, prof=.120, haut=.115):
+    """Boîtier de commande du moteur, entre les jambes devant le manche : interrupteur rouge, petites manettes, vis (ASH 31 Mi)."""
+    p = np.asarray(p, float)
+    R = Repere(p, np.radians(-12))
+    pave(S, noeud, "Cab_Gris", R, (0, 0, 0), (larg, prof, haut), chanfrein=.010)
+    f = -prof / 2
+    for x in (-1, 1):
+        for z in (-1, 1):
+            vis(S, noeud, R, (x * larg * .40, f, z * haut * .38), .0032)
+    pave(S, noeud, "Cab_Noir", R, (-.030, f - .0006, .002), (.034, .0016, .070))
+    pave(S, noeud, "Cab_Rouge", R, (-.030, f - .012, .012), (.012, .022, .040), chanfrein=.003)
+    pave(S, noeud, "Cab_Noir", R, (.022, f - .0006, .012), (.050, .0016, .060))
+    from base import tour as tr
+    for x, z, m in ((.012, .026, "Cab_Metal"), (.032, .026, "Cab_Metal"), (.012, .000, "Cab_Rouge"), (.032, .000, "Cab_Vert")):
+        tr(S, noeud, "Cab_Metal", R, (x, f, z), [(.0055, 0), (.0055, -.003), (.003, -.0034), (0, -.0034)], n=10)
+        tr(S, noeud, m, R, (x, f - .003, z), [(.0028, 0), (.0034, -.012), (.0024, -.014), (0, -.0145)], n=12)
+    for x in (-.028, .028):
+        tr(S, noeud, "Cab_Noir", R, (x, f, -.042), [(.007, 0), (.007, -.014), (.0095, -.018), (.0095, -.034), (.006, -.040), (0, -.041)], n=18)
+
+
+def caisson(S, noeud, F, y0, y1, hw, z):
+    """Coffre du logement de roue, derrière le siège : la roue rentrée ne se voit pas du poste."""
+    y = np.linspace(y0, y1, 12)
+    zb = F.lignes(y)[1] + .012
+    for s in (-1, 1):
+        nappe(S, noeud, "Cab_Paroi", np.stack([np.stack([np.full(12, s * hw), y, zb], -1), np.stack([np.full(12, s * hw), y, np.full(12, z)], -1)]), np.array([s, 0, 0.0]), .22)
+    nappe(S, noeud, "Cab_Paroi", np.stack([np.stack([np.full(12, -hw), y, np.full(12, z)], -1), np.stack([np.full(12, hw), y, np.full(12, z)], -1)]), np.array([0, 0, 1.0]), .22)
+    for i, v in ((0, -1.0), (-1, 1.0)):
+        nappe(S, noeud, "Cab_Paroi", np.array([[(-hw, y[i], zb[i]), (hw, y[i], zb[i])], [(-hw, y[i], z), (hw, y[i], z)]]), np.array([0, v, 0]), .22)

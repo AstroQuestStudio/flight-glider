@@ -561,19 +561,23 @@ mod tests {
             assert!(crate::ac3d::mesh_vertex_count(&m.body) > 100);
             assert!(m.a_une_verriere(), "verrière attendue pour {kind:?}");
             // Les nouveaux fichiers apportent leur charnière, leur garniture et leur pilote.
-            assert!(m.articulated.iter().any(|p| p.role.est_verriere()));
+            assert!(
+                m.mobiles
+                    .iter()
+                    .any(|p| p.commande.canal == crate::mobiles::Canal::Verriere)
+            );
             assert!(m.habitacle.is_some() && m.pilotes.is_some());
             assert!(
-                m.articulated.len() >= 6,
+                m.mobiles.len() >= 6,
                 "gouvernes attendues pour {:?}, reçu {}",
                 kind,
-                m.articulated.len()
+                m.mobiles.len()
             );
         }
         let discus = load_glb_aircraft("assets/models/planeurs/discus2c.glb", 18.0)
             .expect("discus2c.glb manquant");
         assert!(crate::ac3d::mesh_vertex_count(&discus.body) > 100);
-        assert!(discus.articulated.len() >= 6);
+        assert!(discus.mobiles.len() >= 6);
 
         let tug = crate::ac3d::load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Commodore180)
             .expect("dr400_180r.glb manquant");

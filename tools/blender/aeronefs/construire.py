@@ -1,4 +1,4 @@
-"""Construit les planeurs : blender -b --python tools/blender/aeronefs/construire.py -- [types] [--brouillon] [--sans-poste] [--sortie DOSSIER]
+"""Construit les planeurs : blender -b --python tools/blender/aeronefs/construire.py -- [types] [--brouillon] [--sans-poste|--poste-seul] [--sortie DOSSIER]
 
 Chaîne : fiche -> surfaces analytiques -> atlas 2048 -> peinture -> occlusion cuite (Cycles) -> GLB autonome,
 puis poste de pilotage détaillé dans <type>_cockpit.glb (même repère).
@@ -28,6 +28,9 @@ def main():
     bilan = {}
     for nom in noms:
         print("==", nom, flush=True)
+        if "--poste-seul" in a:
+            poste.batir(nom, sortie / f"{nom}_cockpit.glb", brouillon)
+            continue
         S = types.FICHES[nom]()
         mod = planeur.construire(S)
         t = types.TEINTES[nom]

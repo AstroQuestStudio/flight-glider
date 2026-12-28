@@ -17,8 +17,6 @@ pub struct Mouvement {
     /// Degrés pour une rotation, mètres pour une translation.
     pub course: f32,
     pub translation: bool,
-    /// Second axe d'un manche : (axe de roulis, course en degrés).
-    pub roulis: Option<(Vec3, f32)>,
     /// Graduation d'un cadran : (valeur, degrés horaires depuis le repos), valeurs croissantes.
     pub graduation: Vec<(f32, f32)>,
 }
@@ -64,7 +62,6 @@ fn lire_mouvement(json: &str) -> Option<Mouvement> {
         axe: vecteur("axe")?,
         course: course("course"),
         translation: v.get("mouvement").and_then(serde_json::Value::as_str) == Some("translation"),
-        roulis: vecteur("axe_roulis").map(|a| (a, course("course_roulis"))),
         graduation,
     })
 }
@@ -354,7 +351,6 @@ mod tests {
                 axe: Vec3::Z,
                 course: if translation { 0.2 } else { 90.0 },
                 translation,
-                roulis: None,
                 graduation: Vec::new(),
             },
         };

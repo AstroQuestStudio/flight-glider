@@ -18,11 +18,17 @@ def soufflet(S, noeud, c, r0, r1, h, plis=6):
     tour(S, noeud, "Cab_Gomme", r, (0, 0, 0), P, n=28, axe="z", lisse=True)
 
 
+def articule_manche(S, nom, pied, course=10.0):
+    """Manche à cardan : nœud de roulis (parent) et nœud de tangage (celui qui porte la forme)."""
+    r = nom.replace("stick", "stick_roll")
+    S.noeud(r, pivot=pied, axe=(0, 1, 0), course=course, mouvement="rotation", commande="aileron_d", sens="positif = a droite")
+    S.noeud(nom, pivot=pied, parent=r, axe=(1, 0, 0), course=course, mouvement="rotation", commande="profondeur", sens="positif = tirer")
+
+
 def manche(S, nom, pied, z_haut, y_haut, yp=None, course=10.0):
     """Manche : tube coudé, poignée caoutchouc annelée, bouton d'émission, soufflet. Pivot au pied."""
     pied = np.asarray(pied, float)
-    S.noeud(nom, pivot=pied, axe=(1, 0, 0), course=course, mouvement="rotation", axe_roulis=[0.0, 0.0, -1.0], course_roulis=course,
-            sens="positif = tirer (axe) ; positif = a droite (axe_roulis)")
+    articule_manche(S, nom, pied, course)
     H = z_haut - pied[2]
     P = np.array([(0, pied[1], pied[2]), (0, pied[1] - .004, pied[2] + .45 * H), (0, y_haut + .012, z_haut - .135), (0, y_haut, z_haut)])
     tuyau(S, nom, "Cab_Blanc", P[:3], .0095)
@@ -88,7 +94,9 @@ def tuyau(S, noeud, mat, P, r, n=14, seg=24):
 
 def palonnier(S, nom, x, y, z, course=28.0):
     """Pédale : bras articulé en bas, barre moletée et arceau de talon ; pivot au plancher."""
-    S.noeud(nom, pivot=(x, y, z), axe=(-1, 0, 0), course=course, mouvement="rotation", sens="positif = pied vers l'avant")
+    g = "_L" in nom  # direction +1 = pied droit en avant : la pédale gauche recule
+    S.noeud(nom, pivot=(x, y, z), axe=(1 if g else -1, 0, 0), course=course, mouvement="rotation", commande="direction",
+            sens="positif = pied droit vers l'avant")
     for s in (-1, 1):
         tuyau(S, nom, "Cab_Metal", [(x + s * .038, y, z), (x + s * .040, y - .012, z + .09), (x + s * .040, y - .010, z + .165)], .0055, n=10, seg=8)
     tuyau(S, nom, "Cab_Metal", [(x - .050, y, z), (x + .050, y, z)], .007, n=12, seg=2)
@@ -100,15 +108,45 @@ def palonnier(S, nom, x, y, z, course=28.0):
                                  (x + .046, y - .017, z + .080)], .0045, n=8, seg=16)
 
 
-def manette(S, nom, a, b, couleur, cote=-1, long=.105, r=.0125, **k):
-    """Poignée qui coulisse de a vers b le long d'une paroi, sur une tige ; cote : paroi (-1 gauche)."""
+def manette(S, nom, a, b, couleur, cote=-1, long=.105, r=.0125, depart=0.0, cran=None, **k):
+    """Poignée qui coulisse de a vers b le long d'une paroi, sur une tige ; cote : paroi (-1 gauche).
+
+    depart : fraction de la course où se trouve la poignée au repos (commande 0). cran : nœud de la poignée tournante (verrou de train)."""
     a, b = np.asarray(a, float), np.asarray(b, float)
-    d = (b - a) / np.linalg.norm(b - a)
-    S.noeud(nom, pivot=a, axe=b - a, course=round(float(np.linalg.norm(b - a)), 3), mouvement="translation", **k)
+    l = float(np.linalg.norm(b - a))
+    d = (b - a) / l
+    o = a + (b - a) * depart
+    if depart:
+        k["courbe"] = [[-1, round(-depart / (1 - depart), 4)], [0, 0], [1, 1]]
+    S.noeud(nom, pivot=o, axe=d, course=round(l * (1 - depart), 4), mouvement="translation", **k)
     t = np.linspace(-.5, .5, 9)
-    tuyau(S, nom, couleur, [a + d * long * q for q in t], [r * .55, r * .92, r, r * .93, r * .97, r * .93, r, r * .92, r * .55], n=18, seg=28)
-    m = a + d * long * .28
+    n = nom
+    if cran:
+        n = S.noeud(cran, pivot=o, parent=nom, axe=d * -cote, course=40.0, mouvement="rotation", commande="rentree_train",
+                    courbe=[[0, 0], [.07, 1], [.90, 1], [1, 0]], sens="poignee tournee hors du cran pendant la manoeuvre")
+    tuyau(S, n, couleur, [o + d * long * q for q in t], [r * .55, r * .92, r, r * .93, r * .97, r * .93, r, r * .92, r * .55], n=18, seg=28)
+    m = o + d * long * (0 if cran else .28)
+    if cran:  # la patte part de l'axe : elle tourne avec la poignée, la tige reste sur le coulisseau
+        tuyau(S, n, "Cab_Rouge", [o + d * long * .5, o + d * (long * .5 + .010)], [r * .62, r * .40], n=14, seg=3)
     tuyau(S, nom, "Cab_Metal", [m, m + (cote * .030, 0, -.004), m + (cote * .062, 0, -.006)], .006, n=10, seg=10)
+
+
+def crans(S, noeud, a, b, x, cote, fractions, larg=.020):
+    """Secteur à crans au-dessus de la fente des volets : plaque d'aluminium dentée, une encoche par position."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    d = b - a
+    l = np.linalg.norm(d)
+    u = d / l
+    n = np.array([-cote, 0, 0.0])
+    R = Repere(a, 0)
+    R.R = np.stack([u, -n, np.cross(u, -n)], 1)
+    R.o[0] = x - cote * .004
+    v = 1 if np.cross(u, -n)[2] > 0 else -1
+    bords = [-.030] + [q for f in fractions for q in (f * l - .009, f * l + .009)] + [l + .030]
+    for i in range(0, len(bords), 2):
+        if bords[i + 1] - bords[i] > .002:
+            pave(S, noeud, "Cab_Gris", R, (.5 * (bords[i] + bords[i + 1]), 0, v * larg * .72), (bords[i + 1] - bords[i], .0035, larg * .56), chanfrein=.0008)
+    pave(S, noeud, "Cab_Gris", R, (l / 2, 0, v * larg * 1.15), (l + .060, .0035, larg * .36), chanfrein=.0008)
 
 
 def fente(S, noeud, a, b, x, cote=-1, larg=.016):
@@ -128,19 +166,22 @@ def fente(S, noeud, a, b, x, cote=-1, larg=.016):
 def tirette(S, nom, p, axe, couleur="Cab_Jaune", r=.017, course=.05, **k):
     """Boule de largage au bout de son câble."""
     p, axe = np.asarray(p, float), np.asarray(axe, float) / np.linalg.norm(axe)
-    S.noeud(nom, pivot=p, axe=axe, course=course, mouvement="translation", **k)
+    S.noeud(nom, pivot=p, axe=axe, course=course, mouvement="translation", commande="largage", **k)
     R = Repere(p, 0)
     R.R = repere_axe(axe)
     a = np.linspace(0, np.pi, 15)
     tour(S, nom, couleur, R, (0, 0, 0), [(r * np.sin(t), r * np.cos(t)) for t in a], n=28, lisse=True)
     tour(S, nom, "Cab_Metal", R, (0, 0, 0), [(.0045, r + .004), (.0045, r * .8)], n=12)
-    tuyau(S, nom, "Cab_Metal", [p, p - axe * (r + .055)], .0018, n=8, seg=2)
+    tuyau(S, nom, "Cab_Metal", [p, p - axe * (r + course + .035)], .0018, n=8, seg=2)  # câble : il suit la boule et coulisse dans sa gaine
+    G = Repere(p - axe * (r + .016), 0)
+    G.R = R.R
+    tour(S, "cockpit", "Cab_Noir", G, (0, 0, 0), [(.0032, -.004), (.0085, -.004), (.0085, .010), (.0055, .012), (.0055, .030), (.0032, .030)], n=18)
 
 
 def levier_compensateur(S, nom, pied, haut=.075, course=14.0):
     """Petit levier plat à bouton vert, pivot en bas."""
     pied = np.asarray(pied, float)
-    S.noeud(nom, pivot=pied, axe=(1, 0, 0), course=course, mouvement="rotation", sens="positif = vers l'arriere (a cabrer)")
+    S.noeud(nom, pivot=pied, axe=(1, 0, 0), course=course, mouvement="rotation", commande="compensateur", sens="positif = vers l'arriere (a cabrer)")
     R = Repere(pied, 0)
     pave(S, nom, "Cab_Metal", R, (0, 0, haut / 2), (.003, .012, haut), chanfrein=.0008)
     a = np.linspace(0, np.pi, 13)

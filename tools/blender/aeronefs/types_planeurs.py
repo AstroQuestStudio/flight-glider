@@ -10,7 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 import cabine as cab
-from exterieur import crochet, fil_laine, hublot, patin, pitot_nez, puits, roue, sonde_derive, train
+from exterieur import crochet, fil_laine, hublot, patin, pitot_nez, puits, roue, sonde_derive
 from noyau import marche
 
 R = np.radians
@@ -18,6 +18,11 @@ R = np.radians
 # Charnières (repère de la fiche) : pivot, axe tel qu'une rotation positive ouvre, angle en degrés. La verrière avant bascule vers
 # l'avant, l'arrière vers l'arrière ; pivots et angles relevés dans les animations du modèle ASK 21 de FlightGear.
 CHARNIERES_ASK21 = dict(canopy=((0, 3.561, 0.82), (-1, 0, 0), 50.0), canopy_rear=((0, 1.269, 1.11), (1, 0, 0), 50.0))
+
+
+def PALIER(a, s1, b, l=.06):
+    """Dièdre constant par morceaux : le changement tient dans quelques centimètres, au joint des gouvernes (axes droits)."""
+    return lambda s: a + (b - a) * np.clip((np.asarray(s, float) - s1) / l + .5, 0, 1)
 
 
 def bande_laterale(points, y0=-99, y1=99):
@@ -108,8 +113,8 @@ def ask21():
         mod.ajoute("fuselage", P, tourne(P, N, T), N, pe.uv(Q), "Mat_Body", "carenage", densite=0.8, oriente_auto=False)
         sonde_derive(mod, (0, -3.36, 1.62), 0.30)
         pitot_nez(mod, F, 4.19, 0.45)
-        crochet(mod, F, 3.72, 0.0)
-        crochet(mod, F, 1.75, 0.0)
+        crochet(mod, F, 3.72, nom="tow_hook_nose")
+        crochet(mod, F, 1.75)
         fil_laine(mod, F, 3.30, 0.13)
         hublot(mod, F, [(2.961, 0.702), (2.785, 0.722), (2.785, 0.839), (2.961, 0.812)], -1)
         hublot(mod, F, [(1.888, 0.843), (1.714, 0.852), (1.714, 0.970), (1.888, 0.958)], -1, noeud="canopy_rear")
@@ -134,13 +139,13 @@ def ask21():
             plan=[(0, 1.640, 1.515), (4.33, 1.643, 1.098), (8.10, 1.615, 0.570), (8.40, 1.610, 0.530), (8.7, 1.605, 0.49)],
             profils=[(0, "fxs02196", None), (4.33, "fxs02196", 0.18), (8.0, "fx60126", None), (8.7, "fx60126", None)],
             charniere=lambda s: np.interp(s, [5.158, 7.94], [0.765, 0.655]), aileron=(5.158, 7.941),
-            aerofrein=(2.723, 4.126, 0.385, 0.052), prof_frein=0.150, lame=0.142,
+            aerofrein=(2.723, 4.126, 0.385, 0.052), prof_frein=0.150,
             trim_s=7.955, carenages=[(6.55, 0.17)], zigzag=(0.60, 0.5, 7.9), conge=0.070, vrillage=lambda s: -R(1.5) * np.clip(s / 8.5, 0, 1),
             joints_s=[7.955], trous=[(1.0, .5), (3.0, .5), (5.0, .5), (7.8, .5)], roulette_saumon=0.075, marque=("FG1", 5.1, 0.36, 0.42)),
         derive=dict(
             z0=0.655, z1=1.985, plan=[(0.655, -2.925, 1.228), (0.90, -3.030, 1.120), (1.05, -3.115, 1.034), (1.985, -3.318, 0.820)],
             ep=0.115, charniere=[(0.65, -3.790), (2.0, -3.845)], gouverne=(0.655, 1.985), conge=0.055, arrondi=0.02,
-            joints_z=[], rayon_cassure=0.12, trim_z=1.62, marque=("FG1", -3.62, 1.33, 0.26), z_fixe=1.968),
+            joints_z=[], rayon_cassure=0.12, trim_z=1.62, marque=("FG1", -3.555, 1.33, 0.26), z_fixe=1.968),
         stab=dict(z=2.008, plan=[(0, -3.262, 0.700), (0.5, -3.341, 0.640), (1.0, -3.422, 0.527), (1.51, -3.507, 0.400)], ep=0.125,
                   charniere=-3.775, gouverne=(0.055, 1.47), arrondi=0.045),
         bandes=[bande_laterale([(-2.75, 0.700, 0.712), (0.0, 0.590, 0.655), (2.2, 0.430, 0.530), (3.55, 0.405, 0.455), (3.98, 0.432, 0.440)])],
@@ -158,7 +163,7 @@ def detail_mono(f):
     def g(mod, F):
         from poste import anemo, monter_mono, vers_exterieur
 
-        vers_exterieur(mod, F, lambda S: monter_mono(S, F, f), **anemo(f))
+        vers_exterieur(mod, F, lambda S: monter_mono(S, F, f), f, **anemo(f))
 
     return g
 
@@ -190,18 +195,20 @@ def recale(table, ky=lambda y: y, kx=1.0, kz=1.0, z0=-.12, dz=0.0):
 
 def asw20():
     f = dict(
-        nom="asw20", fuselage=FUS_ASW20, couture=0.0, origine=(0, 0.12, -.08), ouvertures=[(.10, .54, .085, .10)],
+        teintes_poste=dict(Cab_Paroi=(.92, .97, 1.0), Cab_Toile=(.45, .34, .22)),  # gris clair et velours sombre : photo F-GAL-200-003
+        nom="asw20", fuselage=FUS_ASW20, couture=0.0, origine=(0, 0.12, -.08), ouvertures=[],
         verrieres=[[(1.86, None), (1.82, -.10), (1.66, -.185), (1.30, -.165), (.90, -.115), (.62, -.075), (.46, .02), (.385, .15), (.365, None)]],
-        charnieres=dict(canopy=((0, 1.84, -.13), (-1, 0, 0), 55.0)),
+        charnieres=dict(canopy=((0, 1.835, -.095), (-1, 0, 0), 55.0)),
         poste=dict(hanche=(0, 1.02, -.455), oeil=(0, .735, .130), planche=(1.47, -.085), y0=.30, y1=2.08, accoudoir=(-.265, -.300), larg_planche=.44,
-                   haut_planche=.26, train=True, volets=True, limites=(85, 180, 265, 90), planche_mobile=False,
+                   haut_planche=.26, train=True, volets=True, cote_train=-1, limites=(85, 180, 265, 90), planche_mobile=False,
                    plaquette=("ASW 20", [("VNE", "265 km/h"), ("Rough air", "180 km/h")])),
         aile=dict(
-            demi=7.5, z=-.020, diedre=lambda s: R(3.2) + R(.55) * np.maximum(s - 4.0, 0), bout=[(.05, R(6)), (.06, R(6))], arrondi=.06,
+            demi=7.5, z=-.020, diedre=PALIER(R(3.2), 4.45, R(4.8)), bout=[(.05, R(6)), (.06, R(6))], arrondi=.06,
             plan=[(0, .365, .905), (4.45, .336, .690), (7.40, .255, .415), (7.6, .245, .39)],
             profils=[(0, "fx62k131", .144), (4.45, "fx62k131", .144), (7.4, "fx60126", None), (7.6, "fx60126", None)],
-            charniere=lambda s: np.interp(s, [.3, 4.45, 7.4], [.835, .800, .740]), volet=(.36, 4.44), aileron=(4.46, 7.38),
-            aerofrein=(1.88, 3.14, .585, .046), prof_frein=.085, lame=.078, trim_s=7.12, carenages=[(1.6, .15), (3.7, .15), (5.6, .14)],
+            charniere=lambda s: np.interp(s, [.3, 4.45, 7.4], [.835, .800, .740]), volet=(.36, 4.45), aileron=(4.45, 7.38), deb_volet=(11, 38), deb_aileron=(18, 12), suivi_aileron=(8, 8),
+            suivi_courbe=[(.35, 1), (1, 1)], etages=2,
+            aerofrein=(1.88, 3.14, .585, .046), prof_frein=.085, trim_s=7.12, carenages=[(1.6, .15), (3.7, .15), (5.6, .14)],
             conge=.055, zigzag=(.68, .5, 7.2), joints_s=[], trous=[(2.0, .4), (6.0, .4)], marque=("FG2", 5.6, .33, .30)),
         derive=dict(z0=-.150, z1=1.200, plan=[(-.150, -3.63, .945), (.10, -3.70, .880), (.40, -3.76, .795), (.80, -3.845, .688), (1.20, -3.93, .575)],
                     ep=.13, charniere=[(-.15, -4.262), (1.20, -4.262)], gouverne=(-.150, 1.200), conge=.045, arrondi=.02, rayon_cassure=.10,
@@ -209,8 +216,9 @@ def asw20():
         stab=dict(z=1.215, plan=[(0, -3.90, .455), (.5, -3.945, .405), (1.07, -4.00, .338)], ep=.12, charniere=-4.255, gouverne=(.05, 1.03), arrondi=.045),
         prises=[(-1.2, -.06, .004)], salissure=.1)
 
+    f["train"] = dict(y=.32, z=-.575, r=.165, e=.125, y0=.02, y1=.56, hw=.092, recul=.13)
+
     def extra(mod, F, S):
-        train(mod, F, .32, -.575, .165, .125, .10, .54, .085)
         patin(mod, -4.24, -3.90, -.205, haut=.06)
         sonde_derive(mod, (0, -3.86, .90), .30)
         pitot_nez(mod, F, 2.25, -.31)
@@ -231,9 +239,9 @@ def dg101g():
         (-1.750, .170, -.170, .170, 0, 2, 2), (-2.450, .144, -.144, .144, 0, 2, 2), (-3.150, .119, -.119, .119, 0, 2, 2),
         (-3.850, .093, -.093, .080, 0, 2, 2), (-4.200, .080, -.080, .062, 0, 2, 2), (-4.325, .074, -.074, .050, 0, 2, 2)]
     f = dict(
-        nom="dg101g", fuselage=fus, couture=-.35, origine=(0, .10, -.02), ouvertures=[(-.06, .39, .085, .10)],
+        nom="dg101g", fuselage=fus, couture=-.35, origine=(0, .10, -.02), ouvertures=[],
         verrieres=[[(2.075, None), (2.03, -.150), (1.80, -.185), (1.40, -.175), (.90, -.165), (.54, -.140), (.42, -.05), (.395, .10), (.31, .22), (.20, .31), (.187, None)]],
-        charnieres=dict(canopy=((0, 2.05, -.16), (-1, 0, 0), 55.0)),
+        charnieres=dict(canopy=((0, 2.050, -.105), (-1, 0, 0), 55.0)),
         poste=dict(hanche=(0, .98, -.375), oeil=(0, .690, .200), planche=(1.43, -.055), y0=.12, y1=2.02, accoudoir=(-.275, -.300), larg_planche=.42,
                    haut_planche=.25, x_console=.205, train=True, limites=(75, 165, 260, 90),
                    plaquette=("DG-101 G", [("VNE", "260 km/h"), ("Aerotow", "165 km/h"), ("Winch launch", "130 km/h")])),
@@ -242,7 +250,7 @@ def dg101g():
             plan=[(0, .284, .945), (4.5, .284, .749), (7.0, .284, .441), (7.6, .284, .36)],
             profils=[(0, "fx61184", None), (4.5, "fx61184", None), (7.4, "fx60126", None), (7.6, "fx60126", None)],
             charniere=lambda s: np.interp(s, [4.49, 7.09], [.752, .668]), aileron=(4.49, 7.09),
-            aerofrein=(1.99, 3.50, .545, .046), prof_frein=.100, lame=.092, trim_s=7.12, carenages=[(5.7, .15)],
+            aerofrein=(1.99, 3.50, .545, .046), prof_frein=.100, etages=2, trim_s=7.12, carenages=[(5.7, .15)],
             conge=.060, zigzag=None, joints_s=[], trous=[(2.0, .4), (6.0, .4)], marque=("FG3", 5.6, .33, .30)),
         derive=dict(z0=-.070, z1=1.155, plan=[(-.070, -3.857, .936), (.30, -3.958, .817), (.60, -4.040, .719), (.90, -4.122, .622), (1.155, -4.192, .540)],
                     ep=.125, charniere=[(-.07, -4.328), (1.155, -4.456)], gouverne=(-.070, 1.155), conge=.045, arrondi=.02, rayon_cassure=.08,
@@ -250,8 +258,9 @@ def dg101g():
         stab=dict(z=1.170, plan=[(0, -4.02, .474), (.55, -4.085, .432), (1.10, -4.20, .318)], ep=.12, charniere=-4.41, gouverne=(.05, 1.06), arrondi=.045),
         prises=[(-1.5, 0, .004)], salissure=-.05)
 
+    f["train"] = dict(y=.163, z=-.440, r=.175, e=.125, y0=-.17, y1=.42, hw=.092, recul=.15)
+
     def extra(mod, F, S):
-        train(mod, F, .163, -.440, .175, .125, -.06, .39, .085)
         roue(mod, "wheel_tail", (0, -4.12, -.092), .100, .060, n=32)
         sonde_derive(mod, (0, -4.12, .90), .30)
         pitot_nez(mod, F, 2.21, -.185)
@@ -271,20 +280,21 @@ def discus2c():
     fus = recale(FUS_ASW20, ky, kx, kz)
     z = lambda v: -.12 + (v + .12) * kz
     f = dict(
-        nom="discus2c", fuselage=fus, couture=0.0, origine=(0, .10, -.08), ouvertures=[(.10, .52, .080, .10)],
+        nom="discus2c", fuselage=fus, couture=0.0, origine=(0, .10, -.08), ouvertures=[],
         verrieres=[[(1.93, None), (1.88, z(-.17)), (1.68, z(-.225)), (1.30, z(-.175)), (.90, z(-.120)), (.62, z(-.080)), (.46, z(.02)), (.385, z(.15)),
                     (.365, None)]],
-        charnieres=dict(canopy=((0, 1.90, z(-.19)), (-1, 0, 0), 50.0)),
+        # Verrière basculant sur le côté droit, planche relevable indépendante (essai SoaringNZ du Discus-2c).
+        charnieres=dict(canopy=((.262, 1.13, z(-.135)), (0, 1, 0), 80.0)),
         poste=dict(hanche=(0, 1.04, z(-.455)), oeil=(0, .745, z(.130) + .012), planche=(1.48, z(-.10)), y0=.30, y1=2.08, accoudoir=(z(-.265), z(-.300)),
-                   larg_planche=.42, haut_planche=.24, x_console=.215, train=True, planche_mobile=True, limites=(90, 200, 280, 100),
+                   larg_planche=.42, haut_planche=.24, x_console=.215, train=True, planche_mobile=False, cotes_verrou=(-1,), poignee_avant=True, limites=(90, 200, 280, 100),
                    plaquette=("Discus-2c", [("Span", "18 m"), ("Wing area", "11.36 m2")])),
         aile=dict(
-            demi=9.0, z=-.005, diedre=lambda s: R(3.0) + R(.25) * np.maximum(s - 5.5, 0), bout=[(.10, R(35)), (.09, R(74)), (.33, R(80))],
+            demi=9.0, z=-.005, diedre=PALIER(R(3.0), 5.0, R(3.6)), bout=[(.10, R(35)), (.09, R(74)), (.33, R(80))],
             arrondi=.05, rayon_cassure=.25,
             plan=[(0, .335, .800), (3.6, .323, .740), (5.9, .250, .620), (7.6, .125, .470), (8.65, -.020, .335), (8.90, -.070, .275), (9.35, -.235, .125)],
             profils=[(0, "hq3014", .140), (7.6, "hq3014", .135), (9.3, "hq3014", .12)],
             charniere=lambda s: np.interp(s, [5.0, 8.5], [.800, .770]), aileron=(5.05, 8.40),
-            aerofrein=(2.10, 3.55, .560, .046), prof_frein=.082, lame=.076, trim_s=8.72, carenages=[(6.4, .14)],
+            aerofrein=(2.10, 3.55, .560, .046), prof_frein=.082, etages=2, trim_s=8.72, carenages=[(6.4, .14)],
             conge=.050, zigzag=(.72, .5, 8.4), joints_s=[5.0], trous=[], marque=("FG4", 5.9, .33, .28)),
         derive=dict(z0=-.150, z1=1.120, plan=[(-.150, -3.50, .960), (.10, -3.60, .870), (.40, -3.685, .765), (.80, -3.79, .640), (1.12, -3.87, .545)],
                     ep=.13, charniere=[(-.15, -4.130), (1.12, -4.178)], gouverne=(-.120, 1.120), conge=.045, arrondi=.02, rayon_cassure=.10,
@@ -293,8 +303,9 @@ def discus2c():
                   gouverne=(.05, 1.18), arrondi=.05),
         prises=[(-1.2, -.06, .004)], salissure=.1)
 
+    f["train"] = dict(y=.31, z=-.525, r=.165, e=.115, y0=.0, y1=.55, hw=.086, recul=.14)
+
     def extra(mod, F, S):
-        train(mod, F, .31, -.525, .165, .125, .10, .52, .080)
         roue(mod, "wheel_tail", (0, -3.92, -.160), .080, .050, n=30)
         sonde_derive(mod, (0, -3.80, .85), .30)
         pitot_nez(mod, F, F.y_nez, float(F.lignes(np.array(F.y_nez))[3]))
@@ -309,47 +320,125 @@ def discus2c():
 
 def ash31mi():
     """ASH 31 Mi, 21 m : envergure, longueur 7,07 m, habitacle 0,66 x 0,877 m, plan horizontal 2,85 m, ailettes 0,50 m publiés."""
-    kz, kx = .877 / .860, .66 / .674
-    ky = lambda y: y * 1.073 + .03 if y > 0 else y * 1.030 + .03
-    fus = recale(FUS_ASW20, ky, kx, kz)
+    kz = .877 / .860
+    # Profil et largeurs mesurés sur le trois-vues du constructeur (89,7 px/m) : (distance au nez, dessus, dessous, demi-largeur).
+    rel = [(0, 0, 0, 0), (.05, .068, -.066, .058), (.10, .102, -.103, .080), (.20, .160, -.145, .115), (.35, .228, -.190, .160), (.50, .290, -.223, .195),
+           (.75, .372, -.267, .247), (1.0, .443, -.291, .284), (1.25, .500, -.301, .308), (1.5, .540, -.291, .320), (1.75, .562, -.262, .318), (2.0, .567, -.226, .300),
+           (2.25, .560, -.184, .276), (2.5, .535, -.140, .246), (2.75, .497, -.098, .218), (3.0, .457, -.060, .196), (3.25, .424, -.026, .176), (3.5, .392, -.002, .158),
+           (4.0, .338, .032, .130), (4.5, .302, .053, .110), (5.0, .275, .067, .096), (5.5, .256, .078, .084), (6.0, .242, .089, .074), (6.4, .232, .098, .064),
+           (6.70, .222, .106, .052)]
+    zc = lambda d: np.interp(d, [0, .3, 1.0, 1.75, 2.75, 3.5, 6.8], [0, .02, .09, .165, .20, .19, .165])
+    fus = [(2.444 - d, a - .314, b - .314, w, float(zc(d)) - .314, 2 + .06 * min(d, 1), 2 + .35 * np.exp(-((d - 1.3) / .8) ** 2)) for d, a, b, w in rel]
     z = lambda v: -.12 + (v + .12) * kz
     f = dict(
-        nom="ash31mi", fuselage=fus, couture=0.0, origine=(0, .08, -.08), ouvertures=[(.08, .54, .088, .10)],
+        # Habitacle gris sombre, sellerie bordeaux et noire : photos 31-Mi-Cockpit-001 à 006.
+        teintes_poste=dict(Cab_Paroi=(.30, .31, .33), Cab_Toile=(3.2, .22, .16), Cab_Gris=(.105, .110, .118), Cab_Moquette=(.8, .8, .8)), bordure="Cab_Cuir",
+        nom="ash31mi", fuselage=fus, couture=0.0, origine=(0, .08, -.08), ouvertures=[],
         verrieres=[[(2.00, None), (1.95, z(-.17)), (1.72, z(-.225)), (1.32, z(-.175)), (.92, z(-.120)), (.64, z(-.080)), (.48, z(.02)), (.405, z(.15)),
                     (.385, None)]],
-        charnieres=dict(canopy=((0, 1.97, z(-.19)), (-1, 0, 0), 50.0)),
+        charnieres=dict(canopy=((0, 1.975, -.085), (-1, 0, 0), 56.0)),
         poste=dict(hanche=(0, 1.06, z(-.455)), oeil=(0, .765, z(.130)), planche=(1.52, z(-.085)), y0=.32, y1=2.14, accoudoir=(z(-.265), z(-.300)),
-                   larg_planche=.44, haut_planche=.27, train=True, volets=True, planche_mobile=True, limites=(90, 200, 270, 100),
+                   larg_planche=.44, haut_planche=.27, deux_poignees=True, console_moteur=True, train=True, volets=True, planche_mobile=True, limites=(90, 200, 270, 100),
                    plaquette=("ASH 31 Mi", [("Span", "21 m"), ("Wing area", "13.2 m2")])),
         aile=dict(
-            demi=10.5, z=-.005, diedre=lambda s: R(2.5) + 2 * .0045 * s * .8, bout=[(.10, R(38)), (.09, R(76)), (.42, R(82))], arrondi=.05, rayon_cassure=.25,
+            demi=10.5, z=-.005, diedre=PALIER(R(2.8), 6.04, R(6.2)), bout=[(.10, R(38)), (.09, R(76)), (.42, R(82))], arrondi=.05, rayon_cassure=.25,
             plan=[(0, .345, .790), (4.6, .325, .710), (7.6, .270, .565), (9.4, .185, .410), (10.2, .095, .300), (10.42, .045, .250), (10.95, -.150, .120)],
             profils=[(0, "du86137_25", .130), (9.4, "du86137_25", .130), (11, "du86137_25", .12)],
-            charniere=lambda s: np.interp(s, [.3, 6.0, 10.0], [.850, .835, .790]), volet=(.36, 6.03), aileron=(6.05, 10.02),
-            aerofrein=(2.45, 3.95, .600, .044), prof_frein=.075, lame=.069, trim_s=10.30, carenages=[(3.0, .13), (7.6, .13)],
+            charniere=lambda s: np.interp(s, [.3, 6.0, 10.0], [.850, .835, .790]), volet=(.36, 6.04), aileron=(6.04, 10.02), deb_volet=(12, 38), deb_aileron=(18, 12), suivi_aileron=(10, 8),
+            suivi_courbe=[(.35, .8), (1, .8)], etages=2,
+            aerofrein=(2.45, 3.95, .600, .044), prof_frein=.075, trim_s=10.30, carenages=[(3.0, .13), (7.6, .13)],
             conge=.050, zigzag=(.74, .5, 10), joints_s=[6.04], trous=[], marque=("FG5", 7.2, .33, .28)),
-        derive=dict(z0=-.150, z1=1.180, plan=[(-.150, -3.62, .990), (.10, -3.72, .900), (.40, -3.81, .790), (.80, -3.925, .660), (1.18, -4.03, .545)],
-                    ep=.13, charniere=[(-.15, -4.335), (1.18, -4.345)], gouverne=(-.120, 1.180), conge=.045, arrondi=.02, rayon_cassure=.10,
-                    trim_z=9, marque=("FG5", -4.105, .60, .20), z_fixe=1.165),
-        stab=dict(z=1.195, plan=[(0, -4.01, .430), (.7, -4.045, .375), (1.2, -4.105, .290), (1.425, -4.15, .225)], ep=.12, charniere=-4.335,
+        derive=dict(z0=-.150, z1=1.180, plan=[(-.150, -3.640, .960), (.05, -3.722, .885), (.40, -3.800, .808), (.80, -3.879, .731), (1.18, -3.954, .658)],
+                    ep=.13, charniere=[(-.15, -4.322), (1.18, -4.412)], gouverne=(-.150, 1.165), conge=.045, arrondi=.02, rayon_cassure=.10,
+                    trim_z=9, marque=("FG5", -4.095, .60, .20), z_fixe=1.165),
+        stab=dict(z=1.195, plan=[(0, -3.955, .470), (.7, -4.000, .405), (1.2, -4.065, .315), (1.425, -4.110, .245)], ep=.12, charniere=-4.300,
                   gouverne=(.05, 1.35), arrondi=.05),
-        trappes_dos=[(-1.62, -.30, .105)], prises=[(-1.9, -.06, .004)], salissure=.1)
+        prises=[(-1.9, -.06, .004)], salissure=.1)
+
+    f["train"] = dict(y=.552, z=-.712, r=.180, e=.125, y0=.030, y1=.720, hw=.092, recul=.310, avance=.100, manivelle=.055, portee=.045, angle_manivelle=241)
+    # Baie, mât et hélice : cotes relevées sur le même plan (voir pieces/moteur.py).
+    f["moteur"] = dict(y0=-.136, y1=-1.940, h0=.166, h1=.078, pivot=(-.262, .080), L=.915, avant=.084, couche=11.0, verin=(-.700, -.075), x_verin=-.045)
 
     def extra(mod, F, S):
-        train(mod, F, .31, -.590, .175, .125, .08, .54, .088)
-        roue(mod, "wheel_tail", (0, -4.10, -.175), .100, .060, n=32)
+        roue(mod, "wheel_tail", (0, -4.115, -.180), .100, .060, n=32)
         sonde_derive(mod, (0, -3.95, .90), .30)
         pitot_nez(mod, F, F.y_nez, float(F.lignes(np.array(F.y_nez))[3]))
-        crochet(mod, F, .68)
+        crochet(mod, F, .80)
         fil_laine(mod, F, 1.80, .12)
         hublot(mod, F, [(1.22, z(-.075)), (1.02, z(-.055)), (1.02, z(.055)), (1.22, z(.030))], -1)
 
     f["extra"] = extra
-    f["ouvertures"].append((-4.215, -3.985, .036, .03))
+    f["ouvertures"].append((-4.230, -4.000, .036, .03))
     return mono(f, (.10, .14, .20), incl=19, ech=.94)
 
 
+def dg500():
+    """DG-500/22 Elan : envergure 22,0 m, surface 18,29 m2, longueur 8,66 m, volets, train rentrant (EASA TCDS A.233, indice 05).
+
+    Coupes et contours : relevés à l'échelle sur la photo de profil « DG 500 Anflug Hellenhagen » (Wikimedia Commons, repère
+    photographique seul), nez en y = 3,0. Largeurs, plan d'aile intermédiaire et plan horizontal : estimés."""
+    fus = [  # y, dessus, dessous, demi-largeur, z maître-couple, exposants
+        (3.000, .000, .000, .000, .000, 2, 2), (2.950, .052, -.040, .052, .004, 2, 2), (2.800, .110, -.078, .112, .012, 2, 2.05),
+        (2.600, .188, -.110, .174, .024, 2, 2.1), (2.300, .372, -.145, .246, .060, 2, 2.2), (2.000, .535, -.165, .288, .105, 2.05, 2.3),
+        (1.600, .690, -.178, .330, .160, 2.1, 2.4), (1.200, .790, -.176, .352, .215, 2.1, 2.45), (.800, .832, -.160, .355, .265, 2.1, 2.45),
+        (.400, .840, -.128, .340, .305, 2.1, 2.35), (.000, .812, -.082, .312, .335, 2.05, 2.2), (-.400, .755, -.022, .272, .350, 2, 2.1),
+        (-.800, .692, .045, .232, .356, 2, 2.05), (-1.200, .640, .105, .198, .360, 2, 2), (-1.600, .600, .150, .172, .363, 2, 2),
+        (-2.000, .570, .182, .152, .366, 2, 2), (-2.800, .528, .212, .126, .364, 2, 2), (-3.600, .497, .228, .104, .360, 2, 2),
+        (-4.400, .470, .242, .080, .356, 2, 2), (-5.000, .450, .254, .058, .353, 2, 2), (-5.250, .440, .262, .046, .352, 2, 2)]
+    f = dict(
+        teintes_poste=dict(Cab_Paroi=(.95, .96, .97), Cab_Toile=(.75, .80, .85)),
+        nom="dg500", fuselage=fus, couture=-.55, origine=(0, -.03, .33), ouvertures=[], n_q=142,
+        verrieres=[[(2.60, None), (2.56, .130), (2.44, .118), (2.20, .170), (1.80, .262), (1.48, .322), (1.375, .375), (1.350, .52), (1.345, .66), (1.342, None)],
+                   [(1.290, None), (1.293, .66), (1.288, .52), (1.265, .385), (1.18, .348), (.85, .392), (.58, .428), (.44, .495), (.33, .64), (.24, .76), (.20, None)]],
+        noeuds_verriere=["canopy", "canopy_rear"],
+        # Verrières articulées à droite : poignée blanc-rouge à gauche, largage rouge à droite (manuel DG-500 Orion, 7.15).
+        charnieres=dict(canopy=((.300, 1.95, .225), (0, 1, 0), 80.0), canopy_rear=((.350, .75, .405), (0, 1, 0), 80.0)),
+        poste=dict(hanche=(0, 1.640, .000), oeil=(0, 1.365, .605), planche=(2.075, .235), y0=1.33, y1=2.80, accoudoir=(.150, .130), larg_planche=.42,
+                   haut_planche=.25, x_console=.225, train=True, volets=True, limites=(90, 197, 270, 100), poignee_avant=True, cotes_verrou=(-1,),
+                   crans=(0, .2, .4, .6, .8, 1), cran_neutre=.4, plafond=.62,
+                   plaquette=("DG-500/22", [("VNE", "270 km/h"), ("Rough air", "197 km/h"), ("Winch", "140 km/h")])),
+        poste_arriere=dict(hanche=(0, .640, .130), oeil=(0, .400, .720), planche=(1.120, .405), y0=.12, y1=1.30, y_plancher=1.21, y_pedales=1.375, accoudoir=(.265, .265), larg_planche=.42,
+                           haut_planche=.24, x_console=.235, train=True, volets=True, poignee_avant=True, cotes_verrou=(-1,), x_pedales=.236,
+                           incl=6, crans=(0, .2, .4, .6, .8, 1), cran_neutre=.4),
+        aile=dict(
+            demi=11.0, z=.405, diedre=PALIER(R(3.0), 6.20, R(3.6)), bout=[(.10, R(4)), (.10, R(4))], arrondi=.10, arrondi_ba=.65,
+            plan=[(0, .315, 1.060), (6.20, .262, .880), (8.60, .205, .670), (10.60, .110, .430), (11.10, .070, .330)],
+            profils=[(0, "fx62k131", .170), (6.20, "fx62k131", .165), (10.6, "fx60126", None), (11.2, "fx60126", None)],
+            charniere=lambda s: np.interp(s, [.3, 6.2, 10.6], [.835, .825, .770]), volet=(.42, 6.20), aileron=(6.20, 10.52),
+            deb_volet=(10, 15), deb_aileron=(20, 12), suivi_aileron=(8, 8), suivi_courbe=[(.667, 1), (1, 1)], etages=2,
+            aerofrein=(3.05, 4.62, .540, .050), prof_frein=.105, trim_s=10.62, carenages=[(2.4, .15), (5.0, .15), (7.4, .14), (9.4, .13)],
+            conge=.075, zigzag=(.70, .6, 10.5), joints_s=[8.60], trous=[(3.0, .4), (8.2, .4)], marque=("FG6", 6.6, .33, .38), roulette_saumon=.22),
+        derive=dict(z0=.300, z1=1.930, plan=[(.300, -4.470, 1.200), (.60, -4.545, 1.105), (1.20, -4.665, .925), (1.930, -4.815, .700)],
+                    ep=.13, charniere=[(.300, -5.262), (1.930, -5.215)], gouverne=(.300, 1.930), conge=.060, arrondi=.02, rayon_cassure=.10,
+                    trim_z=9, marque=("FG6", -4.960, 1.02, .28), z_fixe=1.912),
+        stab=dict(z=1.945, plan=[(0, -4.695, .720), (.7, -4.765, .620), (1.4, -4.850, .490), (1.68, -4.895, .420)], ep=.12, charniere=-5.230,
+                  gouverne=(.06, 1.62), arrondi=.05),
+        bandes=[bande_laterale([(.42, .318, .372), (1.30, .245, .295), (2.40, .060, .090), (2.90, -.002, .004)]), nez_colore(2.86)],
+        prises=[(-2.4, .37, .004)], panneaux=[(-.55, .60, .05)], salissure=-.35)
+    f["train"] = dict(y=.00, z=-.215, r=.190, e=.150, y0=-.345, y1=.300, hw=.106, recul=.13, avance=.080)
+    c, a = f["poste"], f["poste_arriere"]
+    c["detail"] = detail_mono(f)
+    c["pilotes"] = [dict(h=c["hanche"], ech=.95, incl=12, y_max=c["planche"][0] - .015, nom="pilot", chemise=(.05, .12, .30), noeud="cockpit_tub_pilot_front"),
+                    dict(h=a["hanche"], ech=.93, incl=6, y_max=a["planche"][0] + .02, nom="copilot", chemise=(.45, .42, .36), noeud="cockpit_tub_pilot_rear")]
+
+    def extra(mod, F, S):
+        # Roue de nez carénée (260 x 85) et roulette de queue (200 x 50) : TCDS et manuel DG-500 Orion.
+        roue(mod, "wheel_nose", (0, 2.255, -.165), .130, .085, n=40)
+        roue(mod, "wheel_tail", (0, -4.980, .245), .100, .050, n=32)
+        sonde_derive(mod, (0, -4.62, 1.45), .32)
+        pitot_nez(mod, F, F.y_nez, 0.0)
+        crochet(mod, F, 2.74, nom="tow_hook_nose")
+        crochet(mod, F, .40)
+        fil_laine(mod, F, 2.40, .13)
+        hublot(mod, F, [(1.86, .285), (1.64, .325), (1.64, .455), (1.86, .420)], -1)
+        hublot(mod, F, [(1.02, .420), (.82, .440), (.82, .560), (1.02, .555)], -1, noeud="canopy_rear")
+
+    f["extra"] = extra
+    f["ouvertures"] += [(2.100, 2.410, .055, .10), (-5.100, -4.860, .032, .05)]
+    return f
+
+
 # Nom du modèle -> fiche ; l'ASK 21 d'abord : c'est la référence de qualité.
-FICHES = dict(ask21=ask21, discus2c=discus2c, asw20=asw20, dg101g=dg101g, ash31mi=ash31mi)
-TEINTES = dict(ask21=(0.55, 0.018, 0.022), discus2c=(0.02, 0.10, 0.42), asw20=(0.62, 0.05, 0.02), dg101g=(0.012, 0.13, 0.50),
+FICHES = dict(ask21=ask21, dg500=dg500, discus2c=discus2c, asw20=asw20, dg101g=dg101g, ash31mi=ash31mi)
+TEINTES = dict(ask21=(0.55, 0.018, 0.022), dg500=(0.62, 0.055, 0.012), discus2c=(0.02, 0.10, 0.42), asw20=(0.62, 0.05, 0.02), dg101g=(0.012, 0.13, 0.50),
                ash31mi=(0.010, 0.20, 0.13))

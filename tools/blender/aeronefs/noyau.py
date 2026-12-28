@@ -302,6 +302,19 @@ class Modele:
         self.pieces.append(p)
         return p
 
+    def mobile(self, nom, pivot, axe, course, commande, courbe=None, mouvement="rotation", parent=None, **extras):
+        """Déclare une pièce mobile (contrat du moteur) : pivot sur l'axe, axe en repère de travail, course en degrés ou en mètres."""
+        a = np.asarray(axe, float)
+        a = a / np.linalg.norm(a)
+        if course < 0:
+            a, course = -a, -course
+        ex = dict(commande=commande, axe=[round(float(v), 6) + 0.0 for v in (a[0], a[2], -a[1])], course=round(float(course), 4),
+                  mouvement=mouvement, **extras)
+        if courbe is not None:
+            ex["courbe"] = [[round(float(u), 4), round(float(v), 5)] for u, v in courbe]
+        self.noeuds[nom] = dict(pivot=np.asarray(pivot, float).copy(), parent=parent, extras=ex)
+        return nom
+
     # -- formes simples --------------------------------------------------------------------------------------------
 
     def nappe(self, noeud, G, mat="Mat_Dark", tag="", densite=0.6, boucle=False, lisse_n=True, vers=None,

@@ -152,7 +152,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **Son** : moteur, roulement, buffet, aérofreins et craquements synthétisés ; les volumes des réglages sont appliqués.
 - **Rendu** : le dôme du ciel ne met plus la scène à l'ombre (qualités Élevée et Ultra), l'herbe ne perce plus au ciel et reste hors des pistes, une tuile de photo n'envoie plus que sa couche à la carte graphique.
 
-Vérifié sous Linux avec un rendu logiciel (lavapipe) ; **non vérifié** sous Windows ni sur une vraie carte graphique. L'imagerie EOX n'a pas pu être chargée depuis la machine de développement.
+Vérifié sous Linux avec un rendu logiciel (lavapipe) ; **non vérifié** sous Windows ni sur une vraie carte graphique. L'imagerie EOX a été vue à l'écran sur Samedan (LSZS). La neige d'altitude du sol ne recouvre plus les photos qui n'en montrent pas.
 
 ## Nouvelle interface (17/12/2026, par défaut depuis le 28/12/2026)
 

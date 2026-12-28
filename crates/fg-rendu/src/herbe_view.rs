@@ -6,10 +6,14 @@
 //! par m², **valeur d'essai**), pas d'herbe sans photo aérienne (la couleur du sol en décide). Coût mesuré dans le README.
 //! `--herbe m` règle le rayon (0 coupe l'herbe), `--densite-herbe n` la densité.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use bevy::{
     asset::{RenderAssetUsages, embedded_asset},
+    light::{NotShadowCaster, NotShadowReceiver},
     mesh::Indices,
     pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin},
     prelude::*,
@@ -21,7 +25,11 @@ use bevy::{
 use fg_sim::fg_base::DVec3;
 use fg_sim::fg_zone::herbe::{GrassMesh, grass_cell};
 
-use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
+use crate::{
+    CameraSim, RenderOrigin, TerrainSeed,
+    airfield_view::{Emprise, emprises},
+    to_render,
+};
 
 /// Côté d'une cellule (m), rayon par défaut (m), densité par défaut (brins par m²) et hauteur maximale de la caméra (m).
 const CELL: f64 = 24.0;
@@ -46,6 +54,12 @@ pub struct GrassWind {
 impl MaterialExtension for GrassWind {
     fn vertex_shader() -> ShaderRef {
         "embedded://fg_rendu/herbe_vent.wesl".into()
+    }
+
+    /// La passe préalable (TAA) dessinerait les brins sans le vent : la profondeur ne correspondrait plus et le ciel
+    /// percerait à travers l'herbe. Les brins restent donc hors de cette passe.
+    fn enable_prepass() -> bool {
+        false
     }
 }
 
@@ -115,6 +129,8 @@ enum Cell {
 #[derive(Resource, Default)]
 pub struct GrassView {
     material: Handle<GrassMaterial>,
+    /// Bandes des pistes de l'aérodrome : aucun brin dessus.
+    pistes: Arc<Vec<Emprise>>,
     live: HashMap<(i64, i64), Cell>,
 }
 
@@ -125,7 +141,15 @@ pub fn setup(
     mut commands: Commands,
     mut materials: ResMut<Assets<GrassMaterial>>,
     data: Res<GrassData>,
+    args: Res<crate::Args>,
 ) {
+    let (ident, lat, lon) = args
+        .lancement
+        .stream_site
+        .as_ref()
+        .map_or(("LFHJ", 45.654, 4.909), |(id, la, lo)| {
+            (id.as_str(), *la, *lo)
+        });
     let material = materials.add(GrassMaterial {
         base: StandardMaterial {
             base_color: Color::WHITE,
@@ -144,6 +168,7 @@ pub fn setup(
     });
     commands.insert_resource(GrassView {
         material,
+        pistes: Arc::new(emprises(ident, (lat, lon))),
         live: HashMap::new(),
     });
 }
@@ -239,6 +264,10 @@ pub fn update(
                             origin.0,
                         )),
                         GrassCell(key),
+                        // Le sol est cuit sans ombres en direct : des brins ombrés s'en détachent en grain bleuté. Les
+                        // exclure évite aussi de les redessiner dans chaque cascade.
+                        NotShadowCaster,
+                        NotShadowReceiver,
                     ))
                     .id()
             };
@@ -262,13 +291,20 @@ pub fn update(
         building += 1;
         let (cell, density) = (*c, data.density);
         let (ground, ortho) = (ts.ground.clone(), ortho.clone());
+        let pistes = view.pistes.clone();
         let task = pool.spawn(async move {
             grass_cell(
                 cell,
                 CELL,
                 density,
                 cell_center(cell),
-                &|x, y| ortho.sample(x, y),
+                &|x, y| {
+                    if pistes.iter().any(|e| e.contient(x, y)) {
+                        None
+                    } else {
+                        ortho.sample(x, y)
+                    }
+                },
                 &|x, y| ground.height(x, y),
             )
         });

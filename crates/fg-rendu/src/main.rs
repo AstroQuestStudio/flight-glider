@@ -20,6 +20,7 @@ mod cli;
 mod cloud_vol;
 mod cockpit_dials;
 mod cockpit_view;
+mod couches;
 mod crew_view;
 mod data_out;
 mod donnees_joueur;
@@ -45,6 +46,7 @@ mod menu;
 mod menu_data;
 mod menu_map;
 mod models;
+mod monde_stream;
 mod ortho;
 mod pause;
 mod power_view;
@@ -265,25 +267,31 @@ fn flarm_targets(s: &fg_sim::Snapshot) -> Vec<fg_avionique::instruments::FlarmTa
         .collect()
 }
 
-fn update_instruments(time: Res<Time>, clock: Res<Clock>, mut inst: Option<ResMut<Instruments>>) {
+/// Vent de face (m/s, positif face au planeur) : `wind` est la vitesse de l'air (vers où il souffle) et
+/// `heading` le cap du cœur (0 = est, sens trigonométrique). Convention attendue par `fg_avionique`.
+fn vent_de_face(wind: (f64, f64), heading: f64) -> f64 {
+    let (sin, cos) = heading.sin_cos();
+    -(wind.0 * cos + wind.1 * sin)
+}
+
+fn update_instruments(
+    clock: Res<Clock>,
+    mut inst: Option<ResMut<Instruments>>,
+    mut last: Local<Option<f64>>,
+) {
     let Some(inst) = inst.as_deref_mut() else {
         return;
     };
     let s = &clock.cur;
     let gh = clock.sim.ground.height(s.pos.x, s.pos.y);
     let wind = clock.sim.atmo.mean_wind((s.pos.z - gh).max(0.0));
-    let head = s.heading.sin_cos();
-    let headwind = wind.0 * head.1 + wind.1 * head.0;
+    let headwind = vent_de_face(wind, s.heading);
+    // Les instruments vivent au temps simulé : la pause les fige et l'accélération les suit.
+    let dt = last.map_or(1.0 / 60.0, |t| s.time - t).max(1e-6);
+    *last = Some(s.time);
     let targets = flarm_targets(s);
     inst.0.step(
-        time.delta_secs_f64(),
-        s.pos,
-        s.vel,
-        s.airspeed,
-        s.te_vario,
-        s.heading,
-        headwind,
-        &targets,
+        dt, s.pos, s.vel, s.airspeed, s.te_vario, s.heading, headwind, &targets,
     );
 }
 
@@ -378,6 +386,7 @@ fn main() {
     .add_plugins(vario_audio::plugin)
     .add_plugins(radio_audio::plugin)
     .add_plugins(cloud_vol::plugin)
+    .add_plugins(couches::plugin)
     .add_plugins(sky_dome::plugin)
     .add_plugins(ground_detail::plugin)
     .add_plugins(eau_surface::plugin)
@@ -771,5 +780,18 @@ mod tests {
                 "licence tierce manquante dans THIRD_PARTY_NOTICES.md : {lic}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests_vent {
+    use super::vent_de_face;
+
+    #[test]
+    fn signe_du_vent_de_face() {
+        // Cap à l'est (0), air qui va vers l'ouest : vent de face.
+        assert!((vent_de_face((-10.0, 0.0), 0.0) - 10.0).abs() < 1e-9);
+        // Cap au nord, air qui va vers le nord : vent arrière.
+        assert!((vent_de_face((0.0, 6.0), std::f64::consts::FRAC_PI_2) + 6.0).abs() < 1e-9);
     }
 }

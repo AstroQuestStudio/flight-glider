@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 fg-base.workspace = true
+fg-zone.workspace = true
 
 [dev-dependencies]
 fg-sim.workspace = true

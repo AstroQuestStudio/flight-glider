@@ -2667,6 +2667,7 @@ version = "0.1.0"
 dependencies = [
  "fg-base",
  "fg-sim",
+ "fg-zone",
 ]
 
 [[package]]

@@ -116,8 +116,9 @@ pub struct Aerodrome {
 }
 
 impl Aerodrome {
-    /// Les terrains français sont les seuls jouables pour l'instant (données IGN et zones aériennes françaises).
-    pub fn jouable(&self) -> bool {
+    /// Terrain détaillé (IGN : relief 5 m, photos à 0,5 m, bâti), en France. Ailleurs : relief et satellite mondiaux
+    /// (`monde_stream`). Tous les terrains sont jouables.
+    pub fn detaille(&self) -> bool {
         self.pays == "FR"
     }
 
@@ -228,7 +229,7 @@ impl Base {
     }
 
     /// Recherche par nom, commune, code OACI ou IATA. Classement : code exact, code préfixe, nom qui commence par la
-    /// requête, puis les autres ; à égalité, les terrains jouables puis les plus grands passent devant.
+    /// requête, puis les autres ; à égalité, les terrains français puis les plus grands passent devant.
     pub fn chercher(&self, requete: &str, max: usize) -> Vec<usize> {
         let q = normaliser(requete.trim());
         if q.chars().count() < 2 {
@@ -252,7 +253,7 @@ impl Base {
             } else {
                 3
             };
-            let bonus = (if a.jouable() { 0 } else { 3 }) + (2 - a.taille as u32);
+            let bonus = (if a.detaille() { 0 } else { 3 }) + (2 - a.taille as u32);
             trouves.push((rang * 10 + bonus, i));
         }
         trouves.sort_by_key(|(r, i)| (*r, *i));
@@ -401,8 +402,9 @@ pub fn lat_lon_depuis_ecef(p: [f64; 3]) -> (f64, f64) {
     (phi.to_degrees(), lon)
 }
 
-/// Altitude d'appareil cible pour cadrer une zone : à l'arrivée d'un vol de caméra sur un aérodrome.
-pub const ALT_AERODROME_KM: f64 = 4.0;
+/// Altitude de la caméra sur un aérodrome choisi. Plus bas, la texture du globe (fond monde basse définition) n'est plus
+/// qu'un flou : on garde la région reconnaissable autour du terrain.
+pub const ALT_AERODROME_KM: f64 = 900.0;
 
 /// Interpole une vue le long de l'arc de grand cercle, avec un « hop » d'altitude (on s'éloigne puis on se rapproche).
 pub fn interpoler(de: &Vue, vers: &Vue, t: f64) -> Vue {
@@ -553,7 +555,7 @@ pub fn taille_min(alt_km: f64) -> Taille {
 }
 
 /// Calcule les marqueurs visibles : filtre par taille et visibilité, projette, regroupe par cellules d'écran.
-/// Les terrains jouables (France) sont toujours affichés dès que l'altitude descend sous 6 000 km.
+/// Les terrains français sont toujours affichés dès que l'altitude descend sous 6 000 km.
 pub fn marqueurs(
     base: &Base,
     r: &Repere,
@@ -570,7 +572,7 @@ pub fn marqueurs(
     let mut premier: HashMap<(i32, i32), usize> = HashMap::new();
     let marge = 40.0;
     for (i, a) in base.liste.iter().enumerate() {
-        let affiche = a.taille >= mini || (a.jouable() && alt_km < 6000.0);
+        let affiche = a.taille >= mini || (a.detaille() && alt_km < 6000.0);
         if !affiche || !visible(r, a.pos) {
             continue;
         }
@@ -590,9 +592,9 @@ pub fn marqueurs(
         premier
             .entry(cle)
             .and_modify(|p| {
-                // Dans une cellule, le plus important (jouable, puis le plus grand) représente le groupe.
+                // Dans une cellule, le plus important (français, puis le plus grand) représente le groupe.
                 let b = &base.liste[*p];
-                if (a.jouable(), a.taille) > (b.jouable(), b.taille) {
+                if (a.detaille(), a.taille) > (b.detaille(), b.taille) {
                     *p = i;
                 }
             })
@@ -665,9 +667,9 @@ mod tests {
         let b = base();
         assert!(b.liste.len() > 40_000);
         let i = b.trouver("LFMX").expect("Saint-Auban");
-        assert!(b.liste[i].jouable());
+        assert!(b.liste[i].detaille());
         let k = b.trouver("KJFK").expect("JFK");
-        assert!(!b.liste[k].jouable());
+        assert!(!b.liste[k].detaille());
     }
 
     #[test]

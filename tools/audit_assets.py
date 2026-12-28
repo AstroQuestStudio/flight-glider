@@ -158,6 +158,18 @@ def classify_asset(rel: str) -> dict:
             fidelity="Estime (données OurAirports non recoupées SIA)",
             status="approved",
         )
+    elif rel == "assets/carte/pistes_monde.csv":
+        rec.update(
+            upstream_url="https://davidmegginson.github.io/ourairports-data/runways.csv",
+            author="OurAirports contributors",
+            date="2026-12-28",
+            spdx="CC0-1.0",
+            editable_source=rel,
+            modifications="34 848 pistes ouvertes d'au moins 150 m, hors France, réduites à onze colonnes ; seuils sans coordonnées estimés d'après le cap et la longueur",
+            attribution="Data derived from OurAirports (Public Domain)",
+            fidelity="Estime (OurAirports non recoupé)",
+            status="approved",
+        )
     elif rel == "assets/carte/aerodromes_monde.csv":
         rec.update(
             upstream_url="https://davidmegginson.github.io/ourairports-data/airports.csv",
@@ -472,7 +484,12 @@ def render_notices(manifest: dict) -> str:
         "",
         "### 4. Données géographiques et aéronautiques",
         "- **IGN (Géoplateforme / Admin Express 2018)** : Licence Ouverte Etalab 2.0 (`Etalab-2.0`), incluant `gregoiredavid/france-geojson` (`5d34ee6d`).",
-        "- **OurAirports** (`aerodromes.csv`, `pistes_fr.csv`) : Domaine public (`CC0-1.0` / PD).",
+        "- **OurAirports** (`aerodromes.csv`, `aerodromes_monde.csv`, `pistes_fr.csv`, `pistes_monde.csv`) : Domaine public (`CC0-1.0` / PD).",
+        "",
+        "Données téléchargées pendant le jeu, hors de France (non redistribuées avec lui, gardées en cache local) :",
+        "",
+        "- **Terrain Tiles** (AWS Open Data) : relief. Attributions : https://github.com/tilezen/joerd/blob/master/docs/attribution.md",
+        "- **Sentinel-2 cloudless 2016** : « Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) », `CC-BY-4.0`. Les millésimes suivants sont sous licence non commerciale : ne pas les substituer.",
         "",
         "### 5. Textures PBR France — Creative Commons Attribution 4.0 (`CC-BY-4.0`)",
         f"- Attribution : AstroQuestStudio. Sources et modifications : [{PBR_INDEX}]({PBR_INDEX}).",

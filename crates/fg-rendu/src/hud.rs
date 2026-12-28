@@ -1,7 +1,6 @@
-//! Affichage tête haute : quatre grands instruments (vitesse, altitude, variomètre, cap), un bandeau d'alerte, une fiche pour
-//! le remorquage, le moteur, la formation et le réseau, une ligne d'état et l'aide des touches.
-//!
-//! Police Barlow (accents) sur des panneaux sombres translucides : lisible sur le ciel comme sur le sol. `H` masque tout.
+//! Affichage tête haute : le paysage d'abord. Vitesse, variomètre et altitude en bas au centre, cap en haut, retour au
+//! terrain en haut à droite, sans aucun fond ; l'ombre portée des chiffres suffit à les lire sur le ciel comme sur le sol.
+//! Fiche (remorquage, moteur, formation, réseau) en haut à gauche, aide et état détaillé sur `F1`. `H` masque tout.
 
 use bevy::prelude::*;
 
@@ -69,76 +68,134 @@ pub struct HoverBanner;
 #[derive(Component)]
 pub struct HoverBannerText;
 
-const PANEL: Color = Color::srgba(0.03, 0.05, 0.09, 0.62);
-const SOFT: Color = Color::srgb(0.78, 0.85, 0.93);
+const PANEL: Color = Color::srgba(0.02, 0.04, 0.07, 0.34);
+const SOFT: Color = Color::srgb(0.86, 0.91, 0.97);
 const RED: Color = Color::srgb(1.0, 0.36, 0.30);
 
-/// Aide des touches (bas de l'écran).
-const HELP: &str = "F1 aide commandes   ·   C caméra   ·   P pause   ·   +/− temps   ·   O ascendances   ·   H masquer   ·   F5/F6/F7 image   ·   Échap menu";
+/// Aide des touches, montrée avec `F1`.
+const HELP: &str = "F1 aide   ·   C caméra   ·   P pause   ·   +/− temps   ·   O ascendances   ·   H masquer   ·   F5/F6/F7 image   ·   Échap menu";
 
-fn gauge_cell(commands: &mut Commands, label: &str, g: Gauge) -> Entity {
+fn ombre() -> TextShadow {
+    TextShadow {
+        offset: Vec2::new(0.0, 1.5),
+        color: Color::srgba(0.0, 0.0, 0.0, 0.85),
+    }
+}
+
+/// Un instrument sans fond : nom, valeur, précision. `taille` est celle de la valeur.
+fn gauge_cell(
+    commands: &mut Commands,
+    label: &str,
+    g: Gauge,
+    taille: f32,
+    align: AlignItems,
+) -> Entity {
     let name = commands
-        .spawn((Text::new(label), face(13.0), TextColor(ICE)))
+        .spawn((Text::new(label), face(12.0), TextColor(ICE), ombre()))
         .id();
     let value = commands
         .spawn((
             GaugeValue(g),
             Text::new("--"),
-            face(46.0),
+            face(taille),
             TextColor(Color::WHITE),
+            ombre(),
         ))
         .id();
     let sub = commands
-        .spawn((GaugeSub(g), Text::new(""), face(15.0), TextColor(SOFT)))
+        .spawn((
+            GaugeSub(g),
+            Text::new(""),
+            face(13.0),
+            TextColor(SOFT),
+            ombre(),
+        ))
         .id();
     commands
-        .spawn((
-            Node {
-                flex_direction: FlexDirection::Column,
-                min_width: px(150),
-                padding: UiRect::axes(px(16), px(9)),
-                ..default()
-            },
-            BackgroundColor(PANEL),
-        ))
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: align,
+            min_width: px(150),
+            ..default()
+        })
         .add_children(&[name, value, sub])
         .id()
 }
 
 pub fn setup(mut commands: Commands) {
-    // Les cinq instruments de bord (dont calculateur LX / retour terrain).
+    let c = AlignItems::Center;
     let cells = [
-        gauge_cell(&mut commands, "VITESSE · km/h", Gauge::Speed),
-        gauge_cell(&mut commands, "ALTITUDE · m", Gauge::Altitude),
-        gauge_cell(&mut commands, "VARIOMÈTRE · m/s", Gauge::Vario),
-        gauge_cell(&mut commands, "CAP", Gauge::Heading),
-        gauge_cell(&mut commands, "NAVIGATEUR · finesse", Gauge::Nav),
+        gauge_cell(&mut commands, "VITESSE  km/h", Gauge::Speed, 46.0, c),
+        gauge_cell(&mut commands, "VARIO  m/s", Gauge::Vario, 66.0, c),
+        gauge_cell(&mut commands, "ALTITUDE  m", Gauge::Altitude, 46.0, c),
     ];
     commands
         .spawn((
             HudRoot,
             Node {
                 position_type: PositionType::Absolute,
-                top: px(14),
-                left: px(14),
-                column_gap: px(4),
+                bottom: px(22),
+                width: percent(100),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::FlexEnd,
+                column_gap: px(44),
                 ..default()
             },
+            Pickable::IGNORE,
         ))
         .add_children(&cells);
 
-    // Bandeau d'alerte, au centre en haut.
+    // Cap, en haut au centre.
+    let cap = gauge_cell(&mut commands, "CAP", Gauge::Heading, 30.0, c);
+    commands
+        .spawn((
+            HudRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(12),
+                width: percent(100),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .add_children(&[cap]);
+
+    // Retour au terrain, en haut à droite.
+    let nav = gauge_cell(
+        &mut commands,
+        "FINESSE",
+        Gauge::Nav,
+        30.0,
+        AlignItems::FlexEnd,
+    );
+    commands
+        .spawn((
+            HudRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(12),
+                right: px(18),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .add_children(&[nav]);
+
+    // Bandeau d'alerte, au centre sous le cap.
     let alert = commands
         .spawn((
             AlertText,
             Text::new(""),
             face(34.0),
             TextColor(RED),
+            ombre(),
             Node {
-                padding: UiRect::axes(px(22), px(8)),
+                padding: UiRect::axes(px(22), px(6)),
+                border_radius: BorderRadius::all(px(12)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.78)),
+            BackgroundColor(PANEL),
             Visibility::Hidden,
         ))
         .id();
@@ -147,27 +204,35 @@ pub fn setup(mut commands: Commands) {
             HudRoot,
             Node {
                 position_type: PositionType::Absolute,
-                top: px(170),
+                top: px(110),
                 width: percent(100),
                 justify_content: JustifyContent::Center,
                 ..default()
             },
+            Pickable::IGNORE,
         ))
         .add_children(&[alert]);
 
-    // Fiche d'informations (remorquage, moteur, formation, réseau), en haut à droite ; masquée quand elle est vide.
+    // Fiche d'informations (remorquage, moteur, formation, réseau), en haut à gauche ; masquée quand elle est vide.
     let info = commands
-        .spawn((InfoText, Text::new(""), face(17.0), TextColor(Color::WHITE)))
+        .spawn((
+            InfoText,
+            Text::new(""),
+            face(15.0),
+            TextColor(Color::WHITE),
+            ombre(),
+        ))
         .id();
     commands
         .spawn((
             InfoPanel,
             Node {
                 position_type: PositionType::Absolute,
-                top: px(108),
-                right: px(14),
-                max_width: px(560),
-                padding: UiRect::axes(px(18), px(12)),
+                top: px(14),
+                left: px(14),
+                max_width: px(430),
+                padding: UiRect::axes(px(14), px(9)),
+                border_radius: BorderRadius::all(px(12)),
                 ..default()
             },
             BackgroundColor(PANEL),
@@ -175,7 +240,7 @@ pub fn setup(mut commands: Commands) {
         ))
         .add_children(&[info]);
 
-    // Aide rapide (F1) : centrée à gauche sous les instruments.
+    // Aide rapide (F1), au centre.
     let help_txt = commands
         .spawn((
             HelpOverlayText,
@@ -189,45 +254,40 @@ pub fn setup(mut commands: Commands) {
             HelpOverlay,
             Node {
                 position_type: PositionType::Absolute,
-                top: px(112),
-                left: px(14),
-                max_width: px(520),
-                padding: UiRect::axes(px(18), px(14)),
+                top: percent(28),
+                left: percent(32),
+                max_width: px(560),
+                padding: UiRect::axes(px(22), px(18)),
+                border_radius: BorderRadius::all(px(14)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.84)),
+            BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.93)),
             Visibility::Hidden,
         ))
         .add_children(&[help_txt]);
 
-    // Ligne d'état et aide, en bas.
+    // État (pause, accélération ; détail complet avec F1), en bas à gauche.
     let status = commands
         .spawn((
             StatusText,
             Text::new(""),
-            face(16.0),
-            TextColor(Color::WHITE),
+            face(13.0),
+            TextColor(SOFT),
+            ombre(),
         ))
-        .id();
-    let help = commands
-        .spawn((Text::new(HELP), face(14.0), TextColor(SOFT)))
         .id();
     commands
         .spawn((
             HudRoot,
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(0),
-                left: px(0),
-                width: percent(100),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(3),
-                padding: UiRect::axes(px(18), px(8)),
+                bottom: px(4),
+                left: px(14),
                 ..default()
             },
-            BackgroundColor(PANEL),
+            Pickable::IGNORE,
         ))
-        .add_children(&[status, help]);
+        .add_children(&[status]);
 
     // Info-bulle discrète de commande cockpit cliquable (active même en vue pure sans HUD).
     let hover_txt = commands
@@ -238,11 +298,12 @@ pub fn setup(mut commands: Commands) {
             HoverBanner,
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(54),
+                bottom: px(150),
                 left: percent(30),
                 right: percent(30),
                 justify_content: JustifyContent::Center,
                 padding: UiRect::axes(px(14), px(6)),
+                border_radius: BorderRadius::all(px(12)),
                 ..default()
             },
             BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.80)),
@@ -368,9 +429,10 @@ pub fn update(
         fg_sim::fg_base::geo::isa::density(s.pos.z.max(0.0)) / fg_sim::fg_base::geo::isa::RHO0;
     let ias = s.airspeed * sigma.sqrt();
 
-    let wind = clock.sim.atmo.mean_wind(s.pos.z);
-    let ground_z = s.pos.z - s.agl;
-    let (nav_val, mut nav_sub, nav_col) = nav_summary(s.pos, s.vel, wind, ground_z);
+    let wind = clock.sim.atmo.mean_wind(s.agl.max(0.0));
+    let home_z = clock.sim.ground.height(0.0, 0.0);
+    let mc = env.inst.as_ref().map_or(0.0, |i| i.0.mc_ms);
+    let (nav_val, mut nav_sub, nav_col) = nav_summary(s.pos, s.vel, wind, home_z, mc);
     if let Some(ref f) = env.fai
         && let Some(sum) = f.hud_summary(s.pos.x, s.pos.y, s.time)
     {
@@ -433,6 +495,8 @@ pub fn update(
             },
             RED,
         ),
+        // Avant le premier pas de calcul l'instantané est vide : pas d'alerte à l'ouverture.
+        fg_sim::fg_vol::Status::Flying if s.time <= 0.0 => ("", RED),
         fg_sim::fg_vol::Status::Flying if !au_roulage(s) && s.attached < 0.5 => {
             ("DÉCROCHAGE !", RED)
         }
@@ -627,36 +691,49 @@ pub fn update(
         }
     }
 
-    // Ligne d'état.
-    let glider_kind = env.args.lancement.glider_kind();
-    let proto_badge = if glider_kind.is_prototype()
-        || env
-            .args
-            .lancement
-            .tow
-            .is_some_and(|t| crate::ac3d::towplane_ac_path(t).is_none())
-    {
-        "   ·   [PROTOTYPE]"
+    // État : au repos, seulement la pause ou l'accélération (et le rappel de F1 au début). Tout le reste avec F1.
+    let pause = if clock.paused {
+        "PAUSE".to_string()
+    } else if clock.speed != 1.0 {
+        format!("temps ×{}", clock.speed)
+    } else if s.time < 15.0 {
+        "F1 aide  ·  Échap menu".to_string()
     } else {
-        ""
+        String::new()
     };
-    let secs = s.time as u64;
-    let line = format!(
-        "{:02}:{:02}:{:02}   ·   ×{}{}   ·   {:.0} i/s   ·   caméra {}   ·   volets {}   ·   train {}   ·   masse {:.0} kg{}   ·   variomètre sonore : {}{}",
-        secs / 3600 % 24,
-        secs / 60 % 60,
-        secs % 60,
-        clock.speed,
-        if clock.paused { " · PAUSE" } else { "" },
-        hud.fps,
-        mode.label(),
-        signed(s.flap, 1),
-        if s.gear > 0.5 { "sorti" } else { "RENTRÉ" },
-        s.mass_kg,
-        if s.mass_kg > 540.0 { " (eau)" } else { "" },
-        audio.label(),
-        proto_badge,
-    );
+    let line = if hud.help_visible {
+        let glider_kind = env.args.lancement.glider_kind();
+        let proto_badge = if glider_kind.is_prototype()
+            || env
+                .args
+                .lancement
+                .tow
+                .is_some_and(|t| crate::ac3d::towplane_ac_path(t).is_none())
+        {
+            "  ·  [PROTOTYPE]"
+        } else {
+            ""
+        };
+        let secs = s.time as u64;
+        format!(
+            "{:02}:{:02}:{:02}  ·  ×{}{}  ·  {:.0} i/s  ·  caméra {}  ·  volets {}  ·  train {}  ·  masse {:.0} kg{}  ·  vario sonore : {}{}\n{HELP}",
+            secs / 3600 % 24,
+            secs / 60 % 60,
+            secs % 60,
+            clock.speed,
+            if clock.paused { " · PAUSE" } else { "" },
+            hud.fps,
+            mode.label(),
+            signed(s.flap, 1),
+            if s.gear > 0.5 { "sorti" } else { "RENTRÉ" },
+            s.mass_kg,
+            if s.mass_kg > 540.0 { " (eau)" } else { "" },
+            audio.label(),
+            proto_badge,
+        )
+    } else {
+        pause
+    };
     for mut t in &mut status {
         if t.0 != line {
             t.0 = line.clone();
@@ -736,12 +813,14 @@ pub fn update_help(
     }
 }
 
-/// Calculateur LX / Flarm simplifié : finesse instantanée, retour terrain (distance, QDM, marge d'arrivée à 38:1) et vent.
+/// Calculateur simplifié : finesse instantanée, retour au terrain de départ (origine du repère) par plané final
+/// (polaire, MacCready, vent sur la route, altitude du terrain d'ARRIVÉE ; air supposé calme, relief intermédiaire ignoré).
 pub fn nav_summary(
     pos: fg_sim::fg_base::DVec3,
     vel: fg_sim::fg_base::DVec3,
     wind: (f64, f64),
-    ground_z: f64,
+    home_z: f64,
+    mc: f64,
 ) -> (String, String, Color) {
     let vh = vel.truncate().length();
     let (val, col) = if vh < 8.0 {
@@ -754,21 +833,25 @@ pub fn nav_summary(
     };
     let dist_m = pos.truncate().length();
     let dist_km = dist_m / 1000.0;
-    let qdm = if dist_m > 10.0 {
-        (90.0_f64 - (-pos.y).atan2(-pos.x).to_degrees()).rem_euclid(360.0)
+    let (qdm, along) = if dist_m > 10.0 {
+        let (ux, uy) = (-pos.x / dist_m, -pos.y / dist_m);
+        (
+            (90.0_f64 - uy.atan2(ux).to_degrees()).rem_euclid(360.0),
+            wind.0 * ux + wind.1 * uy,
+        )
     } else {
-        0.0
+        (0.0, 0.0)
     };
-    let margin_m = (pos.z - ground_z) - dist_m / 38.0;
-    let wind_kmh = (wind.0 * wind.0 + wind.1 * wind.1).sqrt() * 3.6;
-    let sign = if margin_m >= 0.0 { "+" } else { "−" };
-    let sub = format!(
-        "Terrain {:.1} km au {:03.0}° · marge {sign}{:.0} m · vent {:.0} km/h",
-        dist_km,
-        qdm,
-        margin_m.abs(),
-        wind_kmh
-    );
+    let margin_m = fg_avionique::final_glide(dist_m, pos.z - home_z, along, 0.0, mc).arrival_height;
+    let wind_kmh = wind.0.hypot(wind.1) * 3.6;
+    let margin = if margin_m < -20_000.0 {
+        "hors d'atteinte".to_string()
+    } else {
+        let sign = if margin_m >= 0.0 { "+" } else { "−" };
+        format!("marge {sign}{:.0} m", margin_m.abs())
+    };
+    let sub =
+        format!("Terrain {dist_km:.1} km au {qdm:03.0}° · {margin} · vent {wind_kmh:.0} km/h");
     (val, sub, col)
 }
 
@@ -886,9 +969,30 @@ mod tests {
             fg_sim::fg_base::DVec3::new(30.0, 0.0, -1.0),
             (5.0, 0.0),
             200.0,
+            0.0,
         );
         assert_eq!(v, "30:1");
         assert!(sub.contains("10.0 km au 270°"), "{sub}");
+        // Vent d'ouest de 18 km/h face au retour : la marge doit être moindre que par air calme.
+        let calme = nav_summary(
+            fg_sim::fg_base::DVec3::new(10_000.0, 0.0, 1000.0),
+            fg_sim::fg_base::DVec3::new(30.0, 0.0, -1.0),
+            (0.0, 0.0),
+            200.0,
+            0.0,
+        )
+        .1;
+        let marge = |t: &str| {
+            let v = t
+                .split("marge ")
+                .nth(1)
+                .unwrap()
+                .split(" m")
+                .next()
+                .unwrap();
+            v.replace('−', "-").parse::<f64>().unwrap()
+        };
+        assert!(marge(&sub) < marge(&calme), "{sub} / {calme}");
     }
 
     #[test]

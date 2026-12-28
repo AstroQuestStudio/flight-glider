@@ -1,5 +1,5 @@
 //! Écran « carte » : le globe terrestre en plein écran, une recherche en haut, la fiche de l'aérodrome à droite, les
-//! commandes de zoom en bas. Seuls les terrains français sont jouables pour l'instant ; les autres sont grisés « bientôt ».
+//! commandes de zoom en bas. Tous les terrains du monde sont jouables : détail IGN en France, relief et satellite mondiaux ailleurs.
 //!
 //! Les données de la fiche viennent d'OurAirports (domaine public) et des pistes du dépôt (`pistes_fr.csv`) ; ce qui manque
 //! s'affiche « inconnu », jamais une valeur inventée.
@@ -80,11 +80,8 @@ fn type_lisible(t: Taille) -> &'static str {
     }
 }
 
-/// Pistes connues du dépôt pour un terrain français, au format « 04/22 · 1 000 m ».
+/// Pistes connues du dépôt pour un terrain, au format « 04/22 · 1 000 m ».
 pub fn pistes_texte(a: &Aerodrome) -> Option<String> {
-    if !a.jouable() {
-        return None;
-    }
     let p = crate::airfield_view::parse_runways(&a.ident);
     if p.is_empty() {
         return None;
@@ -253,7 +250,7 @@ pub fn construire(c: &mut Commands, ic: &Icones, e: &mut super::Ecrans) -> Entit
                 &a.nom,
                 &detail,
                 false,
-                !a.jouable(),
+                false,
                 A_RESULTAT,
                 n as f32,
             ));
@@ -301,7 +298,9 @@ pub fn construire(c: &mut Commands, ic: &Icones, e: &mut super::Ecrans) -> Entit
     // Sources, discrètes, en bas à gauche.
     let src = texte(
         c,
-        "Aérodromes : OurAirports · Terre : Natural Earth",
+        // La licence CC BY 4.0 de l'imagerie demande de citer son auteur à l'écran.
+        "Aérodromes : OurAirports · Terre : Natural Earth · Relief mondial : Terrain Tiles\n\
+         Sentinel-2 cloudless 2016 (s2maps.eu) par EOX IT Services GmbH, données Copernicus Sentinel modifiées",
         T_PETIT - 2.0,
         Graisse::Normal,
         TEXTE_3,
@@ -340,7 +339,7 @@ fn fiche(c: &mut Commands, ic: &Icones, a: &Aerodrome, prep: &Preparation) -> En
     let entete = colonne(c, 4.0);
     avec(c, entete, &[nom, sous]);
     let mut kids = vec![entete];
-    if !a.jouable() {
+    if !a.detaille() {
         let pastille = c
             .spawn((
                 Node {
@@ -350,12 +349,18 @@ fn fiche(c: &mut Commands, ic: &Icones, a: &Aerodrome, prep: &Preparation) -> En
                     border_radius: BorderRadius::all(px(R_PASTILLE)),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(1.0, 0.72, 0.36, 0.14)),
-                BorderColor::all(Color::srgba(1.0, 0.72, 0.36, 0.55)),
+                BackgroundColor(Color::srgba(0.36, 0.72, 1.0, 0.14)),
+                BorderColor::all(Color::srgba(0.36, 0.72, 1.0, 0.55)),
                 Pickable::IGNORE,
             ))
             .id();
-        let t = texte(c, "Bientôt jouable", T_PETIT, Graisse::Gras, ALERTE);
+        let t = texte(
+            c,
+            "Relief et satellite mondiaux",
+            T_PETIT,
+            Graisse::Gras,
+            TEXTE_2,
+        );
         avec(c, pastille, &[t]);
         kids.push(pastille);
     }
@@ -406,65 +411,54 @@ fn fiche(c: &mut Commands, ic: &Icones, a: &Aerodrome, prep: &Preparation) -> En
     ));
     kids.push(separateur(c));
 
-    if a.jouable() {
-        // Départ : sur le terrain, ou en vol (altitude au-dessus du sol et cap).
-        let en_vol = matches!(prep.depart, Depart::Vol { .. });
-        let titre = texte(c, "Départ", T_PETIT, Graisse::Normal, TEXTE_3);
-        kids.push(titre);
-        kids.push(segments(
-            c,
-            &["Sur le terrain", "En vol"],
-            Some(en_vol as usize),
-            A_DEPART,
+    // Départ : sur le terrain, ou en vol (altitude au-dessus du sol et cap).
+    let en_vol = matches!(prep.depart, Depart::Vol { .. });
+    let titre = texte(c, "Départ", T_PETIT, Graisse::Normal, TEXTE_3);
+    kids.push(titre);
+    kids.push(segments(
+        c,
+        &["Sur le terrain", "En vol"],
+        Some(en_vol as usize),
+        A_DEPART,
+    ));
+    if let Depart::Vol { agl_m, cap_deg } = prep.depart {
+        kids.push(reglage_curseur(
+            c, ic, "Altitude", 300.0, 3000.0, 100.0, agl_m, "m", A_ALTITUDE,
         ));
-        if let Depart::Vol { agl_m, cap_deg } = prep.depart {
-            kids.push(reglage_curseur(
-                c, ic, "Altitude", 300.0, 3000.0, 100.0, agl_m, "m", A_ALTITUDE,
-            ));
-            let aide = texte(
-                c,
-                "Cliquer sur le globe, en France, pour placer le départ.",
-                T_PETIT,
-                Graisse::Normal,
-                TEXTE_3,
-            );
-            kids.push(aide);
-            kids.push(reglage_curseur(
-                c, ic, "Cap", 0.0, 355.0, 5.0, cap_deg, "°", A_CAP,
-            ));
-        }
-        let bt = bouton(
+        let aide = texte(
             c,
-            ic,
-            StyleBouton::Primaire,
-            None,
-            "Préparer le vol",
-            Some(Icone::Droite),
-            A_PREPARER,
-            0.0,
-        );
-        c.entity(bt).insert(Node {
-            width: percent(100),
-            height: px(48),
-            margin: UiRect::top(px(6)),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            column_gap: px(10),
-            border: UiRect::all(px(1)),
-            border_radius: BorderRadius::all(px(R_CONTROLE)),
-            ..default()
-        });
-        kids.push(bt);
-    } else {
-        let t = texte(
-            c,
-            "Les terrains hors de France seront jouables plus tard.",
+            "Cliquer sur le globe pour placer le départ.",
             T_PETIT,
             Graisse::Normal,
             TEXTE_3,
         );
-        kids.push(t);
+        kids.push(aide);
+        kids.push(reglage_curseur(
+            c, ic, "Cap", 0.0, 355.0, 5.0, cap_deg, "°", A_CAP,
+        ));
     }
+    let bt = bouton(
+        c,
+        ic,
+        StyleBouton::Primaire,
+        None,
+        "Préparer le vol",
+        Some(Icone::Droite),
+        A_PREPARER,
+        0.0,
+    );
+    c.entity(bt).insert(Node {
+        width: percent(100),
+        height: px(48),
+        margin: UiRect::top(px(6)),
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        column_gap: px(10),
+        border: UiRect::all(px(1)),
+        border_radius: BorderRadius::all(px(R_CONTROLE)),
+        ..default()
+    });
+    kids.push(bt);
     avec(c, p, &kids)
 }
 
@@ -535,7 +529,7 @@ pub fn gerer(
                     && let Some(i) = selection_courante(&etat, &prep)
                 {
                     let a = &base().liste[i];
-                    g.voler_vers(a.lat, a.lon, ALT_AERODROME_KM * 4.0);
+                    g.voler_vers(a.lat, a.lon, ALT_AERODROME_KM);
                 }
             }
             A_DEPART => {
@@ -562,7 +556,7 @@ pub fn gerer(
             A_PREPARER => {
                 if let Some(i) = selection_courante(&etat, &prep) {
                     let a = &base().liste[i];
-                    if a.jouable() {
+                    {
                         // Départ en vol : la position cliquée sur le globe remplace celle du terrain.
                         let point = match prep.depart {
                             Depart::Vol { .. } => globe.as_deref().and_then(|g| g.point_vol),
@@ -593,7 +587,7 @@ pub fn choisir(etat: &mut EtatCarte, globe: Option<&mut Globe>, i: usize) {
     etat.saisie = false;
     if let Some(g) = globe {
         g.selection = Some(i);
-        g.voler_vers(a.lat, a.lon, ALT_AERODROME_KM * 4.0);
+        g.voler_vers(a.lat, a.lon, ALT_AERODROME_KM);
     }
 }
 

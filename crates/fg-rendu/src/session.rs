@@ -248,6 +248,17 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             );
         }
     }
+    // Départ au sol sans position imposée : dans l'axe de la piste, face au vent.
+    if (args.lancement.ground || args.lancement.ground_cycle)
+        && args.lancement.pos.is_none()
+        && args.lancement.heading_deg.unwrap_or(0.0) == 0.0
+        && let Some((ident, lat, lon)) = args.lancement.stream_site.as_ref()
+        && let Some((xy, cap)) =
+            crate::airfield_view::depart_sur_piste(ident, (*lat, *lon), sc.conditions.wind)
+    {
+        sc.start_xy = xy;
+        sc.start_heading = cap;
+    }
     progress(0.04, "Relief du terrain (IGN)");
     // Relief : terrain d'essai, ou tuiles IGN de la région de Lyon si `--lyon` (et que les données sont là).
     let mut origin_l93: Option<(f64, f64)> = None;
@@ -255,7 +266,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         Some(dir) => match fg_sim::fg_zone::real::load_mosaic(std::path::Path::new(dir), 200.0) {
             Ok((mosaic, info)) => {
                 eprintln!(
-                    "relief réel : {} tuiles de {} m, altitudes {:.0} à {:.0} m, origine Lambert-93 ({:.0}, {:.0}) — source : IGN, BD ALTI",
+                    "relief réel : {} tuiles de {} m, altitudes {:.0} à {:.0} m, origine Lambert-93 ({:.0}, {:.0} ; 0, 0 hors de France) — sources : IGN BD ALTI, ou Terrain Tiles hors de France",
                     info.tiles,
                     info.cell,
                     info.min_h,
@@ -276,7 +287,8 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         },
         None => Sim::new(sc),
     };
-    sim.set_aerology_v2(args.bench.is_none());
+    // Le banc vole comme le joueur : mêmes effets d'air, sinon il mesure un autre simulateur.
+    sim.set_aerology_v2(true);
     progress(0.30, "Mise en route du simulateur");
     let training_events = training.map(|t| t.evenements());
     let trainer = if args.lancement.tug_pilot {
@@ -313,6 +325,8 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     clock.prev = clock.sim.snapshot();
     clock.cur = clock.prev;
 
+    // Site mondial : repère local d'origine (0, 0), sans BD TOPO ni BD ORTHO.
+    let hors_france = origin_l93 == Some((0.0, 0.0));
     progress(0.42, "Bâtiments (BD TOPO)");
     let ground = clock.sim.ground.clone();
     // Photos aériennes : avec `--lyon`, si le dossier `data/ortho` est là (sinon couleurs procédurales).
@@ -340,7 +354,10 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
                     Some(data)
                 }
                 Err(e) => {
-                    eprintln!("bâti indisponible ({e}). Lancer tools\\telecharger-bati.ps1.");
+                    // Hors de France il n'existe pas de BD TOPO : rien à signaler.
+                    if !hors_france {
+                        eprintln!("bâti indisponible ({e}). Lancer tools\\telecharger-bati.ps1.");
+                    }
                     None
                 }
             }
@@ -372,7 +389,11 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
                     Some(data)
                 }
                 Err(e) => {
-                    eprintln!("végétation indisponible ({e}). Lancer tools\\telecharger-sols.ps1.");
+                    if !hors_france {
+                        eprintln!(
+                            "végétation indisponible ({e}). Lancer tools\\telecharger-sols.ps1."
+                        );
+                    }
                     None
                 }
             }
@@ -417,8 +438,13 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             Ok(mut o) => {
                 o.compress = !args.no_bc;
                 eprintln!(
-                    "photos aériennes : {} tuiles indexées, décodées à la demande (cache de 160 Mo au plus) — source : IGN, BD ORTHO",
-                    o.len()
+                    "photos aériennes : {} tuiles indexées, décodées à la demande (cache de 160 Mo au plus) — source : {}",
+                    o.len(),
+                    if hors_france {
+                        "Sentinel-2 cloudless 2016 (EOX) ou teintes de repli"
+                    } else {
+                        "IGN, BD ORTHO"
+                    }
                 );
                 // Couche de détail (0,5 m par pixel autour de la piste) : facultative, `--sans-detail` la coupe.
                 if !args.no_detail
@@ -464,6 +490,11 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
                 .map(|t| t.as_deref().unwrap_or(data_out::DEFAULT_NMEA)),
             args.igc.as_ref().map(|d| d.as_deref().unwrap_or("traces")),
             origin_l93,
+            args.lancement
+                .stream_site
+                .as_ref()
+                .filter(|(_, lat, lon)| !monde_stream::couvert_par_ign(*lat, *lon))
+                .map(|(_, lat, lon)| (*lat, *lon)),
         )
     } else {
         None
@@ -534,7 +565,13 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     };
     progress(0.97, "Position du soleil");
     // Soleil initial : mois et heure de la partie (heure de départ du scénario).
-    let sun = sky::SunState::at(args.lancement.month.unwrap_or(7), clock.cur.time / 3600.0);
+    let (sun_lat, sun_lon) = sky::site_solaire(&args);
+    let sun = sky::SunState::at(
+        args.lancement.month.unwrap_or(7),
+        clock.cur.time / 3600.0,
+        sun_lat,
+        sun_lon,
+    );
     progress(1.0, "Prêt");
     // Nuages volumétriques selon le réglage graphique (sauf `--nuages-boules`) : lus une fois, à la construction de la scène.
     let mut args = args;

@@ -283,6 +283,50 @@ pub fn rasterize_lx9000(
     buf
 }
 
+/// Thermiques que le planeur a réellement traversés : un instrument ne connaît pas ceux qu'il n'a pas rencontrés.
+/// Le relevé vient du vario compensé ; deux montées à moins de 300 m sont le même thermique.
+#[derive(Default)]
+pub struct Trouvees {
+    points: Vec<(f64, f64, f64)>,
+    dernier: f64,
+}
+
+impl Trouvees {
+    const SEUIL: f64 = 0.8;
+    const FUSION_M: f64 = 300.0;
+    const MAX: usize = 12;
+
+    pub fn noter(&mut self, x: f64, y: f64, te_vario: f64, t: f64) {
+        if t < self.dernier {
+            self.points.clear();
+        }
+        self.dernier = t;
+        if te_vario < Self::SEUIL {
+            return;
+        }
+        match self
+            .points
+            .iter()
+            .position(|p| (p.0 - x).hypot(p.1 - y) < Self::FUSION_M)
+        {
+            // Le centre retenu est celui de la meilleure montée.
+            Some(i) if te_vario > self.points[i].2 => self.points[i] = (x, y, te_vario),
+            Some(_) => {}
+            None => {
+                if self.points.len() == Self::MAX {
+                    self.points.remove(0);
+                }
+                self.points.push((x, y, te_vario));
+            }
+        }
+    }
+
+    pub fn thermiques(&self) -> Vec<(f64, f64, f64)> {
+        self.points.clone()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn update(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -292,6 +336,7 @@ pub fn update(
     mut screen: Option<ResMut<Lx9000Screen>>,
     mut images: ResMut<Assets<Image>>,
     mut q: Query<&mut Visibility, With<Lx9000Mesh>>,
+    mut trouvees: Local<Trouvees>,
 ) {
     let visible = *mode == CamMode::Cockpit;
     for mut v in &mut q {
@@ -322,6 +367,12 @@ pub fn update(
         };
         scr.timer = 1.0;
     }
+    trouvees.noter(
+        clock.cur.pos.x,
+        clock.cur.pos.y,
+        clock.cur.te_vario,
+        clock.cur.time,
+    );
     scr.timer += time.delta_secs();
     if scr.timer < 0.25 {
         return;
@@ -350,13 +401,7 @@ pub fn update(
 
     let s = &clock.cur;
     let atmo = &clock.sim.atmo;
-    let r_m = scr.range_km * 1000.0;
-    let rect = (s.pos.x - r_m, s.pos.y - r_m, s.pos.x + r_m, s.pos.y + r_m);
-    let thermals: Vec<(f64, f64, f64)> = atmo
-        .thermal_views_in(rect, s.time)
-        .into_iter()
-        .map(|th| (th.x, th.y, th.core_w))
-        .collect();
+    let thermals = trouvees.thermiques();
     let gh = clock.sim.ground.height(s.pos.x, s.pos.y);
     let wind = atmo.mean_wind((s.pos.z - gh).max(0.0));
     let tow_xy = s.tow.as_ref().map(|t| (t.tug_pos.x, t.tug_pos.y));
@@ -402,6 +447,19 @@ pub fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seules_les_montees_vecues_sont_relevees() {
+        let mut t = Trouvees::default();
+        t.noter(0.0, 0.0, 0.2, 1.0);
+        assert!(t.thermiques().is_empty());
+        t.noter(0.0, 0.0, 1.2, 2.0);
+        t.noter(100.0, 0.0, 2.5, 3.0);
+        t.noter(2_000.0, 0.0, 1.0, 4.0);
+        assert_eq!(t.thermiques(), [(100.0, 0.0, 2.5), (2_000.0, 0.0, 1.0)]);
+        t.noter(0.0, 0.0, 0.0, 0.5);
+        assert!(t.thermiques().is_empty(), "un nouveau vol repart de zéro");
+    }
 
     #[test]
     fn lx9000_rasterize_produit_taille_exacte_et_pixels_actifs() {

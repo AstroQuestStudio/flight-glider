@@ -144,9 +144,19 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **Forêts** avec sept espèces d'arbres générées par script, **nuages volumétriques par défaut** ([forêts](#forêts-en-3d), [nuages](#nuages-volumétriques-par-défaut-06122026)).
 - **Reste à faire** (honnêtement) : réaffectation des touches et axes de joystick ([recherche](docs/recherche/25-axes-joystick-palonnier-bevy.md)), matériau commun du sol (≈ −1,8 ms), vrille et remorqueur 6 ddl (données manquantes), LAN sur deux machines, écoute des sons de vario ; voir [`TODO.md`](TODO.md).
 
-## Nouvelle interface (17/12/2026, derrière `--interface`)
+## Monde entier, avions et son (28/12/2026)
 
-Une interface refaite (accueil, hangar, carte du monde, réglages, briefing de remorquage) est dans `main` (PR #270). Elle n'est **pas encore l'interface par défaut** : l'ancien menu reste le défaut, la nouvelle se lance avec `fg-rendu --interface` (ou `--interface-ecran accueil|hangar|carte|reglages|briefing` pour ouvrir directement un écran). Captures prises le 17/12/2026 sur un build de développement, Intel Iris Xe, 1920 × 1200 :
+- **Voler hors de France** : globe, 34 848 pistes (OurAirports), relief « Terrain Tiles » et imagerie Sentinel-2 cloudless 2016 (EOX, CC BY 4.0), avec teintes de repli sans réseau. Le soleil suit la latitude et la longitude du terrain.
+- **Départ au sol** aligné sur la piste la plus longue, face au vent.
+- **Avions** régénérés sous Blender (`tools/blender/build_fleet_glb.py`) : environ 28 000 triangles par planeur (1 600 auparavant), verrière et pilote ; le DR400 utilise son propre modèle.
+- **Son** : moteur, roulement, buffet, aérofreins et craquements synthétisés ; les volumes des réglages sont appliqués.
+- **Rendu** : le dôme du ciel ne met plus la scène à l'ombre (qualités Élevée et Ultra), l'herbe ne perce plus au ciel et reste hors des pistes, une tuile de photo n'envoie plus que sa couche à la carte graphique.
+
+Vérifié sous Linux avec un rendu logiciel (lavapipe) ; **non vérifié** sous Windows ni sur une vraie carte graphique. L'imagerie EOX n'a pas pu être chargée depuis la machine de développement.
+
+## Nouvelle interface (17/12/2026, par défaut depuis le 28/12/2026)
+
+Une interface refaite (accueil, hangar, carte du monde, réglages, briefing de remorquage). Elle s'ouvre quand `fg-rendu` est lancé sans argument ou avec `--menu` ; `--interface-ecran accueil|hangar|carte|reglages|briefing` ouvre directement un écran et `--ancien-menu` rend l'ancien menu. Captures prises le 17/12/2026 sur un build de développement, Intel Iris Xe, 1920 × 1200 :
 
 | | |
 |---|---|
@@ -800,8 +810,10 @@ Un pas de simulation (1/240 s) coûte **de 2,8 à 21 µs** selon le modèle, pou
 Prérequis : Windows, [Rust](https://rustup.rs/) stable. Compiler Bevy demande **beaucoup de mémoire** : fermer les autres programmes et limiter à une tâche à la fois.
 
 ```powershell
-# Raccourcis sur le Bureau (menu, et vol direct à Lyon) : visent targetelease s'il existe, sinon target\debug
-powershell -ExecutionPolicy Bypass -File toolsaccourcis.ps1
+# Raccourcis sur le Bureau (menu, et vol direct à Lyon) : visent target
+elease s'il existe, sinon target\debug
+powershell -ExecutionPolicy Bypass -File tools
+accourcis.ps1
 # Release : chargement ≈ 7 s et ≈ 10 % plus rapide, mais ≈ 22 min de compilation (-j 1) ; debug : ≈ 5 min, chargement ≈ 17 s
 cargo build --release -j 1 -p fg-rendu
 cargo build -j 1 -p fg-rendu

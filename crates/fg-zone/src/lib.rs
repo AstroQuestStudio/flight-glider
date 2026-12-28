@@ -9,6 +9,7 @@ pub mod bati;
 mod ctxcodec;
 pub mod eau;
 pub mod herbe;
+pub mod monde;
 pub mod real;
 pub mod shadow;
 pub mod tile;

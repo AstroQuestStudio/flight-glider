@@ -78,11 +78,129 @@ pub struct RunwaySpec {
 }
 
 const PISTES_CSV: &str = include_str!("../../../assets/carte/pistes_fr.csv");
+/// Reste du monde : OurAirports `runways.csv` (domaine public), mêmes colonnes.
+const PISTES_MONDE_CSV: &str = include_str!("../../../assets/carte/pistes_monde.csv");
 
 pub fn parse_runways(ident: &str) -> Vec<RunwaySpec> {
+    // « LFMX@44.12_6.04 » : départ en vol placé ailleurs que sur l'aérodrome, les pistes restent les siennes.
+    let ident = ident.split('@').next().unwrap_or_default();
     let target = ident.trim().to_ascii_uppercase();
-    PISTES_CSV
-        .lines()
+    let fr = runways_in(PISTES_CSV, &target);
+    if fr.is_empty() {
+        runways_in(PISTES_MONDE_CSV, &target)
+    } else {
+        fr
+    }
+}
+
+/// Départ au sol : seuil de la piste la plus longue, face au vent, et cap du cœur (0 = est, sens trigonométrique).
+/// `wind` est la vitesse de l'air (vers où il souffle). `None` si aucune piste n'est connue pour le terrain.
+pub fn depart_sur_piste(
+    ident: &str,
+    site: (f64, f64),
+    wind: (f64, f64),
+) -> Option<((f64, f64), f64)> {
+    // Marge derrière le planeur : le seuil reste visible et la roue de queue est sur la piste.
+    const RETRAIT_M: f64 = 40.0;
+    let piste = parse_runways(ident)
+        .into_iter()
+        .max_by(|a, b| a.length_m.total_cmp(&b.length_m))?;
+    let le = crate::monde_stream::local_site(site, piste.le_lat, piste.le_lon);
+    let he = crate::monde_stream::local_site(site, piste.he_lat, piste.he_lon);
+    let longueur = (he.0 - le.0).hypot(he.1 - le.1);
+    if longueur < 2.0 * RETRAIT_M {
+        return None;
+    }
+    let mut u = ((he.0 - le.0) / longueur, (he.1 - le.1) / longueur);
+    let mut seuil = le;
+    if wind.0 * u.0 + wind.1 * u.1 > 0.0 {
+        u = (-u.0, -u.1);
+        seuil = he;
+    }
+    Some((
+        (seuil.0 + u.0 * RETRAIT_M, seuil.1 + u.1 * RETRAIT_M),
+        u.1.atan2(u.0),
+    ))
+}
+
+#[cfg(test)]
+mod tests_depart {
+    use super::*;
+
+    #[test]
+    fn on_decolle_dans_l_axe_et_face_au_vent() {
+        let site = (46.534_10, 9.884_11);
+        let (p, cap) = depart_sur_piste("LSZS", site, (0.0, -5.0)).expect("piste de Samedan");
+        // Vent venant du nord : on part vers le nord-est (piste 03), depuis l'extrémité sud.
+        assert!(cap.sin() > 0.5 && p.1 < 0.0, "{p:?} {cap}");
+        let (q, inverse) = depart_sur_piste("LSZS", site, (0.0, 5.0)).unwrap();
+        assert!(inverse.sin() < -0.5 && q.1 > 0.0, "{q:?} {inverse}");
+        assert!(depart_sur_piste("ZZZZ", site, (0.0, 0.0)).is_none());
+    }
+}
+
+/// Bande occupée par une piste, en repère local (axe `a` → `b`) : rien ne doit y pousser.
+#[derive(Clone, Copy, Debug)]
+pub struct Emprise {
+    a: (f64, f64),
+    b: (f64, f64),
+    demi_largeur: f64,
+}
+
+impl Emprise {
+    pub fn contient(&self, x: f64, y: f64) -> bool {
+        let (dx, dy) = (self.b.0 - self.a.0, self.b.1 - self.a.1);
+        let l2 = dx * dx + dy * dy;
+        if l2 <= 0.0 {
+            return false;
+        }
+        let k = ((x - self.a.0) * dx + (y - self.a.1) * dy) / l2;
+        let ecart = ((x - self.a.0) * dy - (y - self.a.1) * dx).abs() / l2.sqrt();
+        (0.0..=1.0).contains(&k) && ecart <= self.demi_largeur
+    }
+}
+
+/// Emprises des pistes dessinées par [`setup`], avec 1 m de marge (piste par défaut 18/36 si aucune n'est connue).
+pub fn emprises(ident: &str, site: (f64, f64)) -> Vec<Emprise> {
+    const MARGE_M: f64 = 1.0;
+    let pistes: Vec<Emprise> = parse_runways(ident)
+        .iter()
+        .map(|r| Emprise {
+            a: crate::monde_stream::local_site(site, r.le_lat, r.le_lon),
+            b: crate::monde_stream::local_site(site, r.he_lat, r.he_lon),
+            demi_largeur: 0.5 * r.width_m.clamp(18.0, 48.0) + MARGE_M,
+        })
+        .collect();
+    if pistes.is_empty() {
+        return vec![Emprise {
+            a: (0.0, -450.0),
+            b: (0.0, 450.0),
+            demi_largeur: 12.0 + MARGE_M,
+        }];
+    }
+    pistes
+}
+
+#[cfg(test)]
+mod tests_emprise {
+    use super::*;
+
+    #[test]
+    fn l_emprise_couvre_la_piste_et_pas_ses_abords() {
+        let site = (46.534_10, 9.884_11);
+        let pistes = emprises("LSZS", site);
+        let (p, cap) = depart_sur_piste("LSZS", site, (0.0, -5.0)).expect("piste de Samedan");
+        let dedans = |x: f64, y: f64| pistes.iter().any(|e| e.contient(x, y));
+        assert!(dedans(p.0, p.1));
+        // 100 m à côté de l'axe : hors de toute bande.
+        assert!(!dedans(p.0 - 100.0 * cap.sin(), p.1 + 100.0 * cap.cos()));
+        // Terrain inconnu : la piste par défaut.
+        assert!(emprises("ZZZZ", site)[0].contient(5.0, 100.0));
+    }
+}
+
+fn runways_in(csv: &str, target: &str) -> Vec<RunwaySpec> {
+    csv.lines()
         .skip(1)
         .filter_map(|line| {
             let cols: Vec<&str> = line.split(',').collect();
@@ -160,7 +278,6 @@ pub fn setup(
         .as_ref()
         .map(|(id, la, lo)| (id.as_str(), *la, *lo))
         .unwrap_or(("LFHJ", 45.654, 4.909));
-    let (ox, oy) = crate::ign_stream::wgs84_to_lambert93(site_lat, site_lon);
 
     // 1. Manche à air près du seuil (visible dès le roulage).
     let sock_tex = load_gen_texture(
@@ -273,10 +390,9 @@ pub fn setup(
         }
     } else {
         for (idx, rwy) in runways.iter().enumerate() {
-            let (lx, ly) = crate::ign_stream::wgs84_to_lambert93(rwy.le_lat, rwy.le_lon);
-            let (hx, hy) = crate::ign_stream::wgs84_to_lambert93(rwy.he_lat, rwy.he_lon);
-            let (p0x, p0y) = (lx - ox, ly - oy);
-            let (p1x, p1y) = (hx - ox, hy - oy);
+            let site = (site_lat, site_lon);
+            let (p0x, p0y) = crate::monde_stream::local_site(site, rwy.le_lat, rwy.le_lon);
+            let (p1x, p1y) = crate::monde_stream::local_site(site, rwy.he_lat, rwy.he_lon);
             let dx = p1x - p0x;
             let dy = p1y - p0y;
             let len = dx.hypot(dy).max(rwy.length_m).max(200.0);
@@ -305,13 +421,17 @@ pub fn setup(
                 let frac = (s as f64 + 0.5) / segs as f64;
                 let rx = p0x + dx * frac;
                 let ry = p0y + dy * frac;
-                let rz = ts.ground.height(rx, ry);
+                // Chaque tronçon suit la pente entre ses deux bouts : posé à plat, il disparaît à moitié dans le sol.
+                let h = seg_len * 0.5;
+                let z0 = ts.ground.height(rx - ux * h, ry - uy * h);
+                let z1 = ts.ground.height(rx + ux * h, ry + uy * h);
+                let pente = (z1 - z0).atan2(seg_len) as f32;
                 commands.spawn((
                     Mesh3d(seg_mesh.clone()),
                     MeshMaterial3d(mat.clone()),
-                    Transform::from_rotation(rot),
+                    Transform::from_rotation(rot * Quat::from_rotation_x(pente)),
                     AirfieldProp {
-                        local_pos: DVec3::new(rx, ry, rz + 0.05),
+                        local_pos: DVec3::new(rx, ry, 0.5 * (z0 + z1) + 0.07),
                     },
                 ));
             }
@@ -355,7 +475,7 @@ pub fn setup(
                         MeshMaterial3d(white_mat.clone()),
                         Transform::from_rotation(rot),
                         AirfieldProp {
-                            local_pos: DVec3::new(rx, ry, rz + 0.11),
+                            local_pos: DVec3::new(rx, ry, rz + 0.13),
                         },
                     ));
                 }
@@ -389,7 +509,7 @@ pub fn setup(
                             MeshMaterial3d(white_mat.clone()),
                             Transform::from_rotation(rot),
                             AirfieldProp {
-                                local_pos: DVec3::new(bx, by, bz + 0.11),
+                                local_pos: DVec3::new(bx, by, bz + 0.13),
                             },
                         ));
                     }

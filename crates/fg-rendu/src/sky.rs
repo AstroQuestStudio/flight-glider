@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 
+use bevy::light::NotShadowCaster;
 use bevy::{
     asset::RenderAssetUsages, mesh::Indices, prelude::*, render::render_resource::PrimitiveTopology,
 };
@@ -80,17 +81,14 @@ impl Default for SunState {
 }
 
 impl SunState {
-    /// Soleil à Lyon, le mois `month` (1 à 12, jour du milieu du mois), à l'heure UTC `utc_hours`.
-    pub fn at(month: u32, utc_hours: f64) -> Self {
+    /// Soleil au point (`lat`, `lon`), le mois `month` (1 à 12, jour du milieu du mois). `heure` est l'heure de la partie :
+    /// l'heure UTC à la longitude de Lyon, décalée ailleurs pour que « 13 h » reste le début d'après-midi sur place.
+    pub fn at(month: u32, heure: f64, lat: f64, lon: f64) -> Self {
+        let utc_hours = heure - (lon - ORIGIN_LON_DEG) / 15.0;
         use fg_sim::fg_atmo::sun::{
             SolarPosition, mid_month_day_of_year, solar_position, sun_direction_enu,
         };
-        let p = solar_position(
-            ORIGIN_LAT_DEG,
-            ORIGIN_LON_DEG,
-            mid_month_day_of_year(month),
-            utc_hours,
-        );
+        let p = solar_position(lat, lon, mid_month_day_of_year(month), utc_hours);
         let p = SolarPosition {
             elevation_deg: p.elevation_deg.max(MIN_SUN_ELEVATION_DEG),
             azimuth_deg: p.azimuth_deg,
@@ -104,6 +102,14 @@ impl SunState {
             elevation_deg: p.elevation_deg as f32,
         }
     }
+}
+
+/// Lieu du vol pour le calcul du soleil (Corbas par défaut).
+pub fn site_solaire(args: &crate::Args) -> (f64, f64) {
+    args.lancement
+        .stream_site
+        .as_ref()
+        .map_or((ORIGIN_LAT_DEG, ORIGIN_LON_DEG), |(_, la, lo)| (*la, *lo))
 }
 
 /// Lumière directionnelle du soleil (pour mettre à jour sa direction, son intensité et sa couleur).
@@ -261,6 +267,8 @@ pub fn setup(
         MeshMaterial3d(dome_mat),
         Transform::default(),
         SkyDome,
+        // Le dôme englobe toute la scène : sans cette exclusion, il met tous les objets à l'ombre.
+        NotShadowCaster,
     ));
 
     // Parc de nuages : chaque emplacement est un parent invisible portant quelques boules aplaties.
@@ -306,6 +314,7 @@ pub fn setup(
                         Mesh3d(cube.clone()),
                         MeshMaterial3d(h.clone()),
                         Transform::from_xyz(0.0, 0.35, 0.0).with_scale(Vec3::new(1.9, 1.2, 1.9)),
+                        NotShadowCaster,
                     ));
                     return;
                 }
@@ -321,6 +330,8 @@ pub fn setup(
                         MeshMaterial3d(cloud_mat.clone()),
                         Transform::from_xyz(a.cos() * r, height + size * 0.55, a.sin() * r)
                             .with_scale(Vec3::new(size, size * 0.72, size)),
+                        // Les ombres des nuages sont calculées à part, sur le sol.
+                        NotShadowCaster,
                     ));
                 }
             })
@@ -350,7 +361,13 @@ pub fn update_sun(
     mut vol_materials: ResMut<Assets<crate::cloud_vol::CloudMaterial>>,
 ) {
     let _prof = crate::prof::scope("sky::update_sun");
-    let new = SunState::at(args.lancement.month.unwrap_or(7), clock.cur.time / 3600.0);
+    let (lat, lon) = site_solaire(&args);
+    let new = SunState::at(
+        args.lancement.month.unwrap_or(7),
+        clock.cur.time / 3600.0,
+        lat,
+        lon,
+    );
     if let Some(dm) = dome_mat
         && let Some(mut sm) = sky_materials.get_mut(&dm.0)
     {

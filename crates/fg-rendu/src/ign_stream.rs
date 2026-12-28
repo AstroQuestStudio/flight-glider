@@ -162,7 +162,8 @@ fn ready(base: &Path) -> bool {
             .ok()
             .is_some_and(|(l, m)| len.parse() == Ok(l) && modified.parse() == Ok(m))
     });
-    valid && files.len() == 103
+    // 103 fichiers pour un site IGN, `monde_stream::FICHIERS` pour un terrain hors de France.
+    valid && (files.len() == 103 || files.len() == crate::monde_stream::FICHIERS)
 }
 
 pub fn is_cached(ident: &str) -> bool {
@@ -383,6 +384,15 @@ pub fn install_site(
     let lease = pin_site(&base)?;
     let setup = telechargement::lock_file(&base.join(".installation.lock"))?;
     telechargement::lock_exclusive(&setup, cancel)?;
+    if !crate::monde_stream::couvert_par_ign(lat, lon) {
+        if let Some(files) =
+            crate::monde_stream::installer(ident, &base, lat, lon, ready(&base), cancel, progress)?
+        {
+            write_manifest(&base, files.iter())?;
+            evict_cache_lru_if_needed(&cache_root(), cache_quota());
+        }
+        return Ok(lease);
+    }
     let (origins, jobs) = site_plan(&base, lat, lon);
     if ready(&base)
         && origins
@@ -459,27 +469,33 @@ pub fn install_site(
             format!("{} · {err}", name.display()),
         ));
     }
+    write_manifest(
+        &base,
+        origins
+            .iter()
+            .map(|(p, _)| p)
+            .chain(jobs.iter().map(|j| &j.dest)),
+    )?;
+    evict_cache_lru_if_needed(&cache_root(), cache_quota());
+    Ok(lease)
+}
+
+fn write_manifest<'a>(base: &Path, files: impl Iterator<Item = &'a PathBuf>) -> io::Result<()> {
     let mut manifest = String::new();
-    for path in origins
-        .iter()
-        .map(|(p, _)| p)
-        .chain(jobs.iter().map(|j| &j.dest))
-    {
-        let rel = path.strip_prefix(&base).unwrap();
+    for path in files {
+        let rel = path.strip_prefix(base).map_err(io::Error::other)?;
         let (len, modified) = stamp(path)?;
         let name = rel.to_string_lossy().replace('\\', "/");
         manifest.push_str(&format!("{name}\t{len}\t{modified}\n"));
     }
-    telechargement::write_atomic(&base.join(READY), |f| f.write_all(manifest.as_bytes()))?;
-    evict_cache_lru_if_needed(&cache_root(), cache_quota());
-    Ok(lease)
+    telechargement::write_atomic(&base.join(READY), |f| f.write_all(manifest.as_bytes()))
 }
 
 /// Interface historique du lancement direct. Le menu valide le terrain avant de préparer le vol.
 pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)) -> PathBuf {
     let mnt = cache_dir(ident).join("mnt");
     if !is_cached(ident) {
-        progress(0.03, &format!("Téléchargement IGN {ident}…"));
+        progress(0.03, &format!("Téléchargement du terrain {ident}…"));
         if let Err(e) = install_site(
             ident,
             lat,
@@ -487,7 +503,7 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
             &AtomicBool::new(false),
             &SiteProgress::default(),
         ) {
-            eprintln!("Téléchargement IGN {ident} : {e}");
+            eprintln!("Téléchargement du terrain {ident} : {e}");
         }
     }
     mnt

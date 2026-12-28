@@ -355,6 +355,7 @@ pub fn auto_detect(
 
 /// Applique les réglages à la caméra principale et aux ressources de rendu quand ils changent.
 pub fn apply_settings(
+    args: Res<crate::Args>,
     mut commands: Commands,
     settings: Res<GfxSettings>,
     cam: Query<Entity, Or<(With<MainCamera>, With<crate::views::ViewCamera>)>>,
@@ -367,7 +368,7 @@ pub fn apply_settings(
         return;
     }
     let _prof = crate::prof::scope("gfx::apply_settings");
-    let shadows_on = matches!(settings.quality, Quality::High | Quality::Ultra);
+    let shadows_on = !args.no_shadows && matches!(settings.quality, Quality::High | Quality::Ultra);
     for mut sun in &mut suns {
         sun.shadow_maps_enabled = shadows_on;
     }
@@ -681,6 +682,7 @@ impl AdaptiveBudget {
 }
 
 pub fn adaptive_tick(
+    args: Res<crate::Args>,
     time: Res<Time>,
     mut budget: Option<ResMut<AdaptiveBudget>>,
     settings: Res<GfxSettings>,
@@ -698,8 +700,9 @@ pub fn adaptive_tick(
     if b.sample_frame(dt_ms) {
         trees.radius = b.scaled_tree_radius(settings.tree_radius);
         bati.radius = b.scaled_bati_radius(settings.building_radius);
-        let allow_shadows =
-            matches!(settings.quality, Quality::High | Quality::Ultra) && b.tier < 2;
+        let allow_shadows = !args.no_shadows
+            && matches!(settings.quality, Quality::High | Quality::Ultra)
+            && b.tier < 2;
         for mut sun in &mut suns {
             sun.shadow_maps_enabled = allow_shadows;
         }

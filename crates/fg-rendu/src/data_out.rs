@@ -56,8 +56,13 @@ impl DataOut {
         nmea: Option<&str>,
         igc: Option<&str>,
         origin_l93: Option<(f64, f64)>,
+        site_monde: Option<(f64, f64)>,
     ) -> Option<Self> {
         let anchor = match origin_l93 {
+            _ if site_monde.is_some() => {
+                let (lat, lon) = site_monde.unwrap_or_default();
+                GeoAnchor::monde(lat, lon)
+            }
             Some((x, y)) => GeoAnchor::from_l93(x, y),
             None => {
                 eprintln!(
@@ -180,11 +185,16 @@ mod tests {
 
     #[test]
     fn la_cible_nmea_se_lit_et_une_adresse_fausse_desactive_la_sortie() {
-        assert!(DataOut::open(Some("pas une adresse"), None, None).is_none());
-        let o = DataOut::open(Some("127.0.0.1:4353"), None, Some((842_000.0, 6_518_000.0)));
+        assert!(DataOut::open(Some("pas une adresse"), None, None, None).is_none());
+        let o = DataOut::open(
+            Some("127.0.0.1:4353"),
+            None,
+            Some((842_000.0, 6_518_000.0)),
+            None,
+        );
         assert!(o.is_some());
         // Rien demandé : pas de sortie.
-        assert!(DataOut::open(None, None, None).is_none());
+        assert!(DataOut::open(None, None, None, None).is_none());
     }
 
     #[test]
@@ -198,6 +208,7 @@ mod tests {
             Some(&format!("127.0.0.1:{port}")),
             None,
             Some((842_000.0, 6_518_000.0)),
+            None,
         )
         .unwrap();
         let (socket, target) = out.nmea.as_ref().unwrap();

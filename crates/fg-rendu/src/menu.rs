@@ -349,6 +349,7 @@ pub fn wanted() -> bool {
         && (args.is_empty()
             || args.iter().any(|a| {
                 a == "--menu"
+                    || a == "--ancien-menu"
                     || a == "--reglages"
                     || a == "--carte"
                     || a == "--vol-auto"

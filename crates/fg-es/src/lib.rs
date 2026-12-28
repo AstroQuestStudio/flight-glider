@@ -14,19 +14,32 @@ pub mod html;
 pub struct GeoAnchor {
     pub x93: f64,
     pub y93: f64,
+    /// Hors de France : repère azimutal du site ; `x93` et `y93` sont alors ignorés.
+    pub monde: Option<fg_zone::monde::Repere>,
 }
 
 impl GeoAnchor {
     /// Aérodrome de Lyon-Corbas, d'après des coordonnées de mémoire (≈ 45,656° N, 4,910° E). NON VÉRIFIÉ.
     pub fn corbas() -> Self {
         let (x93, y93) = Lambert93::new().forward(4.910, 45.656);
-        Self { x93, y93 }
+        Self {
+            x93,
+            y93,
+            monde: None,
+        }
     }
     /// Plan local (x est, y nord, en mètres) → (longitude°, latitude°).
     pub fn to_lonlat(&self, x: f64, y: f64) -> (f64, f64) {
+        if let Some(r) = self.monde {
+            let (lat, lon) = r.vers_geo(x, y);
+            return (lon, lat);
+        }
         Lambert93::new().inverse(self.x93 + x, self.y93 + y)
     }
     pub fn from_lonlat(&self, lon: f64, lat: f64) -> (f64, f64) {
+        if let Some(r) = self.monde {
+            return r.vers_local(lat, lon);
+        }
         let (x, y) = Lambert93::new().forward(lon, lat);
         (x - self.x93, y - self.y93)
     }
@@ -249,7 +262,20 @@ pub fn lxwp0(
 impl GeoAnchor {
     /// Ancre à partir de l'origine Lambert-93 du relief réel (`origine.txt`, voir `fg_zone::real`).
     pub fn from_l93(x93: f64, y93: f64) -> Self {
-        Self { x93, y93 }
+        Self {
+            x93,
+            y93,
+            monde: None,
+        }
+    }
+
+    /// Ancre d'un terrain hors de France, centrée sur (lat, lon).
+    pub fn monde(lat: f64, lon: f64) -> Self {
+        Self {
+            x93: 0.0,
+            y93: 0.0,
+            monde: Some(fg_zone::monde::Repere::new(lat, lon)),
+        }
     }
 }
 

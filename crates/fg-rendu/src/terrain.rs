@@ -492,9 +492,6 @@ fn layers_for_side(side: usize) -> usize {
     }
 }
 
-/// Images minimales entre deux recréations de l'image d'un même tableau.
-const FLUSH_EVERY: u32 = 4;
-
 /// Octets d'une couche : chaîne BC1 complète, du côté jusqu'à un texel (même ordre que `ortho::bc1_chain`).
 fn layer_bytes(side: usize) -> usize {
     let (mut s, mut total) = (side, 0);
@@ -512,18 +509,12 @@ struct PhotoArray {
     image: Handle<Image>,
     material: Handle<GroundMaterial>,
     layer_bytes: usize,
-    /// Copie côté processeur du tableau entier : Bevy ne met à jour une texture existante que pour son premier niveau de mipmap
-    /// (réécriture partielle sans chaîne de mipmaps), donc on **recrée** l'image à chaque couche écrite.
-    cpu: Vec<u8>,
-    /// Des couches ont été écrites depuis la dernière image créée : `Arrays::flush` la recrée (une fois par image au plus).
-    dirty: bool,
-    /// Images écoulées depuis la dernière recréation de l'image.
-    idle_frames: u32,
     free: Vec<usize>,
 }
 
 /// Image de tableau (`capacity` couches de `side` px en BC1, chaîne de mipmaps complète par couche, couche par couche).
-fn array_image(side: usize, capacity: usize, data: Vec<u8>) -> Image {
+/// La texture naît vide (la carte graphique la met à zéro) ; les couches y sont écrites une à une par `couches`.
+fn array_image(side: usize, capacity: usize) -> Image {
     let mut im = Image::default();
     im.texture_descriptor.size = Extent3d {
         width: side as u32,
@@ -537,7 +528,7 @@ fn array_image(side: usize, capacity: usize, data: Vec<u8>) -> Image {
         ..default()
     });
     im.asset_usage = RenderAssetUsages::RENDER_WORLD;
-    im.data = Some(data);
+    im.data = None;
     im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         anisotropy_clamp: 8,
         ..ImageSamplerDescriptor::linear()
@@ -552,7 +543,11 @@ struct ArrayEntry {
 }
 
 #[derive(Default)]
-struct Arrays(Vec<ArrayEntry>);
+struct Arrays {
+    entries: Vec<ArrayEntry>,
+    /// Couches à écrire dans les textures, relevées par `couches` à chaque image.
+    envois: Vec<crate::couches::Envoi>,
+}
 
 impl Arrays {
     /// Tableau de côté `side` qui a une couche libre (le premier, sinon un nouveau) ; `None` si cette taille n'est pas rangée
@@ -568,69 +563,41 @@ impl Arrays {
             return None;
         }
         let rank = match self
-            .0
+            .entries
             .iter()
             .position(|e| e.side == side && !e.array.free.is_empty())
         {
             Some(r) => r,
             None => {
-                if self.0.len() >= MAX_ARRAYS {
+                if self.entries.len() >= MAX_ARRAYS {
                     return None;
                 }
                 let layers = layers_for_side(side);
                 let bytes = layer_bytes(side);
-                let cpu = vec![0u8; bytes * layers];
-                let image = images.add(array_image(side, layers, cpu.clone()));
+                let image = images.add(array_image(side, layers));
                 let mut m = materials.get(base).cloned().unwrap_or_default();
                 m.base.base_color = Color::WHITE;
                 m.base.base_color_texture = None;
                 m.extension.photo = Vec4::new(1.0, 0.0, 0.0, 0.0);
                 m.extension.photos = Some(image.clone());
                 let material = materials.add(m);
-                self.0.push(ArrayEntry {
+                self.entries.push(ArrayEntry {
                     side,
                     array: PhotoArray {
                         image,
                         material,
                         layer_bytes: bytes,
-                        cpu,
-                        dirty: false,
-                        idle_frames: u32::MAX / 2,
                         free: (0..layers).rev().collect(),
                     },
                 });
-                self.0.len() - 1
+                self.entries.len() - 1
             }
         };
-        Some((rank, &mut self.0[rank].array))
-    }
-
-    /// Recrée l'image d'**un seul** tableau modifié par image (le plus ancien), et pas plus d'une fois toutes les
-    /// `FLUSH_EVERY` images pour un même tableau : créer l'image coûte quelques millisecondes (copie et envoi de 3 à 6 Mo), et le
-    /// faire pour trois tableaux dans la même image, ou à chaque morceau fini pendant le chargement, donnait des à-coups de 40 ms.
-    /// Un morceau fini attend donc au plus quelques images que sa couche arrive à la carte graphique (d'ici là, couche noire).
-    fn flush(&mut self, images: &mut Assets<Image>, materials: &mut Assets<GroundMaterial>) {
-        for e in &mut self.0 {
-            e.array.idle_frames = e.array.idle_frames.saturating_add(1);
-        }
-        let due = self
-            .0
-            .iter_mut()
-            .filter(|e| e.array.dirty && e.array.idle_frames >= FLUSH_EVERY)
-            .max_by_key(|e| e.array.idle_frames);
-        if let Some(e) = due {
-            let a = &mut e.array;
-            a.dirty = false;
-            a.idle_frames = 0;
-            a.image = images.add(array_image(e.side, layers_for_side(e.side), a.cpu.clone()));
-            if let Some(mut m) = materials.get_mut(&a.material) {
-                m.extension.photos = Some(a.image.clone());
-            }
-        }
+        Some((rank, &mut self.entries[rank].array))
     }
 
     fn release(&mut self, slot: Slot) {
-        if let Some(e) = self.0.get_mut(slot.array) {
+        if let Some(e) = self.entries.get_mut(slot.array) {
             e.array.free.push(slot.layer);
         }
     }
@@ -662,6 +629,14 @@ pub struct Terrain {
 }
 
 impl Terrain {
+    pub(crate) fn envois(&self) -> &[crate::couches::Envoi] {
+        &self.arrays.envois
+    }
+
+    pub(crate) fn envois_mut(&mut self) -> &mut Vec<crate::couches::Envoi> {
+        &mut self.arrays.envois
+    }
+
     pub fn new(ground: Arc<dyn Ground>, seed: u64, material: Handle<GroundMaterial>) -> Self {
         Self {
             ground,
@@ -815,8 +790,6 @@ pub fn stream_terrain(
         }
     }
 
-    arrays.flush(&mut images, &mut materials);
-
     // Couches : la nouvelle remplace l'ancienne (libérée), une entité sans tableau n'en garde pas.
     for (e, slot) in new_slots {
         if let Some(old) = terrain.slots.remove(&e) {
@@ -916,11 +889,12 @@ fn make_material(
         && data.len() == a.layer_bytes
         && let Some(layer) = a.free.pop()
     {
-        a.cpu[layer * a.layer_bytes..(layer + 1) * a.layer_bytes].copy_from_slice(data);
-        a.dirty = true;
+        let envoi = crate::couches::Envoi::new(a.image.id(), *side, layer, data.clone());
+        let material = a.material.clone();
+        arrays.envois.push(envoi);
         mesh.layer = Some(layer);
         mesh.texture = None;
-        return (a.material.clone(), Some(Slot { array: rank, layer }));
+        return (material, Some(Slot { array: rank, layer }));
     }
     match mesh.texture.take() {
         Some((side, data, bc1)) => {

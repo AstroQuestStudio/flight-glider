@@ -3,8 +3,8 @@
 Ce fichier rassemble automatiquement les attributions et licences des ressources tierces intégrées dans `assets/` (généré par `tools/audit_assets.py` depuis `assets/manifest.json`).
 
 ## Résumé des statuts (NG-02)
-- Total des assets suivis dans Git : **210**
-- Approuvés : **210**
+- Total des assets suivis dans Git : **211**
+- Approuvés : **211**
 - En quarantaine (à clarifier ou remplacer avant distribution publique `NG-38`) : **0**
 
 ---
@@ -25,7 +25,12 @@ Ce fichier rassemble automatiquement les attributions et licences des ressources
 
 ### 4. Données géographiques et aéronautiques
 - **IGN (Géoplateforme / Admin Express 2018)** : Licence Ouverte Etalab 2.0 (`Etalab-2.0`), incluant `gregoiredavid/france-geojson` (`5d34ee6d`).
-- **OurAirports** (`aerodromes.csv`, `pistes_fr.csv`) : Domaine public (`CC0-1.0` / PD).
+- **OurAirports** (`aerodromes.csv`, `aerodromes_monde.csv`, `pistes_fr.csv`, `pistes_monde.csv`) : Domaine public (`CC0-1.0` / PD).
+
+Données téléchargées pendant le jeu, hors de France (non redistribuées avec lui, gardées en cache local) :
+
+- **Terrain Tiles** (AWS Open Data) : relief. Attributions : https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+- **Sentinel-2 cloudless 2016** : « Sentinel-2 cloudless - https://s2maps.eu by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016) », `CC-BY-4.0`. Les millésimes suivants sont sous licence non commerciale : ne pas les substituer.
 
 ### 5. Textures PBR France — Creative Commons Attribution 4.0 (`CC-BY-4.0`)
 - Attribution : AstroQuestStudio. Sources et modifications : [assets/textures/pbr-fr/index.json](assets/textures/pbr-fr/index.json).

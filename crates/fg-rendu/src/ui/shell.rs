@@ -204,6 +204,22 @@ impl Preparation {
         p
     }
 
+    /// Clé du cache du terrain. Un départ placé ailleurs que sur l'aérodrome a sa propre origine, donc son propre
+    /// dossier (sinon l'installation refuse le cache pour « origine différente »).
+    pub fn cle_terrain(&self) -> String {
+        let t = &self.terrain;
+        let base = super::monde::base();
+        let ailleurs = base.trouver(&t.ident).is_some_and(|i| {
+            let a = &base.liste[i];
+            super::monde::distance_km(a.lat, a.lon, t.lat, t.lon) > 0.5
+        });
+        if ailleurs {
+            format!("{}@{:.3}_{:.3}", t.ident, t.lat, t.lon)
+        } else {
+            t.ident.clone()
+        }
+    }
+
     /// Arguments du simulateur pour le vol préparé (même chaîne que l'ancien menu : `--zone-ign` hors Corbas).
     pub fn arguments(&self) -> Vec<String> {
         let lyon = self.terrain.ident == "LFHJ" && self.donnees_lyon;
@@ -222,7 +238,7 @@ impl Preparation {
         if !lyon {
             args.extend([
                 "--zone-ign".into(),
-                self.terrain.ident.clone(),
+                self.cle_terrain(),
                 format!("{:.5}", self.terrain.lat),
                 format!("{:.5}", self.terrain.lon),
             ]);
@@ -297,9 +313,21 @@ fn ajuster_echelle(
     }
 }
 
-/// Ouverture demandée en ligne de commande.
+/// La nouvelle interface est celle par défaut ; `--ancien-menu` (ou une option propre à l'ancien menu) garde l'ancien.
 pub fn voulue() -> bool {
-    std::env::args().any(|a| a == "--interface" || a == "--interface-ecran")
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    choisie(&args)
+}
+
+fn choisie(args: &[String]) -> bool {
+    let a_l_un = |noms: &[&str]| args.iter().any(|a| noms.contains(&a.as_str()));
+    if a_l_un(&["--ancien-menu", "--sans-menu"]) {
+        return false;
+    }
+    a_l_un(&["--interface", "--interface-ecran"])
+        || args.is_empty()
+        || (a_l_un(&["--menu"])
+            && !a_l_un(&["--reglages", "--carte", "--menu-ecran", "--vol-auto"]))
 }
 
 fn ecran_demande() -> Ecran {
@@ -699,6 +727,17 @@ pub fn plugin(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_nouvelle_interface_est_le_defaut() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(choisie(&args(&[])));
+        assert!(choisie(&args(&["--menu"])));
+        assert!(!choisie(&args(&["--ancien-menu"])));
+        assert!(!choisie(&args(&["--carte"])));
+        // Une option de vol lance directement le vol.
+        assert!(!choisie(&args(&["--lyon", "data/mnt"])));
+    }
 
     #[test]
     fn les_identifiants_d_action_portent_leur_ecran() {

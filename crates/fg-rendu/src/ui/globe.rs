@@ -425,7 +425,7 @@ pub fn entrees(
         g.vitesse = (0.0, 0.0);
         g.appui = curseur;
     }
-    // Un simple clic (sans glissement) place le point de départ en vol, en France.
+    // Un simple clic (sans glissement) place le point de départ en vol, n'importe où sur le globe.
     if souris.just_released(MouseButton::Left)
         && let (Some(p0), Some(c)) = (g.appui.take(), curseur)
         && p0.distance(c) < 5.0
@@ -433,7 +433,6 @@ pub fn entrees(
     {
         let r = g.vue.repere();
         if let Some((la, lo)) = viser(&r, c.x as f64, c.y as f64, taille.x as f64, taille.y as f64)
-            && en_france(la, lo)
         {
             g.point_vol = Some((la, lo));
             g.derniers_marqueurs = None;
@@ -833,7 +832,7 @@ pub fn maj_marqueurs(
     g.derniers_marqueurs = Some(courant);
     let (l, h) = (g.taille.x as f64, g.taille.y as f64);
     let r = g.vue.repere();
-    let cellule = if g.vue.alt_km > 5000.0 { 86.0 } else { 56.0 };
+    let cellule = if g.vue.alt_km > 5000.0 { 120.0 } else { 92.0 };
     let mut liste = marqueurs(base(), &r, g.vue.alt_km, l, h, cellule, POOL - 2);
     // Le terrain sélectionné est toujours montré, seul.
     if let Some(i) = g.selection {
@@ -881,7 +880,7 @@ pub fn maj_marqueurs(
             Marqueur::Seul { idx, x, y } => {
                 let a = &base().liste[*idx];
                 let choisi = g.selection == Some(*idx);
-                let (fond, bord) = if a.jouable() {
+                let (fond, bord) = if a.detaille() {
                     (
                         if choisi { Color::WHITE } else { ACCENT },
                         if choisi {
@@ -892,22 +891,22 @@ pub fn maj_marqueurs(
                     )
                 } else {
                     (
-                        Color::srgba(0.05, 0.07, 0.10, 0.55),
-                        Color::srgba(0.75, 0.80, 0.88, 0.50),
+                        if choisi {
+                            Color::WHITE
+                        } else {
+                            ACCENT.with_alpha(0.55)
+                        },
+                        Color::srgba(1.0, 1.0, 1.0, 0.65),
                     )
                 };
                 let t = if choisi {
                     26.0
-                } else if a.jouable() {
+                } else if a.detaille() {
                     17.0
                 } else {
-                    11.0
+                    13.0
                 };
-                let nom = if a.jouable() {
-                    a.nom.clone()
-                } else {
-                    format!("{} · bientôt", a.nom)
-                };
+                let nom = a.nom.clone();
                 (
                     Cible::Aerodrome(*idx),
                     *x,

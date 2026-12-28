@@ -222,6 +222,7 @@ pub fn dessus_verriere(ac: &crate::ac3d::GliderAcMeshes, z: f32) -> Option<Vec3>
         .map(|p| (&p.mesh, p.pivot));
     fixe.into_iter()
         .chain(mobiles)
+        .chain(crate::mobiles::verrieres(&ac.mobiles))
         .filter_map(|(mesh, pivot)| {
             let y = hauteur_en(mesh, Vec2::new(-pivot.x, z - pivot.z))?;
             Some(y + pivot.y)

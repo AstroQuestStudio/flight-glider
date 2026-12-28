@@ -701,6 +701,16 @@ pub fn setup(
                             Transform::default(),
                         ));
                     }
+                    let racine_piece = p.target_entity();
+                    crate::mobiles::garnir(
+                        &mut p.commands(),
+                        racine_piece,
+                        ac.mobiles,
+                        &mut meshes,
+                        [&park_white, &park_trim, &park_dark, &glass_mat],
+                        false,
+                        |_| {},
+                    );
                     for part in ac.articulated {
                         let mat = match part.material {
                             crate::ac3d::AcMaterialKind::Body => park_white.clone(),
@@ -824,6 +834,16 @@ pub fn setup(
                             Transform::default(),
                         ));
                     }
+                    let racine_piece = p.target_entity();
+                    crate::mobiles::garnir(
+                        &mut p.commands(),
+                        racine_piece,
+                        ac.mobiles,
+                        &mut meshes,
+                        [&park_white, &park_trim, &park_dark, &glass_mat],
+                        false,
+                        |_| {},
+                    );
                     for part in ac.articulated {
                         let mat = match part.material {
                             crate::ac3d::AcMaterialKind::Body => park_white.clone(),

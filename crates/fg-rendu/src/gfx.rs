@@ -19,8 +19,8 @@ use bevy::{
 };
 
 use crate::{
-    RenderOrigin, bati_view::BatiData, ground_detail::GroundMaterial, scene::MainCamera,
-    trees_view::TreesData,
+    RenderOrigin, bati_view::BatiData, foret_view::TreesData, ground_detail::GroundMaterial,
+    scene::MainCamera,
 };
 
 /// Fichier de réglages (relatif au dossier de lancement).
@@ -171,7 +171,7 @@ impl GfxSettings {
                 micro: 1.5,
                 tree_radius: 1_000.0,
                 building_radius: 4_500.0,
-                volumetric_clouds: true,
+                volumetric_clouds: false,
             },
             Quality::High => Self {
                 quality: q,
@@ -180,7 +180,7 @@ impl GfxSettings {
                 micro: 2.5,
                 tree_radius: 2_500.0,
                 building_radius: 6_000.0,
-                volumetric_clouds: true,
+                volumetric_clouds: false,
             },
             Quality::Ultra => Self {
                 quality: q,
@@ -189,7 +189,7 @@ impl GfxSettings {
                 micro: 3.0,
                 tree_radius: 5_000.0,
                 building_radius: 9_000.0,
-                volumetric_clouds: true,
+                volumetric_clouds: false,
             },
         }
     }
@@ -485,9 +485,14 @@ mod tests {
 
     #[test]
     fn les_nuages_volumetriques_suivent_la_qualite_et_le_fichier() {
-        assert!(!GfxSettings::preset(Quality::Light).volumetric_clouds);
-        for q in [Quality::Medium, Quality::High, Quality::Ultra] {
-            assert!(GfxSettings::preset(q).volumetric_clouds);
+        // Les imposteurs sont le défaut partout ; le lancer de rayons reste un choix explicite, gardé dans le fichier.
+        for q in [
+            Quality::Light,
+            Quality::Medium,
+            Quality::High,
+            Quality::Ultra,
+        ] {
+            assert!(!GfxSettings::preset(q).volumetric_clouds);
         }
         let mut s = GfxSettings::preset(Quality::High);
         s.volumetric_clouds = false;

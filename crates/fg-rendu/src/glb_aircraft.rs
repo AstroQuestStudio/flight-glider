@@ -15,6 +15,7 @@ use crate::ac3d::{
     AcMaterialKind, AcObjectNode, AcParsedCore, ControlSurfaceRole, GeoAccum, GliderAcMeshes, Zone,
     finalize_parsed_glider,
 };
+use crate::mobiles::{Commande, PieceBrute};
 
 pub(crate) fn read_asset_bytes(rel: &str) -> Option<Vec<u8>> {
     let candidates = [
@@ -169,24 +170,70 @@ fn classify_glb_material(
     }
 }
 
+/// Matière d'une pièce mobile : celle de la primitive prime sur le nom du nœud (le cadre d'une verrière n'est pas vitré).
+fn matiere_mobile(node_name: &str, mat_name: Option<&str>, base_alpha: f32) -> AcMaterialKind {
+    let m = mat_name.unwrap_or("").to_ascii_lowercase();
+    if base_alpha >= 0.95 {
+        if m.contains("body") {
+            return AcMaterialKind::Body;
+        }
+        if m.contains("trim") {
+            return AcMaterialKind::Trim;
+        }
+        if m.contains("dark") {
+            return AcMaterialKind::Dark;
+        }
+    }
+    classify_glb_material(node_name, mat_name, base_alpha)
+}
+
 fn visit_node(
     node: &gltf::Node<'_>,
     parent_tf: Mat4,
     herite: Option<ControlSurfaceRole>,
+    zone_heritee: Zone,
+    porteur: Option<(usize, Mat4)>,
     blob: &[u8],
     core: &mut AcParsedCore,
 ) -> AcObjectNode {
     let local = Mat4::from_cols_array_2d(&node.transform().matrix());
     let world = parent_tf * local;
     let node_name = node.name().unwrap_or("part").to_string();
-    let mut role = ControlSurfaceRole::from_obj_name(&node_name).or(herite);
+    let mut zone = Zone::du_noeud(&node_name);
+    if zone == Zone::Coque {
+        zone = zone_heritee;
+    }
+    // Pièce mobile décrite par le fichier : elle devient une entité à part (le rôle tiré du nom ne s'applique plus).
+    let commande = node.extras().as_ref().and_then(|e| {
+        let json: serde_json::Value = serde_json::from_str(e.get()).ok()?;
+        Commande::du_json(&json)
+    });
+    let porteur = match commande {
+        Some(commande) => {
+            let dans = porteur.map_or(Mat4::IDENTITY, |(_, m)| m);
+            core.mobiles.push(PieceBrute {
+                commande,
+                repos: Transform::from_matrix(dans.inverse() * world),
+                parent: porteur.map(|(i, _)| i),
+                geos: HashMap::new(),
+            });
+            Some((core.mobiles.len() - 1, world))
+        }
+        None => porteur,
+    };
+    let mut role = if porteur.is_some() {
+        None
+    } else {
+        ControlSurfaceRole::from_obj_name(&node_name).or(herite)
+    };
     // Une verrière ne s'ouvre que si le fichier déclare sa charnière (sinon elle reste fondue dans le maillage fixe).
     let verriere = match node_name.as_str() {
         "canopy" => Some(ControlSurfaceRole::Canopy),
         "canopy_rear" => Some(ControlSurfaceRole::CanopyRear),
         _ => None,
     };
-    if let Some(v) = verriere
+    if porteur.is_none()
+        && let Some(v) = verriere
         && let Some(m) = crate::glb_scene::mouvement(node)
     {
         let (_, rotation, pivot) = world.to_scale_rotation_translation();
@@ -207,10 +254,12 @@ fn visit_node(
             let Some(pos_iter) = reader.read_positions() else {
                 continue;
             };
+            // Dans le repère de la pièce mobile porteuse, sinon dans celui de l'appareil.
+            let place = porteur.map_or(world, |(_, m)| m.inverse() * world);
             let positions: Vec<[f32; 3]> = pos_iter
-                .map(|p| world.transform_point3(Vec3::from(p)).to_array())
+                .map(|p| place.transform_point3(Vec3::from(p)).to_array())
                 .collect();
-            let normal_mat = Mat3::from_mat4(world);
+            let normal_mat = Mat3::from_mat4(place);
             let normals: Vec<[f32; 3]> = match reader.read_normals() {
                 Some(ns) => ns
                     .map(|n| {
@@ -235,10 +284,15 @@ fn visit_node(
 
             let mat = prim.material();
             let base_alpha = mat.pbr_metallic_roughness().base_color_factor()[3];
-            let kind = classify_glb_material(&node_name, mat.name(), base_alpha);
+            let kind = if porteur.is_some() {
+                matiere_mobile(&node_name, mat.name(), base_alpha)
+            } else {
+                classify_glb_material(&node_name, mat.name(), base_alpha)
+            };
 
-            let zone = Zone::du_noeud(&node_name);
-            let target = if let Some(r) = role {
+            let target = if let Some((i, _)) = porteur {
+                core.mobiles[i].geos.entry((kind, zone)).or_default()
+            } else if let Some(r) = role {
                 core.articulated.entry((r, kind, zone)).or_default()
             } else if zone == Zone::Habitacle {
                 &mut core.habitacle
@@ -258,7 +312,7 @@ fn visit_node(
 
     let children: Vec<AcObjectNode> = node
         .children()
-        .map(|c| visit_node(&c, world, role, blob, core))
+        .map(|c| visit_node(&c, world, role, zone, porteur, blob, core))
         .collect();
 
     let (_, _, world_origin) = world.to_scale_rotation_translation();
@@ -290,9 +344,18 @@ pub fn parse_glb_aircraft(bytes: &[u8], target_span_m: f32) -> Option<GliderAcMe
         hierarchy: Vec::new(),
         habitacle: GeoAccum::default(),
         pilotes: GeoAccum::default(),
+        mobiles: Vec::new(),
     };
     for node in scene.nodes() {
-        let obj = visit_node(&node, Mat4::IDENTITY, None, blob, &mut core);
+        let obj = visit_node(
+            &node,
+            Mat4::IDENTITY,
+            None,
+            Zone::Coque,
+            None,
+            blob,
+            &mut core,
+        );
         core.hierarchy.push(obj);
     }
     let mut meshes = finalize_parsed_glider(core, target_span_m, false)?;
@@ -312,6 +375,11 @@ pub fn parse_glb_aircraft(bytes: &[u8], target_span_m: f32) -> Option<GliderAcMe
             .articulated
             .iter_mut()
             .for_each(|p| avec_tangentes(&mut p.mesh));
+        meshes
+            .mobiles
+            .iter_mut()
+            .flat_map(|p| &mut p.maillages)
+            .for_each(|(_, _, m)| avec_tangentes(m));
     }
     meshes.atlas = atlas.map(Arc::new);
     Some(meshes)
@@ -418,10 +486,13 @@ mod tests {
             hierarchy: Vec::new(),
             habitacle: GeoAccum::default(),
             pilotes: GeoAccum::default(),
+            mobiles: Vec::new(),
         };
         visit_node(
             &noeud,
             Mat4::IDENTITY,
+            None,
+            Zone::Coque,
             None,
             gltf.blob.as_deref().unwrap(),
             &mut core,

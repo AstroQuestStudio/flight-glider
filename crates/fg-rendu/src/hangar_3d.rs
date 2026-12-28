@@ -177,6 +177,16 @@ pub fn spawn_hangar_scene(
                                     Transform::default(),
                                 ));
                             }
+                            let racine = slot.target_entity();
+                            crate::mobiles::garnir(
+                                &mut slot.commands(),
+                                racine,
+                                ac.mobiles,
+                                meshes,
+                                [&body_mat, &trim_mat, &dark_mat, &glass_mat],
+                                false,
+                                |_| {},
+                            );
                             for part in ac.articulated {
                                 let mat = match part.material {
                                     crate::ac3d::AcMaterialKind::Body => body_mat.clone(),

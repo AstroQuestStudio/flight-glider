@@ -481,6 +481,20 @@ fn spawn_glider(
                         ));
                     }
                 }
+                {
+                    let racine = p.target_entity();
+                    crate::mobiles::garnir(
+                        &mut p.commands(),
+                        racine,
+                        ac.mobiles,
+                        meshes,
+                        [&white, &red, &dark_mat, &glass],
+                        true,
+                        |e| {
+                            e.insert(crate::cockpit_view::ExteriorBody);
+                        },
+                    );
+                }
                 for part in ac.articulated {
                     let mat = match part.material {
                         crate::ac3d::AcMaterialKind::Body => white.clone(),

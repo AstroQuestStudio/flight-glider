@@ -307,6 +307,17 @@ pub fn creer(
                     .id(),
             );
         }
+        crate::mobiles::garnir(
+            &mut commands,
+            slot,
+            ac.mobiles,
+            &mut meshes,
+            [&coque_k, &lisere_k, &sombre_k, &verre],
+            false,
+            |e| {
+                e.insert(couche.clone());
+            },
+        );
         for part in ac.articulated {
             let mat = match part.material {
                 crate::ac3d::AcMaterialKind::Body => coque_k.clone(),

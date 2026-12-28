@@ -106,13 +106,23 @@ Les rotations de repos des commandes sont l'identité (axes locaux = axes monde)
 - Les textures de normale et de rugosité sont partagées (une image, plusieurs matériaux) ; la rugosité est livrée en trois variantes (`scratches_roughness*.png`) car le format glTF ne permet pas de multiplier une texture de rugosité par un facteur.
 - Champ de vue : depuis l'œil, le cône ±35 ° en horizontal × [−10 °, +25 °] en vertical est entièrement libre (vitre exceptée, elle est transparente). Seuls la planche (jusqu'à −14 °), la visière (−12 °), la cuve (−13 °), le becquet et le cadre avant de verrière (−11 °) dépassent dans la bande [−15 °, −10 °], en bas du champ.
 
-# Arbres (Blender, script, sans interface)
+# Forêt : arbres proches et imposteurs
 
-**Arbres procéduraux provisoires, aux formes inventées.** 7 espèces x 3 niveaux de détail, générés par script (`tools/blender/arbres.py`), sans licence tierce, sans texture, sans téléchargement (aucun pack d'arbres n'est utilisable sans risque de licence : voir `docs/recherche/24-arbres-libres-de-droits.md`). Déterministe (graines fixes, la même commande redonne les mêmes fichiers).
-
-## Relancer
+**Formes inventées, tout est dessiné par code** (graines fixes) : aucune photo, texture ni modèle tiers.
 
 ```
+python3 tools/blender/foret_textures.py                                        # atlas de feuillage 2048×1024
+blender -b --python-exit-code 1 --python tools/blender/foret.py -- --vues /tmp/vues   # arbres .glb + 64 vues par essence
+python3 tools/blender/foret_atlas.py /tmp/vues                                 # atlas d'imposteurs 4096×2048 (couleur, normales)
+python3 tools/nuages.py                                                        # cumulus : éclairage dans six directions
+```
+
+- 8 essences (chêne, hêtre, peuplier, érable, épicéa, pin sylvestre, sapin, buisson), hauteur nominale 1, pied en y = 0.
+- De près (≈ 130 m) : 230 à 740 triangles par arbre, cartes de feuillage découpées, instanciés par la carte graphique.
+- Au loin : 4 sommets par arbre ; 8 × 8 vues hémi-octaédriques (couleur et normales), mélange des 3 plus proches.
+- La grille des vues est décrite dans `foret.py` et doit rester identique dans `foret_imposteur.wesl`.
+- Limites : silhouettes et couleurs NON VÉRIFIÉES contre des arbres réels, pas de saisons, pas de mélèze.
+
 # modèles -> assets/models/arbres/<espece>_lod<0|1|2>.glb
 "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" --background --factory-startup --python tools/blender/arbres.py
 

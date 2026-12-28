@@ -247,6 +247,8 @@ pub fn setup(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut sky_materials: ResMut<Assets<crate::sky_dome::SkyDomeMaterial>>,
     mut vol_materials: ResMut<Assets<crate::cloud_vol::CloudMaterial>>,
+    mut cumulus: ResMut<Assets<crate::nuages_view::Cumulus>>,
+    reglages: Option<Res<crate::gfx::GfxSettings>>,
     args: Res<crate::Args>,
     sun: Res<SunState>,
 ) {
@@ -301,6 +303,21 @@ pub fn setup(
         commands.insert_resource(VolClouds(h.clone()));
         h
     });
+    // Par défaut : amas d'imposteurs ; `--nuages-boules` garde les boules, `--nuages-vol` le lancer de rayons.
+    let imposteurs = (vol.is_none() && !args.no_vol_clouds)
+        .then(|| {
+            let leger = reglages
+                .as_ref()
+                .is_some_and(|g| g.quality == crate::gfx::Quality::Light);
+            crate::nuages_view::Fabrique::charger(
+                &mut meshes,
+                &mut images,
+                &mut cumulus,
+                !args.no_bc,
+                if leger { 1.0 } else { 4.0 },
+            )
+        })
+        .flatten();
     // Proxy sphérique de diamètre 1 : seuls les pixels de la silhouette lancent un rayon (un cube en gaspillerait ~50 %).
     let cube = meshes.add(Sphere::new(0.5).mesh().ico(2).expect("sphère de détail 2"));
     let mut slots = Vec::with_capacity(POOL);
@@ -316,6 +333,10 @@ pub fn setup(
                         Transform::from_xyz(0.0, 0.35, 0.0).with_scale(Vec3::new(1.9, 1.2, 1.9)),
                         NotShadowCaster,
                     ));
+                    return;
+                }
+                if let Some(f) = &imposteurs {
+                    f.garnir(p, i);
                     return;
                 }
                 for k in 0..PUFFS {

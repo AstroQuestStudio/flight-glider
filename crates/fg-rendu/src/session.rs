@@ -18,7 +18,7 @@ pub struct Prepared {
     args: Args,
     clock: Clock,
     bati: bati_view::BatiData,
-    trees: trees_view::TreesData,
+    trees: foret_view::TreesData,
     water: eau_view::WaterData,
     terrain: TerrainSeed,
     trainer: Option<fg_sim::training::TowTrainer>,
@@ -379,12 +379,12 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
                         "végétation : {} zones ({} doublons écartés) — source : IGN, BD TOPO",
                         info.items, info.duplicates
                     );
-                    let mut data = trees_view::TreesData::new(
+                    let mut data = foret_view::TreesData::new(
                         f,
-                        args.tree_radius.unwrap_or(trees_view::DEFAULT_RADIUS),
+                        args.tree_radius.unwrap_or(foret_view::DEFAULT_RADIUS),
                     );
                     data.detail_radius =
-                        args.tree_detail_radius.unwrap_or(trees_view::DETAIL_RADIUS);
+                        args.tree_detail_radius.unwrap_or(foret_view::DETAIL_RADIUS);
                     data.canopy = canopy.clone();
                     Some(data)
                 }
@@ -557,9 +557,9 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             trees
                 .as_ref()
                 .map_or_else(Default::default, |t| t.forests.clone()),
-            trees
-                .as_ref()
-                .map_or_else(Default::default, |t| t.cells.clone()),
+            trees.as_ref().map_or_else(Default::default, |t| {
+                fg_sim::fg_zone::vegetation::forest_grid(&t.forests, casters::CELL)
+            }),
         )
         .map(|c| Arc::new(c.with_canopy(canopy.clone())))
     };
@@ -573,7 +573,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         sun_lon,
     );
     progress(1.0, "Prêt");
-    // Nuages volumétriques selon le réglage graphique (sauf `--nuages-boules`) : lus une fois, à la construction de la scène.
+    // Nuages volumétriques si le réglage graphique les demande (sauf `--nuages-boules`) ; sinon les imposteurs.
     let mut args = args;
     if gfx_settings.volumetric_clouds && !args.no_vol_clouds {
         args.vol_clouds = true;
@@ -592,7 +592,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         bati: bati
             .unwrap_or_else(|| bati_view::BatiData::new(Vec::new(), bati_view::DEFAULT_RADIUS)),
         trees: trees
-            .unwrap_or_else(|| trees_view::TreesData::new(Vec::new(), trees_view::DEFAULT_RADIUS)),
+            .unwrap_or_else(|| foret_view::TreesData::new(Vec::new(), foret_view::DEFAULT_RADIUS)),
         water: water.unwrap_or_else(|| {
             eau_view::WaterData::new(Vec::new(), Vec::new(), eau_view::DEFAULT_RADIUS)
         }),
@@ -740,7 +740,7 @@ pub fn teardown(world: &mut World) {
     world.remove_resource::<TerrainSeed>();
     world.remove_resource::<terrain::Terrain>();
     world.remove_resource::<bati_view::BatiData>();
-    world.remove_resource::<trees_view::TreesData>();
+    world.remove_resource::<foret_view::TreesData>();
     world.remove_resource::<eau_view::WaterData>();
     world.remove_resource::<chargement::FlightIntro>();
     world.remove_resource::<salon::SalonMode>();

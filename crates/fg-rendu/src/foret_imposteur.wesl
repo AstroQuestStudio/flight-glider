@@ -1,0 +1,234 @@
+// Imposteurs d'arbres hémi-octaédriques : quatre sommets par arbre. Le carré fait face à la caméra ; chaque sommet est
+// projeté sur les plans des trois vues cuites les plus proches de la direction de vue, mélangées au fragment. Les normales
+// cuites (repère de l'arbre) sont tournées du cap de l'arbre puis éclairées par le soleil du jeu.
+// Grille des vues : la même que `tools/blender/foret.py`.
+import bevy_pbr::render::{
+    mesh_functions,
+    mesh_bindings::mesh,
+    mesh_view_bindings::{view, lights},
+    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing, calculate_view},
+    pbr_types::{pbr_input_new, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},
+    view_transformations::position_world_to_clip,
+};
+
+struct Foret {
+    // xy : vent en XZ (m/s), z : temps (s), w : vues mélangées (1 ou 3).
+    vent: vec4<f32>,
+    // x : rayon des maillages proches, y : leur fondu, z : portée, w : fondu lointain (m).
+    portee: vec4<f32>,
+}
+@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> foret: Foret;
+@group(constants::MATERIAL_BIND_GROUP) @binding(101) var couleur_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var foret_smp: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var normale_tex: texture_2d<f32>;
+
+const VUES: f32 = 8.0;
+const RAYON: f32 = 0.64;
+
+struct Sommet {
+    @builtin(instance_index) instance: u32,
+    @location(0) pied: vec3<f32>,
+    // x : hauteur, y : largeur, z : cap, w : essence + 16 × coin.
+    @location(1) arbre: vec4<f32>,
+    @location(2) teinte: vec4<f32>,
+}
+
+struct Sortie {
+    @builtin(position) position: vec4<f32>,
+    @location(0) monde: vec4<f32>,
+    @location(1) uv01: vec4<f32>,
+    @location(2) uv2: vec2<f32>,
+    // Vues retenues, en (colonne, ligne).
+    @location(3) @interpolate(flat) vues01: vec4<f32>,
+    @location(4) @interpolate(flat) vue2: vec2<f32>,
+    @location(5) @interpolate(flat) poids: vec3<f32>,
+    // x : cap, y : essence, z : distance à la caméra, w : drapeaux du maillage.
+    @location(6) @interpolate(flat) infos: vec4<f32>,
+    @location(7) @interpolate(flat) teinte: vec3<f32>,
+    // Hauteur dans l'arbre (0 pied, 1 cime), pour l'ombre du sous-bois.
+    @location(8) niveau: f32,
+}
+
+fn tourner(v: vec3<f32>, a: f32) -> vec3<f32> {
+    let c = cos(a);
+    let s = sin(a);
+    return vec3<f32>(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+}
+
+fn direction_vue(cadre: vec2<f32>) -> vec3<f32> {
+    let e = cadre / (VUES - 1.0) * 2.0 - 1.0;
+    let p = vec2<f32>(e.x + e.y, e.x - e.y) * 0.5;
+    return normalize(vec3<f32>(p.x, 1.0 - abs(p.x) - abs(p.y), p.y));
+}
+
+// Point `l` (repère de l'arbre, hauteur 1, centré à mi-hauteur) vu par la vue `cadre`.
+fn uv_vue(l: vec3<f32>, cadre: vec2<f32>) -> vec2<f32> {
+    let d = direction_vue(cadre);
+    let droite = normalize(vec3<f32>(d.z, 0.0, -d.x));
+    let haut = cross(d, droite);
+    return vec2<f32>(0.5 + dot(l, droite) / (2.0 * RAYON), 0.5 - dot(l, haut) / (2.0 * RAYON));
+}
+
+@vertex
+fn vertex(s: Sommet) -> Sortie {
+    var out: Sortie;
+    let coin = floor(s.arbre.w / 16.0);
+    let essence = s.arbre.w - 16.0 * coin;
+    let cx = select(-1.0, 1.0, coin == 1.0 || coin == 2.0);
+    let cy = select(-1.0, 1.0, coin >= 2.0);
+    let h = s.arbre.x;
+    let l = s.arbre.y;
+    let cap = s.arbre.z;
+
+    let monde_de_cellule = mesh_functions::get_world_from_local(s.instance);
+    let pied = mesh_functions::mesh_position_local_to_world(monde_de_cellule, vec4<f32>(s.pied, 1.0)).xyz;
+    let centre = pied + vec3<f32>(0.0, 0.5 * h, 0.0);
+    let vers = view.world_position.xyz - centre;
+    let dist = max(length(vers), 0.01);
+    let d = vers / dist;
+
+    // Direction de vue dans le repère de l'arbre, repliée sur la demi-sphère, puis case de la grille.
+    var dl = tourner(d, -cap);
+    dl.y = max(dl.y, 0.02);
+    dl = dl / (abs(dl.x) + abs(dl.y) + abs(dl.z));
+    let grille = clamp((vec2<f32>(dl.x + dl.z, dl.x - dl.z) * 0.5 + 0.5) * (VUES - 1.0), vec2<f32>(0.0), vec2<f32>(VUES - 1.001));
+    let c0 = floor(grille);
+    let f = grille - c0;
+    var c1 = c0 + vec2<f32>(1.0, 0.0);
+    var poids = vec3<f32>(1.0 - f.x, f.x - f.y, f.y);
+    if f.y > f.x {
+        c1 = c0 + vec2<f32>(0.0, 1.0);
+        poids = vec3<f32>(1.0 - f.y, f.y - f.x, f.x);
+    }
+    let c2 = c0 + vec2<f32>(1.0, 1.0);
+
+    var droite = vec3<f32>(d.z, 0.0, -d.x);
+    droite = select(vec3<f32>(1.0, 0.0, 0.0), normalize(droite), length(droite) > 1e-4);
+    let haut = cross(d, droite);
+    let r = RAYON * h * max(l, 1.0);
+    // Le carré est avancé vers la caméra pour que le sol ne mange pas le bas du houppier, et réduit d'autant.
+    let avance = min(0.4 * h * max(l, 1.0), 0.5 * dist);
+    let decal = (droite * cx + haut * cy) * r;
+    var monde = centre + d * avance + decal * ((dist - avance) / dist);
+    // Balancement de la cime.
+    let phase = pied.x * 0.11 + pied.z * 0.17;
+    let force = 0.0016 * h * max(cy, 0.0);
+    monde.x += foret.vent.x * force * sin(foret.vent.z * 1.3 + phase);
+    monde.z += foret.vent.y * force * sin(foret.vent.z * 1.1 + phase * 1.3);
+
+    let local = tourner(decal, -cap) / vec3<f32>(h * l, h, h * l);
+    out.uv01 = vec4<f32>(uv_vue(local, c0), uv_vue(local, c1));
+    out.uv2 = uv_vue(local, c2);
+    out.vues01 = vec4<f32>(c0, c1);
+    out.vue2 = c2;
+    out.poids = poids;
+    out.infos = vec4<f32>(cap, essence, length(view.world_position.xyz - pied), f32(mesh[s.instance].flags));
+    out.teinte = s.teinte.rgb * 2.0;
+    out.niveau = 0.5 + local.y;
+    out.monde = vec4<f32>(monde, 1.0);
+    out.position = position_world_to_clip(monde);
+    return out;
+}
+
+// Bruit d'écran à gradient entrelacé, pour les fondus par tramage (le même que `foret_proche.wesl`).
+fn trame(p: vec2<f32>) -> f32 {
+    return fract(52.9829189 * fract(dot(floor(p), vec2<f32>(0.06711056, 0.00583715))));
+}
+
+struct Vue {
+    couleur: vec4<f32>,
+    normale: vec2<f32>,
+}
+
+fn lire(uv: vec2<f32>, cadre: vec2<f32>, essence: f32, dx: vec2<f32>, dy: vec2<f32>) -> Vue {
+    let tuile = vec2<f32>(essence % 4.0, floor(essence / 4.0));
+    let dedans = all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0));
+    let a = (tuile + (cadre + clamp(uv, vec2<f32>(0.008), vec2<f32>(0.992))) / VUES) / vec2<f32>(4.0, 2.0);
+    var v: Vue;
+    v.couleur = textureSampleGrad(couleur_tex, foret_smp, a, dx, dy);
+    v.normale = textureSampleGrad(normale_tex, foret_smp, a, dx, dy).rg;
+    v.couleur.a *= select(0.0, 1.0, dedans);
+    return v;
+}
+
+@fragment
+fn fragment(in: Sortie) -> @location(0) vec4<f32> {
+    let essence = round(in.infos.y);
+    // Dérivées prises sur la première vue (continue sur tout le carré) : pas de couture de mipmap.
+    let echelle = vec2<f32>(1.0 / (VUES * 4.0), 1.0 / (VUES * 2.0));
+    let dx = dpdx(in.uv01.xy) * echelle;
+    let dy = dpdy(in.uv01.xy) * echelle;
+
+    let bruit = trame(in.position.xy);
+    let dist = in.infos.z;
+    // Fondu avec le maillage proche (complémentaire de `foret_proche.wesl`) et fondu à la portée maximale.
+    if foret.portee.x > 0.0 && clamp((dist - (foret.portee.x - foret.portee.y)) / foret.portee.y, 0.0, 1.0) <= bruit {
+        discard;
+    }
+    if (foret.portee.z - dist) / max(foret.portee.w, 1.0) <= bruit {
+        discard;
+    }
+
+    var w = in.poids;
+    if foret.vent.w < 2.0 {
+        // Réglage léger : la vue la plus proche seulement.
+        let m = max(w.x, max(w.y, w.z));
+        w = select(vec3<f32>(0.0), vec3<f32>(1.0), w >= vec3<f32>(m));
+        w = w / (w.x + w.y + w.z);
+    }
+    var a = 0.0;
+    var rgb = vec3<f32>(0.0);
+    var nxz = vec2<f32>(0.0);
+    if w.x > 0.01 {
+        let v = lire(in.uv01.xy, in.vues01.xy, essence, dx, dy);
+        let k = w.x * v.couleur.a;
+        a += k;
+        rgb += v.couleur.rgb * k;
+        nxz += v.normale * k;
+    }
+    if w.y > 0.01 {
+        let v = lire(in.uv01.zw, in.vues01.zw, essence, dx, dy);
+        let k = w.y * v.couleur.a;
+        a += k;
+        rgb += v.couleur.rgb * k;
+        nxz += v.normale * k;
+    }
+    if w.z > 0.01 {
+        let v = lire(in.uv2, in.vue2, essence, dx, dy);
+        let k = w.z * v.couleur.a;
+        a += k;
+        rgb += v.couleur.rgb * k;
+        nxz += v.normale * k;
+    }
+    if a < 0.42 {
+        discard;
+    }
+    // Les arbres voisins masquent le ciel en bas des houppiers.
+    let albedo = rgb / a * in.teinte * mix(0.5, 1.08, smoothstep(0.05, 0.85, in.niveau));
+    let c = nxz / a * 2.0 - 1.0;
+    let n_arbre = vec3<f32>(c.x, sqrt(max(0.0, 1.0 - dot(c, c))), c.y);
+    let n = normalize(tourner(n_arbre, in.infos.x));
+
+    var p = pbr_input_new();
+    p.material.base_color = vec4<f32>(albedo, 1.0);
+    p.material.perceptual_roughness = 0.92;
+    p.material.reflectance = vec3<f32>(0.04);
+    p.material.flags |= STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT;
+    p.flags = u32(in.infos.w);
+    p.frag_coord = in.position;
+    p.world_position = in.monde;
+    p.world_normal = n;
+    p.N = n;
+    p.V = calculate_view(in.monde, false);
+    // Lumière traversant le feuillage à contre-jour.
+    if lights.n_directional_lights > 0u {
+        let soleil = lights.directional_lights[0].direction_to_light;
+        let contre = pow(clamp(dot(-p.V, soleil), 0.0, 1.0), 3.0);
+        let envers = clamp(0.5 - 0.5 * dot(n, soleil), 0.0, 1.0);
+        let traverse = lights.directional_lights[0].color.rgb * (0.085 * contre + 0.018 * envers);
+        p.material.emissive = vec4<f32>(albedo * vec3<f32>(1.15, 1.25, 0.55) * traverse, 1.0);
+    }
+    var out = apply_pbr_lighting(p);
+    out = main_pass_post_lighting_processing(p, out);
+    return out;
+}

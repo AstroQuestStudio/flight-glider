@@ -226,16 +226,8 @@ def classify_asset(rel: str) -> dict:
             status="approved",
             notes="Licence Ouverte vérifiée dans README.md et composer.json du dépôt amont",
         )
-    elif rel in ("assets/models/cockpit.glb", "assets/models/pilote.glb") or rel.startswith(
-        "assets/models/arbres/"
-    ):
-        script = (
-            "tools/blender/cockpit.py"
-            if "cockpit.glb" in rel
-            else "tools/blender/pilote.py"
-            if "pilote.glb" in rel
-            else "tools/blender/arbres.py"
-        )
+    elif rel in ("assets/models/cockpit.glb", "assets/models/pilote.glb"):
+        script = "tools/blender/cockpit.py" if "cockpit.glb" in rel else "tools/blender/pilote.py"
         rec.update(
             upstream_url=f"local:{script}",
             author="AstroQuestStudio / scripts Blender",
@@ -244,6 +236,24 @@ def classify_asset(rel: str) -> dict:
             editable_source=script,
             modifications="Généré de façon reproductible sous Blender 5.3",
             fidelity="Prototype générique (à ne pas confondre avec un appareil réel)",
+            status="approved",
+        )
+    elif rel.startswith(("assets/models/foret/", "assets/textures/foret/", "assets/textures/nuages/")):
+        script = (
+            "tools/nuages.py"
+            if "/nuages/" in rel
+            else "tools/blender/foret_textures.py"
+            if rel.endswith("feuillage.png")
+            else "tools/blender/foret.py"
+        )
+        rec.update(
+            upstream_url=f"local:{script}",
+            author="AstroQuestStudio / scripts Python et Blender",
+            date="2026-12-28",
+            spdx="LicenseRef-FlightGlider-Code",
+            editable_source=script,
+            modifications="Généré de façon reproductible par code (aucune photo ni texture tierce)",
+            fidelity="Formes inventées d'après les silhouettes courantes",
             status="approved",
         )
     elif rel.startswith("assets/models/planeurs/") and rel.endswith(".glb"):

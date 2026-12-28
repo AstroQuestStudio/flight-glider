@@ -509,7 +509,7 @@ impl Ortho {
 /// (couleurs de référence 565 avec c0 > c1, deux couleurs intermédiaires), par la méthode de la boîte englobante : les
 /// extrêmes de chaque canal sont les deux couleurs de référence, rétrécies de 1/16 pour limiter l'effet des valeurs
 /// isolées. Qualité suffisante pour des photos aériennes ; pas un encodeur de référence.
-fn bc1_block(px: &[[u8; 4]; 16]) -> [u8; 8] {
+pub(crate) fn bc1_block(px: &[[u8; 4]; 16]) -> [u8; 8] {
     let (mut lo, mut hi) = ([255i32; 3], [0i32; 3]);
     for p in px {
         for k in 0..3 {

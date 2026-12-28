@@ -250,7 +250,7 @@ impl GeoAccum {
         self.indices.extend_from_slice(&[base, base + 1, base + 2]);
     }
 
-    fn into_mesh(self) -> Option<Mesh> {
+    pub(crate) fn into_mesh(self) -> Option<Mesh> {
         if self.indices.is_empty() {
             return None;
         }
@@ -320,6 +320,8 @@ pub struct GliderAcMeshes {
     pub pilotes: Option<Mesh>,
     /// Textures embarquées (modèles `.glb` seulement).
     pub atlas: Option<std::sync::Arc<crate::glb_aircraft::Atlas>>,
+    /// Pièces mobiles imbriquées (modèles `.glb` qui les décrivent), voir `mobiles.rs`.
+    pub mobiles: Vec<crate::mobiles::Piece>,
 }
 
 impl GliderAcMeshes {
@@ -327,6 +329,10 @@ impl GliderAcMeshes {
     #[cfg(test)]
     pub fn a_une_verriere(&self) -> bool {
         self.canopy.is_some()
+            || self
+                .mobiles
+                .iter()
+                .any(|p| p.maillages.iter().any(|m| m.0 == AcMaterialKind::Canopy))
             || self
                 .articulated
                 .iter()
@@ -606,6 +612,8 @@ pub(crate) struct AcParsedCore {
     pub(crate) hierarchy: Vec<AcObjectNode>,
     /// Charnières déclarées par le fichier : pivot, axe et course (rad).
     pub(crate) charnieres: HashMap<ControlSurfaceRole, (Vec3, Vec3, f32)>,
+    /// Pièces mobiles décrites par le fichier (modèles `.glb`), parents avant enfants.
+    pub(crate) mobiles: Vec<crate::mobiles::PieceBrute>,
 }
 
 fn parse_ac3d_core(src: &str, exclude: &[&str], extract_controls: bool) -> Option<AcParsedCore> {
@@ -818,6 +826,7 @@ fn parse_ac3d_core(src: &str, exclude: &[&str], extract_controls: bool) -> Optio
         habitacle: GeoAccum::default(),
         pilotes: GeoAccum::default(),
         hierarchy: roots,
+        mobiles: Vec::new(),
     })
 }
 
@@ -923,6 +932,19 @@ pub(crate) fn finalize_parsed_glider(
             max_v = max_v.max(v);
         }
     }
+    let mut places: Vec<Mat4> = Vec::with_capacity(parsed.mobiles.len());
+    for piece in &parsed.mobiles {
+        let porteur = piece.parent.map_or(Mat4::IDENTITY, |i| places[i]);
+        let m = porteur * piece.repos.to_matrix();
+        places.push(m);
+        for acc in piece.geos.values() {
+            for p in &acc.positions {
+                let v = m.transform_point3(Vec3::from(*p));
+                min_v = min_v.min(v);
+                max_v = max_v.max(v);
+            }
+        }
+    }
     let raw_span = (max_v.x - min_v.x).max(0.1);
     let scale = target_span_m / raw_span;
     let offset = if recenter_cg {
@@ -989,6 +1011,7 @@ pub(crate) fn finalize_parsed_glider(
         atlas: None,
         habitacle: parsed.habitacle.into_mesh(),
         pilotes: parsed.pilotes.into_mesh(),
+        mobiles: crate::mobiles::finir(parsed.mobiles, scale, offset, 0.5 * target_span_m),
     })
 }
 
@@ -1012,6 +1035,7 @@ pub fn parse_ac3d_raw(src: &str) -> Option<GliderAcMeshes> {
         atlas: None,
         habitacle: None,
         pilotes: None,
+        mobiles: Vec::new(),
     })
 }
 

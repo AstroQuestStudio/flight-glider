@@ -9,7 +9,6 @@
 mod a_pied;
 mod ac3d;
 mod airfield_view;
-mod arbres_modeles;
 mod atmo_view;
 mod audio_cfg;
 mod bati_view;
@@ -29,6 +28,8 @@ mod eau_surface;
 mod eau_view;
 mod env_lighting;
 mod fai_task;
+mod foret_textures;
+mod foret_view;
 mod gfx;
 mod glb_aircraft;
 mod glb_scene;
@@ -47,8 +48,10 @@ mod manette;
 mod menu;
 mod menu_data;
 mod menu_map;
+mod mobiles;
 mod models;
 mod monde_stream;
+mod nuages_view;
 mod ortho;
 mod pause;
 mod power_view;
@@ -65,7 +68,6 @@ mod terrain;
 mod toits_tuiles;
 mod tow_feel;
 mod tow_view;
-mod trees_view;
 mod ui;
 mod ui_glass;
 mod vario_audio;
@@ -395,7 +397,8 @@ fn main() {
     .add_plugins(toits_tuiles::plugin)
     .add_plugins(herbe_view::plugin)
     .add_plugins(ui_glass::plugin)
-    .add_plugins(trees_view::plugin)
+    .add_plugins(foret_view::plugin)
+    .add_plugins(nuages_view::plugin)
     .add_plugins(menu::plugin)
     .add_plugins(chargement::plugin)
     .add_plugins(audio_cfg::plugin)
@@ -438,8 +441,8 @@ fn flight_plugin(app: &mut App) {
                 .chain(),
             // Le mât et l'hélice s'accrochent au planeur : il doit déjà exister (d'où l'ordre).
             (
-                trees_view::setup,
-                session::stamp("après trees_view::setup"),
+                foret_view::setup,
+                session::stamp("après foret_view::setup"),
                 eau_view::setup,
                 session::stamp("après eau_view::setup"),
                 herbe_view::setup,
@@ -487,6 +490,7 @@ fn flight_plugin(app: &mut App) {
             )
                 .chain(),
             scene::update_glider,
+            mobiles::animer,
             (scene::update_camera, tow_feel::apply, a_pied::camera).chain(),
             scene::update_mirror,
             (sky::update_sun, sky::update).chain(),
@@ -505,7 +509,7 @@ fn flight_plugin(app: &mut App) {
                 .chain(),
             (
                 bati_view::update,
-                trees_view::update,
+                foret_view::update,
                 eau_view::update,
                 airfield_view::update,
                 herbe_view::update,

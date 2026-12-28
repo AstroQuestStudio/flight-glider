@@ -1,0 +1,1009 @@
+//! La forêt : des centaines de milliers d'arbres pour presque rien.
+//!
+//! Au loin, chaque arbre est un **imposteur hémi-octaédrique** : quatre sommets, et une image choisie (mélange de trois)
+//! parmi 64 vues cuites à l'avance par `tools/blender/foret.py`, couleur et normales, donc éclairée par le soleil du
+//! jeu. De près, un maillage à cartes de feuillage, instancié par la carte graphique. Le passage de l'un à l'autre se
+//! fait par tramage, sans saut.
+//!
+//! Où pousse la forêt : dans les zones de végétation de la BD TOPO® de l'IGN quand elles sont là (France, Licence
+//! Ouverte, « Source : IGN ») ; ailleurs, là où la photo aérienne est d'un vert sombre. Les hauteurs viennent du MNH
+//! LiDAR HD de l'IGN quand il est présent. Essences, formes, seuils de couleur et densités sont des choix de rendu, NON
+//! VÉRIFIÉS sur le terrain.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::Arc;
+
+use bevy::{
+    asset::{RenderAssetUsages, embedded_asset},
+    camera::primitives::Aabb,
+    light::NotShadowCaster,
+    mesh::{Indices, MeshTag, MeshVertexAttribute, MeshVertexBufferLayoutRef},
+    pbr::{
+        ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+        MaterialPlugin,
+    },
+    prelude::*,
+    reflect::TypePath,
+    render::render_resource::{
+        AsBindGroup, PrimitiveTopology, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+        VertexFormat,
+    },
+    shader::ShaderRef,
+    tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
+};
+use fg_sim::fg_base::{DVec3, Ground, hash_cell, unit};
+use fg_sim::fg_zone::vegetation::{Forest, forest_grid};
+
+use crate::airfield_view::{Emprise, emprises};
+use crate::foret_textures::{Rgba, couleurs_moyennes, image_gpu};
+use crate::ortho::Ortho;
+use crate::{CameraSim, Clock, RenderOrigin, TerrainSeed, to_render};
+
+/// Côté d'une cellule (m) et espacement de la grille de plantation (m).
+const CELL: f64 = 480.0;
+const PAS: f64 = 8.0;
+/// Rayon réglé par défaut ; la portée réelle des imposteurs est `portee(rayon)`.
+pub const DEFAULT_RADIUS: f64 = 1_800.0;
+const PORTEE_MAX: f64 = 8_000.0;
+/// Rayon (m) des arbres en maillage, et largeur du fondu vers les imposteurs.
+pub const DETAIL_RADIUS: f64 = 130.0;
+const BANDE_PROCHE: f32 = 30.0;
+/// Paliers de densité selon la distance : (distance maximale, part des arbres gardée).
+const PALIERS: [(f64, f64); 3] = [(1_100.0, 1.0), (2_600.0, 0.45), (f64::INFINITY, 0.18)];
+const HYSTERESE: f64 = 100.0;
+/// Cellules en cours de fabrication en tâche de fond au plus.
+const EN_VOL: usize = 4;
+/// Enfoncement du pied dans le sol (m) : relief et maillage du terrain ne coïncident pas exactement.
+const ENFONCE: f64 = 0.4;
+/// Distance aux axes de piste (m) sans arbre.
+const DEGAGEMENT_PISTE: f64 = 110.0;
+
+pub const ESSENCES: [&str; 8] = [
+    "chene",
+    "hetre",
+    "peuplier",
+    "erable",
+    "epicea",
+    "pin_sylvestre",
+    "sapin",
+    "buisson",
+];
+const BUISSON: u8 = 7;
+
+const ATTR_ARBRE: MeshVertexAttribute =
+    MeshVertexAttribute::new("Foret_Arbre", 0x4647_0001, VertexFormat::Float32x4);
+const ATTR_TEINTE: MeshVertexAttribute =
+    MeshVertexAttribute::new("Foret_Teinte", 0x4647_0002, VertexFormat::Unorm8x4);
+
+/// Forêts chargées et réglages.
+#[derive(Resource)]
+pub struct TreesData {
+    pub forests: Arc<Vec<Forest>>,
+    cells: Arc<HashMap<(i64, i64), Vec<usize>>>,
+    /// Réglage « rayon des arbres » (m) ; 0 coupe la forêt.
+    pub radius: f64,
+    /// Rayon (m) des arbres en maillage : `--rayon-detail-arbres`, 0 pour n'avoir que des imposteurs.
+    pub detail_radius: f64,
+    /// Canopée mesurée (MNH LiDAR HD de l'IGN, `data/mnh-5m`) : hauteur réelle des arbres et clairières.
+    pub canopy: Option<Arc<dyn Ground>>,
+}
+
+impl TreesData {
+    pub fn new(forests: Vec<Forest>, radius: f64) -> Self {
+        let cells = Arc::new(forest_grid(&forests, CELL));
+        Self {
+            forests: Arc::new(forests),
+            cells,
+            radius,
+            detail_radius: DETAIL_RADIUS,
+            canopy: None,
+        }
+    }
+}
+
+/// Portée des imposteurs (m) pour un rayon réglé.
+pub fn portee(rayon: f64) -> f64 {
+    if rayon <= 0.0 {
+        0.0
+    } else {
+        (rayon * 2.5).clamp(1_200.0, PORTEE_MAX)
+    }
+}
+
+/// Matériau des imposteurs : voir `foret_imposteur.wesl`.
+#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
+pub struct Imposteur {
+    /// xy : vent en XZ de rendu (m/s), z : temps (s), w : vues mélangées (1 ou 3).
+    #[uniform(100)]
+    pub vent: Vec4,
+    /// x : rayon des maillages proches, y : largeur de leur fondu, z : portée, w : largeur du fondu lointain (m).
+    #[uniform(100)]
+    pub portee: Vec4,
+    #[texture(101)]
+    #[sampler(102)]
+    pub couleur: Handle<Image>,
+    #[texture(103)]
+    pub normales: Handle<Image>,
+}
+
+impl MaterialExtension for Imposteur {
+    fn vertex_shader() -> ShaderRef {
+        "embedded://fg_rendu/foret_imposteur.wesl".into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        "embedded://fg_rendu/foret_imposteur.wesl".into()
+    }
+
+    // Les passes préalables et d'ombre ne connaîtraient pas la découpe ni la forme des imposteurs.
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        _: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        let sommets = layout.0.get_layout(&[
+            Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
+            ATTR_ARBRE.at_shader_location(1),
+            ATTR_TEINTE.at_shader_location(2),
+        ])?;
+        descriptor.vertex.buffers = vec![sommets];
+        Ok(())
+    }
+}
+
+/// Matériau des arbres proches : voir `foret_proche.wesl`.
+#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
+pub struct Proche {
+    #[uniform(100)]
+    pub vent: Vec4,
+    #[uniform(100)]
+    pub portee: Vec4,
+}
+
+impl MaterialExtension for Proche {
+    fn vertex_shader() -> ShaderRef {
+        "embedded://fg_rendu/foret_proche.wesl".into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        "embedded://fg_rendu/foret_proche.wesl".into()
+    }
+
+    fn enable_prepass() -> bool {
+        false
+    }
+}
+
+pub type ImposteurMaterial = ExtendedMaterial<StandardMaterial, Imposteur>;
+pub type ProcheMaterial = ExtendedMaterial<StandardMaterial, Proche>;
+
+pub fn plugin(app: &mut App) {
+    embedded_asset!(app, "foret_imposteur.wesl");
+    embedded_asset!(app, "foret_proche.wesl");
+    app.add_plugins((
+        MaterialPlugin::<ImposteurMaterial>::default(),
+        MaterialPlugin::<ProcheMaterial>::default(),
+    ));
+}
+
+/// Un arbre planté.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arbre {
+    /// Case de la grille de plantation : identifiant stable.
+    pub case: (i64, i64),
+    /// Position locale (est, nord, altitude du pied).
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+    pub hauteur: f32,
+    /// Élargissement du houppier.
+    pub largeur: f32,
+    pub cap: f32,
+    pub essence: u8,
+    /// Teinte multiplicative, 128 ≈ 1.
+    pub teinte: [u8; 4],
+}
+
+/// Ce que montre la photo aérienne en un point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Couvert {
+    Foret,
+    Broussaille,
+    Rien,
+}
+
+/// Vert sombre : forêt ; vert moyen : broussailles possibles ; le reste (champs, roche, neige, eau, toits) : rien.
+pub fn lire_photo(rgb: [f32; 3]) -> Couvert {
+    let [r, g, b] = rgb;
+    let lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    let vert = g >= r && g > b * 0.97;
+    match (vert, lum) {
+        (true, l) if l < 78.0 => Couvert::Foret,
+        (true, l) if l < 96.0 => Couvert::Broussaille,
+        _ => Couvert::Rien,
+    }
+}
+
+/// Tout ce qu'il faut pour planter une cellule, partageable avec une tâche de fond.
+#[derive(Clone)]
+struct Sources {
+    forests: Arc<Vec<Forest>>,
+    cells: Arc<HashMap<(i64, i64), Vec<usize>>>,
+    ortho: Option<Arc<Ortho>>,
+    ground: Arc<dyn Ground>,
+    canopy: Option<Arc<dyn Ground>>,
+    pistes: Arc<Vec<Emprise>>,
+    moyennes: [Vec3; 8],
+}
+
+fn tirage(sel: u64, i: i64, j: i64) -> f64 {
+    unit(hash_cell(sel, i, j, 0))
+}
+
+/// Bruit lisse en [0, 1] (pour les bosquets quand il n'y a ni données ni photo, et les peuplements d'une même essence).
+fn bruit(sel: u64, x: f64, y: f64, maille: f64) -> f64 {
+    let (u, v) = (x / maille, y / maille);
+    let (i, j) = (u.floor() as i64, v.floor() as i64);
+    let lisse = |t: f64| t * t * (3.0 - 2.0 * t);
+    let (fu, fv) = (lisse(u - i as f64), lisse(v - j as f64));
+    let a = tirage(sel, i, j) * (1.0 - fu) + tirage(sel, i + 1, j) * fu;
+    let b = tirage(sel, i, j + 1) * (1.0 - fu) + tirage(sel, i + 1, j + 1) * fu;
+    a * (1.0 - fv) + b * fv
+}
+
+fn lineaire(c: f32) -> f32 {
+    (c / 255.0).clamp(0.0, 1.0).powf(2.2)
+}
+
+/// Essence d'après la part de conifères `p`, par peuplements de quelques dizaines de mètres avec des intrus.
+fn essence(p: f64, gi: i64, gj: i64, x: f64, y: f64) -> u8 {
+    let conifere = bruit(61, x, y, 90.0) * 0.6 + tirage(62, gi, gj) * 0.4 < p;
+    let choix = if tirage(63, gi, gj) < 0.2 {
+        tirage(64, gi, gj)
+    } else {
+        bruit(65, x, y, 130.0)
+    };
+    if conifere {
+        // Épicéa, pin sylvestre, sapin.
+        4 + if choix < 0.45 {
+            0
+        } else if choix < 0.65 {
+            1
+        } else {
+            2
+        }
+    } else if tirage(66, gi, gj) < 0.04 {
+        2 // peuplier, rare
+    } else if choix < 0.42 {
+        0
+    } else if choix < 0.72 {
+        1
+    } else {
+        3
+    }
+}
+
+/// Plante la cellule `c` au palier `niveau`. Déterministe ; un palier lointain garde un sous-ensemble du palier proche.
+fn semer(c: (i64, i64), niveau: u8, s: &Sources) -> Vec<Arbre> {
+    let cotes = (CELL / PAS) as i64;
+    let garde = PALIERS[niveau as usize].1;
+    let compense = (1.0 / garde.sqrt()).min(1.9) as f32;
+    let zones = s.cells.get(&c);
+    let mut arbres = Vec::new();
+    for j in 0..cotes {
+        for i in 0..cotes {
+            let (gi, gj) = (c.0 * cotes + i, c.1 * cotes + j);
+            if tirage(41, gi, gj) >= garde {
+                continue;
+            }
+            let x = (gi as f64 + 0.5 + 0.85 * (tirage(42, gi, gj) - 0.5)) * PAS;
+            let y = (gj as f64 + 0.5 + 0.85 * (tirage(43, gi, gj) - 0.5)) * PAS;
+            let couleur = s.ortho.as_ref().and_then(|o| o.sample(x, y));
+            let mut nature = "";
+            let couvert = if let Some(ids) = zones {
+                match ids.iter().find(|&&k| s.forests[k].contains(x, y)) {
+                    Some(&k) => {
+                        nature = &s.forests[k].nature;
+                        Couvert::Foret
+                    }
+                    None => Couvert::Rien,
+                }
+            } else if let Some(rgb) = couleur {
+                lire_photo(rgb)
+            } else if bruit(51, x, y, 260.0) * 0.7 + bruit(52, x, y, 70.0) * 0.3 > 0.66 {
+                Couvert::Foret
+            } else {
+                Couvert::Rien
+            };
+            let buisson = match couvert {
+                Couvert::Foret => tirage(44, gi, gj) < 0.06,
+                Couvert::Broussaille if tirage(44, gi, gj) < 0.09 => true,
+                _ => continue,
+            };
+            if s.pistes.iter().any(|e| e.proche(x, y, DEGAGEMENT_PISTE)) {
+                continue;
+            }
+            let z = s.ground.height(x, y);
+            let (dx, dy) = s.ground.gradient(x, y, 4.0);
+            if dx.hypot(dy) > 1.3 {
+                continue; // falaise
+            }
+            let p_conifere = if nature.contains("onif") {
+                0.95
+            } else if nature.contains("euillu") || nature.contains("Peupleraie") {
+                0.03
+            } else {
+                let sombre = couleur.is_some_and(|c| c[0] + c[1] + c[2] < 150.0);
+                (0.15 + ((z - 700.0) / 800.0).clamp(0.0, 0.7) + if sombre { 0.25 } else { 0.0 })
+                    .min(0.93)
+            };
+            let essence = if buisson {
+                BUISSON
+            } else {
+                essence(p_conifere, gi, gj, x, y)
+            };
+            let u = tirage(45, gi, gj) as f32;
+            let mut hauteur = match essence {
+                BUISSON => 1.6 + 2.2 * u,
+                2 => 17.0 + 11.0 * u,
+                4..=6 => 11.0 + 15.0 * u,
+                _ => 9.0 + 12.0 * u,
+            };
+            if let Some(mnh) = &s.canopy {
+                let h = mnh.height(x, y) as f32;
+                if h.is_finite() {
+                    if h < 2.5 {
+                        continue; // clairière mesurée
+                    }
+                    if essence != BUISSON {
+                        hauteur = h.clamp(3.0, 45.0);
+                    }
+                }
+            }
+            // La photo donne la teinte d'ensemble ; chaque arbre garde ses nuances.
+            let mut t = Vec3::ONE;
+            if let Some(rgb) = couleur {
+                let photo = Vec3::new(lineaire(rgb[0]), lineaire(rgb[1]), lineaire(rgb[2]));
+                let rapport = (photo / s.moyennes[essence as usize].max(Vec3::splat(0.01)))
+                    .clamp(Vec3::splat(0.45), Vec3::splat(1.8));
+                t = Vec3::ONE.lerp(rapport, if niveau == 0 { 0.4 } else { 0.6 });
+            }
+            let k = 0.86 + 0.28 * tirage(46, gi, gj) as f32;
+            let chaud = (tirage(47, gi, gj) as f32 - 0.5) * 0.14;
+            t *= k * Vec3::new(1.0 + chaud, 1.0, 1.0 - chaud);
+            let code = |v: f32| (v * 127.5).clamp(0.0, 255.0) as u8;
+            arbres.push(Arbre {
+                case: (gi, gj),
+                x,
+                y,
+                z: z - ENFONCE,
+                hauteur,
+                largeur: (0.85 + 0.3 * tirage(48, gi, gj) as f32) * compense,
+                cap: (tirage(49, gi, gj) * std::f64::consts::TAU) as f32,
+                essence,
+                teinte: [code(t.x), code(t.y), code(t.z), 255],
+            });
+        }
+    }
+    arbres
+}
+
+fn centre(c: (i64, i64)) -> [f64; 2] {
+    [(c.0 as f64 + 0.5) * CELL, (c.1 as f64 + 0.5) * CELL]
+}
+
+/// Maillage des imposteurs d'une cellule (quatre sommets par arbre) et sa boîte englobante.
+fn maillage_imposteurs(c: (i64, i64), arbres: &[Arbre]) -> Option<(Mesh, Aabb)> {
+    if arbres.is_empty() {
+        return None;
+    }
+    let [cx, cy] = centre(c);
+    let n = arbres.len();
+    let (mut pos, mut donnees, mut teintes, mut indices) = (
+        Vec::with_capacity(4 * n),
+        Vec::with_capacity(4 * n),
+        Vec::with_capacity(4 * n),
+        Vec::with_capacity(6 * n),
+    );
+    let (mut bas, mut haut) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+    for a in arbres {
+        // Repère de rendu : x est, y haut, z = −nord.
+        let pied = Vec3::new((a.x - cx) as f32, a.z as f32, -(a.y - cy) as f32);
+        let marge = a.hauteur * a.largeur.max(1.0);
+        bas = bas.min(pied - Vec3::new(marge, 2.0, marge));
+        haut = haut.max(pied + Vec3::new(marge, a.hauteur * 1.3, marge));
+        let base = pos.len() as u32;
+        for coin in 0..4u8 {
+            pos.push(pied.to_array());
+            donnees.push([
+                a.hauteur,
+                a.largeur,
+                a.cap,
+                f32::from(a.essence) + 16.0 * f32::from(coin),
+            ]);
+            teintes.push(a.teinte);
+        }
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+    }
+    let mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+    .with_inserted_attribute(ATTR_ARBRE, donnees)
+    .with_inserted_attribute(
+        ATTR_TEINTE,
+        bevy::mesh::VertexAttributeValues::Unorm8x4(teintes),
+    )
+    .with_inserted_indices(Indices::U32(indices));
+    Some((mesh, Aabb::from_min_max(bas, haut)))
+}
+
+/// Une cellule fabriquée.
+struct Fabrique {
+    arbres: Vec<Arbre>,
+    maillage: Option<(Mesh, Aabb)>,
+}
+
+#[derive(Default)]
+struct Cellule {
+    entite: Option<Entity>,
+    niveau: Option<u8>,
+    arbres: Arc<Vec<Arbre>>,
+    en_cours: Option<(u8, Task<Fabrique>)>,
+}
+
+/// Une partie d'un arbre proche : maillage et matériau.
+type Partie = (Handle<Mesh>, Handle<ProcheMaterial>);
+/// Feuillage, puis bois (les buissons n'en ont pas).
+type Parties = Vec<Partie>;
+
+#[derive(Resource)]
+pub struct TreesView {
+    imposteur: Handle<ImposteurMaterial>,
+    /// Par essence.
+    proches: Vec<Parties>,
+    materiaux_proches: [Handle<ProcheMaterial>; 2],
+    moyennes: [Vec3; 8],
+    pistes: Arc<Vec<Emprise>>,
+    cellules: HashMap<(i64, i64), Cellule>,
+    instances: HashMap<(i64, i64), Vec<Entity>>,
+    /// Où la liste des arbres proches a été établie, et s'il faut la refaire.
+    etabli: DVec3,
+    a_refaire: bool,
+    origine: DVec3,
+}
+
+#[derive(Component)]
+pub struct TreeCell(pub (i64, i64));
+
+/// Arbre en maillage : sa place dans le repère local (est, nord, altitude).
+#[derive(Component)]
+pub struct ArbreProche(DVec3);
+
+/// Lit les primitives d'un arbre proche : « Feuillage » et, s'il a un tronc, « Ecorce ».
+pub fn lire_arbre(octets: &[u8]) -> Result<(Mesh, Option<Mesh>), String> {
+    let gltf = gltf::Gltf::from_slice(octets).map_err(|e| format!("glb illisible : {e}"))?;
+    let blob = gltf.blob.as_deref();
+    let mut parties: [Option<Mesh>; 2] = [None, None];
+    for prim in gltf.document.meshes().flat_map(|m| m.primitives()) {
+        let rang = usize::from(prim.material().name() != Some("Feuillage"));
+        let r = prim.reader(|b| match b.source() {
+            gltf::buffer::Source::Bin => blob,
+            gltf::buffer::Source::Uri(_) => None,
+        });
+        let pos: Vec<[f32; 3]> = r.read_positions().ok_or("positions absentes")?.collect();
+        let normales: Vec<[f32; 3]> = r.read_normals().ok_or("normales absentes")?.collect();
+        let uv: Vec<[f32; 2]> = r
+            .read_tex_coords(0)
+            .ok_or("UV absentes")?
+            .into_f32()
+            .collect();
+        let couleurs: Vec<[f32; 4]> = r
+            .read_colors(0)
+            .ok_or("couleurs absentes")?
+            .into_rgba_f32()
+            .collect();
+        let indices: Vec<u32> = r
+            .read_indices()
+            .ok_or("indices absents")?
+            .into_u32()
+            .collect();
+        parties[rang] = Some(
+            Mesh::new(
+                PrimitiveTopology::TriangleList,
+                RenderAssetUsages::RENDER_WORLD,
+            )
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normales)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, couleurs)
+            .with_inserted_indices(Indices::U32(indices)),
+        );
+    }
+    let [f, b] = parties;
+    Ok((f.ok_or("feuillage absent")?, b))
+}
+
+struct Charges {
+    feuillage: Rgba,
+    couleur: Rgba,
+    normales: Rgba,
+    arbres: Vec<(Mesh, Option<Mesh>)>,
+}
+
+fn charger(racine: &Path) -> Result<Charges, String> {
+    let textures = racine.join("textures/foret");
+    let arbres = ESSENCES
+        .iter()
+        .map(|e| {
+            let chemin = racine.join("models/foret").join(format!("{e}.glb"));
+            let octets =
+                std::fs::read(&chemin).map_err(|err| format!("{} : {err}", chemin.display()))?;
+            lire_arbre(&octets)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Charges {
+        feuillage: Rgba::lire(&textures.join("feuillage.png"))?,
+        couleur: Rgba::lire(&textures.join("imposteurs_couleur.png"))?,
+        normales: Rgba::lire(&textures.join("imposteurs_normale.png"))?,
+        arbres,
+    })
+}
+
+pub fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
+    mut imposteurs: ResMut<Assets<ImposteurMaterial>>,
+    mut proches: ResMut<Assets<ProcheMaterial>>,
+    args: Res<crate::Args>,
+) {
+    if args.no_trees {
+        return;
+    }
+    let charges = match charger(Path::new("assets")) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("forêt indisponible ({e}).");
+            return;
+        }
+    };
+    let bc = !args.no_bc;
+    let moyennes = couleurs_moyennes(&charges.feuillage);
+    let cote_vue = charges.couleur.largeur / 32;
+    let couleur = images.add(image_gpu(
+        &charges.couleur.mipmaps(cote_vue, true),
+        false,
+        bc,
+    ));
+    let normales = images.add(image_gpu(
+        &charges.normales.mipmaps(cote_vue, false),
+        true,
+        bc,
+    ));
+    let feuillage = images.add(image_gpu(
+        &charges
+            .feuillage
+            .mipmaps(charges.feuillage.largeur / 4, true),
+        false,
+        bc,
+    ));
+    let base = StandardMaterial {
+        perceptual_roughness: 0.92,
+        reflectance: 0.04,
+        cull_mode: None,
+        ..default()
+    };
+    let imposteur = imposteurs.add(ImposteurMaterial {
+        base: base.clone(),
+        extension: Imposteur {
+            vent: Vec4::new(0.0, 0.0, 0.0, 3.0),
+            portee: Vec4::ZERO,
+            couleur,
+            normales,
+        },
+    });
+    let ext = Proche {
+        vent: Vec4::ZERO,
+        portee: Vec4::ZERO,
+    };
+    let materiaux = [
+        proches.add(ProcheMaterial {
+            base: StandardMaterial {
+                base_color_texture: Some(feuillage),
+                alpha_mode: AlphaMode::Mask(0.45),
+                // Les normales sont bombées autour du houppier : ne pas les retourner au dos des cartes.
+                double_sided: false,
+                ..base.clone()
+            },
+            extension: ext.clone(),
+        }),
+        proches.add(ProcheMaterial {
+            base: StandardMaterial {
+                cull_mode: Some(bevy::render::render_resource::Face::Back),
+                ..base
+            },
+            extension: ext,
+        }),
+    ];
+    let parties = charges
+        .arbres
+        .into_iter()
+        .map(|(f, b)| {
+            let mut p = vec![(meshes.add(f), materiaux[0].clone())];
+            p.extend(b.map(|b| (meshes.add(b), materiaux[1].clone())));
+            p
+        })
+        .collect();
+    let (ident, lat, lon) = args
+        .lancement
+        .stream_site
+        .as_ref()
+        .map_or(("LFHJ", 45.654, 4.909), |(id, la, lo)| {
+            (id.as_str(), *la, *lo)
+        });
+    commands.insert_resource(TreesView {
+        imposteur,
+        proches: parties,
+        materiaux_proches: materiaux,
+        moyennes,
+        pistes: Arc::new(emprises(ident, (lat, lon))),
+        cellules: HashMap::new(),
+        instances: HashMap::new(),
+        etabli: DVec3::ZERO,
+        a_refaire: true,
+        origine: DVec3::ZERO,
+    });
+}
+
+/// Distance horizontale (m) d'un point au carré d'une cellule.
+fn distance_cellule(x: f64, y: f64, c: (i64, i64)) -> f64 {
+    crate::bati_view::rect_distance(x, y, centre(c), CELL)
+}
+
+/// Palier voulu à la distance `d`, avec hystérèse autour du palier actuel.
+fn palier(d: f64, actuel: Option<u8>) -> u8 {
+    let n = PALIERS.iter().position(|p| d < p.0).unwrap_or(2) as u8;
+    match actuel {
+        Some(a) if a != n => {
+            let seuil = PALIERS[usize::from(a.min(n))].0;
+            if (d - seuil).abs() < HYSTERESE { a } else { n }
+        }
+        _ => n,
+    }
+}
+
+/// Plante les cellules autour de la caméra (en tâche de fond), tient à jour les arbres proches et les matériaux.
+#[allow(clippy::too_many_arguments)]
+pub fn update(
+    mut commands: Commands,
+    data: Res<TreesData>,
+    view: Option<ResMut<TreesView>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut imposteurs: ResMut<Assets<ImposteurMaterial>>,
+    mut proches: ResMut<Assets<ProcheMaterial>>,
+    ts: Res<TerrainSeed>,
+    cam: Res<CameraSim>,
+    origin: Res<RenderOrigin>,
+    time: Res<Time>,
+    clock: Res<Clock>,
+    mut q: Query<(&TreeCell, &mut Transform), Without<ArbreProche>>,
+    mut q_proches: Query<(&ArbreProche, &mut Transform), Without<TreeCell>>,
+) {
+    let _prof = crate::prof::scope("foret_view::update");
+    let Some(mut view) = view else { return };
+    let loin = portee(data.radius);
+    let (cx, cy) = (cam.pos.x, cam.pos.y);
+    let agl = cam.pos.z - ts.ground.height(cx, cy);
+    // Au-dessus du rayon détaillé, plus aucun arbre n'est assez près pour mériter son maillage.
+    let pres = if agl > data.detail_radius {
+        0.0
+    } else {
+        data.detail_radius.min(loin)
+    };
+
+    let w = clock.sim.atmo.cond.wind;
+    let vent = Vec4::new(w.0 as f32, -(w.1 as f32), time.elapsed_secs_wrapped(), 0.0);
+    let limites = Vec4::new(pres as f32, BANDE_PROCHE, loin as f32, (loin * 0.12) as f32);
+    if let Some(mut m) = imposteurs.get_mut(&view.imposteur) {
+        // Petit réglage : une seule vue au lieu de trois.
+        let vues = if data.radius <= 1_000.0 { 1.0 } else { 3.0 };
+        m.extension.vent = vent.with_w(vues);
+        m.extension.portee = limites;
+    }
+    for h in view.materiaux_proches.clone() {
+        if let Some(mut m) = proches.get_mut(&h) {
+            m.extension.vent = vent;
+            m.extension.portee = limites;
+        }
+    }
+
+    // Cellules voulues, les plus proches d'abord.
+    let mut voulues: Vec<((i64, i64), f64)> = Vec::new();
+    if loin > 0.0 {
+        let n = (loin / CELL).ceil() as i64 + 1;
+        let (i0, j0) = ((cx / CELL).floor() as i64, (cy / CELL).floor() as i64);
+        for j in j0 - n..=j0 + n {
+            for i in i0 - n..=i0 + n {
+                let d = distance_cellule(cx, cy, (i, j));
+                if d < loin {
+                    voulues.push(((i, j), d));
+                }
+            }
+        }
+        voulues.sort_by(|a, b| a.1.total_cmp(&b.1));
+    }
+    let ensemble: HashSet<(i64, i64)> = voulues.iter().map(|v| v.0).collect();
+    view.cellules.retain(|k, c| {
+        let garde = ensemble.contains(k);
+        if !garde && let Some(e) = c.entite {
+            commands.entity(e).despawn();
+        }
+        garde
+    });
+
+    // Intégrer les cellules terminées.
+    let materiau = view.imposteur.clone();
+    let mut change = false;
+    for (&c, cellule) in &mut view.cellules {
+        let Some((niveau, tache)) = cellule.en_cours.as_mut() else {
+            continue;
+        };
+        let niveau = *niveau;
+        let Some(f) = check_ready(tache) else {
+            continue;
+        };
+        cellule.en_cours = None;
+        if let Some(e) = cellule.entite.take() {
+            commands.entity(e).despawn();
+        }
+        if let Some((mesh, aabb)) = f.maillage {
+            let [mx, my] = centre(c);
+            let e = commands
+                .spawn((
+                    Mesh3d(meshes.add(mesh)),
+                    MeshMaterial3d(materiau.clone()),
+                    Transform::from_translation(to_render(DVec3::new(mx, my, 0.0), origin.0)),
+                    aabb,
+                    TreeCell(c),
+                    NotShadowCaster,
+                ))
+                .id();
+            cellule.entite = Some(e);
+        }
+        cellule.niveau = Some(niveau);
+        cellule.arbres = Arc::new(f.arbres);
+        change = true;
+    }
+    view.a_refaire |= change;
+
+    // Lancer les fabrications qui manquent.
+    let mut en_vol = view
+        .cellules
+        .values()
+        .filter(|c| c.en_cours.is_some())
+        .count();
+    if en_vol < EN_VOL && !voulues.is_empty() {
+        let sources = Sources {
+            forests: data.forests.clone(),
+            cells: data.cells.clone(),
+            ortho: ts.ortho.clone(),
+            ground: ts.ground.clone(),
+            canopy: data.canopy.clone(),
+            pistes: view.pistes.clone(),
+            moyennes: view.moyennes,
+        };
+        let pool = AsyncComputeTaskPool::get();
+        for &(c, d) in &voulues {
+            if en_vol >= EN_VOL {
+                break;
+            }
+            let cellule = view.cellules.entry(c).or_default();
+            let niveau = palier(d, cellule.niveau);
+            if cellule.niveau == Some(niveau) || cellule.en_cours.is_some() {
+                continue;
+            }
+            let s = sources.clone();
+            let tache = pool.spawn(async move {
+                let arbres = semer(c, niveau, &s);
+                let maillage = maillage_imposteurs(c, &arbres);
+                Fabrique { arbres, maillage }
+            });
+            cellule.en_cours = Some((niveau, tache));
+            en_vol += 1;
+        }
+    }
+
+    for (tag, mut t) in &mut q {
+        let [mx, my] = centre(tag.0);
+        t.translation = to_render(DVec3::new(mx, my, 0.0), origin.0);
+    }
+
+    // Arbres proches : la liste n'est refaite que quand on a bougé.
+    if view.origine != origin.0 {
+        view.origine = origin.0;
+        for (a, mut t) in &mut q_proches {
+            t.translation = to_render(a.0, origin.0);
+        }
+    }
+    let ici = DVec3::new(cx, cy, cam.pos.z);
+    if !view.a_refaire && view.etabli.distance(ici) < 6.0 && pres > 0.0 {
+        return;
+    }
+    view.etabli = ici;
+    view.a_refaire = false;
+    let rayon = if pres > 0.0 { pres + 10.0 } else { 0.0 };
+    let mut voulus: HashMap<(i64, i64), Arbre> = HashMap::new();
+    if rayon > 0.0 {
+        for (&c, cellule) in &view.cellules {
+            if cellule.niveau != Some(0) || distance_cellule(cx, cy, c) > rayon {
+                continue;
+            }
+            for a in cellule.arbres.iter() {
+                if (a.x - cx).hypot(a.y - cy) < rayon {
+                    voulus.insert(a.case, *a);
+                }
+            }
+        }
+    }
+    view.instances.retain(|k, es| {
+        let garde = voulus.contains_key(k);
+        if !garde {
+            for e in es {
+                commands.entity(*e).despawn();
+            }
+        }
+        garde
+    });
+    for (case, a) in voulus {
+        if view.instances.contains_key(&case) {
+            continue;
+        }
+        let place = DVec3::new(a.x, a.y, a.z);
+        let tf = Transform {
+            translation: to_render(place, origin.0),
+            rotation: Quat::from_rotation_y(a.cap),
+            scale: Vec3::new(a.hauteur * a.largeur, a.hauteur, a.hauteur * a.largeur),
+        };
+        let tag = MeshTag::new(u32::from_le_bytes(a.teinte));
+        let parties = &view.proches[usize::from(a.essence)];
+        let es = parties
+            .iter()
+            .map(|(mesh, materiau)| {
+                commands
+                    .spawn((
+                        Mesh3d(mesh.clone()),
+                        MeshMaterial3d(materiau.clone()),
+                        tf,
+                        tag.clone(),
+                        ArbreProche(place),
+                    ))
+                    .id()
+            })
+            .collect();
+        view.instances.insert(case, es);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Plat;
+    impl Ground for Plat {
+        fn height(&self, _: f64, _: f64) -> f64 {
+            100.0
+        }
+    }
+
+    fn sources(forests: Vec<Forest>) -> Sources {
+        let cells = Arc::new(forest_grid(&forests, CELL));
+        Sources {
+            forests: Arc::new(forests),
+            cells,
+            ortho: None,
+            ground: Arc::new(Plat),
+            canopy: None,
+            pistes: Arc::new(Vec::new()),
+            moyennes: [Vec3::splat(0.1); 8],
+        }
+    }
+
+    fn carre_de_conifères() -> Forest {
+        Forest {
+            id: "t".into(),
+            nature: "Forêt fermée de conifères".into(),
+            rings: vec![vec![[0.0, 0.0], [240.0, 0.0], [240.0, 240.0], [0.0, 240.0]]],
+        }
+    }
+
+    #[test]
+    fn la_foret_reste_dans_sa_zone_et_le_lointain_en_est_un_sous_ensemble() {
+        let s = sources(vec![carre_de_conifères()]);
+        let pres = semer((0, 0), 0, &s);
+        assert!(pres.len() > 700, "{}", pres.len());
+        assert!(
+            pres.iter()
+                .all(|a| (-4.0..244.0).contains(&a.x) && (-4.0..244.0).contains(&a.y))
+        );
+        let conifères = pres.iter().filter(|a| (4..=6).contains(&a.essence)).count();
+        assert!(
+            conifères * 10 > pres.len() * 8,
+            "{conifères}/{}",
+            pres.len()
+        );
+        let loin = semer((0, 0), 2, &s);
+        assert!(loin.len() * 3 < pres.len());
+        let cases: HashSet<_> = pres.iter().map(|a| a.case).collect();
+        assert!(loin.iter().all(|a| cases.contains(&a.case)));
+        // Déterminisme.
+        assert_eq!(pres, semer((0, 0), 0, &s));
+    }
+
+    #[test]
+    fn une_piste_reste_degagee() {
+        let mut s = sources(vec![carre_de_conifères()]);
+        s.pistes = Arc::new(emprises("ZZZZ", (0.0, 0.0)));
+        let p = s.pistes.clone();
+        assert!(
+            semer((0, 0), 0, &s)
+                .iter()
+                .all(|a| !p.iter().any(|e| e.proche(a.x, a.y, DEGAGEMENT_PISTE)))
+        );
+    }
+
+    #[test]
+    fn la_photo_distingue_forêt_champ_eau_et_neige() {
+        assert_eq!(lire_photo([40.0, 60.0, 36.0]), Couvert::Foret);
+        assert_eq!(lire_photo([70.0, 92.0, 55.0]), Couvert::Broussaille);
+        assert_eq!(lire_photo([150.0, 160.0, 100.0]), Couvert::Rien); // prairie claire
+        assert_eq!(lire_photo([30.0, 50.0, 80.0]), Couvert::Rien); // eau
+        assert_eq!(lire_photo([230.0, 235.0, 240.0]), Couvert::Rien); // neige
+        assert_eq!(lire_photo([90.0, 80.0, 70.0]), Couvert::Rien); // roche, labour
+    }
+
+    #[test]
+    fn chaque_arbre_a_quatre_sommets_et_la_boite_les_contient() {
+        let s = sources(vec![carre_de_conifères()]);
+        let arbres = semer((0, 0), 0, &s);
+        let (mesh, aabb) = maillage_imposteurs((0, 0), &arbres).unwrap();
+        assert_eq!(mesh.count_vertices(), 4 * arbres.len());
+        assert!(aabb.max().y > 100.0 && aabb.min().y < 100.0);
+        assert!(maillage_imposteurs((0, 0), &[]).is_none());
+    }
+
+    #[test]
+    fn les_paliers_ont_une_hystérèse() {
+        assert_eq!(palier(500.0, None), 0);
+        assert_eq!(palier(1_150.0, Some(0)), 0);
+        assert_eq!(palier(1_250.0, Some(0)), 1);
+        assert_eq!(palier(1_050.0, Some(1)), 1);
+        assert_eq!(palier(9_000.0, Some(1)), 2);
+        assert!(portee(0.0) == 0.0 && portee(600.0) == 1_500.0 && portee(5_000.0) == PORTEE_MAX);
+    }
+
+    #[test]
+    fn les_arbres_livrés_se_lisent_et_restent_légers() {
+        let racine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let c = charger(&racine).expect("forêt livrée");
+        assert_eq!(c.arbres.len(), 8);
+        for (f, b) in &c.arbres {
+            let tris = |m: &Mesh| m.indices().map_or(0, |i| i.len() / 3);
+            let bois = b.as_ref().map_or(0, tris);
+            assert!(tris(f) + bois <= 900, "{} + {bois}", tris(f));
+        }
+        assert_eq!((c.couleur.largeur, c.couleur.hauteur), (4096, 2048));
+        assert_eq!((c.normales.largeur, c.normales.hauteur), (4096, 2048));
+    }
+}

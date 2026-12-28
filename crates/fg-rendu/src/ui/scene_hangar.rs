@@ -296,6 +296,17 @@ pub fn creer(
                     .id(),
             );
         }
+        if let Some(m) = ac.habitacle {
+            kids.push(
+                commands
+                    .spawn((
+                        Mesh3d(meshes.add(m)),
+                        MeshMaterial3d(sombre_k.clone()),
+                        couche.clone(),
+                    ))
+                    .id(),
+            );
+        }
         for part in ac.articulated {
             let mat = match part.material {
                 crate::ac3d::AcMaterialKind::Body => coque_k.clone(),

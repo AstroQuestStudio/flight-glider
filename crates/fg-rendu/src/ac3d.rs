@@ -112,10 +112,33 @@ impl ControlSurfaceRole {
     }
 }
 
+/// Partie d'un appareil selon ce qui la fait disparaître.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Zone {
+    #[default]
+    Coque,
+    /// Garniture du poste : remplacée par le cockpit détaillé quand il est affiché.
+    Habitacle,
+    Pilote,
+}
+
+impl Zone {
+    pub fn du_noeud(nom: &str) -> Self {
+        if nom.starts_with("cockpit_tub_pilot") {
+            Self::Pilote
+        } else if nom.starts_with("cockpit_tub") {
+            Self::Habitacle
+        } else {
+            Self::Coque
+        }
+    }
+}
+
 /// Sous-maillage articulé d'une gouverne avec pivot et axe dans le repère normalisé du planeur (NG-11).
 pub struct AcArticulatedPart {
     pub role: ControlSurfaceRole,
     pub material: AcMaterialKind,
+    pub zone: Zone,
     pub mesh: Mesh,
     pub pivot: Vec3,
     pub axis: Vec3,
@@ -291,8 +314,24 @@ pub struct GliderAcMeshes {
     pub hierarchy: Vec<AcObjectNode>,
     /// Gouvernes et aérofreins riggés avec leur pivot et axe locaux (NG-11).
     pub articulated: Vec<AcArticulatedPart>,
+    /// Garniture du poste vue de l'extérieur (masquée quand le cockpit détaillé est affiché).
+    pub habitacle: Option<Mesh>,
+    /// Pilotes assis (masqués à l'arrêt et en vue pilote).
+    pub pilotes: Option<Mesh>,
     /// Textures embarquées (modèles `.glb` seulement).
     pub atlas: Option<std::sync::Arc<crate::glb_aircraft::Atlas>>,
+}
+
+impl GliderAcMeshes {
+    /// Une verrière transparente existe, fixe ou articulée.
+    #[cfg(test)]
+    pub fn a_une_verriere(&self) -> bool {
+        self.canopy.is_some()
+            || self
+                .articulated
+                .iter()
+                .any(|p| p.role.est_verriere() && p.material == AcMaterialKind::Canopy)
+    }
 }
 
 /// Chemin relatif du fichier `.ac` uniquement si un vrai maillage correspondant au type exact existe.
@@ -560,7 +599,10 @@ pub(crate) struct AcParsedCore {
     pub(crate) trim: GeoAccum,
     pub(crate) dark: GeoAccum,
     pub(crate) canopy: GeoAccum,
-    pub(crate) articulated: HashMap<(ControlSurfaceRole, AcMaterialKind), GeoAccum>,
+    pub(crate) articulated: HashMap<(ControlSurfaceRole, AcMaterialKind, Zone), GeoAccum>,
+    /// Garniture du poste et pilotes vus de l'extérieur, à part pour pouvoir les masquer.
+    pub(crate) habitacle: GeoAccum,
+    pub(crate) pilotes: GeoAccum,
     pub(crate) hierarchy: Vec<AcObjectNode>,
     /// Charnières déclarées par le fichier : pivot, axe et course (rad).
     pub(crate) charnieres: HashMap<ControlSurfaceRole, (Vec3, Vec3, f32)>,
@@ -581,7 +623,8 @@ fn parse_ac3d_core(src: &str, exclude: &[&str], extract_controls: bool) -> Optio
     let mut trim = GeoAccum::default();
     let mut dark = GeoAccum::default();
     let mut canopy = GeoAccum::default();
-    let mut articulated: HashMap<(ControlSurfaceRole, AcMaterialKind), GeoAccum> = HashMap::new();
+    let mut articulated: HashMap<(ControlSurfaceRole, AcMaterialKind, Zone), GeoAccum> =
+        HashMap::new();
 
     while let Some(raw_line) = lines.next() {
         let line = raw_line.trim();
@@ -718,7 +761,7 @@ fn parse_ac3d_core(src: &str, exclude: &[&str], extract_controls: bool) -> Optio
                     None
                 };
                 let target = if let Some(r) = role {
-                    articulated.entry((r, kind)).or_default()
+                    articulated.entry((r, kind, Zone::Coque)).or_default()
                 } else {
                     match kind {
                         AcMaterialKind::Body => &mut body,
@@ -772,6 +815,8 @@ fn parse_ac3d_core(src: &str, exclude: &[&str], extract_controls: bool) -> Optio
         canopy,
         articulated,
         charnieres: HashMap::new(),
+        habitacle: GeoAccum::default(),
+        pilotes: GeoAccum::default(),
         hierarchy: roots,
     })
 }
@@ -861,9 +906,16 @@ pub(crate) fn finalize_parsed_glider(
     // Calculer la boîte englobante globale (statique + gouvernes) pour centrer et mettre à l'échelle.
     let mut min_v = Vec3::splat(f32::MAX);
     let mut max_v = Vec3::splat(f32::MIN);
-    for acc in [&parsed.body, &parsed.trim, &parsed.dark, &parsed.canopy]
-        .into_iter()
-        .chain(parsed.articulated.values())
+    for acc in [
+        &parsed.body,
+        &parsed.trim,
+        &parsed.dark,
+        &parsed.canopy,
+        &parsed.habitacle,
+        &parsed.pilotes,
+    ]
+    .into_iter()
+    .chain(parsed.articulated.values())
     {
         for p in &acc.positions {
             let v = Vec3::from(*p);
@@ -892,9 +944,11 @@ pub(crate) fn finalize_parsed_glider(
     transform_acc(&mut parsed.trim);
     transform_acc(&mut parsed.dark);
     transform_acc(&mut parsed.canopy);
+    transform_acc(&mut parsed.habitacle);
+    transform_acc(&mut parsed.pilotes);
 
     let mut articulated = Vec::new();
-    for ((role, material), mut acc) in parsed.articulated {
+    for ((role, material, zone), mut acc) in parsed.articulated {
         if acc.indices.is_empty() {
             continue;
         }
@@ -912,6 +966,7 @@ pub(crate) fn finalize_parsed_glider(
             articulated.push(AcArticulatedPart {
                 role,
                 material,
+                zone,
                 mesh,
                 pivot,
                 axis,
@@ -932,6 +987,8 @@ pub(crate) fn finalize_parsed_glider(
         hierarchy: parsed.hierarchy,
         articulated,
         atlas: None,
+        habitacle: parsed.habitacle.into_mesh(),
+        pilotes: parsed.pilotes.into_mesh(),
     })
 }
 
@@ -953,6 +1010,8 @@ pub fn parse_ac3d_raw(src: &str) -> Option<GliderAcMeshes> {
         hierarchy: parsed.hierarchy,
         articulated: Vec::new(),
         atlas: None,
+        habitacle: None,
+        pilotes: None,
     })
 }
 
@@ -1060,7 +1119,7 @@ kids 0
             "ASK 21 devrait contenir >500 sommets"
         );
         assert!(
-            ask21.canopy.is_some(),
+            ask21.a_une_verriere(),
             "ASK 21 devrait séparer une verrière transparente"
         );
         for (proto, span) in [
@@ -1089,7 +1148,15 @@ kids 0
             load_ac_raw("assets/models/cockpit/interior.ac").expect("interior.ac doit charger");
         assert!(mesh_vertex_count(&cockpit.body) > 500);
         // NG-04 : la hiérarchie AC3D est préservée et les pièces moteur -mi sont filtrées sur ASK 21 pur.
-        let root = &ask21.hierarchy[0];
+        // Le `.ac` reste le repli si le `.glb` manque : lu directement ici.
+        let repli = parse_ac3d_glider_filtered(
+            &read_asset_text(glider_ac_path(GliderKind::Ask21).unwrap()).expect("ask21.ac"),
+            17.0,
+            ASK21_MI_PARTS,
+        )
+        .expect("repli ASK 21");
+        assert!(repli.canopy.is_some());
+        let root = &repli.hierarchy[0];
         assert!(root.find("aileronL").is_some());
         assert!(root.find("elevator").is_some());
         assert!(root.find("rudder").is_some());

@@ -1,0 +1,8 @@
+interior.ac, interior.png, leather.png, panels.png, panelF.ac, panelR.ac
+Source  : https://github.com/MrChillStorm/ask21, dossier ASK21_v9/Models/Interior (et Interior/Panel)
+Commit  : 875ee91491b99e4b4ed5a814199a67c99d1f52fb
+Licence : GPL-2.0-or-later (README du dépôt, texte dans COPYING)
+Auteurs : Heiko Schulz, Detlef Faber, Thomas Polzer, Viktor Radnai, Bea et Benedikt Wolf, Gilberto Agostinho, Patrice Poly,
+          Herbert Wagner, Anders Gidenstam, MrChillStorm
+Fichiers copiés sans modification. Modifications faites à la construction (pièces/ et aeronefs/poste.py) : matériaux refaits, nom du
+constructeur effacé des plaquettes, instruments remplacés, bords rentrés sous la peau, harnais et textures ajoutés.

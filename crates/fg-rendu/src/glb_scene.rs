@@ -10,13 +10,35 @@ use bevy::{
 };
 
 /// Mouvement déclaré sur un nœud (propriétés `axe`, `course`, `mouvement` du fichier).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Mouvement {
     /// Axe de rotation ou direction de course, dans le repère du nœud.
     pub axe: Vec3,
     /// Degrés pour une rotation, mètres pour une translation.
     pub course: f32,
     pub translation: bool,
+    /// Second axe d'un manche : (axe de roulis, course en degrés).
+    pub roulis: Option<(Vec3, f32)>,
+    /// Graduation d'un cadran : (valeur, degrés horaires depuis le repos), valeurs croissantes.
+    pub graduation: Vec<(f32, f32)>,
+}
+
+impl Mouvement {
+    /// Degrés indiqués pour `valeur`, par interpolation, bornés aux extrémités du cadran.
+    pub fn graduer(&self, valeur: f32) -> f32 {
+        let g = &self.graduation;
+        let (Some(premier), Some(dernier)) = (g.first(), g.last()) else {
+            return 0.0;
+        };
+        if valeur <= premier.0 {
+            return premier.1;
+        }
+        g.windows(2)
+            .find(|p| valeur <= p[1].0)
+            .map_or(dernier.1, |p| {
+                p[0].1 + (p[1].1 - p[0].1) * (valeur - p[0].0) / (p[1].0 - p[0].0).max(1e-6)
+            })
+    }
 }
 
 pub fn mouvement(node: &gltf::Node<'_>) -> Option<Mouvement> {
@@ -25,16 +47,25 @@ pub fn mouvement(node: &gltf::Node<'_>) -> Option<Mouvement> {
 
 fn lire_mouvement(json: &str) -> Option<Mouvement> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
-    let axe = v.get("axe")?.as_array()?;
-    let c = |i: usize| axe.get(i).and_then(serde_json::Value::as_f64);
-    let axe = Vec3::new(c(0)? as f32, c(1)? as f32, c(2)? as f32).try_normalize()?;
+    let nombre = |x: &serde_json::Value| x.as_f64().map(|x| x as f32);
+    let vecteur = |cle: &str| {
+        let a = v.get(cle)?.as_array()?;
+        Vec3::new(nombre(a.first()?)?, nombre(a.get(1)?)?, nombre(a.get(2)?)?).try_normalize()
+    };
+    let course = |cle: &str| v.get(cle).and_then(nombre).unwrap_or(0.0);
+    let graduation = v
+        .get("graduation")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((nombre(p.get(0)?)?, nombre(p.get(1)?)?)))
+        .collect();
     Some(Mouvement {
-        axe,
-        course: v
-            .get("course")
-            .and_then(serde_json::Value::as_f64)
-            .unwrap_or(0.0) as f32,
+        axe: vecteur("axe")?,
+        course: course("course"),
         translation: v.get("mouvement").and_then(serde_json::Value::as_str) == Some("translation"),
+        roulis: vecteur("axe_roulis").map(|a| (a, course("course_roulis"))),
+        graduation,
     })
 }
 
@@ -165,6 +196,10 @@ fn noeud(n: &gltf::Node<'_>, blob: &[u8], sans_matiere: usize, avec_relief: &[bo
             mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
             mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normales);
             mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uvs);
+            // Ombres cuites dans les sommets.
+            if let Some(c) = lecteur.read_colors(0) {
+                mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, c.into_rgba_f32().collect::<Vec<_>>());
+            }
             mesh.insert_indices(Indices::U32(indices));
             let rang = p.material().index().unwrap_or(sans_matiere);
             if avec_relief.get(rang) == Some(&true)
@@ -234,13 +269,20 @@ pub struct Commande {
 impl Commande {
     /// Pose pour une fraction de la course (−1 à 1).
     pub fn pose(&self, fraction: f32) -> Transform {
-        let mut t = self.repos;
         let x = fraction * self.mouvement.course;
         if self.mouvement.translation {
+            let mut t = self.repos;
             t.translation += t.rotation * self.mouvement.axe * x;
+            t
         } else {
-            t.rotation *= Quat::from_axis_angle(self.mouvement.axe, x.to_radians());
+            self.tourner(x)
         }
+    }
+
+    /// Pose tournée de `degres` autour de l'axe déclaré.
+    pub fn tourner(&self, degres: f32) -> Transform {
+        let mut t = self.repos;
+        t.rotation *= Quat::from_axis_angle(self.mouvement.axe, degres.to_radians());
         t
     }
 }
@@ -295,6 +337,15 @@ mod tests {
     }
 
     #[test]
+    fn la_graduation_s_interpole_et_reste_sur_le_cadran() {
+        let m = lire_mouvement(r#"{"axe":[0,0,1],"graduation":[[0,0],[50,60],[100,200]]}"#)
+            .expect("mouvement");
+        assert_eq!(m.graduer(-5.0), 0.0);
+        assert_eq!(m.graduer(75.0), 130.0);
+        assert_eq!(m.graduer(400.0), 200.0);
+    }
+
+    #[test]
     fn une_commande_suit_sa_course() {
         let c = |translation| Commande {
             nom: "x".into(),
@@ -303,6 +354,8 @@ mod tests {
                 axe: Vec3::Z,
                 course: if translation { 0.2 } else { 90.0 },
                 translation,
+                roulis: None,
+                graduation: Vec::new(),
             },
         };
         assert!(

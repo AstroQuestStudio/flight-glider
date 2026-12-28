@@ -160,6 +160,9 @@ Un départ au sol commence debout à côté de l'appareil. On marche (ZQSD ou WA
 
 La verrière s'ouvre et un cockpit propre au type remplace le poste générique quand le modèle les fournit (`<type>_cockpit.glb`, propriétés `axe`, `course`, `mouvement` sur les pièces mobiles).
 
+Les cinq planeurs ont un extérieur texturé et un cockpit détaillé construits par script (`tools/blender/aeronefs/`, `tools/blender/pieces/`) : planche aux aiguilles animées par la simulation, manche, palonnier, leviers, verrières articulées, pilotes. Au poste, les chiffres de l'écran se rangent à droite pour laisser voir la planche (`H` les masque). Ces cockpits ne sont pas encore comparés à des photos : voir `tools/blender/README.md`.
+
+
 ## Nouvelle interface (17/12/2026, par défaut depuis le 28/12/2026)
 
 Une interface refaite (accueil, hangar, carte du monde, réglages, briefing de remorquage). Elle s'ouvre quand `fg-rendu` est lancé sans argument ou avec `--menu` ; `--interface-ecran accueil|hangar|carte|reglages|briefing` ouvre directement un écran et `--ancien-menu` rend l'ancien menu. Captures prises le 17/12/2026 sur un build de développement, Intel Iris Xe, 1920 × 1200 :

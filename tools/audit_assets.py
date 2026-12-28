@@ -32,6 +32,10 @@ ASK21_COMMIT = "fa350ab56f3eb1ae8427b4b6f00c4f97edc174f6"
 ASK21_DATE = "2020-07-19"
 ASK21_AUTH = "Heiko Schulz, Detlef Faber, Thomas Polzer, Viktor Radnai, Benedikt Wolf, Gilberto Agostinho & FlightGear ASK21 contributors"
 
+ASK21_MRCHILL_REPO = "https://github.com/MrChillStorm/ask21"
+ASK21_MRCHILL_COMMIT = "875ee91491b99e4b4ed5a814199a67c99d1f52fb"
+ASK21_MRCHILL_AUTH = "Heiko Schulz, Detlef Faber, Thomas Polzer, Viktor Radnai, Bea & Benedikt Wolf, Gilberto Agostinho, Patrice Poly, Herbert Wagner, Anders Gidenstam, MrChillStorm"
+
 DG101G_REPO = "https://github.com/FGMEMBERS/DG-101G"
 DG101G_COMMIT = "aa99167f4386e23edceadcae85a055c3cf31181b"
 
@@ -242,13 +246,21 @@ def classify_asset(rel: str) -> dict:
             fidelity="Prototype générique (à ne pas confondre avec un appareil réel)",
             status="approved",
         )
-    elif rel in (
-        "assets/models/planeurs/dg101g.glb",
-        "assets/models/planeurs/asw20.glb",
-        "assets/models/planeurs/discus2c.glb",
-        "assets/models/planeurs/ash31mi.glb",
-        "assets/models/remorqueur/dr400_180r.glb",
-    ):
+    elif rel.startswith("assets/models/planeurs/") and rel.endswith(".glb"):
+        rec.update(
+            upstream_url="local:tools/blender/aeronefs/construire.py",
+            upstream_commit=ASK21_MRCHILL_COMMIT,
+            author=f"AstroQuestStudio ; pilote, instruments et habillage de référence : {ASK21_MRCHILL_AUTH}",
+            date="2026-12-28",
+            spdx="GPL-2.0-or-later",
+            editable_source="tools/blender/aeronefs/construire.py",
+            modifications="Construit sous Blender 4.0 à partir de tools/blender/aeronefs et tools/blender/pieces ; éléments FlightGear ASK 21 retouchés (maillage, matériaux, textures)",
+            attribution=f"Flight Glider, avec des éléments des modèles ASK 21 de FlightGear ({ASK21_MRCHILL_REPO}, {ASK21_REPO}) — GPL-2.0-or-later",
+            fidelity="Cotes publiées ; postes des monoplaces à disposition supposée, non comparés à des photos",
+            status="approved",
+            notes="Profils d'aile : base UIUC (M. Selig) via aerosandbox (MIT). Marquages : police Barlow (OFL-1.1).",
+        )
+    elif rel == "assets/models/remorqueur/dr400_180r.glb":
         rec.update(
             upstream_url="local:tools/blender/build_fleet_glb.py",
             author="AstroQuestStudio",
@@ -256,7 +268,7 @@ def classify_asset(rel: str) -> dict:
             spdx="CC0-1.0",
             editable_source="tools/blender/build_fleet_glb.py",
             modifications="Géométrie paramétrique (profils, ailes lofées, fuselage spline, verrière, gouvernes) générée sous Blender 4.0",
-            attribution="Flotte paramétrique Flight Glider (CC0 1.0 Universal · AstroQuestStudio)",
+            attribution="Remorqueur paramétrique Flight Glider (CC0 1.0 Universal · AstroQuestStudio)",
             fidelity="Prototype géométrique CC0 généré par code",
             status="approved",
         )
@@ -474,6 +486,13 @@ def render_notices(manifest: dict) -> str:
         f"- Source : {ASK21_REPO} (commit `{ASK21_COMMIT}`)",
         f"- Auteurs : {ASK21_AUTH}",
         "- Licence : `GPL-2.0-or-later` (confirmée dans `AUTHORS.md` et en-têtes Nasal amont ; compatible `GPL-3.0-or-later`).",
+        "",
+        "#### Planeurs et cockpits `.glb` (`assets/models/planeurs/`) — GNU GPL v2 ou ultérieure",
+        f"- Sources : {ASK21_MRCHILL_REPO} (commit `{ASK21_MRCHILL_COMMIT}`) et {ASK21_REPO}.",
+        f"- Auteurs : {ASK21_MRCHILL_AUTH}.",
+        "- Repris et modifiés : pilote assis (les cinq planeurs), intérieur, planches et textures du poste de l'ASK 21.",
+        "- Source préférée pour modification : `tools/blender/aeronefs/` (fichiers amont dans `sources_gpl/`, texte de la licence dans `sources_gpl/COPYING`) et `tools/blender/pieces/`.",
+        "- Profils d'aile : base UIUC (Michael Selig) via le paquet `aerosandbox` (MIT).",
         "",
         "### 2. Textures PBR `ambientCG` — Creative Commons CC0 1.0 Universal (`CC0-1.0`)",
         "- Source : https://ambientcg.com (`PaintedPlaster017`, `RoofingTiles013A`, `Grass004`, `Ground037`, `Asphalt031` + catalogue optionnel `manifeste-ambientcg.json`).",

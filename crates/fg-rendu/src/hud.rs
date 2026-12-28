@@ -38,6 +38,32 @@ impl Default for HudState {
 #[derive(Component)]
 pub struct HudRoot;
 
+/// La rangée vitesse, vario, altitude.
+#[derive(Component)]
+pub struct RangeeBasse;
+
+/// Au poste d'un cockpit détaillé, les chiffres se rangent en colonne à droite pour laisser voir la planche.
+pub fn ecarter_de_la_planche(
+    mode: Res<CamMode>,
+    fidele: Option<Res<crate::cockpit_view::CockpitFidele>>,
+    mut rangee: Query<&mut Node, With<RangeeBasse>>,
+) {
+    let colonne = *mode == CamMode::Cockpit && fidele.is_some();
+    for mut n in &mut rangee {
+        let (sens, alignement, ecart) = if colonne {
+            (FlexDirection::Column, AlignItems::FlexEnd, px(10))
+        } else {
+            (FlexDirection::Row, AlignItems::FlexEnd, px(44))
+        };
+        if n.flex_direction != sens {
+            n.flex_direction = sens;
+            n.align_items = alignement;
+            n.row_gap = ecart;
+            n.padding.right = if colonne { px(18) } else { px(0) };
+        }
+    }
+}
+
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum Gauge {
     Speed,
@@ -132,6 +158,7 @@ pub fn setup(mut commands: Commands) {
     commands
         .spawn((
             HudRoot,
+            RangeeBasse,
             Node {
                 position_type: PositionType::Absolute,
                 bottom: px(22),

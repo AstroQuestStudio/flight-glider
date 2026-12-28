@@ -327,8 +327,8 @@ pub fn camera(
     let debout = au_sol(a.pos, a.hauteur);
     let regard = cap * Quat::from_euler(EulerRot::YXZ, a.lacet, a.tangage, 0.0);
 
-    let assis_local =
-        oeil.map_or_else(|| head.eye(), |o| o.0 + head.0) + seat.map_or(Vec3::ZERO, |s| s.offset());
+    let siege = seat.as_deref().copied().unwrap_or_default();
+    let assis_local = oeil.map_or_else(|| head.eye() + siege.offset(), |o| o.pour(siege) + head.0);
     let assis = g.translation + g.rotation * assis_local;
     let cote = if a.pos.x > 0.0 { 1.0 } else { -1.0 };
     let au_bord = au_sol(Vec2::new(0.85 * cote, assis_local.z + 0.15), 1.45);

@@ -190,9 +190,93 @@ pub struct CockpitRoot;
 #[derive(Resource)]
 pub struct CockpitFidele;
 
-/// Point d'œil du pilote assis déclaré par le modèle (repère du planeur).
+/// Points d'œil des pilotes assis déclarés par le modèle (repère du planeur).
 #[derive(Resource)]
-pub struct OeilCockpit(pub Vec3);
+pub struct OeilCockpit {
+    pub avant: Vec3,
+    pub arriere: Option<Vec3>,
+}
+
+impl OeilCockpit {
+    /// Œil au siège demandé ; un monoplace n'a que l'avant.
+    pub fn pour(&self, siege: CockpitSeat) -> Vec3 {
+        match siege {
+            CockpitSeat::Rear => self.arriere.unwrap_or(self.avant),
+            CockpitSeat::Front => self.avant,
+        }
+    }
+}
+
+/// Point de collage du fil de laine sur la verrière du type (repère du planeur).
+#[derive(Resource)]
+pub struct AncrageFil(pub Vec3);
+
+/// Dessus de la verrière à la verticale du point `(0, z)` : le verre a peu de sommets près de l'axe, on traverse ses
+/// triangles.
+pub fn dessus_verriere(ac: &crate::ac3d::GliderAcMeshes, z: f32) -> Option<Vec3> {
+    let fixe = ac.canopy.as_ref().map(|m| (m, Vec3::ZERO));
+    let mobiles = ac
+        .articulated
+        .iter()
+        .filter(|p| p.role.est_verriere() && p.material == crate::ac3d::AcMaterialKind::Canopy)
+        .map(|p| (&p.mesh, p.pivot));
+    fixe.into_iter()
+        .chain(mobiles)
+        .filter_map(|(mesh, pivot)| {
+            let y = hauteur_en(mesh, Vec2::new(-pivot.x, z - pivot.z))?;
+            Some(y + pivot.y)
+        })
+        .max_by(f32::total_cmp)
+        .map(|y| Vec3::new(0.0, y, z))
+}
+
+/// Hauteur la plus grande du maillage à la verticale de `(x, z)`.
+fn hauteur_en(mesh: &Mesh, point: Vec2) -> Option<f32> {
+    let positions = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
+    let indices: Vec<usize> = mesh.indices()?.iter().collect();
+    indices
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .filter_map(|tri| {
+            let [a, b, c] = tri.map(|k| Vec3::from(positions[k]));
+            let plan = |v: Vec3| Vec2::new(v.x, v.z);
+            let (ab, ac, ap) = (plan(b) - plan(a), plan(c) - plan(a), point - plan(a));
+            let det = ab.perp_dot(ac);
+            if det.abs() < 1e-9 {
+                return None;
+            }
+            let (u, v) = (ap.perp_dot(ac) / det, ab.perp_dot(ap) / det);
+            let dedans = u >= -1e-4 && v >= -1e-4 && u + v <= 1.0001;
+            dedans.then_some(a.y + u * (b.y - a.y) + v * (c.y - a.y))
+        })
+        .max_by(f32::total_cmp)
+}
+
+/// La garniture extérieure laisse la place au cockpit détaillé ; les pilotes ne se voient ni à l'arrêt ni de leur poste.
+pub fn visibilite_zones(
+    mode: Res<CamMode>,
+    fidele: Option<Res<CockpitFidele>>,
+    a_pied: Option<Res<crate::a_pied::APied>>,
+    mut parties: Query<(&crate::ac3d::Zone, &mut Visibility)>,
+) {
+    let au_poste = *mode == CamMode::Cockpit;
+    let debout = a_pied.is_some_and(|a| a.au_sol());
+    let fidele = fidele.is_some();
+    for (zone, mut v) in &mut parties {
+        let cachee = match zone {
+            crate::ac3d::Zone::Coque => continue,
+            crate::ac3d::Zone::Habitacle => au_poste || (fidele && debout),
+            crate::ac3d::Zone::Pilote => au_poste || debout,
+        };
+        let voulue = if cachee {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        v.set_if_neq(voulue);
+    }
+}
 
 /// Cockpit fidèle du type, s'il existe : mêmes repère et échelle que le modèle extérieur.
 fn installer_cockpit_fidele(
@@ -212,9 +296,20 @@ fn installer_cockpit_fidele(
     else {
         return false;
     };
-    let echelle = crate::ac3d::load_glider_ac(kind).map_or(1.0, |m| m.echelle);
-    if let Some(oeil) = modele.position("eye_front") {
-        commands.insert_resource(OeilCockpit(oeil * echelle));
+    let exterieur = crate::ac3d::load_glider_ac(kind);
+    let echelle = exterieur.as_ref().map_or(1.0, |m| m.echelle);
+    if let Some(avant) = modele.position("eye_front") {
+        commands.insert_resource(OeilCockpit {
+            avant: avant * echelle,
+            arriere: modele.position("eye_rear").map(|p| p * echelle),
+        });
+        // Le fil de laine se colle sur la verrière, devant le pilote.
+        if let Some(point) = exterieur
+            .as_ref()
+            .and_then(|ac| dessus_verriere(ac, avant.z * echelle - 0.85))
+        {
+            commands.insert_resource(AncrageFil(point + Vec3::Y * 0.006));
+        }
     }
     let base = commands
         .spawn((
@@ -229,37 +324,53 @@ fn installer_cockpit_fidele(
     true
 }
 
-/// Anime les pièces du cockpit fidèle d'après les commandes et les instruments.
+/// Anime les pièces du cockpit fidèle d'après les commandes, les instruments et la verrière.
 pub fn animer_cockpit_fidele(
     clock: Res<crate::Clock>,
+    verriere: Option<Res<crate::a_pied::Verriere>>,
     mut pieces: Query<(&crate::glb_scene::Commande, &mut Transform)>,
 ) {
-    let c = clock.cur.controls;
-    let kmh = clock.cur.airspeed as f32 * 3.6;
+    let s = &clock.cur;
+    let c = s.controls;
+    let kmh = s.airspeed as f32 * 3.6;
+    let alt = s.pos.z as f32;
+    let vario = s.te_vario as f32;
+    // Cap compas (0 = nord, sens horaire) à partir du cap du cœur (0 = est, sens trigonométrique).
+    let cap = (90.0 - s.heading.to_degrees() as f32).rem_euclid(360.0);
+    // Taux de virage d'après l'inclinaison, en « taux standard » (3 degrés par seconde).
+    let virage = (9.81 * (s.bank as f32).tan() / (s.airspeed as f32).max(12.0)).to_degrees() / 3.0;
+    let ouverture = verriere.map_or(0.0, |v| v.0);
     for (piece, mut t) in &mut pieces {
-        // Fraction de la course ; les aiguilles tournent en sens horaire vu du pilote (négatif autour de l'axe déclaré).
-        let f = match piece.nom.as_str() {
-            "stick" | "stick_rear" => c.pitch as f32,
-            "pedal_L" | "pedal_L_rear" => -c.rudder as f32,
-            "pedal_R" | "pedal_R_rear" => c.rudder as f32,
-            "airbrake_lever" | "airbrake_lever_rear" => c.airbrake as f32,
-            "release_knob" | "release_knob_rear" => c.release as f32,
-            "needle_asi" | "needle_asi_rear" => {
-                -needle_asi_deg(kmh) / piece.mouvement.course.max(1.0)
-            }
-            "needle_vario" | "needle_vario_rear" => {
-                -needle_vario_deg(clock.cur.te_vario as f32) / piece.mouvement.course.max(1.0)
-            }
-            "needle_alt" | "needle_alt_rear" => {
-                -(clock.cur.pos.z.rem_euclid(1000.0) as f32 / 1000.0 * 360.0)
-                    / piece.mouvement.course.max(1.0)
-            }
+        let nom = piece.nom.replace("_rear", "");
+        // Aiguilles : la graduation donne l'angle horaire vu du pilote, donc négatif autour de l'axe déclaré.
+        let valeur = match nom.as_str() {
+            "needle_asi" => Some(kmh),
+            "needle_vario" | "needle_vario_elec" => Some(vario),
+            "needle_alt" => Some(alt.rem_euclid(1000.0)),
+            "needle_alt_km" => Some(alt.rem_euclid(10_000.0)),
+            "needle_turn" => Some(virage),
+            _ => None,
+        };
+        if let Some(x) = valeur {
+            *t = piece.tourner(-piece.mouvement.graduer(x));
+            continue;
+        }
+        let f = match nom.as_str() {
+            "canopy" => ouverture,
+            "compass_card" => cap / piece.mouvement.course.max(1.0),
+            "stick" => c.pitch as f32,
+            "pedal_L" => -c.rudder as f32,
+            "pedal_R" => c.rudder as f32,
+            "airbrake_lever" => c.airbrake as f32,
+            "release_knob" => c.release as f32,
             _ => continue,
         };
         let mut pose = piece.pose(f);
-        // Le manche suit aussi le roulis, autour de l'axe longitudinal du planeur.
-        if piece.nom.starts_with("stick") {
-            pose.rotate(Quat::from_rotation_z(-c.roll as f32 * 0.22));
+        if let Some((axe, course)) = piece.mouvement.roulis {
+            pose.rotate_local(Quat::from_axis_angle(
+                axe,
+                (c.roll as f32 * course).to_radians(),
+            ));
         }
         *t = pose;
     }
@@ -332,6 +443,7 @@ pub fn setup(
     let kind = args.lancement.glider_kind();
     commands.remove_resource::<CockpitFidele>();
     commands.remove_resource::<OeilCockpit>();
+    commands.remove_resource::<AncrageFil>();
     if installer_cockpit_fidele(
         kind,
         root,
@@ -1144,6 +1256,7 @@ pub fn animate(
     inst: Option<Res<crate::Instruments>>,
     mut transforms: Query<&mut Transform, (Without<WoolSegment>, Without<PilotArm>)>,
     anchors: Query<&GlobalTransform>,
+    fil: Option<Res<AncrageFil>>,
     root: Query<&GlobalTransform, With<GliderRoot>>,
     mut wool: Query<(&WoolSegment, &mut Transform), Without<PilotArm>>,
     mut arms: Query<(&PilotArm, &mut Transform), Without<WoolSegment>>,
@@ -1283,15 +1396,17 @@ pub fn animate(
         time.elapsed_secs_f64(),
         time.delta_secs_f64(),
     ) as f32;
-    // Point d'attache : le nœud `yaw_string_anchor` s'il existe, converti dans le repère du planeur, sinon un point par
-    // défaut au-dessus de la planche.
-    let anchor = parts
-        .0
-        .get("yaw_string_anchor")
-        .and_then(|(e, _, _)| anchors.get(*e).ok())
-        .zip(root.single().ok())
-        .map(|(g, r)| r.affine().inverse().transform_point3(g.translation()))
-        .unwrap_or(EYE + Vec3::new(0.0, 0.2, -0.55));
+    // Point d'attache : la verrière du type, sinon le nœud `yaw_string_anchor` (converti dans le repère du planeur),
+    // sinon un point par défaut au-dessus de la planche.
+    let anchor = fil.map(|f| f.0).unwrap_or_else(|| {
+        parts
+            .0
+            .get("yaw_string_anchor")
+            .and_then(|(e, _, _)| anchors.get(*e).ok())
+            .zip(root.single().ok())
+            .map(|(g, r)| r.affine().inverse().transform_point3(g.translation()))
+            .unwrap_or(EYE + Vec3::new(0.0, 0.2, -0.55))
+    });
     // Le fil part vers l'arrière (+Z) et s'incline de `a` autour de la verticale ; chaque segment s'incline un peu plus.
     let mut p = anchor;
     for (seg, mut tr) in &mut wool {
@@ -1322,6 +1437,23 @@ pub fn needle_vario_deg(ms: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_fil_de_laine_se_colle_devant_le_pilote_sous_ses_yeux() {
+        let mut images = Assets::<Image>::default();
+        let kind = crate::menu_data::GliderKind::Ask21;
+        let ac = crate::ac3d::load_glider_ac(kind).expect("ASK 21");
+        let octets =
+            crate::glb_aircraft::read_asset_bytes("assets/models/planeurs/ask21_cockpit.glb")
+                .expect("cockpit ASK 21");
+        let modele = crate::glb_scene::lire(&octets, &mut images).expect("modèle");
+        let oeil = modele.position("eye_front").expect("œil") * ac.echelle;
+        let fil = dessus_verriere(&ac, oeil.z - 0.85).expect("verrière devant le pilote");
+        assert!(
+            fil.y < oeil.y && fil.y > oeil.y - 0.45,
+            "fil {fil:?}, œil {oeil:?}"
+        );
+    }
 
     #[test]
     fn la_tete_se_relit_et_reste_dans_ses_limites() {

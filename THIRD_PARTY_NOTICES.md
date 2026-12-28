@@ -3,8 +3,8 @@
 Ce fichier rassemble automatiquement les attributions et licences des ressources tierces intégrées dans `assets/` (généré par `tools/audit_assets.py` depuis `assets/manifest.json`).
 
 ## Résumé des statuts (NG-02)
-- Total des assets suivis dans Git : **211**
-- Approuvés : **211**
+- Total des assets suivis dans Git : **217**
+- Approuvés : **217**
 - En quarantaine (à clarifier ou remplacer avant distribution publique `NG-38`) : **0**
 
 ---
@@ -15,6 +15,13 @@ Ce fichier rassemble automatiquement les attributions et licences des ressources
 - Source : https://github.com/viktorradnai/flightgear-ask21 (commit `fa350ab56f3eb1ae8427b4b6f00c4f97edc174f6`)
 - Auteurs : Heiko Schulz, Detlef Faber, Thomas Polzer, Viktor Radnai, Benedikt Wolf, Gilberto Agostinho & FlightGear ASK21 contributors
 - Licence : `GPL-2.0-or-later` (confirmée dans `AUTHORS.md` et en-têtes Nasal amont ; compatible `GPL-3.0-or-later`).
+
+#### Planeurs et cockpits `.glb` (`assets/models/planeurs/`) — GNU GPL v2 ou ultérieure
+- Sources : https://github.com/MrChillStorm/ask21 (commit `875ee91491b99e4b4ed5a814199a67c99d1f52fb`) et https://github.com/viktorradnai/flightgear-ask21.
+- Auteurs : Heiko Schulz, Detlef Faber, Thomas Polzer, Viktor Radnai, Bea & Benedikt Wolf, Gilberto Agostinho, Patrice Poly, Herbert Wagner, Anders Gidenstam, MrChillStorm.
+- Repris et modifiés : pilote assis (les cinq planeurs), intérieur, planches et textures du poste de l'ASK 21.
+- Source préférée pour modification : `tools/blender/aeronefs/` (fichiers amont dans `sources_gpl/`, texte de la licence dans `sources_gpl/COPYING`) et `tools/blender/pieces/`.
+- Profils d'aile : base UIUC (Michael Selig) via le paquet `aerosandbox` (MIT).
 
 ### 2. Textures PBR `ambientCG` — Creative Commons CC0 1.0 Universal (`CC0-1.0`)
 - Source : https://ambientcg.com (`PaintedPlaster017`, `RoofingTiles013A`, `Grass004`, `Ground037`, `Asphalt031` + catalogue optionnel `manifeste-ambientcg.json`).

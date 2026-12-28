@@ -12,7 +12,7 @@ use std::{
 use bevy::{asset::uuid::Uuid, prelude::*};
 
 use crate::ac3d::{
-    AcMaterialKind, AcObjectNode, AcParsedCore, ControlSurfaceRole, GeoAccum, GliderAcMeshes,
+    AcMaterialKind, AcObjectNode, AcParsedCore, ControlSurfaceRole, GeoAccum, GliderAcMeshes, Zone,
     finalize_parsed_glider,
 };
 
@@ -237,8 +237,13 @@ fn visit_node(
             let base_alpha = mat.pbr_metallic_roughness().base_color_factor()[3];
             let kind = classify_glb_material(&node_name, mat.name(), base_alpha);
 
+            let zone = Zone::du_noeud(&node_name);
             let target = if let Some(r) = role {
-                core.articulated.entry((r, kind)).or_default()
+                core.articulated.entry((r, kind, zone)).or_default()
+            } else if zone == Zone::Habitacle {
+                &mut core.habitacle
+            } else if zone == Zone::Pilote {
+                &mut core.pilotes
             } else {
                 match kind {
                     AcMaterialKind::Body => &mut core.body,
@@ -283,6 +288,8 @@ pub fn parse_glb_aircraft(bytes: &[u8], target_span_m: f32) -> Option<GliderAcMe
         articulated: HashMap::new(),
         charnieres: HashMap::new(),
         hierarchy: Vec::new(),
+        habitacle: GeoAccum::default(),
+        pilotes: GeoAccum::default(),
     };
     for node in scene.nodes() {
         let obj = visit_node(&node, Mat4::IDENTITY, None, blob, &mut core);
@@ -292,10 +299,15 @@ pub fn parse_glb_aircraft(bytes: &[u8], target_span_m: f32) -> Option<GliderAcMe
     let atlas = Atlas::lire(&gltf.document, blob);
     if atlas.as_ref().is_some_and(|a| a.normales.is_some()) {
         avec_tangentes(&mut meshes.body);
-        [&mut meshes.trim, &mut meshes.dark]
-            .into_iter()
-            .flatten()
-            .for_each(avec_tangentes);
+        [
+            &mut meshes.trim,
+            &mut meshes.dark,
+            &mut meshes.habitacle,
+            &mut meshes.pilotes,
+        ]
+        .into_iter()
+        .flatten()
+        .for_each(avec_tangentes);
         meshes
             .articulated
             .iter_mut()
@@ -404,6 +416,8 @@ mod tests {
             articulated: HashMap::new(),
             charnieres: HashMap::new(),
             hierarchy: Vec::new(),
+            habitacle: GeoAccum::default(),
+            pilotes: GeoAccum::default(),
         };
         visit_node(
             &noeud,
@@ -474,7 +488,10 @@ mod tests {
                 .unwrap_or_else(|| panic!("échec chargement GLB pour {:?}", kind));
             assert!((m.wingspan_m - expected_span).abs() < 0.01);
             assert!(crate::ac3d::mesh_vertex_count(&m.body) > 100);
-            assert!(m.canopy.is_some());
+            assert!(m.a_une_verriere(), "verrière attendue pour {kind:?}");
+            // Les nouveaux fichiers apportent leur charnière, leur garniture et leur pilote.
+            assert!(m.articulated.iter().any(|p| p.role.est_verriere()));
+            assert!(m.habitacle.is_some() && m.pilotes.is_some());
             assert!(
                 m.articulated.len() >= 6,
                 "gouvernes attendues pour {:?}, reçu {}",

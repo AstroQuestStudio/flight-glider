@@ -526,6 +526,8 @@ fn flight_plugin(app: &mut App) {
                 cockpit_view::fix_glass,
                 cockpit_view::animate,
                 cockpit_view::animer_cockpit_fidele,
+                cockpit_view::visibilite_zones,
+                hud::ecarter_de_la_planche,
                 lx9000::update,
                 vortex_view::update,
                 views::update_views,

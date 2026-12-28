@@ -1,16 +1,10 @@
-"""Générateur Blender procédural CC0-1.0 de la flotte Flight Glider (.glb PBR). Blender 4.0 et suivants.
+"""Générateur Blender procédural CC0-1.0 du remorqueur (assets/models/remorqueur/dr400_180r.glb, 8,72 m).
 
-Silhouettes originales calées sur les seules cotes publiques (envergure, longueur) :
-  - assets/models/planeurs/dg101g.glb       (15,0 m)
-  - assets/models/planeurs/asw20.glb        (15,0 m, winglets)
-  - assets/models/planeurs/discus2c.glb     (18,0 m, winglets)
-  - assets/models/planeurs/ash31mi.glb      (21,0 m, winglets)
-  - assets/models/remorqueur/dr400_180r.glb (8,72 m)
+Silhouette originale calée sur les seules cotes publiques. Les planeurs sont construits par
+`tools/blender/aeronefs/construire.py`.
 
-Les profils sont des approximations visuelles : le vol est calculé ailleurs (polaire), pas sur ce maillage.
-
-Noms lus par le moteur : `aileronL/R`, `elevator`, `rudder`, `speedbrakeL/R` (gouvernes), `canopy`, `wheel*`,
-`cockpit_tub`, `tow_hook`, `spinner` ; matériaux `Mat_Body`, `Mat_Trim`, `Mat_Dark`, `Mat_Canopy`.
+Noms lus par le moteur : `aileronL/R`, `elevator`, `rudder`, `canopy`, `wheel*`, `cockpit_tub`, `tow_hook`, `spinner` ;
+matériaux `Mat_Body`, `Mat_Trim`, `Mat_Dark`, `Mat_Canopy`.
 
 Repère Blender : +Y avant, +Z haut, +X droite (exporté en repère glTF, -Z avant).
 
@@ -26,7 +20,6 @@ import bpy
 from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-GLIDERS_DIR = ROOT / "assets" / "models" / "planeurs"
 TUG_DIR = ROOT / "assets" / "models" / "remorqueur"
 
 MATS: dict[str, bpy.types.Material] = {}
@@ -275,34 +268,6 @@ class Wing:
         fix_normals(mesh_object(f"speedbrake{tag}", verts, faces, mat="Mat_Body", sharp_deg=20.0))
 
 
-def tail(y_le_root: float, z_base: float, height: float, c_root: float, c_tip: float, sweep: float,
-         half_span: float, stab_chord: float, mat_top: str = "Mat_Trim") -> None:
-    """Dérive, direction, plan horizontal en T et profondeur."""
-    hinge = 0.64
-
-    def fin_at(t):
-        return (y_le_root - sweep * t, z_base + height * t, c_root + (c_tip - c_root) * t)
-
-    ts = [i / 10 for i in range(11)]
-    bands = ["Mat_Body"] * 8 + [mat_top] * 2
-    loft("fin", [fin_section(*fin_at(t), 0.0, hinge, 0.11) for t in ts], ring_mats=bands)
-    loft("rudder", [fin_section(*fin_at(0.03 + 0.93 * t), hinge + 0.015, 1.0, 0.11) for t in ts])
-    y_top, z_top, c_top = fin_at(1.0)
-    z = z_top + 0.015
-    y_le_stab = y_top + 0.04
-
-    def stab_at(x):
-        s = abs(x) / half_span
-        chord = stab_chord * (1.0 - 0.42 * s ** 1.6)
-        return (x, y_le_stab - 0.13 * s ** 1.6, z, chord, 0.0)
-
-    xs = [half_span * i / 12 for i in range(13)]
-    for side, tag in ((1.0, "R"), (-1.0, "L")):
-        loft(f"stab{tag}", [section(stab_at(side * x), 0.0, hinge, 0.09, 0.0) for x in xs])
-    elevator = [stab_at(-half_span * 0.97 + 1.94 * half_span * 0.97 * i / 24) for i in range(25)]
-    loft("elevator", [section(st, hinge + 0.015, 1.0, 0.09, 0.0) for st in elevator])
-
-
 # ---------------------------------------------------------------------------------------------------------------------
 # Fuselage, verrière, roues
 # ---------------------------------------------------------------------------------------------------------------------
@@ -470,84 +435,6 @@ def export(path: Path) -> None:
 # ---------------------------------------------------------------------------------------------------------------------
 
 
-def build_sailplane(out_path: Path, span: float, length: float, winglets: bool, trim_rgba,
-                    wheel_retract: bool = True) -> None:
-    reset_scene()
-    materials(trim_rgba)
-    hs = span * 0.5
-    nose = length * 0.36
-    aft = -length * 0.64
-
-    fuselage(
-        "fuselage",
-        [
-            (aft + 0.05, 0.11, 0.022, 0.07, 0.07),
-            (aft + 0.55, 0.09, 0.062, 0.11, 0.105),
-            (-2.40, 0.07, 0.095, 0.115, 0.11),
-            (-1.40, 0.055, 0.135, 0.15, 0.15),
-            (-0.70, 0.045, 0.245, 0.235, 0.25),
-            (-0.10, 0.030, 0.305, 0.285, 0.31),
-            (nose * 0.30, 0.015, 0.320, 0.335, 0.31),
-            (nose * 0.58, -0.005, 0.295, 0.310, 0.275),
-            (nose * 0.82, -0.025, 0.215, 0.205, 0.195),
-            (nose * 0.95, -0.035, 0.105, 0.095, 0.095),
-            (nose, -0.038, 0.008, 0.008, 0.008),
-        ],
-        canopy=(-0.30, nose * 0.86, 0.30),
-        stripe=(aft + 0.9, nose * 0.9, -0.40, -0.14),
-        nose_trim_from=nose * 0.955,
-    )
-
-    # Intérieur visible à travers la verrière : baignoire, appuie-tête, pilote et planche.
-    fuselage(
-        "cockpit_tub",
-        [
-            (-0.34, 0.03, 0.05, 0.02, 0.05),
-            (0.05, 0.02, 0.25, 0.05, 0.20),
-            (nose * 0.55, 0.00, 0.25, 0.05, 0.19),
-            (nose * 0.80, -0.02, 0.10, 0.03, 0.09),
-        ],
-        n_around=24,
-        n_along=20,
-    )
-    for o in bpy.data.objects:
-        if o.name.startswith("cockpit_tub") and o.type == "MESH":
-            o.data.materials.clear()
-            o.data.materials.append(MATS["Mat_Dark"])
-            for p in o.data.polygons:
-                p.material_index = 0
-    ellipsoid("cockpit_tub_torso", (0.0, 0.34, 0.09), (0.155, 0.11, 0.17), "Mat_Trim")
-    ellipsoid("cockpit_tub_head", (0.0, 0.37, 0.245), (0.082, 0.092, 0.082), "Mat_Body")
-    ellipsoid("cockpit_tub_visor", (0.0, 0.437, 0.252), (0.062, 0.032, 0.03), "Mat_Dark")
-    ellipsoid("cockpit_tub_panel", (0.0, nose * 0.62, 0.11), (0.15, 0.09, 0.085), "Mat_Dark")
-
-    chord = 0.90 if span >= 18.0 else 0.94
-    plan = [
-        (0.00, 0.26, chord),
-        (0.36, 0.235, chord * 0.86),
-        (0.70, 0.150, chord * 0.64),
-        (0.90, 0.045, chord * 0.47),
-        (1.00, -0.055, chord * 0.34),
-    ]
-    for side, tag in ((-1.0, "L"), (1.0, "R")):
-        wing = Wing(side, hs, plan, 0.14, (0.022, 0.018), 0.40 if winglets else 0.0)
-        wing.build(f"wing{tag}")
-        wing.airbrake(0.30, 1.30, 0.085)
-
-    tail(aft + 0.80, 0.11, 1.20, 0.92, 0.55, 0.30, 1.40, 0.56)
-
-    # Roue principale (rentrée : à demi noyée ; fixe : sous le ventre) et roulette de queue.
-    main_z = -0.28 if wheel_retract else -0.34
-    wheel("wheel_main", (0.0, 0.22, main_z), 0.16, 0.11)
-    wheel("wheel_tail", (0.0, aft + 0.30, 0.0), 0.062, 0.05)
-    tube("tow_hook", [Vector((0.0, nose * 0.80, -0.19)), Vector((0.0, nose * 0.80 + 0.04, -0.235)),
-                      Vector((0.0, nose * 0.80 + 0.08, -0.22))], 0.012, "Mat_Dark")
-    # Antenne de prise totale en haut de dérive.
-    tube("tow_hook_probe", [Vector((0.0, aft + 0.48, 1.05)), Vector((0.0, aft + 0.80, 1.07))], 0.008, "Mat_Dark")
-
-    export(out_path)
-
-
 def build_dr400_tug(out_path: Path) -> None:
     """Remorqueur quadriplace à aile basse et bouts relevés, verrière bulle, train tricycle caréné."""
     reset_scene()
@@ -635,12 +522,8 @@ def build_dr400_tug(out_path: Path) -> None:
 
 
 def main() -> None:
-    build_sailplane(GLIDERS_DIR / "dg101g.glb", 15.0, 7.00, False, (0.012, 0.15, 0.62, 1.0), wheel_retract=False)
-    build_sailplane(GLIDERS_DIR / "asw20.glb", 15.0, 6.82, True, (0.62, 0.02, 0.02, 1.0))
-    build_sailplane(GLIDERS_DIR / "discus2c.glb", 18.0, 6.78, True, (0.80, 0.19, 0.012, 1.0))
-    build_sailplane(GLIDERS_DIR / "ash31mi.glb", 21.0, 7.21, True, (0.012, 0.28, 0.12, 1.0))
     build_dr400_tug(TUG_DIR / "dr400_180r.glb")
-    print("OK: 5 modeles .glb generes sous assets/models/.")
+    print("OK: remorqueur genere sous assets/models/remorqueur/.")
 
 
 if __name__ == "__main__":

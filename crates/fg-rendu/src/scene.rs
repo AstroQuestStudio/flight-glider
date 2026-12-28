@@ -411,6 +411,7 @@ fn spawn_glider(
                     )
                 })
             });
+            let roues_du_modele = ac_meshes.as_ref().is_some_and(|ac| ac.atlas.is_some());
             if let Some(ac) = ac_meshes {
                 let [white, red, dark_mat] = crate::glb_aircraft::habiller(
                     ac.atlas.as_deref(),
@@ -467,6 +468,19 @@ fn spawn_glider(
                         crate::cockpit_view::ExteriorBody,
                     ));
                 }
+                for (zone, mesh) in [
+                    (crate::ac3d::Zone::Habitacle, ac.habitacle),
+                    (crate::ac3d::Zone::Pilote, ac.pilotes),
+                ] {
+                    if let Some(mesh) = mesh {
+                        p.spawn((
+                            Mesh3d(meshes.add(mesh)),
+                            MeshMaterial3d(dark_mat.clone()),
+                            Transform::default(),
+                            zone,
+                        ));
+                    }
+                }
                 for part in ac.articulated {
                     let mat = match part.material {
                         crate::ac3d::AcMaterialKind::Body => white.clone(),
@@ -479,6 +493,7 @@ fn spawn_glider(
                         MeshMaterial3d(mat),
                         Transform::from_translation(part.pivot),
                         crate::cockpit_view::ExteriorBody,
+                        part.zone,
                         GliderControlPart {
                             role: part.role,
                             base_pivot: part.pivot,
@@ -554,13 +569,16 @@ fn spawn_glider(
                     GliderAirbrake { side: -1.0 },
                 ));
             }
-            p.spawn((
-                Mesh3d(wheel_mesh),
-                MeshMaterial3d(tire_mat),
-                Transform::from_xyz(0.0, -0.34, -0.15)
-                    .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
-                GliderWheel,
-            ));
+            // Les modèles texturés ont leurs roues.
+            if !roues_du_modele {
+                p.spawn((
+                    Mesh3d(wheel_mesh),
+                    MeshMaterial3d(tire_mat),
+                    Transform::from_xyz(0.0, -0.34, -0.15)
+                        .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                    GliderWheel,
+                ));
+            }
         });
 }
 /// Clavier et manette vers manche lissé. Pousser (W / haut) = piqué = plus vite ; tirer (S / bas) = cabré = plus lent.
@@ -1029,9 +1047,11 @@ pub fn update_camera(
         CamMode::Cockpit | CamMode::Wool | CamMode::Scenery => {
             // Point d'œil du pilote (réglable : pavé numérique), regard vers l'avant du planeur.
             // Regard = souris puis suivi de tête ; l'œil bouge avec la tête suivie (pavé numérique + capteur).
-            let seat_off = seat.map_or(Vec3::ZERO, |s| s.offset());
-            let base = oeil.as_ref().map_or_else(|| head.eye(), |o| o.0 + head.0);
-            let eye = target + rot * (base + seat_off + track.offset);
+            let siege = seat.as_deref().copied().unwrap_or_default();
+            let base = oeil
+                .as_ref()
+                .map_or_else(|| head.eye() + siege.offset(), |o| o.pour(siege) + head.0);
+            let eye = target + rot * (base + track.offset);
             let gaze = look.rotation() * track.rotation();
             (eye, eye + rot * (gaze * Vec3::NEG_Z) * 10.0)
         }
@@ -1056,12 +1076,24 @@ pub fn update_camera(
         let sim_x = pos.x as f64 + origin.0.x;
         let sim_y = -(pos.z as f64) + origin.0.y;
         let gh = terrain.ground.height(sim_x, sim_y) as f32;
-        if t.translation.y < gh + 2.0 {
-            t.translation.y = gh + 2.0;
-        }
+        let garde = if args.fixed_cam.is_some() {
+            garde_au_sol(CamMode::Chase)
+        } else {
+            garde_au_sol(*mode)
+        };
+        t.translation.y = t.translation.y.max(gh + garde);
         cam_sim.pos = DVec3::new(sim_x, sim_y, t.translation.y as f64);
     } else {
         cam_sim.pos = pose.pos;
+    }
+}
+
+/// Hauteur minimale de la caméra au-dessus du sol (m). Au poste, l'œil d'un pilote de planeur posé est vers 1 m :
+/// la marge des vues extérieures le sortirait du cockpit.
+pub fn garde_au_sol(mode: CamMode) -> f32 {
+    match mode {
+        CamMode::Cockpit | CamMode::Wool | CamMode::Scenery => 0.25,
+        CamMode::Chase | CamMode::Far | CamMode::Tug | CamMode::Wing => 2.0,
     }
 }
 
@@ -1421,6 +1453,12 @@ pub fn bench(
 #[cfg(test)]
 mod cam_fixe_tests {
     use super::*;
+
+    #[test]
+    fn la_marge_au_sol_ne_sort_pas_le_pilote_du_cockpit() {
+        assert!(garde_au_sol(CamMode::Cockpit) < 0.5);
+        assert!(garde_au_sol(CamMode::Chase) >= 2.0);
+    }
 
     #[test]
     fn le_travelling_de_depart_part_large_et_finit_derriere_le_planeur() {

@@ -1,3 +1,18 @@
+# Planeurs et leurs cockpits (`aeronefs/`, `pieces/`)
+
+Les dix fichiers `assets/models/planeurs/*.glb` (ASK 21, DG-101G, ASW 20, Discus-2c, ASH 31 Mi, extérieur et cockpit) sont construits par script à partir de pièces réutilisables (`pieces/`) et de la description de chaque type (`aeronefs/types_planeurs.py`).
+
+```
+blender -b --python-exit-code 1 --python tools/blender/aeronefs/construire.py -- [types…] [--brouillon] [--sans-poste] [--sortie DIR]
+python3 tools/blender/aeronefs/verifier.py
+```
+
+Le moteur lit les propriétés des nœuds (`axe`, `course`, `graduation`, `axe_roulis`) pour animer verrière, commandes et aiguilles.
+
+**Limites.** Les cotes viennent des valeurs publiées ; les fuselages du Discus-2c et de l'ASH 31 sont estimés, les postes des monoplaces ont une disposition supposée. Rien n'a été comparé à des photos ni à un plan trois vues. Provenance et licences (dont les éléments FlightGear GPL de `aeronefs/sources_gpl/`) : `THIRD_PARTY_NOTICES.md`.
+
+Le remorqueur reste généré par `build_fleet_glb.py`.
+
 # Cockpit et pilote (Blender, script, sans interface)
 
 **Cockpit générique provisoire, à remplacer par un modèle fait d'après un planeur réel.** Ce n'est pas un planeur réel : monoplace moderne de 21 m d'envergure, forme et dimensions inventées. Le pilote est un mannequin neutre, sans ressemblance avec une personne réelle. Tout est généré par script, sans licence tierce, sans téléchargement.

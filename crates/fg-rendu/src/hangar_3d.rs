@@ -170,6 +170,13 @@ pub fn spawn_hangar_scene(
                                     Transform::default(),
                                 ));
                             }
+                            if let Some(m) = ac.habitacle {
+                                slot.spawn((
+                                    Mesh3d(meshes.add(m)),
+                                    MeshMaterial3d(dark_mat.clone()),
+                                    Transform::default(),
+                                ));
+                            }
                             for part in ac.articulated {
                                 let mat = match part.material {
                                     crate::ac3d::AcMaterialKind::Body => body_mat.clone(),

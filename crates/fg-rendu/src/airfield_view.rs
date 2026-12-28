@@ -694,6 +694,13 @@ pub fn setup(
                             Transform::default(),
                         ));
                     }
+                    if let Some(m) = ac.habitacle {
+                        p.spawn((
+                            Mesh3d(meshes.add(m)),
+                            MeshMaterial3d(park_dark.clone()),
+                            Transform::default(),
+                        ));
+                    }
                     for part in ac.articulated {
                         let mat = match part.material {
                             crate::ac3d::AcMaterialKind::Body => park_white.clone(),
@@ -800,6 +807,20 @@ pub fn setup(
                         p.spawn((
                             Mesh3d(meshes.add(cm)),
                             MeshMaterial3d(glass_mat.clone()),
+                            Transform::default(),
+                        ));
+                    }
+                    if let Some(m) = ac.habitacle {
+                        p.spawn((
+                            Mesh3d(meshes.add(m)),
+                            MeshMaterial3d(park_dark.clone()),
+                            Transform::default(),
+                        ));
+                    }
+                    if let Some(m) = ac.pilotes {
+                        p.spawn((
+                            Mesh3d(meshes.add(m)),
+                            MeshMaterial3d(park_dark.clone()),
                             Transform::default(),
                         ));
                     }

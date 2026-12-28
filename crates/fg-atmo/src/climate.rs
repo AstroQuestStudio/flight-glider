@@ -291,6 +291,11 @@ impl Climate {
             trigger: (0.35 + 0.2 * wstar).clamp(0.2, 0.9),
             lcl,
             turbulence: (0.2 + wstar / 2.0).clamp(0.2, 2.0),
+            // La température du jour est mesurée ; l'air d'altitude reste celui par défaut (non fourni par la table).
+            ciel: crate::ciel::Ciel {
+                t_sol: s.t,
+                ..crate::ciel::Ciel::default()
+            },
         })
     }
 }

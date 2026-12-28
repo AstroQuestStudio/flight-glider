@@ -12,8 +12,21 @@ import bevy_pbr::render::{
 struct Foret {
     vent: vec4<f32>,
     portee: vec4<f32>,
+    // Carte des ombres de nuages : xy centre (x, z), z : 1 / côté, w : force.
+    ombre: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> foret: Foret;
+@group(constants::MATERIAL_BIND_GROUP) @binding(112) var ombre_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(113) var ombre_smp: sampler;
+
+// Ombre des nuages réels (voir `ombres.rs`) : part de lumière qui reste au point `monde`.
+fn ombre_nuages(monde: vec3<f32>, reglage: vec4<f32>) -> f32 {
+    let uv = (monde.xz - reglage.xy) * reglage.z + vec2<f32>(0.5);
+    if reglage.w <= 0.0 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) {
+        return 1.0;
+    }
+    return 1.0 - reglage.w * textureSampleLevel(ombre_tex, ombre_smp, uv, 0.0).r;
+}
 
 @vertex
 fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
@@ -76,6 +89,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     var out: FragmentOutput;
     out.color = apply_pbr_lighting(p);
+    out.color = vec4<f32>(out.color.rgb * ombre_nuages(p.world_position.xyz, foret.ombre), out.color.a);
     out.color = main_pass_post_lighting_processing(p, out.color);
     return out;
 }

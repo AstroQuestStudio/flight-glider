@@ -61,9 +61,12 @@ pub struct GroundDetail {
     /// x : 1 si la texture roche alpine est présente, y : 1 si la texture neige/glacier est présente.
     #[uniform(100)]
     pub alpine: Vec4,
-    /// xy : dérive cumulée des nuages selon le vent réel (m), z : nébulosité (0..1), w : réservé.
+    /// Carte des ombres de nuages : xy centre en repère de rendu (x, z), z : 1 / côté, w : force (0 = aucune).
     #[uniform(100)]
     pub cloud: Vec4,
+    #[texture(112)]
+    #[sampler(113)]
+    pub ombre: Handle<Image>,
     /// Herbe (CC0, ambientCG « Grass 004 »), pour les sols verts.
     #[texture(101)]
     #[sampler(102)]
@@ -116,7 +119,8 @@ impl GroundDetail {
             extra: Vec4::ZERO,
             photo: Vec4::ZERO,
             alpine: Vec4::ZERO,
-            cloud: Vec4::new(0.0, 0.0, 0.55, 0.0),
+            cloud: Vec4::ZERO,
+            ombre: crate::ombres::CARTE,
             grass: None,
             soil: None,
             paved: None,
@@ -245,27 +249,24 @@ pub fn update_origin(origin: Res<RenderOrigin>, mut materials: ResMut<Assets<Gro
     }
 }
 
-/// Synchronise la dérive des ombres de nuages au sol avec le vent réel et le temps simulé.
+/// Reporte la carte des ombres sur les matériaux du sol : quand elle est recalculée, ou que le vent l'a fait dériver
+/// de quelques mètres.
 pub fn update_cloud_shadows(
     clock: Res<crate::Clock>,
+    origin: Res<crate::RenderOrigin>,
+    ombres: Res<crate::ombres::Ombres>,
     mut materials: ResMut<Assets<GroundMaterial>>,
-    mut last_drift: Local<Option<Vec2>>,
+    mut dernier: Local<(u32, Vec4)>,
 ) {
-    let w = clock.sim.atmo.cond.wind;
-    let t = clock.cur.time as f32;
-    let drift = Vec2::new(
-        (w.0 as f32 * t).rem_euclid(8192.0),
-        (w.1 as f32 * t).rem_euclid(8192.0),
-    );
-    if last_drift.is_some_and(|l| (l - drift).length_squared() < 25.0) {
+    let voulu = ombres.uniforme(origin.0, clock.sim.atmo.cond.wind, clock.cur.time);
+    if dernier.0 == ombres.version && dernier.1.distance_squared(voulu) < 25.0 {
         return;
     }
-    *last_drift = Some(drift);
+    *dernier = (ombres.version, voulu);
     let ids: Vec<_> = materials.ids().collect();
     for id in ids {
         if let Some(mut m) = materials.get_mut(id) {
-            m.extension.cloud.x = drift.x;
-            m.extension.cloud.y = drift.y;
+            m.extension.cloud = voulu;
         }
     }
 }

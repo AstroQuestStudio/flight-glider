@@ -304,6 +304,14 @@ fn conditions(i: usize) -> (&'static str, Conditions) {
                 trigger: 0.9,
                 lcl: 2_800.0,
                 turbulence: 2.0,
+                // Ciel violent : orages, pluie et rafales.
+                ciel: fg_sim::fg_atmo::ciel::Ciel {
+                    t_sol: 32.0,
+                    inversion: 0.3,
+                    gradient: 7.5,
+                    humidite: 0.7,
+                    ..Default::default()
+                },
             },
         ),
     }

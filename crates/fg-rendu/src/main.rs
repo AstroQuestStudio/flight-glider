@@ -52,6 +52,7 @@ mod mobiles;
 mod models;
 mod monde_stream;
 mod nuages_view;
+mod ombres;
 mod ortho;
 mod pause;
 mod power_view;
@@ -61,6 +62,8 @@ mod radio_audio;
 mod salon;
 mod scene;
 mod session;
+#[cfg(test)]
+mod shaders_test;
 mod sky;
 mod sky_dome;
 mod telechargement;
@@ -399,6 +402,7 @@ fn main() {
     .add_plugins(ui_glass::plugin)
     .add_plugins(foret_view::plugin)
     .add_plugins(nuages_view::plugin)
+    .add_plugins(ombres::plugin)
     .add_plugins(menu::plugin)
     .add_plugins(chargement::plugin)
     .add_plugins(audio_cfg::plugin)
@@ -484,13 +488,13 @@ fn flight_plugin(app: &mut App) {
                 recenter_origin,
                 ground_detail::update_origin,
                 ground_detail::update_sun,
+                ombres::cuire,
                 ground_detail::update_cloud_shadows,
                 eau_surface::update,
                 toits_tuiles::update_origin,
             )
                 .chain(),
-            scene::update_glider,
-            mobiles::animer,
+            (scene::update_glider, mobiles::animer).chain(),
             (scene::update_camera, tow_feel::apply, a_pied::camera).chain(),
             scene::update_mirror,
             (sky::update_sun, sky::update).chain(),

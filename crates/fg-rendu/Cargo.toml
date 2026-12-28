@@ -19,3 +19,7 @@ serde_json = "1"
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 wgpu-types = "30"
+
+[dev-dependencies]
+# L'analyseur de shaders que Bevy utilise (déjà dans Cargo.lock).
+wesl = "=0.6.0"

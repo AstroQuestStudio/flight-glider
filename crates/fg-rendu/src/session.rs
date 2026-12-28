@@ -248,6 +248,12 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             );
         }
     }
+    match args.lancement.ciel.as_deref() {
+        Some("orage") => sc.conditions = fg_sim::fg_atmo::Conditions::orageuse(),
+        Some("tornade") => sc.conditions = fg_sim::fg_atmo::Conditions::tornadique(),
+        Some(autre) => eprintln!("ciel « {autre} » inconnu : orage ou tornade"),
+        None => {}
+    }
     // Départ au sol sans position imposée : dans l'axe de la piste, face au vent.
     if (args.lancement.ground || args.lancement.ground_cycle)
         && args.lancement.pos.is_none()

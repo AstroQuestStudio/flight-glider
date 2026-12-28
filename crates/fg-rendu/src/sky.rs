@@ -137,6 +137,8 @@ pub struct CloudPool {
     /// Par emplacement : opacité de fondu (0 à 1) et échelle de base du nuage.
     fade: Vec<f32>,
     base: Vec<Vec3>,
+    /// Signature des cartes présentes dans chaque emplacement (imposteurs).
+    forme: Vec<u64>,
     free: Vec<usize>,
     slots: Vec<Entity>,
 }
@@ -248,6 +250,7 @@ pub fn setup(
     mut sky_materials: ResMut<Assets<crate::sky_dome::SkyDomeMaterial>>,
     mut vol_materials: ResMut<Assets<crate::cloud_vol::CloudMaterial>>,
     mut cumulus: ResMut<Assets<crate::nuages_view::Cumulus>>,
+    mut tubas: ResMut<Assets<crate::nuages_view::Tuba>>,
     reglages: Option<Res<crate::gfx::GfxSettings>>,
     args: Res<crate::Args>,
     sun: Res<SunState>,
@@ -313,6 +316,7 @@ pub fn setup(
                 &mut meshes,
                 &mut images,
                 &mut cumulus,
+                &mut tubas,
                 !args.no_bc,
                 if leger { 1.0 } else { 4.0 },
             )
@@ -335,8 +339,8 @@ pub fn setup(
                     ));
                     return;
                 }
-                if let Some(f) = &imposteurs {
-                    f.garnir(p, i);
+                // Les imposteurs sont créés d'après chaque nuage, au fil de la météo.
+                if imposteurs.is_some() {
                     return;
                 }
                 for k in 0..PUFFS {
@@ -359,7 +363,11 @@ pub fn setup(
             .id();
         slots.push(parent);
     }
+    if let Some(f) = imposteurs {
+        commands.insert_resource(f);
+    }
     commands.insert_resource(CloudPool {
+        forme: vec![0; POOL],
         map: HashMap::new(),
         ghosts: HashMap::new(),
         fade: vec![0.0; POOL],
@@ -372,6 +380,7 @@ pub fn setup(
 /// Fait avancer le soleil avec le temps de simulation : lumière, halo du ciel (dôme refait par pas de 2°), nuages
 /// volumétriques. La quantification `bucket` sert aux recuissons du sol (voir `terrain.rs`).
 pub fn update_sun(
+    ombres: Option<Res<crate::ombres::Ombres>>,
     clock: Res<Clock>,
     args: Res<crate::Args>,
     mut state: ResMut<SunState>,
@@ -399,7 +408,9 @@ pub fn update_sun(
     *state = new;
     // Éclairage : plus faible et plus chaud quand le soleil est bas.
     let sin_el = new.elevation_deg.to_radians().sin();
-    let k = (sin_el / 55f32.to_radians().sin()).clamp(0.3, 1.1);
+    // Sous un nuage, le planeur et le cockpit perdent une bonne part du soleil direct.
+    let ombre = ombres.map_or(0.0, |o| o.a(clock.cur.pos.x, clock.cur.pos.y));
+    let k = (sin_el / 55f32.to_radians().sin()).clamp(0.3, 1.1) * (1.0 - 0.55 * ombre);
     let warm = ((25.0 - new.elevation_deg) / 25.0).clamp(0.0, 1.0);
     for (mut t, mut l) in &mut light {
         *t = Transform::default().looking_to(-new.dir, Vec3::Y);
@@ -422,6 +433,9 @@ pub fn update(
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
     mut pool: ResMut<CloudPool>,
+    fabrique: Option<Res<crate::nuages_view::Fabrique>>,
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
     cam: Query<&Transform, (With<MainCamera>, Without<SkyDome>, Without<CloudSlot>)>,
     mut dome: Query<&mut Transform, (With<SkyDome>, Without<MainCamera>, Without<CloudSlot>)>,
     mut slots: Query<
@@ -466,7 +480,11 @@ pub fn update(
     });
     // Les plus proches d'abord : quand le parc est plein, ce sont les nouveaux lointains qui attendent, jamais un nuage
     // déjà affiché qui est évincé.
-    clouds.sort_by(|a, b| dist(a).total_cmp(&dist(b)));
+    // Les orages passent avant tout : une tour de 12 km se voit de bien plus loin qu'un petit cumulus.
+    clouds.sort_by(|a, b| {
+        let rang = |c: &fg_sim::fg_atmo::Cloud| dist(c) - 4.0 * c.thickness;
+        rang(a).total_cmp(&rang(b))
+    });
 
     // Les nuages disparus ne sont pas retirés d'un coup : ils s'effacent sur place.
     let present: std::collections::HashSet<u64> = clouds.iter().map(|c| c.id).collect();
@@ -502,6 +520,30 @@ pub fn update(
         };
         let base = clock.sim.ground.height(c.x, c.y) + c.base_agl;
         t.translation = to_render(DVec3::new(c.x, c.y, base), origin.0);
+        if let Some(f) = &fabrique {
+            // Cartes en mètres, refaites seulement quand la forme calculée change sensiblement.
+            let proche = dist(c) < 9_000.0;
+            let signature = crate::nuages_view::signature(c, proche);
+            if pool.forme[slot] != signature {
+                pool.forme[slot] = signature;
+                let parent = pool.slots[slot];
+                commands.entity(parent).despawn_children();
+                let sol = c
+                    .tornade
+                    .map_or(0.0, |v| clock.sim.ground.height(v.x, v.y) - base);
+                f.garnir(&mut commands, &mut meshes, parent, c, proche, sol as f32);
+            }
+            pool.base[slot] = Vec3::ONE;
+            let k = shown(pool.fade[slot]);
+            t.rotation = Quat::IDENTITY;
+            t.scale = Vec3::splat(k.max(0.01));
+            *v = if k < 0.01 {
+                Visibility::Hidden
+            } else {
+                Visibility::Visible
+            };
+            continue;
+        }
         // Orientation propre à chaque nuage, stable pendant sa vie (tirée de son identifiant) : elle varie la forme
         // des amas de sphères et sert de graine au bruit des nuages volumétriques.
         t.rotation = Quat::from_rotation_y(

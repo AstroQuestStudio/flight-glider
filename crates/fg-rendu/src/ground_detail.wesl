@@ -22,7 +22,7 @@ struct Detail {
     photo: vec4<f32>,
     // x : roche alpine présente, y : neige alpine présente.
     alpine: vec4<f32>,
-    // xy : dérive cumulée des nuages selon le vent réel (m), z : nébulosité, w : réservé.
+    // Carte des ombres : xy centre en repère de rendu (x, z), z : 1 / côté, w : force.
     cloud: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
@@ -45,6 +45,8 @@ struct Detail {
 @group(constants::MATERIAL_BIND_GROUP) @binding(109) var photo_smp: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(110) var rock_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(111) var snow_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(112) var ombre_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(113) var ombre_smp: sampler;
 const RELIEF_TEX_K: f32 = 0.9;
 const GRASS_TEX_M: f32 = 1.5;
 const SOIL_TEX_M: f32 = 2.0;
@@ -53,6 +55,15 @@ const GRASS_MEAN: f32 = 0.1454;
 const SOIL_MEAN: f32 = 0.3022;
 const PAVED_MEAN: f32 = 0.1977;
 const TEX_GAIN: f32 = 0.8;
+
+// Ombre des nuages réels (voir `ombres.rs`) : part de lumière qui reste au point `monde`.
+fn ombre_nuages(monde: vec3<f32>, reglage: vec4<f32>) -> f32 {
+    let uv = (monde.xz - reglage.xy) * reglage.z + vec2<f32>(0.5);
+    if reglage.w <= 0.0 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) {
+        return 1.0;
+    }
+    return 1.0 - reglage.w * textureSampleLevel(ombre_tex, ombre_smp, uv, 0.0).r;
+}
 
 fn hash12(p: vec2<f32>) -> f32 {
     var q = fract(vec3<f32>(p.x, p.y, p.x) * 0.1031);
@@ -264,11 +275,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         rgb = rgb * (1.0 + 0.10 * mid_fade * macro_n);
     }
 
-    // Ombres portées des nuages au sol synchronisées avec la dérive du vent réel et la direction du soleil :
-    let cloud_uv = (p_t - detail.cloud.xy + detail.sun.xy * 1100.0) * 0.00042;
-    let c_n = 0.65 * vnoise(cloud_uv) + 0.35 * vnoise(cloud_uv * 2.13 + vec2<f32>(7.3, 19.1));
-    let cloud_shadow = smoothstep(0.54, 0.74, c_n) * (1.0 - smoothstep(18000.0, 48000.0, dist));
-    rgb = rgb * mix(1.0, 0.72, cloud_shadow);
+    // Ombres portées des nuages, là où le soleil les place.
+    rgb = rgb * ombre_nuages(world.xyz, detail.cloud);
 
     // Perspective aérienne (Rayleigh + brume de vallée + lueur Mie face au soleil).
     let valley_mist = exp(-max(world.y, 0.0) * 0.0011) * smoothstep(3500.0, 26000.0, dist) * 0.16;

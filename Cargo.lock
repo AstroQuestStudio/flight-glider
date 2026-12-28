@@ -2702,6 +2702,7 @@ dependencies = [
  "rustls",
  "serde_json",
  "ureq",
+ "wesl",
  "wgpu-types",
 ]
 

@@ -56,6 +56,8 @@ pub struct ProfilLancement {
     pub livery: Option<String>,
     /// `--meteo-live` : charge la météo réelle en ligne (Open-Meteo) sur la zone.
     pub live_weather: bool,
+    /// `--ciel orage|tornade` : impose un ciel d'orage (pour voir et voler autour des cumulonimbus).
+    pub ciel: Option<String>,
     /// `--assistance-remorquage` / `--expert` / `--salon` / `--salon-duree <s>` / `--lecon <nom>` (NG-19/20/21).
     pub tug_pilot: bool,
     pub expert: bool,
@@ -432,6 +434,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--planeur" => a.lancement.glider = it.next(),
             "--livree" => a.lancement.livery = it.next(),
             "--meteo-live" => a.lancement.live_weather = true,
+            "--ciel" => a.lancement.ciel = it.next(),
             "--heberger" => {
                 a.lan_host = Some(
                     it.next_if(|v| v.parse::<u16>().is_ok())

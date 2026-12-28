@@ -120,6 +120,12 @@ pub struct Imposteur {
     /// x : rayon des maillages proches, y : largeur de leur fondu, z : portée, w : largeur du fondu lointain (m).
     #[uniform(100)]
     pub portee: Vec4,
+    /// Carte des ombres de nuages, voir `ombres.rs`.
+    #[uniform(100)]
+    pub ombre: Vec4,
+    #[texture(112)]
+    #[sampler(113)]
+    pub carte_ombres: Handle<Image>,
     #[texture(101)]
     #[sampler(102)]
     pub couleur: Handle<Image>,
@@ -168,6 +174,11 @@ pub struct Proche {
     pub vent: Vec4,
     #[uniform(100)]
     pub portee: Vec4,
+    #[uniform(100)]
+    pub ombre: Vec4,
+    #[texture(112)]
+    #[sampler(113)]
+    pub carte_ombres: Handle<Image>,
 }
 
 impl MaterialExtension for Proche {
@@ -610,6 +621,8 @@ pub fn setup(
         extension: Imposteur {
             vent: Vec4::new(0.0, 0.0, 0.0, 3.0),
             portee: Vec4::ZERO,
+            ombre: Vec4::ZERO,
+            carte_ombres: crate::ombres::CARTE,
             couleur,
             normales,
         },
@@ -617,6 +630,8 @@ pub fn setup(
     let ext = Proche {
         vent: Vec4::ZERO,
         portee: Vec4::ZERO,
+        ombre: Vec4::ZERO,
+        carte_ombres: crate::ombres::CARTE,
     };
     let materiaux = [
         proches.add(ProcheMaterial {
@@ -698,6 +713,7 @@ pub fn update(
     origin: Res<RenderOrigin>,
     time: Res<Time>,
     clock: Res<Clock>,
+    ombres: Res<crate::ombres::Ombres>,
     mut q: Query<(&TreeCell, &mut Transform), Without<ArbreProche>>,
     mut q_proches: Query<(&ArbreProche, &mut Transform), Without<TreeCell>>,
 ) {
@@ -716,16 +732,19 @@ pub fn update(
     let w = clock.sim.atmo.cond.wind;
     let vent = Vec4::new(w.0 as f32, -(w.1 as f32), time.elapsed_secs_wrapped(), 0.0);
     let limites = Vec4::new(pres as f32, BANDE_PROCHE, loin as f32, (loin * 0.12) as f32);
+    let ombre = ombres.uniforme(origin.0, clock.sim.atmo.cond.wind, clock.cur.time);
     if let Some(mut m) = imposteurs.get_mut(&view.imposteur) {
         // Petit réglage : une seule vue au lieu de trois.
         let vues = if data.radius <= 1_000.0 { 1.0 } else { 3.0 };
         m.extension.vent = vent.with_w(vues);
+        m.extension.ombre = ombre;
         m.extension.portee = limites;
     }
     for h in view.materiaux_proches.clone() {
         if let Some(mut m) = proches.get_mut(&h) {
             m.extension.vent = vent;
             m.extension.portee = limites;
+            m.extension.ombre = ombre;
         }
     }
 

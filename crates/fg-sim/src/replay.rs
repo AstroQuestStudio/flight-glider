@@ -8,14 +8,15 @@
 //! aérofreins, palonnier, largage, mât, contact, gaz, volets, train, vidange du ballast, virage, gaz et tangage du remorqueur piloté par le joueur + u32 de répétitions), empreinte u64,
 //! CRC-32 u32 de tout ce qui précède. Les schémas 1 à 11 ne sont plus lus (le 12 ajoute les gaz et le tangage du remorqueur piloté par le joueur ; le 11 ajoutait le virage du remorqueur piloté par le joueur ; le 10 ajoutait le cap de piste ; le 9 ajoutait le ballast, les volets, le train et la vidange).
 
-use fg_atmo::Conditions;
+use fg_atmo::{Conditions, ciel::Ciel};
 use fg_vol::Controls;
 use fg_zone::tile::crc32;
 
 use crate::{Difficulty, FlightModel, Recording, Scenario, TowSetup};
 
 const MAGIC: [u8; 4] = *b"FGR1";
-const SCHEMA: u16 = 16;
+/// 17 : le ciel d'altitude (nuages, orages) est enregistré avec les conditions.
+const SCHEMA: u16 = 17;
 
 /// Longueur maximale acceptée d'un enregistrement : 12 heures de vol, bien au-delà d'un vol à voile réel (record du monde
 /// d'environ 14 h de distance libre, dont une partie hors simulateur).
@@ -61,6 +62,21 @@ impl Replay {
         o.extend_from_slice(&SCHEMA.to_le_bytes());
         o.extend_from_slice(&sc.seed.to_le_bytes());
         let c = &sc.conditions;
+        let ciel = &c.ciel;
+        for v in [
+            ciel.t_sol,
+            ciel.inversion,
+            ciel.gradient,
+            ciel.humidite,
+            ciel.tropopause,
+        ] {
+            o.extend_from_slice(&v.to_le_bytes());
+        }
+        o.push(u8::from(ciel.vent_haut.is_some()));
+        for (u, v) in ciel.vent_haut.unwrap_or_default() {
+            o.extend_from_slice(&u.to_le_bytes());
+            o.extend_from_slice(&v.to_le_bytes());
+        }
         for v in [
             c.zi,
             c.wstar,
@@ -173,7 +189,23 @@ impl Replay {
             return Err(ReplayError::UnsupportedSchema(schema));
         }
         let seed = r.u64()?;
+        let mut ciel = Ciel {
+            t_sol: r.f64()?,
+            inversion: r.f64()?,
+            gradient: r.f64()?,
+            humidite: r.f64()?,
+            tropopause: r.f64()?,
+            vent_haut: None,
+        };
+        let en_altitude = r.u8()? != 0;
+        let haut = [
+            (r.f64()?, r.f64()?),
+            (r.f64()?, r.f64()?),
+            (r.f64()?, r.f64()?),
+        ];
+        ciel.vent_haut = en_altitude.then_some(haut);
         let conditions = Conditions {
+            ciel,
             zi: r.f64()?,
             wstar: r.f64()?,
             wind: (r.f64()?, r.f64()?),

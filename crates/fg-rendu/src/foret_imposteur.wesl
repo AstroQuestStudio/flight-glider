@@ -16,8 +16,21 @@ struct Foret {
     vent: vec4<f32>,
     // x : rayon des maillages proches, y : leur fondu, z : portée, w : fondu lointain (m).
     portee: vec4<f32>,
+    // Carte des ombres de nuages : xy centre (x, z), z : 1 / côté, w : force.
+    ombre: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> foret: Foret;
+@group(constants::MATERIAL_BIND_GROUP) @binding(112) var ombre_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(113) var ombre_smp: sampler;
+
+// Ombre des nuages réels (voir `ombres.rs`) : part de lumière qui reste au point `monde`.
+fn ombre_nuages(monde: vec3<f32>, reglage: vec4<f32>) -> f32 {
+    let uv = (monde.xz - reglage.xy) * reglage.z + vec2<f32>(0.5);
+    if reglage.w <= 0.0 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) {
+        return 1.0;
+    }
+    return 1.0 - reglage.w * textureSampleLevel(ombre_tex, ombre_smp, uv, 0.0).r;
+}
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var couleur_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var foret_smp: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var normale_tex: texture_2d<f32>;
@@ -229,6 +242,7 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
         p.material.emissive = vec4<f32>(albedo * vec3<f32>(1.15, 1.25, 0.55) * traverse, 1.0);
     }
     var out = apply_pbr_lighting(p);
+    out = vec4<f32>(out.rgb * ombre_nuages(p.world_position.xyz, foret.ombre), out.a);
     out = main_pass_post_lighting_processing(p, out);
     return out;
 }

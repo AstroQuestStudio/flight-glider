@@ -3,14 +3,14 @@
 // recomposée dans le repère de chaque vue à partir des six intensités cuites.
 import bevy_pbr::render::{
     mesh_functions,
-    mesh_view_bindings::{view, lights},
+    mesh_view_bindings::{view, lights, globals},
     pbr_functions::main_pass_post_lighting_processing,
     pbr_types::{pbr_input_new, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},
     view_transformations::position_world_to_clip,
 };
 
 struct Reglage {
-    // x : vues mélangées (1 ou 4), y : distance de brume.
+    // x : vues mélangées (1 ou 4).
     valeurs: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> reglage: Reglage;
@@ -39,8 +39,27 @@ struct Sortie {
     @location(5) @interpolate(flat) poids: vec4<f32>,
     // Soleil dans le repère du nuage (xyz), éclat (w).
     @location(6) @interpolate(flat) soleil: vec4<f32>,
-    // x : fondu de proximité, y : lumière traversant les bords à contre-jour.
-    @location(7) @interpolate(flat) divers: vec2<f32>,
+    // x : fondu de proximité, y : libre, z : matière, w : vigueur (0..1).
+    @location(7) @interpolate(flat) divers: vec4<f32>,
+    // x : hauteur de la base, y : épaisseur du nuage (m), z : lueur d'éclair, w : graine.
+    @location(8) @interpolate(flat) nuage: vec4<f32>,
+    @location(9) coin: vec2<f32>,
+}
+
+const CORPS: f32 = 0.0;
+const ENCLUME: f32 = 1.0;
+const PLUIE: f32 = 2.0;
+const POUSSIERE: f32 = 3.0;
+
+fn alea(p: vec2<f32>) -> f32 {
+    return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+}
+
+fn bruit(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(alea(i), alea(i + vec2<f32>(1.0, 0.0)), u.x), mix(alea(i + vec2<f32>(0.0, 1.0)), alea(i + 1.0), u.x), u.y);
 }
 
 fn tourner(v: vec3<f32>, a: f32) -> vec3<f32> {
@@ -77,8 +96,12 @@ fn vertex(s: Sommet) -> Sortie {
     var out: Sortie;
     let m = mesh_functions::get_world_from_local(s.instance);
     let tag = mesh_functions::get_tag(s.instance);
-    let forme = f32(tag & 255u);
-    let tour = f32((tag >> 8u) & 255u) / 255.0 * 2.0 * PI;
+    let forme = f32(tag & 3u);
+    let tour = f32((tag >> 2u) & 31u) / 32.0 * 2.0 * PI;
+    let matiere = f32((tag >> 9u) & 3u);
+    let vigueur = f32((tag >> 11u) & 7u) / 7.0;
+    let ratio = f32((tag >> 14u) & 511u) / 16.0;
+    let epaisseur = f32(tag >> 23u) * 100.0;
     let centre = m[3].xyz;
     let taille = vec3<f32>(length(m[0].xyz), length(m[1].xyz), length(m[2].xyz));
     // Cap du nuage (rotation du parent) plus rotation propre à la carte.
@@ -117,9 +140,13 @@ fn vertex(s: Sommet) -> Sortie {
 
     var droite = vec3<f32>(d.z, 0.0, -d.x);
     droite = select(vec3<f32>(1.0, 0.0, 0.0), normalize(droite), length(droite) > 1e-4);
-    let haut = cross(d, droite);
+    var haut = cross(d, droite);
     let r = RAYON * max(taille.x, taille.y);
-    let decal = (droite * s.coin.x + haut * s.coin.y) * r;
+    var decal = (droite * s.coin.x + haut * s.coin.y) * r;
+    if matiere == PLUIE {
+        // Rideau vertical : il tourne vers la caméra mais reste debout, du sol à la base.
+        decal = droite * s.coin.x * taille.x + vec3<f32>(0.0, s.coin.y * taille.y, 0.0);
+    }
     let monde = centre + decal;
     let l = tourner(decal, -cap) / taille;
 
@@ -135,16 +162,23 @@ fn vertex(s: Sommet) -> Sortie {
     out.cases23 = vec4<f32>(i + 1.0, ligne + k0, i + 1.0, ligne + k1);
     out.poids = poids;
 
-    var soleil = vec3<f32>(0.3, 0.8, 0.4);
-    if lights.n_directional_lights > 0u {
-        soleil = lights.directional_lights[0].direction_to_light;
-    }
-    let eclat = 0.9 + 0.2 * f32((tag >> 16u) & 255u) / 255.0;
-    out.soleil = vec4<f32>(tourner(soleil, -cap), eclat);
+    // Les lumières ne sont lisibles que par pixel : le cap de la carte y sert à tourner le soleil.
+    let eclat = 0.92 + 0.16 * f32((tag >> 7u) & 3u) / 3.0;
+    out.soleil = vec4<f32>(cap, 0.0, 0.0, eclat);
     // Disparition douce quand la caméra entre dans la carte.
     let proche = smoothstep(0.35, 1.1, dist / max(taille.x, taille.y));
-    let contre = pow(clamp(dot(-d, soleil), 0.0, 1.0), 10.0);
-    out.divers = vec2<f32>(proche, contre);
+    out.divers = vec4<f32>(proche, 0.0, matiere, vigueur);
+    // Éclairs : dans les nuages d'orage, une lueur brève, commune aux cartes voisines.
+    var eclair = 0.0;
+    if epaisseur > 6000.0 && matiere == CORPS {
+        let secteur = floor(centre.xz / 5000.0);
+        let instant = floor(globals.time * 9.0);
+        if alea(secteur + vec2<f32>(instant, instant * 0.37)) > 0.992 {
+            eclair = 0.3 + 0.7 * alea(centre.xy * 0.01 + instant);
+        }
+    }
+    out.nuage = vec4<f32>(centre.y - ratio * taille.y, epaisseur, eclair, f32(tag & 127u));
+    out.coin = s.coin.xy;
     out.monde = monde;
     out.position = position_world_to_clip(monde);
     return out;
@@ -158,14 +192,14 @@ struct Vue {
     opacite: f32,
 }
 
-fn lire(uv: vec2<f32>, case: vec2<f32>, soleil: vec3<f32>, dx: vec2<f32>, dy: vec2<f32>) -> Vue {
+fn lire(uv: vec2<f32>, vignette: vec2<f32>, soleil: vec3<f32>, dx: vec2<f32>, dy: vec2<f32>) -> Vue {
     let dedans = all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0));
-    let t = (case + clamp(uv, vec2<f32>(0.005), vec2<f32>(0.995))) / vec2<f32>(COLONNES, LIGNES);
+    let t = (vignette + clamp(uv, vec2<f32>(0.005), vec2<f32>(0.995))) / vec2<f32>(COLONNES, LIGNES);
     let a = textureSampleGrad(lumiere_a, smp, t, dx, dy);
     let b = textureSampleGrad(lumiere_b, smp, t, dx, dy);
     // Repère de la vue : même formules que la cuisson.
-    let az = (case.y % 4.0) * 0.5 * PI;
-    let base = base_vue(az, elevation(case.x));
+    let az = (vignette.y % 4.0) * 0.5 * PI;
+    let base = base_vue(az, elevation(vignette.x));
     let s = vec3<f32>(dot(soleil, base.droite), dot(soleil, base.haut), dot(soleil, base.d));
     let w = s * s;
     var v: Vue;
@@ -175,7 +209,9 @@ fn lire(uv: vec2<f32>, case: vec2<f32>, soleil: vec3<f32>, dx: vec2<f32>, dy: ve
     v.soleil = w.x * select(cb.r, ca.r, s.x > 0.0) + w.y * select(cb.g, ca.g, s.y > 0.0) + w.z * select(ca.b, cb.b, s.z > 0.0);
     v.dessus = ca.g;
     v.dessous = cb.g;
-    v.opacite = select(0.0, a.a, dedans);
+    // Fondu au bord de la vignette : un nuage qui la remplit ne doit pas montrer un bord droit.
+    let bord = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    v.opacite = select(0.0, a.a * smoothstep(0.0, 0.07, bord), dedans);
     return v;
 }
 
@@ -184,7 +220,23 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
     let echelle = vec2<f32>(1.0 / COLONNES, 1.0 / LIGNES);
     let dx = dpdx(in.uv01.xy) * echelle;
     let dy = dpdy(in.uv01.xy) * echelle;
-    let soleil = in.soleil.xyz;
+    var vers_soleil = vec3<f32>(0.3, 0.8, 0.4);
+    if lights.n_directional_lights > 0u {
+        vers_soleil = lights.directional_lights[0].direction_to_light;
+    }
+    let soleil = tourner(vers_soleil, -in.soleil.x);
+    let contre = pow(clamp(dot(normalize(in.monde - view.world_position.xyz), vers_soleil), 0.0, 1.0), 10.0);
+    let matiere = in.divers.z;
+    let vigueur = in.divers.w;
+    var e = vec3<f32>(100000.0);
+    if lights.n_directional_lights > 0u {
+        e = lights.directional_lights[0].color.rgb;
+    }
+    let clarte = dot(e, vec3<f32>(0.2126, 0.7152, 0.0722));
+    var p = pbr_input_new();
+    p.material.flags |= STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT;
+    p.frag_coord = in.position;
+    p.world_position = vec4<f32>(in.monde, 1.0);
     var alpha = 0.0;
     var lum = 0.0;
     var dessus = 0.0;
@@ -222,30 +274,64 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
         dessus += v.dessus * k;
         dessous += v.dessous * k;
     }
-    let opacite = alpha * in.divers.x;
+    if matiere == PLUIE {
+        // Traînées qui tombent, plus denses près de la base, bords fondus.
+        let u = in.coin * vec2<f32>(14.0, 2.5) + vec2<f32>(in.nuage.w, globals.time * 2.2);
+        let strie = bruit(u) * 0.6 + bruit(u * vec2<f32>(3.0, 1.0)) * 0.4;
+        let bord = (1.0 - smoothstep(0.35, 1.0, abs(in.coin.x))) * (1.0 - smoothstep(0.8, 1.0, abs(in.coin.y)));
+        let a = vigueur * bord * (0.12 + 0.5 * strie * strie) * (0.75 + 0.25 * in.coin.y) * in.divers.x;
+        let gris = clarte * vec3<f32>(0.055, 0.066, 0.085) * view.exposure;
+        let c = main_pass_post_lighting_processing(p, vec4<f32>(gris, 1.0));
+        return vec4<f32>(c.rgb * a, a);
+    }
+    let norme = 1.0 / max(alpha, 1e-4);
+    var opacite = alpha;
+    if matiere == CORPS {
+        // Un nuage qui meurt s'effiloche : ses parties minces s'évaporent d'abord.
+        let ronge = (1.0 - vigueur) * 0.75;
+        opacite = smoothstep(ronge, ronge + 0.25 + 0.75 * vigueur, alpha);
+        // Base plate, nette : sous le niveau de condensation il n'y a pas d'eau.
+        let mou = max(in.nuage.y * 0.015, 12.0);
+        opacite *= smoothstep(in.nuage.x - mou, in.nuage.x + mou, in.monde.y);
+    } else if matiere == ENCLUME {
+        // Voile de glace : plus translucide, fibreux.
+        let fibres = bruit(in.coin * vec2<f32>(3.0, 14.0) + in.nuage.w);
+        opacite = alpha * (0.45 + 0.4 * fibres) * (0.5 + 0.5 * vigueur);
+    } else {
+        opacite = alpha * 0.8;
+    }
+    opacite *= in.divers.x;
+    // Chaque vue cuite a son propre fond plat : au-dessus de la base du nuage il est fondu, sinon une tour
+    // ressemblerait à une pile de galettes.
+    if matiere == CORPS {
+        let pres_de_la_base = 1.0 - smoothstep(0.08, 0.3, (in.monde.y - in.nuage.x) / max(in.nuage.y, 1.0));
+        opacite *= max(smoothstep(-0.38, 0.06, in.coin.y), pres_de_la_base);
+    }
     if opacite < 0.004 {
         discard;
     }
-    let norme = 1.0 / max(alpha, 1e-4);
     lum *= norme;
     dessus *= norme;
     dessous *= norme;
 
-    var e = vec3<f32>(100000.0);
-    if lights.n_directional_lights > 0u {
-        e = lights.directional_lights[0].color.rgb;
-    }
-    let clarte = dot(e, vec3<f32>(0.2126, 0.7152, 0.0722));
     // Soleil diffusé, ciel bleuté par-dessus, sol brun-vert par-dessous, liseré d'argent sur les bords fins à contre-jour.
     var couleur = e * lum * 0.36;
     couleur += clarte * (vec3<f32>(0.085, 0.115, 0.18) * dessus + vec3<f32>(0.035, 0.035, 0.028) * dessous);
-    couleur += e * in.divers.y * (1.0 - alpha * norme * 0.0) * (1.0 - alpha) * 1.3;
+    couleur += e * contre * (1.0 - alpha) * 1.3;
+    // La lumière s'épuise en traversant : plus le nuage est épais, plus sa base est sombre.
+    if matiere == CORPS {
+        let lourd = smoothstep(300.0, 5000.0, in.nuage.y);
+        let haut = clamp((in.monde.y - in.nuage.x) / max(in.nuage.y, 1.0), 0.0, 1.0);
+        couleur *= mix(1.0 - 0.78 * lourd, 1.0, smoothstep(0.0, 0.65, haut));
+        // Éclair : une lueur qui passe par les creux, sans effacer le relief.
+        couleur += e * in.nuage.z * alpha * (0.02 + 0.3 * dessous) * vec3<f32>(0.55, 0.6, 0.85);
+    } else if matiere == ENCLUME {
+        couleur = couleur * 0.75 + e * 0.07;
+    } else {
+        couleur *= vec3<f32>(0.34, 0.26, 0.18);
+    }
     couleur *= in.soleil.w * view.exposure;
 
-    var p = pbr_input_new();
-    p.material.flags |= STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT;
-    p.frag_coord = in.position;
-    p.world_position = vec4<f32>(in.monde, 1.0);
     let c = main_pass_post_lighting_processing(p, vec4<f32>(couleur, 1.0));
     return vec4<f32>(c.rgb * opacite, opacite);
 }

@@ -7,9 +7,12 @@
 //! source ici). La forme horizontale (gaussienne + anneau de compensation), l'amplitude de cœur (1,3 w*) et
 //! l'espacement des cellules (1,5 zi) sont des **hypothèses** de ce premier jet, à caler sur des traces IGC (Q4).
 
+use ciel::{Ciel, Colonne, Genre, Sondage, vent};
 use fg_base::{DVec3, Ground, hash_cell, splitmix64, unit};
 
+pub mod ciel;
 pub mod climate;
+pub mod orage;
 pub mod sun;
 pub mod turbulence;
 pub mod wake;
@@ -17,6 +20,8 @@ pub mod wake;
 /// Durée d'un créneau de naissance (s) et durée de vie maximale d'un thermique (s).
 const SLOT: f64 = 600.0;
 const MAX_LIFE: f64 = 1_500.0;
+/// Nombre de classes de thermiques pour lesquelles la montée est calculée d'avance.
+const CLASSES: usize = 8;
 /// Un thermique dérive à cette fraction du vent moyen de la couche (hypothèse).
 const DRIFT: f64 = 0.8;
 
@@ -35,6 +40,8 @@ pub struct Conditions {
     pub lcl: f64,
     /// Multiplicateur de l'intensité de la turbulence (0 = air lisse, 1 = convective normale, 2 = très agité).
     pub turbulence: f64,
+    /// L'air au-dessus de la couche et le vent en altitude : ce qui décide de la forme des nuages.
+    pub ciel: Ciel,
 }
 
 impl Conditions {
@@ -47,7 +54,34 @@ impl Conditions {
             trigger: 0.75,
             lcl: 1_700.0,
             turbulence: 1.0,
+            ciel: Ciel::default(),
         }
+    }
+    /// Journée lourde d'été : air instable et humide en altitude, des cumulonimbus se développent.
+    pub fn orageuse() -> Self {
+        Self {
+            zi: 2_000.0,
+            wstar: 2.5,
+            wind: (4.0, 6.0),
+            trigger: 0.9,
+            lcl: 1_100.0,
+            turbulence: 1.4,
+            ciel: Ciel {
+                t_sol: 30.0,
+                inversion: 0.3,
+                gradient: 7.5,
+                humidite: 0.7,
+                ..Ciel::default()
+            },
+        }
+    }
+    /// La même, avec une base basse et un vent fort qui tourne avec la hauteur : des tornades deviennent possibles.
+    pub fn tornadique() -> Self {
+        let mut c = Self::orageuse();
+        c.lcl = 800.0;
+        c.wind = (0.0, 9.0);
+        c.ciel.vent_haut = Some([(13.0, 13.0), (21.0, 6.0), (34.0, 0.0)]);
+        c
     }
     /// Air calme, sans thermique ni vent : sert aux tests de polaire.
     pub fn air_calme() -> Self {
@@ -58,6 +92,7 @@ impl Conditions {
             trigger: 0.0,
             lcl: 1.0e9,
             turbulence: 0.0,
+            ciel: Ciel::default(),
         }
     }
 }
@@ -108,10 +143,22 @@ pub struct ThermalView {
     pub cloud_base_agl: Option<f64>,
 }
 
-/// Un cumulus au-dessus d'un thermique mûr.
+/// Nombre de tranches qui décrivent la silhouette d'un nuage.
+pub const TRANCHES: usize = 8;
+
+/// Une tranche de la silhouette : hauteur au-dessus de la base, rayon et décalage sous le vent (m).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Tranche {
+    pub h: f64,
+    pub rayon: f64,
+    pub dx: f64,
+    pub dy: f64,
+}
+
+/// Un nuage convectif : sa forme sort de la montée de l'air dans le sondage du jour.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cloud {
-    /// Identité du thermique qui l'alimente (stable pendant la vie du nuage).
+    /// Identité du thermique ou de la cellule qui l'alimente (stable pendant la vie du nuage).
     pub id: u64,
     pub x: f64,
     pub y: f64,
@@ -119,6 +166,61 @@ pub struct Cloud {
     pub base_agl: f64,
     pub thickness: f64,
     pub radius: f64,
+    pub genre: Genre,
+    pub tranches: [Tranche; TRANCHES],
+    /// Pluie (0..1), vie restante (0..1 : un nuage mourant s'effiloche).
+    pub pluie: f64,
+    pub vie: f64,
+    /// Rayon de l'enclume (m) et direction (est, nord) où elle s'étale.
+    pub enclume: f64,
+    pub sens: (f64, f64),
+    pub tornade: Option<orage::Tornade>,
+}
+
+impl Cloud {
+    /// Découpe la colonne jusqu'à `epaisseur` ; `large` = rapport entre la tour et le panache de la colonne.
+    fn depuis(
+        id: u64,
+        (x, y): (f64, f64),
+        base: f64,
+        epaisseur: f64,
+        radius: f64,
+        col: &Colonne,
+        large: f64,
+    ) -> Self {
+        let haut = col.a(base + epaisseur);
+        let tranches = std::array::from_fn(|i| {
+            let h = epaisseur * i as f64 / (TRANCHES - 1) as f64;
+            let n = col.a(base + h);
+            // Base plate et large, tour qui suit le panache, sommet arrondi.
+            let s = h / epaisseur;
+            let dome = (1.0 - s * s * s * s).max(0.0).sqrt().max(0.25);
+            Tranche {
+                h,
+                // Un nuage haut est nourri par plusieurs panaches serrés : jamais un fil (hypothèse : rayon d'au moins
+                // un cinquième de l'épaisseur).
+                rayon: (n.rayon * large).max(0.2 * epaisseur) * dome,
+                dx: n.dx,
+                dy: n.dy,
+            }
+        });
+        let t_sommet = col.t_sommet + (col.sommet() - haut.z) * 0.0065;
+        Self {
+            id,
+            x,
+            y,
+            base_agl: base,
+            thickness: epaisseur,
+            radius: radius.max(0.2 * epaisseur),
+            genre: Genre::de(epaisseur, t_sommet),
+            tranches,
+            pluie: 0.0,
+            vie: 1.0,
+            enclume: 0.0,
+            sens: (1.0, 0.0),
+            tornade: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -127,6 +229,12 @@ pub struct Atmosphere {
     pub cond: Conditions,
     /// Champ de turbulence, construit une fois depuis la graine.
     turb: turbulence::Turbulence,
+    /// Montées dans le sondage du jour, des thermiques les plus faibles aux plus forts (calculées une fois).
+    colonnes: Vec<Colonne>,
+    /// Montée d'un large courant d'orage, si le jour permet la convection profonde.
+    orage: Option<Colonne>,
+    /// Indice de tornade du jour.
+    pub stp: f64,
 }
 
 /// Profil vertical d'Allen (2006) normalisé à 1 au maximum : (s)^(1/3) · (1 − 1,1 s) / 0,4576, s = z/zi.
@@ -147,7 +255,35 @@ impl Atmosphere {
     pub fn new(seed: u64, cond: Conditions) -> Self {
         // Échelle d'intégrale de la turbulence convective ≈ un tiers de la hauteur de couche (estimation).
         let turb = turbulence::Turbulence::new(seed ^ 0x5EED, (0.35 * cond.zi).max(150.0));
-        Self { seed, cond, turb }
+        let convective = cond.wstar > 0.0 && cond.trigger > 0.0 && cond.lcl < 5_000.0;
+        let mut colonnes = Vec::new();
+        let (mut orage, mut stp) = (None, 0.0);
+        if convective {
+            let sondage = Sondage::new(cond.zi, cond.lcl, &cond.ciel);
+            let vent_a = |z| vent(cond.wind, &cond.ciel, z);
+            if cond.zi > cond.lcl {
+                colonnes = (0..CLASSES)
+                    .map(|k| {
+                        let f = k as f64 / (CLASSES - 1) as f64;
+                        let rayon = allen_radius(0.8, cond.zi) * (0.8 + 0.8 * f);
+                        sondage.colonne(rayon, cond.wstar * (0.7 + 0.8 * f), vent_a)
+                    })
+                    .collect();
+                let col = sondage.colonne(1_500.0, (1.6 * cond.wstar).max(2.0), vent_a);
+                if col.sommet() - col.base() > 5_000.0 {
+                    stp = ciel::indice_tornade(sondage.cape(), cond.lcl, vent_a);
+                    orage = Some(col);
+                }
+            }
+        }
+        Self {
+            seed,
+            cond,
+            turb,
+            colonnes,
+            orage,
+            stp,
+        }
     }
 
     /// Écart type (m/s) de la turbulence à `agl` mètres du sol : convective (Lenschow) et mécanique près du sol
@@ -159,10 +295,9 @@ impl Atmosphere {
         c.turbulence * (convective * convective + mechanical * mechanical).sqrt()
     }
 
-    /// Vent horizontal moyen à la hauteur `agl` : cisaillement linéaire simple (+50 % à 3 000 m).
+    /// Vent horizontal moyen à la hauteur `agl` : profil du jour, sinon cisaillement linéaire (+50 % à 3 000 m).
     pub fn mean_wind(&self, agl: f64) -> (f64, f64) {
-        let f = 1.0 + 0.5 * (agl / 3_000.0).clamp(0.0, 1.5);
-        (self.cond.wind.0 * f, self.cond.wind.1 * f)
+        vent(self.cond.wind, &self.cond.ciel, agl)
     }
 
     /// Air au point `pos` (z = altitude absolue) à l'instant `t` (s depuis le début du scénario).
@@ -189,8 +324,14 @@ impl Atmosphere {
             DVec3::ZERO
         };
 
+        let orages = if agl > 0.0 {
+            self.vent_orages(pos.x, pos.y, agl, t)
+        } else {
+            DVec3::ZERO
+        };
+
         Air {
-            wind: DVec3::new(wx, wy, thermal_w + slope_w) + gust,
+            wind: DVec3::new(wx, wy, thermal_w + slope_w) + gust + orages,
             thermal_w,
             slope_w,
             gust,
@@ -293,30 +434,42 @@ impl Atmosphere {
         v
     }
 
-    /// Cumulus visibles dans un rectangle : un par thermique assez mûr, seulement si la couche dépasse le niveau de condensation.
+    /// Nuages convectifs d'un rectangle : un cumulus par thermique assez mûr quand la couche dépasse le niveau de
+    /// condensation, plus les cellules d'orage.
     pub fn cumulus_in(&self, rect: (f64, f64, f64, f64), t: f64) -> Vec<Cloud> {
         let c = &self.cond;
-        if c.zi <= c.lcl {
-            return Vec::new();
-        }
         let mut out = Vec::new();
+        if c.zi <= c.lcl || self.colonnes.is_empty() {
+            return out;
+        }
         self.for_each_thermal(rect, t, |th| {
-            if th.envelope > 0.3 {
-                // Plus la couche dépasse le niveau de condensation, plus le cumulus est épais (hypothèse).
-                let depth = ((c.zi - c.lcl) / c.zi).clamp(0.0, 0.5);
-                out.push(Cloud {
-                    id: th.id,
-                    x: th.x,
-                    y: th.y,
-                    base_agl: c.lcl,
-                    thickness: (150.0 + 1_800.0 * depth) * th.envelope,
-                    radius: (0.10 + 0.5 * depth)
-                        * c.zi
-                        * th.envelope.sqrt()
-                        * (0.6 + 0.4 * th.strength / c.wstar.max(0.1)),
-                });
+            if th.envelope <= 0.3 {
+                return;
             }
+            let f = ((th.strength / c.wstar.max(0.1) - 0.7) / 0.8).clamp(0.0, 1.0);
+            let col = &self.colonnes[(f * (CLASSES - 1) as f64).round() as usize];
+            // Le nuage monte à la vitesse de son air depuis que le thermique a atteint la base.
+            let sommet = col.sommet_a(th.age - 0.08 * th.life);
+            // Le couvercle borne la montée d'un petit thermique ; l'épaisseur varie avec sa vigueur du moment.
+            // Un thermique isolé s'arrête au congestus : les tours plus hautes sont les cellules d'orage (`orage.rs`),
+            // qui rassemblent plusieurs thermiques et font redescendre l'air autour d'elles.
+            let epaisseur =
+                ((sommet - col.base()) * (0.4 + 0.6 * th.envelope)).clamp(60.0, 3_000.0);
+            let large = 1.6 * th.envelope.sqrt();
+            let rayon = col.a(col.base() + 0.4 * epaisseur).rayon * large;
+            let mut n = Cloud::depuis(
+                th.id,
+                (th.x, th.y),
+                col.base(),
+                epaisseur,
+                rayon,
+                col,
+                large,
+            );
+            n.vie = ((1.0 - th.age / th.life) / 0.3).clamp(0.0, 1.0);
+            out.push(n);
         });
+        self.nuages_d_orage(rect, t, &mut out);
         out
     }
 

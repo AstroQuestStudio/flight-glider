@@ -255,6 +255,14 @@ Quand l'écran de chargement s'efface, la caméra de poursuite **part d'un point
 
 *Deux captures réelles (terrain d'essai, HUD masqué).* **Limite** : l'animation n'est jugée que sur deux images fixes et sur le test de continuité, pas à l'œil en mouvement.
 
+## La météo fait les nuages (28/12/2026)
+
+Aucun nuage n'a de forme dessinée à l'avance : elle sort d'un sondage (couche mélangée, inversion, décroissance de la température, humidité et vent d'altitude) dans lequel on fait monter une parcelle d'air qui entraîne l'air voisin (`fg-atmo/src/ciel.rs` : entraînement de Morton, Taylor et Turner, 1956 ; équation de la vitesse verticale de Simpson et Wiggert, 1969 ; saturation de Bolton, 1980). On en tire la base, le sommet, le rayon à chaque hauteur, l'ascendance, l'eau, la pluie, l'inclinaison dans le vent et le genre (humilis, mediocris, congestus, cumulonimbus). Quand la convection est profonde, des cellules d'orage naissent, vivent environ une heure, étalent une enclume, pleuvent, rabattent et poussent un front de rafales qui agissent sur le vol (`fg-atmo/src/orage.rs`). Une tornade n'apparaît que si l'indice STP (Thompson et al., 2003) atteint 1 : tourbillon de Rankine, tuba formé là où la chute de pression fait condenser l'air, débris au sol.
+
+- `--ciel orage` ou `--ciel tornade` imposent ces journées ; `--meteo-live` lit aussi l'air d'altitude d'Open-Meteo.
+- Les ombres au sol et sur la forêt viennent des nuages réels et de la position du soleil (`fg-rendu/src/ombres.rs`) ; le planeur s'assombrit dessous.
+- **Limites** : modèle à une colonne par cellule, sans rétroaction entre nuages ni grêle ; les seuils et les fréquences d'orage sont des choix, **non calibrés** sur des observations ; ni tonnerre ni éclair en trait.
+
 ## Nuages en imposteurs (28/12/2026)
 
 Les cumulus sont des amas de 4 à 6 cartes face à la caméra, montrant des nuages cuits sous 6 élévations et 4 azimuts avec l'éclairage de six directions : le shader recompose le soleil du moment (dessus clair, base grise, liseré à contre-jour) pour quelques lectures de texture. Ils remplacent par défaut le lancer de rayons, toujours disponible (`--nuages-vol` ou « Nuages » dans les réglages) ; `--nuages-boules` force les boules. Coût non mesuré sur une vraie carte graphique.

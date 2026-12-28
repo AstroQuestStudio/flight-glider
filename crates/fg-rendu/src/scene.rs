@@ -834,6 +834,7 @@ pub fn update_glider(
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
     mut meshes: ResMut<Assets<Mesh>>,
+    verriere: Option<Res<crate::a_pied::Verriere>>,
     mut q: Query<
         &mut Transform,
         (
@@ -906,8 +907,9 @@ pub fn update_glider(
     }
     let c = clock.cur.controls;
     let ab = c.airbrake as f32;
+    let ouverture = verriere.map_or(0.0, |v| v.0);
     for (part, mut t) in &mut ac_controls {
-        let (delta, rot) = crate::ac3d::control_surface_pose(
+        let (delta, mut rot) = crate::ac3d::control_surface_pose(
             part.role,
             part.axis,
             part.min_limit,
@@ -917,6 +919,9 @@ pub fn update_glider(
             c.rudder as f32,
             ab,
         );
+        if part.role.est_verriere() {
+            rot = Quat::from_axis_angle(part.axis, ouverture * part.max_limit);
+        }
         let flex_y = if part.role.is_wing_mounted() {
             let u = ((part.base_pivot.x.abs() - 0.45) / part.half_span.max(1.0)).clamp(0.0, 1.0);
             flex_m * u * u
@@ -964,6 +969,7 @@ pub fn update_camera(
     terrain: Option<Res<Terrain>>,
     mut cam_sim: ResMut<CameraSim>,
     head: Res<crate::cockpit_view::Head>,
+    oeil: Option<Res<crate::cockpit_view::OeilCockpit>>,
     seat: Option<Res<crate::cockpit_view::CockpitSeat>>,
     look: Res<crate::cockpit_view::HeadLook>,
     track: Res<crate::head_track::HeadTrack>,
@@ -1024,7 +1030,8 @@ pub fn update_camera(
             // Point d'œil du pilote (réglable : pavé numérique), regard vers l'avant du planeur.
             // Regard = souris puis suivi de tête ; l'œil bouge avec la tête suivie (pavé numérique + capteur).
             let seat_off = seat.map_or(Vec3::ZERO, |s| s.offset());
-            let eye = target + rot * (head.eye() + seat_off + track.offset);
+            let base = oeil.as_ref().map_or_else(|| head.eye(), |o| o.0 + head.0);
+            let eye = target + rot * (base + seat_off + track.offset);
             let gaze = look.rotation() * track.rotation();
             (eye, eye + rot * (gaze * Vec3::NEG_Z) * 10.0)
         }

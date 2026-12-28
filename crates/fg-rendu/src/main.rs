@@ -6,6 +6,7 @@
 // Les systèmes Bevy prennent beaucoup de paramètres (requêtes, ressources) et ont des types de requêtes composés :
 // ces deux lints, systématiques avec Bevy, sont écartés pour tout le client.
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
+mod a_pied;
 mod ac3d;
 mod airfield_view;
 mod arbres_modeles;
@@ -30,6 +31,7 @@ mod env_lighting;
 mod fai_task;
 mod gfx;
 mod glb_aircraft;
+mod glb_scene;
 mod globe_3d;
 mod ground_detail;
 mod hangar_3d;
@@ -448,6 +450,7 @@ fn flight_plugin(app: &mut App) {
                 power_view::setup,
                 session::stamp("après power_view::setup"),
                 cockpit_view::setup,
+                a_pied::setup,
                 session::stamp("après cockpit_view::setup"),
                 views::spawn_views,
                 session::stamp("après views::spawn_views"),
@@ -460,9 +463,20 @@ fn flight_plugin(app: &mut App) {
     .add_systems(
         Update,
         (
-            (cockpit_view::interact, scene::input).chain(),
+            (
+                cockpit_view::interact,
+                scene::input.run_if(a_pied::en_vol),
+                a_pied::se_baisser,
+                a_pied::piloter,
+            )
+                .chain(),
             lan_play::host_poll,
-            (advance_sim, update_instruments, lan_play::client_frame).chain(),
+            (
+                advance_sim.run_if(a_pied::en_vol),
+                update_instruments,
+                lan_play::client_frame,
+            )
+                .chain(),
             (
                 recenter_origin,
                 ground_detail::update_origin,
@@ -473,7 +487,7 @@ fn flight_plugin(app: &mut App) {
             )
                 .chain(),
             scene::update_glider,
-            (scene::update_camera, tow_feel::apply).chain(),
+            (scene::update_camera, tow_feel::apply, a_pied::camera).chain(),
             scene::update_mirror,
             (sky::update_sun, sky::update).chain(),
             tow_view::update,
@@ -511,6 +525,7 @@ fn flight_plugin(app: &mut App) {
                 cockpit_view::link_parts,
                 cockpit_view::fix_glass,
                 cockpit_view::animate,
+                cockpit_view::animer_cockpit_fidele,
                 lx9000::update,
                 vortex_view::update,
                 views::update_views,

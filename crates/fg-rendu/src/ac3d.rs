@@ -57,6 +57,10 @@ pub enum ControlSurfaceRole {
     Rudder,
     AirbrakeLeft,
     AirbrakeRight,
+    /// Verrière (avant) articulée sur sa charnière.
+    Canopy,
+    /// Seconde verrière d'un biplace.
+    CanopyRear,
 }
 
 impl ControlSurfaceRole {
@@ -79,6 +83,11 @@ impl ControlSurfaceRole {
         }
     }
 
+    /// Verrières : elles ne suivent pas les commandes de vol, mais l'embarquement du pilote.
+    pub fn est_verriere(self) -> bool {
+        matches!(self, Self::Canopy | Self::CanopyRear)
+    }
+
     pub fn is_wing_mounted(self) -> bool {
         matches!(
             self,
@@ -97,6 +106,8 @@ impl ControlSurfaceRole {
             Self::Rudder => (-30f32.to_radians(), 30f32.to_radians()),
             // Aérofreins : extension verticale 0..0.16 m
             Self::AirbrakeLeft | Self::AirbrakeRight => (0.0, 0.16),
+            // La course d'une verrière vient du modèle.
+            Self::Canopy | Self::CanopyRear => (0.0, 0.0),
         }
     }
 }
@@ -156,6 +167,7 @@ pub fn control_surface_pose(
             let ext = airbrake.clamp(0.0, 1.0) * max_limit.max(0.0);
             (ax * ext, Quat::IDENTITY)
         }
+        ControlSurfaceRole::Canopy | ControlSurfaceRole::CanopyRear => (Vec3::ZERO, Quat::IDENTITY),
     }
 }
 
@@ -272,6 +284,8 @@ pub struct GliderAcMeshes {
     pub canopy: Option<Mesh>,
     /// Envergure réelle après normalisation (m).
     pub wingspan_m: f32,
+    /// Facteur appliqué au fichier source pour obtenir cette envergure (le cockpit séparé doit recevoir le même).
+    pub echelle: f32,
     /// Arborescence AC3D complète (hiérarchie + noms des gouvernes/pièces).
     #[allow(dead_code)] // conservée pour le validateur SDK
     pub hierarchy: Vec<AcObjectNode>,
@@ -548,6 +562,8 @@ pub(crate) struct AcParsedCore {
     pub(crate) canopy: GeoAccum,
     pub(crate) articulated: HashMap<(ControlSurfaceRole, AcMaterialKind), GeoAccum>,
     pub(crate) hierarchy: Vec<AcObjectNode>,
+    /// Charnières déclarées par le fichier : pivot, axe et course (rad).
+    pub(crate) charnieres: HashMap<ControlSurfaceRole, (Vec3, Vec3, f32)>,
 }
 
 fn parse_ac3d_core(src: &str, exclude: &[&str], extract_controls: bool) -> Option<AcParsedCore> {
@@ -755,6 +771,7 @@ fn parse_ac3d_core(src: &str, exclude: &[&str], extract_controls: bool) -> Optio
         dark,
         canopy,
         articulated,
+        charnieres: HashMap::new(),
         hierarchy: roots,
     })
 }
@@ -810,6 +827,10 @@ fn compute_hinge(role: ControlSurfaceRole, acc: &GeoAccum) -> (Vec3, Vec3) {
         ControlSurfaceRole::Elevator => (Vec3::new(mid.x, mid.y, min_v.z), Vec3::X),
         ControlSurfaceRole::Rudder => (Vec3::new(mid.x, mid.y, min_v.z), Vec3::Y),
         ControlSurfaceRole::AirbrakeLeft | ControlSurfaceRole::AirbrakeRight => (mid, Vec3::Y),
+        // Repli sans charnière déclarée : le long du bord droit, comme sur la plupart des planeurs.
+        ControlSurfaceRole::Canopy | ControlSurfaceRole::CanopyRear => {
+            (Vec3::new(max_v.x, min_v.y, mid.z), Vec3::Z)
+        }
     }
 }
 
@@ -878,12 +899,15 @@ pub(crate) fn finalize_parsed_glider(
             continue;
         }
         transform_acc(&mut acc);
-        let (pivot, axis) = compute_hinge(role, &acc);
+        let (mut pivot, mut axis) = compute_hinge(role, &acc);
+        let (mut min_limit, mut max_limit) = role.default_limits();
+        if let Some(&(p, a, course)) = parsed.charnieres.get(&role) {
+            (pivot, axis, min_limit, max_limit) = ((p - offset) * scale, a, 0.0, course);
+        }
         for p in &mut acc.positions {
             let local = Vec3::from(*p) - pivot;
             *p = local.to_array();
         }
-        let (min_limit, max_limit) = role.default_limits();
         if let Some(mesh) = acc.into_mesh() {
             articulated.push(AcArticulatedPart {
                 role,
@@ -904,6 +928,7 @@ pub(crate) fn finalize_parsed_glider(
         dark: parsed.dark.into_mesh(),
         canopy: parsed.canopy.into_mesh(),
         wingspan_m: target_span_m,
+        echelle: scale,
         hierarchy: parsed.hierarchy,
         articulated,
         atlas: None,
@@ -924,6 +949,7 @@ pub fn parse_ac3d_raw(src: &str) -> Option<GliderAcMeshes> {
         dark: parsed.dark.into_mesh(),
         canopy: parsed.canopy.into_mesh(),
         wingspan_m: span,
+        echelle: 1.0,
         hierarchy: parsed.hierarchy,
         articulated: Vec::new(),
         atlas: None,

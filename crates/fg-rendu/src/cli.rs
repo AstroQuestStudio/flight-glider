@@ -84,6 +84,10 @@ pub struct Args {
     pub bank: f64,
     /// Durée du banc de performances en secondes (`--bench`).
     pub bench: Option<f64>,
+    /// Commencer à pied à côté de l'appareil, même en capture.
+    pub a_pied: bool,
+    /// Départ au sol directement assis dans le poste.
+    pub sans_marche: bool,
     /// Fichier JSON de sortie du banc (`--bench-out`), nom de scénario (`--bench-nom`), marquage chaud (`--bench-chaud`).
     pub bench_out: Option<String>,
     pub bench_name: Option<String>,
@@ -233,6 +237,8 @@ impl Default for Args {
             wait_terrain: false,
             pbr_ground: false,
             prepass: false,
+            a_pied: false,
+            sans_marche: false,
             vario: None,
             adaptive_fps: None,
             no_trees: false,
@@ -454,6 +460,11 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--attendre-terrain" => a.wait_terrain = true,
             "--sol-pbr" => a.pbr_ground = true,
             "--prepass" => a.prepass = true,
+            "--a-pied" => {
+                a.a_pied = true;
+                a.lancement.ground = true;
+            }
+            "--sans-marche" => a.sans_marche = true,
             "--vario" => a.vario = it.next(),
             "--remorqueur-pilote" => {
                 a.lancement.tug_pilot = true;

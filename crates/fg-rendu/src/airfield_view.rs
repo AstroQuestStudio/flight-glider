@@ -148,6 +148,14 @@ pub struct Emprise {
 }
 
 impl Emprise {
+    /// Le point est à moins de `marge` m de l'axe de la piste : terrain d'aviation, tenu tondu.
+    pub fn proche(&self, x: f64, y: f64, marge: f64) -> bool {
+        let (dx, dy) = (self.b.0 - self.a.0, self.b.1 - self.a.1);
+        let l2 = (dx * dx + dy * dy).max(1e-9);
+        let k = (((x - self.a.0) * dx + (y - self.a.1) * dy) / l2).clamp(0.0, 1.0);
+        (x - self.a.0 - k * dx).hypot(y - self.a.1 - k * dy) <= marge
+    }
+
     pub fn contient(&self, x: f64, y: f64) -> bool {
         let (dx, dy) = (self.b.0 - self.a.0, self.b.1 - self.a.1);
         let l2 = dx * dx + dy * dy;

@@ -16,7 +16,7 @@ use crate::ac3d::{
     finalize_parsed_glider,
 };
 
-fn read_asset_bytes(rel: &str) -> Option<Vec<u8>> {
+pub(crate) fn read_asset_bytes(rel: &str) -> Option<Vec<u8>> {
     let candidates = [
         std::path::PathBuf::from(rel),
         std::path::PathBuf::from("../..").join(rel),
@@ -172,13 +172,29 @@ fn classify_glb_material(
 fn visit_node(
     node: &gltf::Node<'_>,
     parent_tf: Mat4,
+    herite: Option<ControlSurfaceRole>,
     blob: &[u8],
     core: &mut AcParsedCore,
 ) -> AcObjectNode {
     let local = Mat4::from_cols_array_2d(&node.transform().matrix());
     let world = parent_tf * local;
     let node_name = node.name().unwrap_or("part").to_string();
-    let role = ControlSurfaceRole::from_obj_name(&node_name);
+    let mut role = ControlSurfaceRole::from_obj_name(&node_name).or(herite);
+    // Une verrière ne s'ouvre que si le fichier déclare sa charnière (sinon elle reste fondue dans le maillage fixe).
+    let verriere = match node_name.as_str() {
+        "canopy" => Some(ControlSurfaceRole::Canopy),
+        "canopy_rear" => Some(ControlSurfaceRole::CanopyRear),
+        _ => None,
+    };
+    if let Some(v) = verriere
+        && let Some(m) = crate::glb_scene::mouvement(node)
+    {
+        let (_, rotation, pivot) = world.to_scale_rotation_translation();
+        let axe = (rotation * m.axe).normalize_or(Vec3::Z);
+        core.charnieres
+            .insert(v, (pivot, axe, m.course.to_radians()));
+        role = Some(v);
+    }
     let mut vertex_count = 0usize;
     let mut triangle_count = 0usize;
 
@@ -237,7 +253,7 @@ fn visit_node(
 
     let children: Vec<AcObjectNode> = node
         .children()
-        .map(|c| visit_node(&c, world, blob, core))
+        .map(|c| visit_node(&c, world, role, blob, core))
         .collect();
 
     let (_, _, world_origin) = world.to_scale_rotation_translation();
@@ -265,10 +281,11 @@ pub fn parse_glb_aircraft(bytes: &[u8], target_span_m: f32) -> Option<GliderAcMe
         dark: GeoAccum::default(),
         canopy: GeoAccum::default(),
         articulated: HashMap::new(),
+        charnieres: HashMap::new(),
         hierarchy: Vec::new(),
     };
     for node in scene.nodes() {
-        let obj = visit_node(&node, Mat4::IDENTITY, blob, &mut core);
+        let obj = visit_node(&node, Mat4::IDENTITY, None, blob, &mut core);
         core.hierarchy.push(obj);
     }
     let mut meshes = finalize_parsed_glider(core, target_span_m, false)?;
@@ -301,6 +318,11 @@ mod tests {
 
     /// Un triangle texturé (couleur, ORM, normales) rangé dans un `.glb` fait à la main.
     fn glb_texture() -> Vec<u8> {
+        glb_essai(serde_json::json!({"name": "fuselage", "mesh": 0}))
+    }
+
+    /// Un `.glb` d'un seul nœud (description libre) portant le triangle texturé.
+    fn glb_essai(noeud: serde_json::Value) -> Vec<u8> {
         let mut png = std::io::Cursor::new(Vec::new());
         image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 180, 160, 255]))
             .write_to(&mut png, image::ImageFormat::Png)
@@ -321,7 +343,7 @@ mod tests {
             "asset": {"version": "2.0"},
             "scene": 0,
             "scenes": [{"nodes": [0]}],
-            "nodes": [{"name": "fuselage", "mesh": 0}],
+            "nodes": [noeud],
             "meshes": [{"primitives": [{
                 "attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "material": 0}]}],
             "materials": [{"name": "Mat_Body",
@@ -363,6 +385,38 @@ mod tests {
         }
         glb.extend_from_slice(&bin);
         glb
+    }
+
+    #[test]
+    fn une_verriere_ne_s_articule_que_si_le_fichier_declare_sa_charniere() {
+        let glb = glb_essai(serde_json::json!({
+            "name": "canopy", "mesh": 0, "translation": [0.5, 0.2, 0.0],
+            "extras": {"axe": [0.0, 0.0, 1.0], "course": 90.0}
+        }));
+        // Le triangle seul est une verrière : un maillage fixe est ajouté par l'appelant pour la coque.
+        let gltf = gltf::Gltf::from_slice(&glb).unwrap();
+        let noeud = gltf.document.nodes().next().unwrap();
+        let mut core = AcParsedCore {
+            body: GeoAccum::default(),
+            trim: GeoAccum::default(),
+            dark: GeoAccum::default(),
+            canopy: GeoAccum::default(),
+            articulated: HashMap::new(),
+            charnieres: HashMap::new(),
+            hierarchy: Vec::new(),
+        };
+        visit_node(
+            &noeud,
+            Mat4::IDENTITY,
+            None,
+            gltf.blob.as_deref().unwrap(),
+            &mut core,
+        );
+        let (pivot, axe, course) = core.charnieres[&ControlSurfaceRole::Canopy];
+        assert!(pivot.abs_diff_eq(Vec3::new(0.5, 0.2, 0.0), 1e-6));
+        assert!(axe.abs_diff_eq(Vec3::Z, 1e-6));
+        assert!((course - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert!(core.canopy.indices.is_empty() && !core.articulated.is_empty());
     }
 
     #[test]

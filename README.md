@@ -154,6 +154,12 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 
 Vérifié sous Linux avec un rendu logiciel (lavapipe) ; **non vérifié** sous Windows ni sur une vraie carte graphique. L'imagerie EOX a été vue à l'écran sur Samedan (LSZS). La neige d'altitude du sol ne recouvre plus les photos qui n'en montrent pas.
 
+## À pied jusqu'au planeur (28/12/2026)
+
+Un départ au sol commence debout à côté de l'appareil. On marche (ZQSD ou WASD, Maj pour courir, clic puis souris pour regarder, sticks à la manette), on se baisse sous l'aile, puis **E** (ou le bouton du bas de la manette) ouvre la verrière et installe le pilote ; le vol commence une fois assis. Posé et arrêté, **E** fait redescendre. `--a-pied` force ce départ, `--sans-marche` l'évite.
+
+La verrière s'ouvre et un cockpit propre au type remplace le poste générique quand le modèle les fournit (`<type>_cockpit.glb`, propriétés `axe`, `course`, `mouvement` sur les pièces mobiles).
+
 ## Nouvelle interface (17/12/2026, par défaut depuis le 28/12/2026)
 
 Une interface refaite (accueil, hangar, carte du monde, réglages, briefing de remorquage). Elle s'ouvre quand `fg-rendu` est lancé sans argument ou avec `--menu` ; `--interface-ecran accueil|hangar|carte|reglages|briefing` ouvre directement un écran et `--ancien-menu` rend l'ancien menu. Captures prises le 17/12/2026 sur un build de développement, Intel Iris Xe, 1920 × 1200 :

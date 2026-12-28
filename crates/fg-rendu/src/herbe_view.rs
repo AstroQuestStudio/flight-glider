@@ -36,6 +36,20 @@ const CELL: f64 = 24.0;
 pub const DEFAULT_RADIUS: f64 = 45.0;
 pub const DEFAULT_DENSITY: f64 = 30.0;
 const MAX_AGL: f64 = 70.0;
+/// Autour des pistes l'herbe est tondue : distance à l'axe (m) et part de la hauteur gardée (10–38 cm → 3–11 cm).
+const TONDU_M: f64 = 220.0;
+const TONTE: f32 = 0.3;
+
+/// Raccourcit chaque brin (trois sommets : deux au pied, la pointe) sans toucher à son pied.
+fn tondre(positions: &mut [[f32; 3]], garde: f32) {
+    for brin in positions.as_chunks_mut::<3>().0 {
+        let pied = [0, 1, 2].map(|i| 0.5 * (brin[0][i] + brin[1][i]));
+        for i in 0..3 {
+            brin[2][i] = pied[i] + (brin[2][i] - pied[i]) * garde;
+        }
+    }
+}
+
 /// Cellules en cours de fabrication en tâche de fond au plus (le fil principal ne calcule jamais de brins).
 const MAX_BUILDING: usize = 3;
 
@@ -293,7 +307,7 @@ pub fn update(
         let (ground, ortho) = (ts.ground.clone(), ortho.clone());
         let pistes = view.pistes.clone();
         let task = pool.spawn(async move {
-            grass_cell(
+            let mut herbe = grass_cell(
                 cell,
                 CELL,
                 density,
@@ -306,7 +320,12 @@ pub fn update(
                     }
                 },
                 &|x, y| ground.height(x, y),
-            )
+            );
+            let [mx, my] = cell_center(cell);
+            if pistes.iter().any(|e| e.proche(mx, my, TONDU_M)) {
+                tondre(&mut herbe.positions, TONTE);
+            }
+            herbe
         });
         view.live.insert(*c, Cell::Building(task));
     }
@@ -319,6 +338,14 @@ pub fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_tonte_abaisse_la_pointe_et_garde_le_pied() {
+        let mut p = [[0.0, 0.0, 0.0], [0.04, 0.0, 0.0], [0.12, 0.30, 0.0]];
+        tondre(&mut p, 0.5);
+        assert_eq!(p[0], [0.0, 0.0, 0.0]);
+        assert!((p[2][1] - 0.15).abs() < 1e-6 && (p[2][0] - 0.07).abs() < 1e-6);
+    }
 
     #[test]
     fn les_cellules_voulues_couvrent_le_rayon_les_plus_proches_d_abord() {

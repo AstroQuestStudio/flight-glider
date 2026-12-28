@@ -185,6 +185,86 @@ pub struct ExteriorBody;
 #[derive(Component)]
 pub struct CockpitRoot;
 
+/// Présent quand le cockpit vient d'un modèle fidèle au type : l'extérieur reste alors visible du poste (ailes, nez), et le
+/// cockpit se voit du dehors par la verrière ouverte.
+#[derive(Resource)]
+pub struct CockpitFidele;
+
+/// Point d'œil du pilote assis déclaré par le modèle (repère du planeur).
+#[derive(Resource)]
+pub struct OeilCockpit(pub Vec3);
+
+/// Cockpit fidèle du type, s'il existe : mêmes repère et échelle que le modèle extérieur.
+fn installer_cockpit_fidele(
+    kind: crate::menu_data::GliderKind,
+    root: Entity,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+) -> bool {
+    let Some(exterieur) = crate::ac3d::glider_glb_path(kind) else {
+        return false;
+    };
+    let chemin = exterieur.replace(".glb", "_cockpit.glb");
+    let Some(modele) = crate::glb_aircraft::read_asset_bytes(&chemin)
+        .and_then(|octets| crate::glb_scene::lire(&octets, images))
+    else {
+        return false;
+    };
+    let echelle = crate::ac3d::load_glider_ac(kind).map_or(1.0, |m| m.echelle);
+    if let Some(oeil) = modele.position("eye_front") {
+        commands.insert_resource(OeilCockpit(oeil * echelle));
+    }
+    let base = commands
+        .spawn((
+            Transform::from_scale(Vec3::splat(echelle)),
+            Visibility::Hidden,
+            CockpitRoot,
+            ChildOf(root),
+        ))
+        .id();
+    crate::glb_scene::faire_naitre(commands, base, modele, meshes, materials);
+    commands.insert_resource(CockpitFidele);
+    true
+}
+
+/// Anime les pièces du cockpit fidèle d'après les commandes et les instruments.
+pub fn animer_cockpit_fidele(
+    clock: Res<crate::Clock>,
+    mut pieces: Query<(&crate::glb_scene::Commande, &mut Transform)>,
+) {
+    let c = clock.cur.controls;
+    let kmh = clock.cur.airspeed as f32 * 3.6;
+    for (piece, mut t) in &mut pieces {
+        // Fraction de la course ; les aiguilles tournent en sens horaire vu du pilote (négatif autour de l'axe déclaré).
+        let f = match piece.nom.as_str() {
+            "stick" | "stick_rear" => c.pitch as f32,
+            "pedal_L" | "pedal_L_rear" => -c.rudder as f32,
+            "pedal_R" | "pedal_R_rear" => c.rudder as f32,
+            "airbrake_lever" | "airbrake_lever_rear" => c.airbrake as f32,
+            "release_knob" | "release_knob_rear" => c.release as f32,
+            "needle_asi" | "needle_asi_rear" => {
+                -needle_asi_deg(kmh) / piece.mouvement.course.max(1.0)
+            }
+            "needle_vario" | "needle_vario_rear" => {
+                -needle_vario_deg(clock.cur.te_vario as f32) / piece.mouvement.course.max(1.0)
+            }
+            "needle_alt" | "needle_alt_rear" => {
+                -(clock.cur.pos.z.rem_euclid(1000.0) as f32 / 1000.0 * 360.0)
+                    / piece.mouvement.course.max(1.0)
+            }
+            _ => continue,
+        };
+        let mut pose = piece.pose(f);
+        // Le manche suit aussi le roulis, autour de l'axe longitudinal du planeur.
+        if piece.nom.starts_with("stick") {
+            pose.rotate(Quat::from_rotation_z(-c.roll as f32 * 0.22));
+        }
+        *t = pose;
+    }
+}
+
 #[derive(Component)]
 pub struct PilotRoot;
 
@@ -250,7 +330,17 @@ pub fn setup(
 ) {
     let Ok(root) = glider.single() else { return };
     let kind = args.lancement.glider_kind();
-    if kind == crate::menu_data::GliderKind::Ask21
+    commands.remove_resource::<CockpitFidele>();
+    commands.remove_resource::<OeilCockpit>();
+    if installer_cockpit_fidele(
+        kind,
+        root,
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+    ) {
+    } else if kind == crate::menu_data::GliderKind::Ask21
         && let Some(cockpit_ac) = crate::ac3d::load_ac_raw("assets/models/cockpit/interior.ac")
     {
         let cockpit_offset = seating_offset(kind);
@@ -837,6 +927,8 @@ pub fn apply_cockpit_click(
 /// « décor + fil de laine » ; fuselage extérieur masqué en vue cockpit ; tout le planeur masqué en vues « décor ».
 pub fn update_visibility(
     mode: Res<CamMode>,
+    fidele: Option<Res<CockpitFidele>>,
+    a_pied: Option<Res<crate::a_pied::APied>>,
     mut root: Query<&mut Visibility, (With<GliderRoot>, Without<CockpitRoot>, Without<PilotRoot>)>,
     mut cockpit: Query<
         &mut Visibility,
@@ -886,15 +978,17 @@ pub fn update_visibility(
             Visibility::Inherited
         };
     }
+    let fidele = fidele.is_some();
+    let debout = a_pied.is_some_and(|a| a.au_sol());
     for mut v in &mut cockpit {
-        *v = if in_cockpit {
+        *v = if in_cockpit || (fidele && debout) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         };
     }
     for mut v in &mut exterior {
-        *v = if in_cockpit {
+        *v = if in_cockpit && !fidele {
             Visibility::Hidden
         } else {
             Visibility::Inherited

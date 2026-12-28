@@ -694,6 +694,7 @@ impl Prepared {
         world.insert_resource(self.look_start);
         world.insert_resource(head_track::HeadTrack::default());
         world.insert_resource(tow_feel::TowFeel::default());
+        world.insert_resource(ressenti::Ressenti::default());
         world.insert_resource(cockpit_view::Parts::default());
         world.insert_resource(gfx::GfxAuto(self.gfx_auto));
         world.insert_resource(adaptive_budget);

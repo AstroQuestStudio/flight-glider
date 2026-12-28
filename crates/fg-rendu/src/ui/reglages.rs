@@ -44,6 +44,7 @@ const A_ECHELLE: Act = act(ECRAN, 33);
 const A_INFOBULLES: Act = act(ECRAN, 34);
 const A_TEXTE_GRAND: Act = act(ECRAN, 35);
 const A_ANIM_REDUITES: Act = act(ECRAN, 36);
+const A_TETE: Act = act(ECRAN, 37);
 /// Les actions de réaffectation d'une commande : 40 + indice dans `BindAction::ALL`.
 const A_TOUCHE_BASE: u32 = 40;
 
@@ -66,6 +67,8 @@ pub struct PrefInterface {
     pub texte_grand: bool,
     /// Plus d'animation automatique : le hangar ne tourne plus seul, les vols de caméra sont instantanés.
     pub animations_reduites: bool,
+    /// Tête du pilote qui bouge dans l'habitacle (facteur de charge, roulage, décrochage) ; à couper si le mouvement gêne.
+    pub mouvements_tete: bool,
 }
 
 impl Default for PrefInterface {
@@ -75,6 +78,7 @@ impl Default for PrefInterface {
             infobulles: true,
             texte_grand: false,
             animations_reduites: false,
+            mouvements_tete: true,
         }
     }
 }
@@ -99,6 +103,7 @@ impl PrefInterface {
                 "infobulles" => p.infobulles = oui,
                 "texte_grand" => p.texte_grand = oui,
                 "animations_reduites" => p.animations_reduites = oui,
+                "mouvements_tete" => p.mouvements_tete = oui,
                 _ => {}
             }
         }
@@ -107,11 +112,12 @@ impl PrefInterface {
 
     pub fn vers_texte(&self) -> String {
         format!(
-            "echelle={:.2}\ninfobulles={}\ntexte_grand={}\nanimations_reduites={}\n",
+            "echelle={:.2}\ninfobulles={}\ntexte_grand={}\nanimations_reduites={}\nmouvements_tete={}\n",
             self.echelle,
             self.infobulles as u8,
             self.texte_grand as u8,
-            self.animations_reduites as u8
+            self.animations_reduites as u8,
+            self.mouvements_tete as u8
         )
     }
 
@@ -475,6 +481,7 @@ fn accessibilite(c: &mut Commands, p: &PrefInterface) -> Vec<Entity> {
             p.animations_reduites,
             A_ANIM_REDUITES,
         ),
+        switch_rangee(c, "Mouvements de la tête", p.mouvements_tete, A_TETE),
     ]
 }
 
@@ -606,6 +613,10 @@ pub fn gerer(
                 pref.animations_reduites = oui;
                 pref.enregistrer();
             }
+            A_TETE => {
+                pref.mouvements_tete = oui;
+                pref.enregistrer();
+            }
             a if ecran_de(a) == ECRAN && (a.0 & 0xff) >= A_TOUCHE_BASE => {
                 let i = ((a.0 & 0xff) - A_TOUCHE_BASE) as usize;
                 if let Some(action) = BindAction::ALL.get(i) {
@@ -658,10 +669,11 @@ mod tests {
             infobulles: false,
             texte_grand: true,
             animations_reduites: true,
+            mouvements_tete: false,
         };
         let q = PrefInterface::depuis_texte(&p.vers_texte());
         assert!((q.echelle - 1.2).abs() < 1e-3);
-        assert!(!q.infobulles && q.texte_grand && q.animations_reduites);
+        assert!(!q.infobulles && q.texte_grand && q.animations_reduites && !q.mouvements_tete);
         assert!((q.facteur() - 1.2 * 1.15).abs() < 1e-3);
     }
 
@@ -669,7 +681,7 @@ mod tests {
     fn les_actions_de_touches_ne_chevauchent_pas_les_autres() {
         let max = A_TOUCHE_BASE + BindAction::ALL.len() as u32;
         assert!(max <= 0xff);
-        const _: () = assert!(A_ANIM_REDUITES.0 & 0xff < A_TOUCHE_BASE);
+        const _: () = assert!(A_TETE.0 & 0xff < A_TOUCHE_BASE);
     }
 
     #[test]

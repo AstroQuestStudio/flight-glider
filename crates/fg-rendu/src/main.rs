@@ -60,6 +60,7 @@ mod power_view;
 mod premier_lancement;
 mod prof;
 mod radio_audio;
+mod ressenti;
 mod salon;
 mod scene;
 mod session;
@@ -497,7 +498,13 @@ fn flight_plugin(app: &mut App) {
             )
                 .chain(),
             (scene::update_glider, mobiles::animer).chain(),
-            (scene::update_camera, tow_feel::apply, a_pied::camera).chain(),
+            (
+                scene::update_camera,
+                tow_feel::apply,
+                ressenti::apply,
+                a_pied::camera,
+            )
+                .chain(),
             scene::update_mirror,
             (sky::update_sun, sky::update).chain(),
             tow_view::update,

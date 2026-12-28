@@ -3,8 +3,8 @@
 Ce fichier rassemble automatiquement les attributions et licences des ressources tierces intégrées dans `assets/` (généré par `tools/audit_assets.py` depuis `assets/manifest.json`).
 
 ## Résumé des statuts (NG-02)
-- Total des assets suivis dans Git : **223**
-- Approuvés : **223**
+- Total des assets suivis dans Git : **252**
+- Approuvés : **252**
 - En quarantaine (à clarifier ou remplacer avant distribution publique `NG-38`) : **0**
 
 ---

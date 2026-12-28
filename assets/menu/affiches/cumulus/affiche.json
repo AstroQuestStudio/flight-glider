@@ -1,0 +1,47 @@
+{
+  "couches": [
+    {
+      "image": "0_ciel.webp",
+      "profondeur": 0.02
+    },
+    {
+      "image": "1_sol.webp",
+      "profondeur": 0.1,
+      "zoom": 0.0016
+    },
+    {
+      "image": "2_nuages_loin.webp",
+      "profondeur": 0.14,
+      "derive": [
+        2.2,
+        0.0
+      ]
+    },
+    {
+      "image": "3_nuages.webp",
+      "profondeur": 0.32,
+      "derive": [
+        6.0,
+        0.0
+      ]
+    },
+    {
+      "image": "4_planeur.webp",
+      "profondeur": 0.55,
+      "balancement": [
+        6.0,
+        14.0
+      ],
+      "periode": 7.5,
+      "roulis": 0.6
+    },
+    {
+      "image": "5_voiles.webp",
+      "profondeur": 1.0,
+      "derive": [
+        -26.0,
+        3.0
+      ]
+    }
+  ]
+}

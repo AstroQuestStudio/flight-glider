@@ -38,21 +38,48 @@ fn nom_livree(l: GliderLivery) -> &'static str {
     }
 }
 
-fn vignette(c: &mut Commands, ic: &Icones, nom: &str, choisie: bool, a: Act, val: f32) -> Entity {
+/// Portrait à charger : la construction des écrans n'a pas accès aux ressources.
+#[derive(Component)]
+pub struct Portrait(pub String);
+
+/// Chemin du portrait d'une version (rendu par `tools/blender/affiches/vignettes.py`).
+pub fn portrait(kind: GliderKind) -> String {
+    format!("menu/vignettes/{}.webp", kind.fiche().code)
+}
+
+/// Charge les portraits demandés.
+pub fn charger_portraits(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    nouveaux: Query<(Entity, &Portrait), Added<Portrait>>,
+) {
+    for (e, p) in &nouveaux {
+        commands
+            .entity(e)
+            .insert(ImageNode::new(assets.load(p.0.clone())));
+    }
+}
+
+fn vignette(c: &mut Commands, image: String, nom: &str, choisie: bool, a: Act, val: f32) -> Entity {
     let teinte = Teinte {
-        repos: if choisie { ACCENT_FOND } else { VERRE },
-        survol: if choisie { ACCENT_FORT } else { VERRE_PROFOND },
-        actif: ACCENT_FOND,
+        // Opaques : derrière, le hangar est en plein jour.
+        repos: if choisie { VERRE_CHOISI } else { VERRE },
+        survol: if choisie { VERRE_CHOISI } else { VERRE_PROFOND },
+        actif: VERRE_CHOISI,
         bord_repos: if choisie { ACCENT } else { BORDURE },
         bord_actif: ACCENT,
     };
-    let i = icone(
-        c,
-        ic,
-        Icone::Planeur,
-        44.0,
-        if choisie { ACCENT } else { TEXTE_2 },
-    );
+    let i = c
+        .spawn((
+            Portrait(image),
+            Node {
+                width: px(140),
+                height: px(70),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id();
     let t = texte(
         c,
         nom,
@@ -64,12 +91,12 @@ fn vignette(c: &mut Commands, ic: &Icones, nom: &str, choisie: bool, a: Act, val
         .spawn((
             Node {
                 // Six vignettes tiennent à gauche du panneau dès 1280 px de large.
-                width: px(124),
-                height: px(104),
+                width: px(156),
+                height: px(112),
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
-                row_gap: px(8),
+                row_gap: px(4),
                 border: UiRect::all(px(1)),
                 border_radius: BorderRadius::all(px(R_CONTROLE + 4.0)),
                 ..default()
@@ -143,9 +170,11 @@ pub fn construire_avec(
             position_type: PositionType::Absolute,
             top: px(24),
             left: px(28),
+            border_radius: BorderRadius::all(px(R_CONTROLE)),
             ..default()
         },
     );
+    c.entity(pos).insert(BackgroundColor(VERRE));
     avec(c, pos, &[retour]);
 
     // Vignettes des appareils, en bas.
@@ -167,7 +196,9 @@ pub fn construire_avec(
         }
         let choisie = k.fiche().famille == kind.fiche().famille;
         let nom = &k.identite().nom_court;
-        vs.push(vignette(c, ic, nom, choisie, A_APPAREIL, n as f32));
+        // La famille choisie montre la version en cours, les autres leur première.
+        let image = portrait(if choisie { kind } else { *k });
+        vs.push(vignette(c, image, nom, choisie, A_APPAREIL, n as f32));
     }
     avec(c, rangee, &vs);
 
@@ -431,7 +462,9 @@ pub fn rotation_souris(
     if *en_cours {
         let d = mouvement.delta;
         vue.yaw += d.x * 0.008;
-        vue.pitch = (vue.pitch + d.y * 0.004).clamp(0.02, 0.85);
+        vue.pitch = (vue.pitch + d.y * 0.004)
+            .clamp(0.02, 0.85)
+            .min(super::scene_hangar::tangage_max(vue.dist));
         vue.vitesse_yaw = (d.x * 0.008 / dt).clamp(-6.0, 6.0);
         vue.repos = 4.0;
     }
@@ -441,5 +474,18 @@ pub fn rotation_souris(
             MouseScrollUnit::Pixel => molette.delta.y / 40.0,
         };
         vue.dist = (vue.dist * (-pas * 0.08).exp()).clamp(7.0, 24.0);
+    }
+}
+
+#[cfg(test)]
+mod portraits {
+    use super::*;
+
+    #[test]
+    fn chaque_version_a_son_portrait() {
+        for k in GliderKind::ALL {
+            let f = std::path::Path::new("../../assets").join(portrait(k));
+            assert!(f.is_file(), "{}", f.display());
+        }
     }
 }

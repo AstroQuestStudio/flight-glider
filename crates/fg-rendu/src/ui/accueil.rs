@@ -1,4 +1,4 @@
-//! Accueil : un panneau de verre à gauche avec les entrées principales, le hangar 3D vivant derrière. Rien d'autre.
+//! Accueil : une affiche animée plein écran (voir [`super::affiche`]), un grand titre et les entrées à gauche.
 
 use bevy::prelude::*;
 
@@ -30,7 +30,16 @@ pub fn arguments_rapides(academie: bool, donnees_lyon: bool) -> Vec<String> {
     v
 }
 
-fn entree(c: &mut Commands, ic: &Icones, i: Icone, libelle: &str, a: Act) -> Entity {
+/// Entrée qui avance d'un pas quand la souris ou le clavier la désigne.
+#[derive(Component)]
+pub struct Glisse(f32);
+
+/// Voile bleu nuit d'opacité `a` : ce qui rend le texte lisible sur l'affiche.
+pub fn voile(a: f32) -> Color {
+    Color::srgba(0.015, 0.028, 0.055, a)
+}
+
+fn entree(c: &mut Commands, ic: &Icones, i: Icone, libelle: &str, detail: &str, a: Act) -> Entity {
     let teinte = Teinte {
         repos: Color::NONE,
         survol: ACCENT_FOND,
@@ -38,15 +47,18 @@ fn entree(c: &mut Commands, ic: &Icones, i: Icone, libelle: &str, a: Act) -> Ent
         bord_repos: Color::NONE,
         bord_actif: ACCENT,
     };
-    let icone_e = icone(c, ic, i, 24.0, TEXTE_2);
-    let nom = texte(c, libelle, 20.0, Graisse::Normal, TEXTE);
+    let icone_e = icone(c, ic, i, 30.0, ACCENT);
+    let nom = texte(c, libelle, 27.0, Graisse::Gras, TEXTE);
+    let sous = texte(c, detail, 15.0, Graisse::Normal, TEXTE_2);
+    let bloc = colonne(c, 0.0);
+    avec(c, bloc, &[nom, sous]);
     let e = c
         .spawn((
             Node {
                 width: percent(100),
-                height: px(54),
-                padding: UiRect::horizontal(px(18)),
-                column_gap: px(18),
+                height: px(68),
+                padding: UiRect::horizontal(px(20)),
+                column_gap: px(22),
                 align_items: AlignItems::Center,
                 border: UiRect::all(px(1)),
                 border_radius: BorderRadius::all(px(R_CONTROLE + 2.0)),
@@ -61,54 +73,122 @@ fn entree(c: &mut Commands, ic: &Icones, i: Icone, libelle: &str, a: Act) -> Ent
             Focusable,
             bevy::picking::hover::Hovered::default(),
             Outline::new(px(2), px(2), Color::NONE),
+            (UiTransform::IDENTITY, Glisse(0.0)),
         ))
         .id();
-    avec(c, e, &[icone_e, nom])
+    avec(c, e, &[icone_e, bloc])
 }
 
-pub fn construire(c: &mut Commands, ic: &Icones) -> Entity {
+/// Décale en douceur l'entrée désignée.
+pub fn glisser(
+    time: Res<Time<Real>>,
+    mut entrees: Query<(
+        &bevy::picking::hover::Hovered,
+        &Outline,
+        &mut Glisse,
+        &mut UiTransform,
+    )>,
+) {
+    let k = 1.0 - (-time.delta_secs() * 14.0).exp();
+    for (survol, contour, mut g, mut tf) in &mut entrees {
+        let vise = if survol.get() || contour.color.alpha() > 0.0 {
+            14.0
+        } else {
+            0.0
+        };
+        if (g.0 - vise).abs() > 0.05 {
+            g.0 += (vise - g.0) * k;
+            tf.translation = Val2::px(g.0, 0.0);
+        }
+    }
+}
+
+fn bande(c: &mut Commands, node: Node, degrade: LinearGradient) -> Entity {
+    c.spawn((node, BackgroundGradient::from(degrade), Pickable::IGNORE))
+        .id()
+}
+
+pub fn construire(c: &mut Commands, ic: &Icones, assets: &AssetServer, graine: u64) -> Entity {
     let racine = c
         .spawn((
             Node {
                 width: percent(100),
                 height: percent(100),
-                align_items: AlignItems::Center,
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
                 padding: UiRect::left(percent(5.5)),
                 ..default()
             },
             Pickable::IGNORE,
         ))
         .id();
-    let p = panneau(
+    // L'affiche, puis les voiles : à gauche sous les entrées, en bas sous la version.
+    if let Some((affiche, _)) =
+        super::affiche::choisir(graine).and_then(|n| super::affiche::dresser(c, assets, &n))
+    {
+        c.entity(affiche).insert(Pickable::IGNORE);
+        c.entity(racine).add_child(affiche);
+    }
+    let gauche = bande(
         c,
         Node {
-            width: px(400),
-            flex_direction: FlexDirection::Column,
-            padding: UiRect::all(px(28)),
-            row_gap: px(6),
+            position_type: PositionType::Absolute,
+            left: px(0),
+            top: px(0),
+            width: percent(58),
+            height: percent(100),
             ..default()
         },
+        LinearGradient::to_right(vec![
+            ColorStop::new(voile(0.90), percent(0)),
+            ColorStop::new(voile(0.66), percent(55)),
+            ColorStop::new(voile(0.0), percent(100)),
+        ]),
     );
-    // Titre : l'accent souligne le second mot.
-    let logo = c.spawn((
+    let bas = bande(
+        c,
         Node {
-            flex_direction: FlexDirection::Column,
-            row_gap: px(10),
-            padding: UiRect::bottom(px(10)),
+            position_type: PositionType::Absolute,
+            left: px(0),
+            bottom: px(0),
+            width: percent(100),
+            height: percent(20),
             ..default()
         },
-        Pickable::IGNORE,
-    ));
-    let logo = logo.id();
-    let ligne_titre = ligne(c, 12.0);
-    let planeur = icone(c, ic, Icone::Planeur, 34.0, ACCENT);
-    let titre = texte(c, "Flight Glider", T_TITRE, Graisse::Gras, TEXTE);
-    avec(c, ligne_titre, &[planeur, titre]);
+        LinearGradient::to_top(vec![
+            ColorStop::new(voile(0.70), percent(0)),
+            ColorStop::new(voile(0.0), percent(100)),
+        ]),
+    );
+    avec(c, racine, &[gauche, bas]);
+
+    let bloc = c
+        .spawn((
+            Node {
+                width: px(480),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4),
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id();
+    let surtitre = texte(c, "SIMULATEUR DE VOL À VOILE", 17.0, Graisse::Gras, ACCENT);
+    let titre = c
+        .spawn((
+            Text::new("FLIGHT GLIDER"),
+            crate::ui::face(92.0),
+            TextColor(TEXTE),
+            TextShadow::default(),
+            Pickable::IGNORE,
+        ))
+        .id();
     let trait_accent = c
         .spawn((
             Node {
-                width: px(64),
-                height: px(3),
+                width: px(96),
+                height: px(4),
+                margin: UiRect::bottom(px(26)),
                 border_radius: BorderRadius::all(px(2)),
                 ..default()
             },
@@ -116,37 +196,70 @@ pub fn construire(c: &mut Commands, ic: &Icones) -> Entity {
             Pickable::IGNORE,
         ))
         .id();
-    avec(c, logo, &[ligne_titre, trait_accent]);
-    let sep = separateur(c);
     let entrees = [
-        entree(c, ic, Icone::Planeur, "Vol express", A_EXPRESS),
-        entree(c, ic, Icone::Globe, "Vol libre", A_VOL),
-        entree(c, ic, Icone::Accueil, "Hangar", A_HANGAR),
-        entree(c, ic, Icone::Academie, "Académie", A_ACADEMIE),
-        entree(c, ic, Icone::Reglages, "Réglages", A_REGLAGES),
-        entree(c, ic, Icone::Fermer, "Quitter", A_QUITTER),
+        entree(
+            c,
+            ic,
+            Icone::Planeur,
+            "Vol express",
+            "Remorqué et lâché : vous pilotez tout de suite",
+            A_EXPRESS,
+        ),
+        entree(
+            c,
+            ic,
+            Icone::Globe,
+            "Vol libre",
+            "Choisissez un aérodrome, la météo et l'heure",
+            A_VOL,
+        ),
+        entree(
+            c,
+            ic,
+            Icone::Accueil,
+            "Hangar",
+            "Vos planeurs, leurs versions et leurs couleurs",
+            A_HANGAR,
+        ),
+        entree(
+            c,
+            ic,
+            Icone::Academie,
+            "Académie",
+            "Apprendre pas à pas avec un instructeur",
+            A_ACADEMIE,
+        ),
+        entree(
+            c,
+            ic,
+            Icone::Reglages,
+            "Réglages",
+            "Image, commandes, son et aides",
+            A_REGLAGES,
+        ),
+        entree(
+            c,
+            ic,
+            Icone::Fermer,
+            "Quitter",
+            "Ranger le planeur au hangar",
+            A_QUITTER,
+        ),
     ];
-    let liste = colonne(c, 4.0);
-    c.entity(liste).insert(Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: px(4),
-        margin: UiRect::top(px(10)),
-        ..default()
-    });
-    avec(c, liste, &entrees);
-    avec(c, p, &[logo, sep, liste]);
-    c.entity(racine).add_child(p);
-    // Version, discrète, en bas à gauche.
+    avec(c, bloc, &[surtitre, titre, trait_accent]);
+    avec(c, bloc, &entrees);
+    c.entity(racine).add_child(bloc);
+    // Version, discrète, en bas à droite.
     let v = texte(
         c,
         format!("v{}", env!("CARGO_PKG_VERSION")),
         T_PETIT,
         Graisse::Normal,
-        TEXTE_3,
+        TEXTE_2,
     );
     c.entity(v).insert(Node {
         position_type: PositionType::Absolute,
-        left: px(24),
+        right: px(24),
         bottom: px(18),
         ..default()
     });

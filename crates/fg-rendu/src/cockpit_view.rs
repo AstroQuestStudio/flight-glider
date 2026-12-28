@@ -330,7 +330,7 @@ fn installer_cockpit_fidele(
             ChildOf(root),
         ))
         .id();
-    crate::glb_scene::faire_naitre(commands, base, modele, meshes, materials);
+    crate::glb_scene::faire_naitre(commands, base, modele, meshes, materials, |_| {});
     commands.insert_resource(CockpitFidele);
     true
 }

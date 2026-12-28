@@ -1,15 +1,13 @@
-//! Décor 3D du hangar : le planeur posé au sol (les roues touchent le sol), éclairage à trois points (clé avec ombres,
-//! remplissage, contre-jour), caméra orbitale. Sert d'arrière-plan à l'accueil, au hangar, aux réglages et au briefing.
+//! Décor 3D du hangar : le planeur posé au sol (les roues touchent le sol) dans le hangar du club, portes ouvertes sur la
+//! piste, éclairage à trois points, caméra orbitale. Sert d'arrière-plan au hangar, aux réglages et au briefing.
 //!
-//! Le modèle affiché est celui du jeu (maillages `ac3d` ou `glb`) : un substitut tant que les vrais modèles ne sont pas
-//! livrés. Le sol s'estompe dans l'obscurité (brouillard), sans mur.
+//! Le bâtiment vient de `tools/blender/hangar/construire.py`, la vue par les portes de `tools/blender/affiches/monter.py`.
 
 use bevy::{
     camera::visibility::RenderLayers,
     core_pipeline::tonemapping::Tonemapping,
     light::{CascadeShadowConfigBuilder, ShadowFilteringMethod},
     mesh::VertexAttributeValues,
-    pbr::{DistanceFog, FogFalloff},
     prelude::*,
 };
 
@@ -21,8 +19,13 @@ use crate::ui::approach as approche;
 /// Couche de rendu du décor du hangar.
 pub const COUCHE: usize = 1;
 
-/// Couleur du fond et du brouillard : le sol s'y fond.
+/// Couleur vue là où rien n'est construit (au-delà des murs).
 const HORIZON: Color = Color::srgb(0.035, 0.045, 0.062);
+/// Fichier du bâtiment et image vue par les portes.
+const HANGAR: &str = "assets/models/hangar/hangar.glb";
+const DEHORS: &str = "menu/hangar/dehors.webp";
+/// Hauteur la plus haute de l'œil : sous la charpente.
+const OEIL_MAX: f32 = 5.6;
 
 #[derive(Component)]
 pub struct CameraHangar;
@@ -98,6 +101,7 @@ pub fn creer(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     prep: Res<Preparation>,
+    assets: Res<AssetServer>,
 ) {
     let couche = RenderLayers::layer(COUCHE);
     let liv = prep.loadout.livery_kind();
@@ -116,14 +120,6 @@ pub fn creer(
         Msaa::Sample4,
         Tonemapping::AgX,
         ShadowFilteringMethod::Gaussian,
-        DistanceFog {
-            color: HORIZON,
-            falloff: FogFalloff::Linear {
-                start: 20.0,
-                end: 62.0,
-            },
-            ..default()
-        },
         crate::env_lighting::make_generated_env(
             &mut images,
             Vec3::new(-0.3, 0.85, 0.4).normalize(),
@@ -134,19 +130,13 @@ pub fn creer(
         couche.clone(),
     ));
 
-    // Sol : béton ciré sombre.
-    commands.spawn((
-        EntiteShell,
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(160.0, 160.0))),
-        MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: Color::srgb(0.085, 0.095, 0.11),
-            perceptual_roughness: 0.38,
-            reflectance: 0.45,
-            ..default()
-        })),
-        Transform::from_xyz(0.0, 0.0, 0.0),
-        couche.clone(),
-    ));
+    batir(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+        &assets,
+    );
 
     // Éclairage à trois points : clé (ombres douces), remplissage froid, contre-jour.
     commands.spawn((
@@ -182,16 +172,16 @@ pub fn creer(
         Transform::from_xyz(10.0, 5.0, 7.0).looking_at(Vec3::new(0.0, 1.0, 0.0), Vec3::Y),
         couche.clone(),
     ));
+    // Le soleil du matin qui entre par les portes : un liseré chaud sur le planeur.
     commands.spawn((
         EntiteShell,
-        PointLight {
-            intensity: 900_000.0,
-            range: 40.0,
-            color: Color::srgb(0.85, 0.92, 1.0),
+        DirectionalLight {
+            illuminance: 3_000.0,
+            color: Color::srgb(1.0, 0.88, 0.70),
             shadow_maps_enabled: false,
             ..default()
         },
-        Transform::from_xyz(4.0, 6.5, -11.0),
+        Transform::from_xyz(-5.0, 5.0, -16.0).looking_at(Vec3::new(0.0, 0.5, 0.0), Vec3::Y),
         couche.clone(),
     ));
 
@@ -239,6 +229,49 @@ pub fn creer(
     );
     commands.insert_resource(mats);
     commands.insert_resource(VueHangar::default());
+}
+
+/// Le bâtiment et ce qu'on voit par ses portes.
+fn batir(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+    assets: &AssetServer,
+) {
+    let couche = RenderLayers::layer(COUCHE);
+    if let Some(modele) = crate::glb_aircraft::read_asset_bytes(HANGAR)
+        .and_then(|octets| crate::glb_scene::lire(&octets, images))
+    {
+        let base = commands
+            .spawn((
+                EntiteShell,
+                Transform::default(),
+                Visibility::Inherited,
+                couche.clone(),
+            ))
+            .id();
+        // Le bâtiment ne porte pas d'ombre : son toit éteindrait la lumière principale.
+        crate::glb_scene::faire_naitre(commands, base, modele, meshes, materials, |piece| {
+            piece.insert((couche.clone(), bevy::light::NotShadowCaster));
+        });
+    } else {
+        warn!("hangar introuvable : {HANGAR}");
+    }
+    // La campagne, au bout de l'herbe : l'horizon de l'image est à hauteur d'œil.
+    let (largeur, hauteur) = (110.0, 110.0 * 9.0 / 16.0);
+    commands.spawn((
+        EntiteShell,
+        Mesh3d(meshes.add(Rectangle::new(largeur, hauteur))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color_texture: Some(assets.load(DEHORS)),
+            unlit: true,
+            ..default()
+        })),
+        Transform::from_xyz(0.0, 4.0 - hauteur * 0.04, -51.0),
+        bevy::light::NotShadowCaster,
+        couche,
+    ));
 }
 
 /// Pose le planeur `kind` dans le hangar, avec ses matériaux de peinture.
@@ -414,6 +447,11 @@ pub fn appliquer_preparation(
     }
 }
 
+/// Tangage le plus fort à la distance `dist` sans que l'œil passe dans la charpente.
+pub fn tangage_max(dist: f32) -> f32 {
+    ((OEIL_MAX - 1.0) / dist.max(OEIL_MAX)).asin()
+}
+
 /// Pose de la caméra selon l'écran : l'accueil laisse tourner doucement le planeur à droite du panneau, le hangar donne
 /// la main à l'utilisateur (le décor se cale à gauche du panneau de configuration).
 #[allow(clippy::too_many_arguments)]
@@ -462,7 +500,8 @@ pub fn piloter_vue(
         r.rotation = Quat::from_rotation_y(vue.yaw);
     }
     let cible = Vec3::new(0.0, 1.0, 0.0);
-    let position = cible + Vec3::new(0.0, vue.dist * vue.pitch.sin(), vue.dist * vue.pitch.cos());
+    let pitch = vue.pitch.min(tangage_max(vue.dist));
+    let position = cible + Vec3::new(0.0, vue.dist * pitch.sin(), vue.dist * pitch.cos());
     let droite = Vec3::X;
     *tf = Transform::from_translation(position + droite * vue.decalage * 0.0)
         .looking_at(cible + droite * vue.decalage, Vec3::Y);
@@ -488,6 +527,15 @@ mod tests {
             bevy::asset::RenderAssetUsages::default(),
         );
         assert_eq!(y_min(&vide), None);
+    }
+
+    #[test]
+    fn l_oeil_reste_sous_la_charpente() {
+        for dist in [7.0f32, 15.0, 24.0] {
+            assert!(1.0 + dist * tangage_max(dist).sin() <= OEIL_MAX + 1e-3);
+        }
+        assert!(std::path::Path::new("../..").join(HANGAR).is_file());
+        assert!(std::path::Path::new("../../assets").join(DEHORS).is_file());
     }
 
     #[test]

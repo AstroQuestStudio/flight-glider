@@ -17,6 +17,7 @@ use bevy::prelude::*;
 use crate::menu::PendingFlight;
 use crate::premier_lancement::{self, FirstDownload};
 use crate::session::{self, Prepared};
+use crate::ui::accueil::voile;
 use crate::ui::{ACCENT, BG, ICE, UiFonts, approach};
 use crate::{AppState, Clock};
 
@@ -42,6 +43,8 @@ struct LoadJob {
     progress: Arc<Mutex<(f32, String)>>,
     shown: f32,
     age: f32,
+    /// Affiche choisie, gardée d'un temps à l'autre.
+    affiche: Option<String>,
 }
 
 /// Racines de l'écran du premier temps (état `Loading`) : détruites en le quittant.
@@ -50,9 +53,9 @@ pub(crate) struct LoadingEntity;
 /// Racine de l'écran du second temps (état `Flight`).
 #[derive(Component)]
 struct IntroEntity;
-/// Image de fond rognée pour couvrir la fenêtre sans déformation ni bandes (`cover`).
+/// Voile sombre du bas de l'écran, sous les textes.
 #[derive(Component)]
-struct Cover;
+struct VoileBas;
 #[derive(Component)]
 struct Bar;
 #[derive(Component)]
@@ -75,11 +78,13 @@ pub struct FlightIntro {
     /// Instant (s) où le terrain est devenu prêt ; ensuite l'écran s'efface.
     ready_at: Option<f32>,
     paused_by_us: bool,
+    affiche: Option<String>,
 }
 
 impl FlightIntro {
-    pub fn new() -> Self {
+    pub fn new(affiche: Option<String>) -> Self {
         Self {
+            affiche,
             shown: PREPARE_SHARE,
             age: 0.0,
             first_ring: None,
@@ -106,7 +111,6 @@ pub fn plugin(app: &mut App) {
                 .run_if(in_state(AppState::Loading)),
         )
         .add_systems(OnExit(AppState::Loading), cleanup)
-        .add_systems(Update, cover)
         .add_systems(
             Update,
             intro
@@ -115,22 +119,22 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-/// Choisit le décor du chargement (une scène du menu) d'après l'heure : change d'un lancement à l'autre.
-fn backdrop() -> &'static str {
-    ["menu/scene1.jpg", "menu/scene3.jpg", "menu/scene5.jpg"][(std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-        as usize)
-        % 3]
+fn degrade_bas(a: f32) -> BackgroundGradient {
+    BackgroundGradient::from(LinearGradient::to_top(vec![
+        ColorStop::new(voile(0.92 * a), percent(0)),
+        ColorStop::new(voile(0.55 * a), percent(45)),
+        ColorStop::new(voile(0.0), percent(100)),
+    ]))
 }
 
-/// Construit l'écran de chargement (décor, titre, étape, pourcentage, barre, conseil) ; renvoie sa racine. Avec `fade`, chaque
-/// élément porte son opacité de base pour le fondu final.
+/// Construit l'écran de chargement (affiche animée, titre, conseil, étape, pourcentage, barre) ; renvoie sa racine. Avec
+/// `fade`, chaque élément porte son opacité de base pour le fondu final.
+#[allow(clippy::too_many_arguments)]
 fn spawn_screen(
     commands: &mut Commands,
     assets: &AssetServer,
     fonts: &UiFonts,
-    scene: &str,
+    affiche: Option<&str>,
     z: i32,
     fade: bool,
     initial_step: &str,
@@ -141,9 +145,9 @@ fn spawn_screen(
             width: percent(100),
             height: percent(100),
             flex_direction: FlexDirection::Column,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            row_gap: px(34),
+            justify_content: JustifyContent::FlexEnd,
+            padding: UiRect::axes(percent(5.5), percent(3.5)),
+            row_gap: px(10),
             ..default()
         },
         BackgroundColor(BG),
@@ -159,45 +163,56 @@ fn spawn_screen(
         }
         e
     };
-    // Décor : une scène du menu, assombrie par un voile.
-    let image = commands
+    if let Some((racine_affiche, images)) =
+        affiche.and_then(|n| crate::ui::affiche::dresser(commands, assets, n))
+    {
+        for e in images {
+            with_fade(commands, e, 1.0);
+        }
+        commands.entity(root).add_child(racine_affiche);
+    }
+    let bas = commands
         .spawn((
-            Cover,
-            ImageNode::new(assets.load(scene.to_string())),
+            VoileBas,
             Node {
                 position_type: PositionType::Absolute,
+                left: px(0),
+                bottom: px(0),
                 width: percent(100),
-                height: percent(100),
+                height: percent(52),
                 ..default()
             },
+            degrade_bas(1.0),
         ))
         .id();
-    with_fade(commands, image, 1.0);
-    let dim = commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                height: percent(100),
-                ..default()
-            },
-            BackgroundColor(BG.with_alpha(0.80)),
-        ))
-        .id();
-    with_fade(commands, dim, 0.80);
+    with_fade(commands, bas, 1.0);
     let title = commands
         .spawn((
             Text::new("FLIGHT GLIDER"),
             fonts.text(&fonts.condensed, 76.0),
             TextColor(Color::WHITE),
+            TextShadow::default(),
         ))
         .id();
     with_fade(commands, title, 1.0);
+    let tip = commands
+        .spawn((
+            TipText,
+            Text::new(TIPS[0]),
+            fonts.text(&fonts.regular, 21.0),
+            TextColor(Color::srgb(0.84, 0.89, 0.96)),
+            Node {
+                margin: UiRect::bottom(px(22)),
+                ..default()
+            },
+        ))
+        .id();
+    with_fade(commands, tip, 1.0);
     let step = commands
         .spawn((
             StepText,
             Text::new(initial_step.to_string()),
-            fonts.text(&fonts.medium, 24.0),
+            fonts.text(&fonts.medium, 19.0),
             TextColor(ICE),
         ))
         .id();
@@ -206,7 +221,7 @@ fn spawn_screen(
         .spawn((
             PercentText,
             Text::new("0 %"),
-            fonts.text(&fonts.semibold, 24.0),
+            fonts.text(&fonts.condensed, 34.0),
             TextColor(Color::WHITE),
         ))
         .id();
@@ -215,7 +230,7 @@ fn spawn_screen(
         .spawn(Node {
             width: percent(100),
             justify_content: JustifyContent::SpaceBetween,
-            align_items: AlignItems::Baseline,
+            align_items: AlignItems::FlexEnd,
             ..default()
         })
         .add_children(&[step, percent_text])
@@ -226,6 +241,7 @@ fn spawn_screen(
             Node {
                 width: percent(0),
                 height: percent(100),
+                border_radius: BorderRadius::all(px(3)),
                 ..default()
             },
             BackgroundColor(ACCENT),
@@ -236,64 +252,20 @@ fn spawn_screen(
         .spawn((
             Node {
                 width: percent(100),
-                height: px(8),
+                height: px(5),
+                border_radius: BorderRadius::all(px(3)),
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.16)),
+            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.22)),
         ))
         .id();
-    with_fade(commands, track, 0.16);
+    with_fade(commands, track, 0.22);
     commands.entity(track).add_children(&[fill]);
-    let panel = commands
-        .spawn(Node {
-            width: percent(46),
-            min_width: px(420),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(14),
-            ..default()
-        })
-        .add_children(&[row, track])
-        .id();
-    let tip = commands
-        .spawn((
-            TipText,
-            Text::new(TIPS[0]),
-            fonts.text(&fonts.regular, 20.0),
-            TextColor(Color::srgb(0.78, 0.85, 0.93)),
-        ))
-        .id();
-    with_fade(commands, tip, 1.0);
     commands
         .entity(root)
-        .add_children(&[image, dim, title, panel, tip]);
+        .add_children(&[bas, title, tip, row, track]);
     root
-}
-
-/// Rogne l'image de fond pour qu'elle remplisse la fenêtre sans déformation (même méthode que le menu).
-fn cover(
-    images: Res<Assets<Image>>,
-    window: Query<&Window, With<bevy::window::PrimaryWindow>>,
-    mut q: Query<&mut ImageNode, With<Cover>>,
-) {
-    let Ok(w) = window.single() else { return };
-    let aspect = w.width() / w.height().max(1.0);
-    for mut img in &mut q {
-        if let Some(im) = images.get(&img.image) {
-            img.rect = Some(cover_rect(im.width() as f32, im.height() as f32, aspect));
-        }
-    }
-}
-
-/// Rectangle de l'image (pixels) qui, étiré sur une fenêtre de rapport `aspect`, la couvre sans déformer.
-fn cover_rect(iw: f32, ih: f32, aspect: f32) -> Rect {
-    if iw / ih > aspect {
-        let w = ih * aspect;
-        Rect::new((iw - w) * 0.5, 0.0, (iw + w) * 0.5, ih)
-    } else {
-        let h = iw / aspect;
-        Rect::new(0.0, (ih - h) * 0.5, iw, (ih + h) * 0.5)
-    }
 }
 
 fn start(
@@ -338,13 +310,24 @@ pub fn begin(
             let _ = tx.send(prepared);
         })
         .expect("fil de chargement");
+    // La même que celle du menu : ses images sont déjà en mémoire.
+    let affiche = crate::ui::affiche::choisir(crate::ui::affiche::graine_du_lancement());
+    let root = spawn_screen(
+        commands,
+        assets,
+        fonts,
+        affiche.as_deref(),
+        0,
+        false,
+        "Démarrage",
+    );
     commands.insert_resource(LoadJob {
         rx: Mutex::new(rx),
         progress,
         shown: 0.0,
         age: 0.0,
+        affiche,
     });
-    let root = spawn_screen(commands, assets, fonts, backdrop(), 0, false, "Démarrage");
     commands.entity(root).insert(LoadingEntity);
 }
 
@@ -419,7 +402,8 @@ fn finish(world: &mut World) {
     match received {
         Some(Ok(prepared)) => {
             prepared.install(world);
-            world.insert_resource(FlightIntro::new());
+            let affiche = world.resource::<LoadJob>().affiche.clone();
+            world.insert_resource(FlightIntro::new(affiche));
             world
                 .resource_mut::<NextState<AppState>>()
                 .set(AppState::Flight);
@@ -445,6 +429,16 @@ fn cleanup(mut commands: Commands, entities: Query<Entity, With<LoadingEntity>>)
     commands.remove_resource::<PendingFlight>();
 }
 
+/// Fond d'un élément au cours du fondu. Un fond transparent le reste : tout nœud en porte un (noir, d'opacité nulle) que
+/// le fondu ne doit pas faire apparaître.
+fn fondu(fond: Color, opacite: f32) -> Color {
+    if fond.alpha() == 0.0 {
+        fond
+    } else {
+        fond.with_alpha(opacite)
+    }
+}
+
 /// Second temps : tant que le premier anneau de terrain n'est pas fabriqué, le cœur est en pause et l'écran de chargement
 /// recouvre la scène ; puis fondu.
 fn intro(
@@ -465,6 +459,7 @@ fn intro(
         Query<(&Fade, &mut TextColor)>,
     )>,
     roots: Query<Entity, With<IntroEntity>>,
+    mut voiles: Query<&mut BackgroundGradient, With<VoileBas>>,
 ) {
     let dt = time.delta_secs();
     if roots.is_empty() && intro.age == 0.0 {
@@ -477,12 +472,14 @@ fn intro(
             &mut commands,
             &assets,
             &fonts,
-            backdrop(),
+            intro.affiche.as_deref(),
             1000,
             true,
             "Construction du terrain",
         );
         commands.entity(root).insert(IntroEntity);
+        // Les premières images ne montrent que la couleur d'effacement, le temps que la carte prépare la scène.
+        commands.insert_resource(ClearColor(BG));
     }
     intro.age += dt.max(1e-4);
     let (ready, pending) = terrain
@@ -507,6 +504,7 @@ fn intro(
     }
     if intro.ready_at.is_none() && (done || intro.age > TERRAIN_TIMEOUT) {
         intro.ready_at = Some(intro.age);
+        commands.insert_resource(ClearColor(crate::scene::SKY));
         eprintln!(
             "vol : premier anneau de terrain ({ring} morceaux) prêt après {:.1} s d'écran de chargement",
             intro.age
@@ -532,7 +530,7 @@ fn intro(
         let k = ((intro.age - t0 - 0.35) / FADE_OUT).clamp(0.0, 1.0);
         let a = 1.0 - k;
         for (f, mut c) in fades.p0().iter_mut() {
-            c.0 = c.0.with_alpha(f.0 * a);
+            c.0 = fondu(c.0, f.0 * a);
         }
         for (f, mut c) in fades.p1().iter_mut() {
             c.color = c.color.with_alpha(f.0 * a);
@@ -540,11 +538,15 @@ fn intro(
         for (f, mut c) in fades.p2().iter_mut() {
             c.0 = c.0.with_alpha(f.0 * a);
         }
+        for mut g in &mut voiles {
+            *g = degrade_bas(a);
+        }
         if k >= 1.0 {
             for e in &roots {
                 commands.entity(e).despawn();
             }
             commands.remove_resource::<FlightIntro>();
+            commands.insert_resource(crate::ui::affiche::Gardees::default());
             commands.insert_resource(crate::scene::CineStart::default());
         }
     }
@@ -555,18 +557,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn le_rognage_couvre_sans_deformer() {
-        // Image 16:9 dans une fenêtre 16:10 : on garde toute la hauteur et on rogne les côtés.
-        let r = cover_rect(1920.0, 1080.0, 16.0 / 10.0);
-        assert!((r.height() - 1080.0).abs() < 1e-3);
-        assert!((r.width() / r.height() - 1.6).abs() < 1e-4);
-        assert!((r.center().x - 960.0).abs() < 1e-3);
-        // Même rapport : l'image entière.
-        let r = cover_rect(1920.0, 1080.0, 16.0 / 9.0);
-        assert!((r.width() - 1920.0).abs() < 1e-2 && (r.height() - 1080.0).abs() < 1e-2);
-        // Fenêtre plus large que l'image : on garde toute la largeur.
-        let r = cover_rect(1920.0, 1080.0, 21.0 / 9.0);
-        assert!((r.width() - 1920.0).abs() < 1e-3);
-        assert!((r.width() / r.height() - 21.0 / 9.0).abs() < 1e-4);
+    fn le_fondu_ne_noircit_pas_les_fonds_transparents() {
+        assert_eq!(fondu(Color::NONE, 1.0), Color::NONE);
+        assert_eq!(fondu(BG, 0.5), BG.with_alpha(0.5));
     }
 }

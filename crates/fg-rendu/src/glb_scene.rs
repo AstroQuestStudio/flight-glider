@@ -298,6 +298,7 @@ pub fn faire_naitre(
     modele: Modele,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    a_la_naissance: impl Fn(&mut EntityCommands),
 ) {
     let poignees: Vec<_> = modele
         .materiaux
@@ -317,11 +318,12 @@ pub fn faire_naitre(
             });
         }
         for (mesh, rang) in n.maillages {
-            commands.spawn((
+            let mut piece = commands.spawn((
                 Mesh3d(meshes.add(mesh)),
                 MeshMaterial3d(poignees[rang].clone()),
                 ChildOf(e),
             ));
+            a_la_naissance(&mut piece);
         }
         file.extend(n.enfants.into_iter().map(|c| (e, c)));
     }

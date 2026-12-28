@@ -439,6 +439,7 @@ fn reconstruire(
     mut focus: ResMut<Focus>,
     cles: Query<(Entity, &Act, Option<&Cliquable>)>,
     mut ecrans: super::Ecrans,
+    assets: Res<AssetServer>,
 ) {
     if !nav.sale {
         return;
@@ -456,7 +457,11 @@ fn reconstruire(
         commands.entity(e).despawn();
     }
     let racine = match nav.ecran {
-        Ecran::Accueil => super::accueil::construire(&mut commands, &ic),
+        Ecran::Accueil => {
+            // Une affiche par session : revenir à l'accueil ne la change pas.
+            let g = super::affiche::graine_du_lancement();
+            super::accueil::construire(&mut commands, &ic, &assets, g)
+        }
         Ecran::Hangar => super::hangar::construire(&mut commands, &ic, &mut ecrans),
         Ecran::Carte => super::carte::construire(&mut commands, &ic, &mut ecrans),
         Ecran::Reglages => super::reglages::construire(&mut commands, &ic, &mut ecrans),

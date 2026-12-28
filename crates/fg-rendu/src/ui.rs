@@ -6,6 +6,7 @@
 use bevy::{ecs::system::SystemParam, prelude::*};
 
 pub mod accueil;
+pub mod affiche;
 pub mod briefing;
 pub mod carte;
 pub mod globe;
@@ -87,6 +88,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, ecran_capture)
         .add_plugins((
             widgets::plugin,
+            affiche::plugin,
             shell::plugin,
             globe::plugin,
             nouvelle_interface,
@@ -120,8 +122,10 @@ fn nouvelle_interface(app: &mut App) {
         Update,
         (
             accueil::gerer,
+            accueil::glisser,
             carte::gerer,
             hangar::gerer,
+            hangar::charger_portraits,
             reglages::gerer,
             reglages::capturer_touche,
             briefing::gerer,

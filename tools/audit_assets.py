@@ -450,6 +450,32 @@ def classify_asset(rel: str) -> dict:
             status="approved",
             notes="Capture in-engine propre sans aucun asset en quarantaine.",
         )
+    elif rel.startswith(("assets/menu/affiches/", "assets/menu/vignettes/", "assets/menu/hangar/")):
+        script = (
+            "tools/blender/affiches/vignettes.py" if "/vignettes/" in rel else "tools/blender/affiches/monter.py"
+        )
+        rec.update(
+            upstream_url=f"local:{script}",
+            author=f"AstroQuestStudio (rendus) ; planeurs avec des éléments de {ASK21_MRCHILL_AUTH}",
+            date="2026-12-28",
+            spdx="GPL-2.0-or-later",
+            editable_source=script,
+            modifications="Rendus de nos modèles sous Blender 4.0 ; ciels, nuages et paysages calculés par code (aucune photo)",
+            attribution=f"Images Flight Glider, planeurs avec des éléments des modèles ASK 21 de FlightGear ({ASK21_MRCHILL_REPO}, {ASK21_REPO}) — GPL-2.0-or-later",
+            status="approved",
+            notes="Licence des modèles rendus reprise par prudence.",
+        )
+    elif rel == "assets/models/hangar/hangar.glb":
+        rec.update(
+            upstream_url="local:tools/blender/hangar/construire.py",
+            author="AstroQuestStudio / script Blender",
+            date="2026-12-28",
+            spdx="LicenseRef-FlightGlider-Code",
+            editable_source="tools/blender/hangar/construire.py",
+            modifications="Généré de façon reproductible sous Blender 4.0 (béton calculé par code, lettrage police Barlow OFL-1.1)",
+            fidelity="Hangar de club générique, pas un relevé d'un bâtiment réel",
+            status="approved",
+        )
     return rec
 
 

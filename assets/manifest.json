@@ -363,8 +363,8 @@
       "status": "approved",
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-021",
-      "size_bytes": 169746,
-      "sha256": "60ce622da222603bc4ad8b990c5be17d1d126737211bbe7c49dea431d443a607"
+      "size_bytes": 170311,
+      "sha256": "7414d45bfe73b54af8da17199995c590b1a49ac729b60dcdb7a6ecce075e9810"
     },
     {
       "path": "assets/menu/logo.png",
@@ -1224,14 +1224,14 @@
       "date": "2026-12-08",
       "spdx": "CC0-1.0",
       "editable_source": "tools/blender/build_fleet_glb.py",
-      "modifications": "Géométrie paramétrique NACA loftée générée sous Blender 5.3",
+      "modifications": "Géométrie paramétrique (profils, ailes lofées, fuselage spline, verrière, gouvernes) générée sous Blender 4.0",
       "attribution": "Flotte paramétrique Flight Glider (CC0 1.0 Universal · AstroQuestStudio)",
       "fidelity": "Prototype géométrique CC0 généré par code",
       "status": "approved",
       "notes": "",
       "asset_id": "AST-072",
-      "size_bytes": 52820,
-      "sha256": "63a1c1db223a5384cbf0b635d9d738bd77c237e56009e5f8e6525f7b57a57ae5"
+      "size_bytes": 613560,
+      "sha256": "b4c1c013fba9dca14574547bf00668616c43e93b844562bb122add282b01e79c"
     },
     {
       "path": "assets/models/planeurs/ask21.ac",
@@ -1258,14 +1258,14 @@
       "date": "2026-12-08",
       "spdx": "CC0-1.0",
       "editable_source": "tools/blender/build_fleet_glb.py",
-      "modifications": "Géométrie paramétrique NACA loftée générée sous Blender 5.3",
+      "modifications": "Géométrie paramétrique (profils, ailes lofées, fuselage spline, verrière, gouvernes) générée sous Blender 4.0",
       "attribution": "Flotte paramétrique Flight Glider (CC0 1.0 Universal · AstroQuestStudio)",
       "fidelity": "Prototype géométrique CC0 généré par code",
       "status": "approved",
       "notes": "",
       "asset_id": "AST-074",
-      "size_bytes": 52820,
-      "sha256": "0c86709ee34f0a2ccf32c72549fda2d2a0f7185717355bf117d8aff4ab7cfd52"
+      "size_bytes": 614396,
+      "sha256": "f8ef54d70e323b655bea1007aac3b37a147f46308cc9d6923ab6b59f85a3b324"
     },
     {
       "path": "assets/models/planeurs/dg101g.glb",
@@ -1275,14 +1275,14 @@
       "date": "2026-12-08",
       "spdx": "CC0-1.0",
       "editable_source": "tools/blender/build_fleet_glb.py",
-      "modifications": "Géométrie paramétrique NACA loftée générée sous Blender 5.3",
+      "modifications": "Géométrie paramétrique (profils, ailes lofées, fuselage spline, verrière, gouvernes) générée sous Blender 4.0",
       "attribution": "Flotte paramétrique Flight Glider (CC0 1.0 Universal · AstroQuestStudio)",
       "fidelity": "Prototype géométrique CC0 généré par code",
       "status": "approved",
       "notes": "",
       "asset_id": "AST-075",
-      "size_bytes": 51380,
-      "sha256": "de072423898da0961ab5823e9fce4e8fde4b7a954ad2a698769280f2d4405d3a"
+      "size_bytes": 585920,
+      "sha256": "040e6dfb392ea943a2214f66d139d3e28af1e592f3ab6a350e53b800b6bf2588"
     },
     {
       "path": "assets/models/planeurs/discus2c.glb",
@@ -1292,14 +1292,14 @@
       "date": "2026-12-08",
       "spdx": "CC0-1.0",
       "editable_source": "tools/blender/build_fleet_glb.py",
-      "modifications": "Géométrie paramétrique NACA loftée générée sous Blender 5.3",
+      "modifications": "Géométrie paramétrique (profils, ailes lofées, fuselage spline, verrière, gouvernes) générée sous Blender 4.0",
       "attribution": "Flotte paramétrique Flight Glider (CC0 1.0 Universal · AstroQuestStudio)",
       "fidelity": "Prototype géométrique CC0 généré par code",
       "status": "approved",
       "notes": "",
       "asset_id": "AST-076",
-      "size_bytes": 52816,
-      "sha256": "795c6b0dd271c9549630885cce58a2871efd17f1fac959e69bc2709ffe17c6fd"
+      "size_bytes": 614296,
+      "sha256": "42eeeecc2e80a42610c637a8b5e04163cee4830b4f50e86f6dd50f7f1e08f25c"
     },
     {
       "path": "assets/models/remorqueur/dr400_180r.glb",
@@ -1309,14 +1309,14 @@
       "date": "2026-12-08",
       "spdx": "CC0-1.0",
       "editable_source": "tools/blender/build_fleet_glb.py",
-      "modifications": "Géométrie paramétrique NACA loftée générée sous Blender 5.3",
+      "modifications": "Géométrie paramétrique (profils, ailes lofées, fuselage spline, verrière, gouvernes) générée sous Blender 4.0",
       "attribution": "Flotte paramétrique Flight Glider (CC0 1.0 Universal · AstroQuestStudio)",
       "fidelity": "Prototype géométrique CC0 généré par code",
       "status": "approved",
       "notes": "",
       "asset_id": "AST-077",
-      "size_bytes": 51356,
-      "sha256": "3e10af34c5110ac787d65c520b34da21599be98cd10deb4e981b4a24c3f5ce80"
+      "size_bytes": 495332,
+      "sha256": "234f206b3562fb13764a0ab39ae9d8b9bcae68cd0abc5f033738e37014859de5"
     },
     {
       "path": "assets/textures/carbon_weave.jpg",

@@ -166,7 +166,7 @@ pub fn setup(
                 p.spawn((
                     Mesh3d(prop),
                     MeshMaterial3d(body),
-                    Transform::from_xyz(0.0, 0.04, -2.35),
+                    Transform::from_xyz(0.0, -0.04, -2.72),
                     TugProp,
                 ));
             } else {

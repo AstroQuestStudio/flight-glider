@@ -243,7 +243,7 @@ def classify_asset(rel: str) -> dict:
             date="2026-12-08",
             spdx="CC0-1.0",
             editable_source="tools/blender/build_fleet_glb.py",
-            modifications="Géométrie paramétrique NACA loftée générée sous Blender 5.3",
+            modifications="Géométrie paramétrique (profils, ailes lofées, fuselage spline, verrière, gouvernes) générée sous Blender 4.0",
             attribution="Flotte paramétrique Flight Glider (CC0 1.0 Universal · AstroQuestStudio)",
             fidelity="Prototype géométrique CC0 généré par code",
             status="approved",

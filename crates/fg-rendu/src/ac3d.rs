@@ -348,7 +348,9 @@ pub fn towplane_ac_path(kind: fg_sim::fg_vol::tug::TugKind) -> Option<&'static s
 
 /// Charge le maillage du remorqueur (`dr400_180r.glb` généré Blender CC0 pour `Commodore180` / DR400).
 pub fn load_towplane_ac(kind: fg_sim::fg_vol::tug::TugKind) -> Option<GliderAcMeshes> {
-    if kind == fg_sim::fg_vol::tug::TugKind::Commodore180
+    use fg_sim::fg_vol::tug::TugKind;
+    // Le DR400 a son modèle ; le Commodore 180 l'emprunte en attendant le sien.
+    if matches!(kind, TugKind::Commodore180 | TugKind::Dr400_180R)
         && let Some(loaded) =
             crate::glb_aircraft::load_glb_aircraft("assets/models/remorqueur/dr400_180r.glb", 8.72)
     {

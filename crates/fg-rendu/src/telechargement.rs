@@ -233,7 +233,8 @@ fn transfer(
             ));
         }
         status => {
-            let kind = if status == 408 || status == 429 || status >= 500 {
+            // 400 compris : la Géoplateforme le répond parfois à une requête juste, qui passe au coup d'après.
+            let kind = if matches!(status, 400 | 408 | 429) || status >= 500 {
                 ErrorKind::Other
             } else {
                 ErrorKind::PermissionDenied

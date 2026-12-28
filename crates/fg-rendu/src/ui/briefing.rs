@@ -153,6 +153,17 @@ fn resume(c: &mut Commands, ic: &Icones, prep: &Preparation) -> Entity {
         ),
         etiquette_valeur(c, ic, Some(Icone::Planeur), "Appareil", &o.nom, false),
     ];
+    // Attribution demandée par les licences des relevés d'aérodrome.
+    if crate::aerodrome::charger(&prep.terrain.ident).is_some() {
+        kids.push(etiquette_valeur(
+            c,
+            ic,
+            None,
+            "Relevé du terrain",
+            "© OpenStreetMap, IGN",
+            false,
+        ));
+    }
     match prep.depart {
         Depart::Terrain => {
             if prep.loadout.mode() == Mode::Tow {

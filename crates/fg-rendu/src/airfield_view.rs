@@ -85,6 +85,22 @@ pub fn parse_runways(ident: &str) -> Vec<RunwaySpec> {
     // « LFMX@44.12_6.04 » : départ en vol placé ailleurs que sur l'aérodrome, les pistes restent les siennes.
     let ident = ident.split('@').next().unwrap_or_default();
     let target = ident.trim().to_ascii_uppercase();
+    // Une fiche d'aérodrome, relevée sur place, passe avant la base mondiale.
+    if let Some((a, b, largeur)) = crate::aerodrome::charger(&target).and_then(|f| f.piste) {
+        let (x, y) = crate::monde_stream::local_site(a, b.0, b.1);
+        return vec![RunwaySpec {
+            ident: target,
+            le_ident: String::new(),
+            he_ident: String::new(),
+            length_m: x.hypot(y),
+            width_m: largeur,
+            paved: false,
+            le_lat: a.0,
+            le_lon: a.1,
+            he_lat: b.0,
+            he_lon: b.1,
+        }];
+    }
     let fr = runways_in(PISTES_CSV, &target);
     if fr.is_empty() {
         runways_in(PISTES_MONDE_CSV, &target)
@@ -156,6 +172,10 @@ impl Emprise {
         (x - self.a.0 - k * dx).hypot(y - self.a.1 - k * dy) <= marge
     }
 
+    pub fn demi_largeur(&self) -> f64 {
+        self.demi_largeur
+    }
+
     pub fn contient(&self, x: f64, y: f64) -> bool {
         let (dx, dy) = (self.b.0 - self.a.0, self.b.1 - self.a.1);
         let l2 = dx * dx + dy * dy;
@@ -176,7 +196,7 @@ pub fn emprises(ident: &str, site: (f64, f64)) -> Vec<Emprise> {
         .map(|r| Emprise {
             a: crate::monde_stream::local_site(site, r.le_lat, r.le_lon),
             b: crate::monde_stream::local_site(site, r.he_lat, r.he_lon),
-            demi_largeur: 0.5 * r.width_m.clamp(18.0, 48.0) + MARGE_M,
+            demi_largeur: 0.5 * r.width_m.clamp(18.0, 120.0) + MARGE_M,
         })
         .collect();
     if pistes.is_empty() {
@@ -287,6 +307,19 @@ pub fn setup(
         .map(|(id, la, lo)| (id.as_str(), *la, *lo))
         .unwrap_or(("LFHJ", 45.654, 4.909));
 
+    // Terrain relevé sur place : ses balises, sa manche, ses hangars et ses appareils remplacent le décor générique.
+    let fiche = crate::aerodrome::charger(ident);
+    if let Some(f) = &fiche {
+        crate::aerodrome::poser(
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            &ts,
+            (site_lat, site_lon),
+            f,
+        );
+    }
+
     // 1. Manche à air près du seuil (visible dès le roulage).
     let sock_tex = load_gen_texture(
         &mut images,
@@ -307,27 +340,29 @@ pub fn setup(
         ..default()
     });
 
-    let (sx, sy) = (-26.0, 45.0);
-    let sz = ts.ground.height(sx, sy);
-    let mast_mesh = meshes.add(Cylinder::new(0.08, 6.5));
-    commands.spawn((
-        Mesh3d(mast_mesh),
-        MeshMaterial3d(mast_mat),
-        Transform::default(),
-        AirfieldProp {
-            local_pos: DVec3::new(sx, sy, sz + 3.25),
-        },
-    ));
+    if fiche.as_ref().is_none_or(|f| f.manche_a_air.is_none()) {
+        let (sx, sy) = (-26.0, 45.0);
+        let sz = ts.ground.height(sx, sy);
+        let mast_mesh = meshes.add(Cylinder::new(0.08, 6.5));
+        commands.spawn((
+            Mesh3d(mast_mesh),
+            MeshMaterial3d(mast_mat),
+            Transform::default(),
+            AirfieldProp {
+                local_pos: DVec3::new(sx, sy, sz + 3.25),
+            },
+        ));
 
-    let sock_mesh = meshes.add(Cone::new(0.42, 2.6));
-    commands.spawn((
-        Mesh3d(sock_mesh),
-        MeshMaterial3d(sock_mat),
-        Transform::default(),
-        WindsockPivot {
-            local_pos: DVec3::new(sx, sy, sz + 6.3),
-        },
-    ));
+        let sock_mesh = meshes.add(Cone::new(0.42, 2.6));
+        commands.spawn((
+            Mesh3d(sock_mesh),
+            MeshMaterial3d(sock_mat),
+            Transform::default(),
+            WindsockPivot {
+                local_pos: DVec3::new(sx, sy, sz + 6.3),
+            },
+        ));
+    }
 
     // 2. Pistes réelles de l'aérodrome (OurAirports France) suivies au plus près du relief local.
     let runway_tex = load_gen_texture(
@@ -362,7 +397,25 @@ pub fn setup(
     let mut primary_dir = (0.0_f64, 1.0_f64);
     let mut primary_width = 24.0_f64;
 
-    if runways.is_empty() {
+    if let (Some(rwy), true) = (runways.first(), fiche.is_some()) {
+        // La photo montre la bande : rien n'est dessiné par-dessus.
+        let site = (site_lat, site_lon);
+        let (p0x, p0y) = crate::monde_stream::local_site(site, rwy.le_lat, rwy.le_lon);
+        let (p1x, p1y) = crate::monde_stream::local_site(site, rwy.he_lat, rwy.he_lon);
+        primary_center = ((p0x + p1x) * 0.5, (p0y + p1y) * 0.5);
+        if !rwy.paved {
+            commands.insert_resource(crate::ground_detail::BandeTondue {
+                a: (p0x, p0y),
+                b: (p1x, p1y),
+                largeur: rwy.width_m,
+                appareils: fiche
+                    .iter()
+                    .flat_map(|f| &f.stationnement)
+                    .map(|s| crate::monde_stream::local_site(site, s.p.0, s.p.1))
+                    .collect(),
+            });
+        }
+    } else if runways.is_empty() {
         // Piste par défaut 18/36 (900 × 24 m) centrée sur l'aérodrome.
         let seg_mesh = meshes.add(Cuboid::new(24.0, 0.08, 90.0));
         for i in -5..5 {
@@ -555,65 +608,67 @@ pub fn setup(
         reflectance: 0.90,
         ..default()
     });
-    // Hangar principal ouvert côté piste (3 murs + grande baie ouverte 22 m) + tablier béton.
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(38.0, 0.10, 30.0))),
-        MeshMaterial3d(paved_mat),
-        Transform::from_rotation(club_rot),
-        AirfieldProp {
-            local_pos: DVec3::new(hx - nx * 7.0, hy - ny * 7.0, hz + 0.05),
-        },
-    ));
-    // Mur arrière + deux murs latéraux (laisse la façade vers la piste grande ouverte).
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(0.45, 5.4, 28.0))),
-        MeshMaterial3d(wall_mat.clone()),
-        Transform::from_rotation(club_rot),
-        AirfieldProp {
-            local_pos: DVec3::new(hx + nx * 9.0, hy + ny * 9.0, hz + 2.7),
-        },
-    ));
-    for end_sign in [-1.0_f64, 1.0_f64] {
+    if fiche.is_none() {
+        // Hangar principal ouvert côté piste (3 murs + grande baie ouverte 22 m) + tablier béton.
         commands.spawn((
-            Mesh3d(meshes.add(Cuboid::new(18.0, 5.4, 0.45))),
+            Mesh3d(meshes.add(Cuboid::new(38.0, 0.10, 30.0))),
+            MeshMaterial3d(paved_mat),
+            Transform::from_rotation(club_rot),
+            AirfieldProp {
+                local_pos: DVec3::new(hx - nx * 7.0, hy - ny * 7.0, hz + 0.05),
+            },
+        ));
+        // Mur arrière + deux murs latéraux (laisse la façade vers la piste grande ouverte).
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(0.45, 5.4, 28.0))),
             MeshMaterial3d(wall_mat.clone()),
             Transform::from_rotation(club_rot),
             AirfieldProp {
-                local_pos: DVec3::new(
-                    hx + ux * 13.8 * end_sign,
-                    hy + uy * 13.8 * end_sign,
-                    hz + 2.7,
-                ),
+                local_pos: DVec3::new(hx + nx * 9.0, hy + ny * 9.0, hz + 2.7),
+            },
+        ));
+        for end_sign in [-1.0_f64, 1.0_f64] {
+            commands.spawn((
+                Mesh3d(meshes.add(Cuboid::new(18.0, 5.4, 0.45))),
+                MeshMaterial3d(wall_mat.clone()),
+                Transform::from_rotation(club_rot),
+                AirfieldProp {
+                    local_pos: DVec3::new(
+                        hx + ux * 13.8 * end_sign,
+                        hy + uy * 13.8 * end_sign,
+                        hz + 2.7,
+                    ),
+                },
+            ));
+        }
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(19.6, 0.6, 29.4))),
+            MeshMaterial3d(roof_mat),
+            Transform::from_rotation(club_rot),
+            AirfieldProp {
+                local_pos: DVec3::new(hx, hy, hz + 5.7),
+            },
+        ));
+        // Tour de contrôle / club-house à côté du hangar.
+        let (tx, ty) = (hx + ux * 24.0, hy + uy * 24.0);
+        let tz = ts.ground.height(tx, ty);
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(6.5, 7.5, 6.5))),
+            MeshMaterial3d(wall_mat),
+            Transform::from_rotation(club_rot),
+            AirfieldProp {
+                local_pos: DVec3::new(tx, ty, tz + 3.75),
+            },
+        ));
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(7.4, 2.2, 7.4))),
+            MeshMaterial3d(glass_mat.clone()),
+            Transform::from_rotation(club_rot),
+            AirfieldProp {
+                local_pos: DVec3::new(tx, ty, tz + 8.6),
             },
         ));
     }
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(19.6, 0.6, 29.4))),
-        MeshMaterial3d(roof_mat),
-        Transform::from_rotation(club_rot),
-        AirfieldProp {
-            local_pos: DVec3::new(hx, hy, hz + 5.7),
-        },
-    ));
-    // Tour de contrôle / club-house à côté du hangar.
-    let (tx, ty) = (hx + ux * 24.0, hy + uy * 24.0);
-    let tz = ts.ground.height(tx, ty);
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(6.5, 7.5, 6.5))),
-        MeshMaterial3d(wall_mat),
-        Transform::from_rotation(club_rot),
-        AirfieldProp {
-            local_pos: DVec3::new(tx, ty, tz + 3.75),
-        },
-    ));
-    commands.spawn((
-        Mesh3d(meshes.add(Cuboid::new(7.4, 2.2, 7.4))),
-        MeshMaterial3d(glass_mat.clone()),
-        Transform::from_rotation(club_rot),
-        AirfieldProp {
-            local_pos: DVec3::new(tx, ty, tz + 8.6),
-        },
-    ));
 
     // Ligne de planeurs 3D réels (.ac) parqués devant le hangar et en attente de piste.
     let park_white = materials.add(StandardMaterial {
@@ -640,7 +695,20 @@ pub fn setup(
     let park_fus = meshes.add(crate::models::glider_fuselage());
     let park_wr = meshes.add(crate::models::glider_half_wing());
     let park_wl = meshes.add(crate::models::glider_half_wing_mirrored());
-    for (g_idx, kind) in parked_kinds.iter().enumerate() {
+    if let Some(f) = &fiche {
+        stationner(
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            &mut images,
+            &ts,
+            (site_lat, site_lon),
+            f,
+            [&park_white, &park_trim, &park_dark, &glass_mat],
+        );
+    }
+    let decor = fiche.is_none();
+    for (g_idx, kind) in parked_kinds.iter().enumerate().filter(|_| decor) {
         let (gx, gy) = if g_idx == 0 {
             // Premier planeur abrité à l'entrée du hangar ouvert.
             (hx - nx * 2.5, hy - ny * 2.5)
@@ -668,62 +736,12 @@ pub fn setup(
             ))
             .with_children(|p| {
                 if let Some(ac) = ac_opt {
-                    p.spawn((
-                        Mesh3d(meshes.add(ac.body)),
-                        MeshMaterial3d(park_white.clone()),
-                        Transform::default(),
-                    ));
-                    if let Some(tm) = ac.trim {
-                        p.spawn((
-                            Mesh3d(meshes.add(tm)),
-                            MeshMaterial3d(park_trim.clone()),
-                            Transform::default(),
-                        ));
-                    }
-                    if let Some(dm) = ac.dark {
-                        p.spawn((
-                            Mesh3d(meshes.add(dm)),
-                            MeshMaterial3d(park_dark.clone()),
-                            Transform::default(),
-                        ));
-                    }
-                    if let Some(cm) = ac.canopy {
-                        p.spawn((
-                            Mesh3d(meshes.add(cm)),
-                            MeshMaterial3d(glass_mat.clone()),
-                            Transform::default(),
-                        ));
-                    }
-                    if let Some(m) = ac.habitacle {
-                        p.spawn((
-                            Mesh3d(meshes.add(m)),
-                            MeshMaterial3d(park_dark.clone()),
-                            Transform::default(),
-                        ));
-                    }
-                    let racine_piece = p.target_entity();
-                    crate::mobiles::garnir(
-                        &mut p.commands(),
-                        racine_piece,
-                        ac.mobiles,
+                    garnir_machine(
+                        p,
+                        ac,
                         &mut meshes,
                         [&park_white, &park_trim, &park_dark, &glass_mat],
-                        false,
-                        |_| {},
                     );
-                    for part in ac.articulated {
-                        let mat = match part.material {
-                            crate::ac3d::AcMaterialKind::Body => park_white.clone(),
-                            crate::ac3d::AcMaterialKind::Trim => park_trim.clone(),
-                            crate::ac3d::AcMaterialKind::Dark => park_dark.clone(),
-                            crate::ac3d::AcMaterialKind::Canopy => glass_mat.clone(),
-                        };
-                        p.spawn((
-                            Mesh3d(meshes.add(part.mesh)),
-                            MeshMaterial3d(mat),
-                            Transform::from_translation(part.pivot),
-                        ));
-                    }
                 } else {
                     p.spawn((
                         Mesh3d(park_fus.clone()),
@@ -746,7 +764,7 @@ pub fn setup(
 
     // Rangée de 4 remorques à planeur blanches à côté du hangar (NG-30).
     let trailer_box = meshes.add(Cuboid::new(1.6, 1.35, 8.8));
-    for tr_i in 0..4 {
+    for tr_i in (0..4).filter(|_| decor) {
         let off_u = -24.0 + tr_i as f64 * 4.2;
         let (trx, try_) = (hx + nx * 16.0 + ux * off_u, hy + ny * 16.0 + uy * off_u);
         let trz = ts.ground.height(trx, try_);
@@ -877,34 +895,145 @@ pub fn setup(
             });
     }
 
-    // Véhicule de piste jaune (tracteur / 4x4 club) garé entre le hangar et la ligne de départ.
-    let veh_yellow = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.94, 0.72, 0.08),
-        perceptual_roughness: 0.38,
-        ..default()
-    });
-    let (vx, vy) = (hx - nx * 13.0 - ux * 16.0, hy - ny * 13.0 - uy * 16.0);
-    let vz = ts.ground.height(vx, vy);
-    commands
-        .spawn((
-            Transform::from_rotation(club_rot * Quat::from_rotation_y(0.45)),
-            Visibility::default(),
-            AirfieldProp {
-                local_pos: DVec3::new(vx, vy, vz + 0.75),
-            },
-        ))
-        .with_children(|p| {
-            p.spawn((
-                Mesh3d(meshes.add(Cuboid::new(1.85, 0.95, 4.1))),
-                MeshMaterial3d(veh_yellow),
-                Transform::default(),
-            ));
-            p.spawn((
-                Mesh3d(meshes.add(Cuboid::new(1.65, 0.70, 1.9))),
-                MeshMaterial3d(glass_mat),
-                Transform::from_xyz(0.0, 0.75, -0.2),
-            ));
+    if decor {
+        // Véhicule de piste jaune (tracteur / 4x4 club) garé entre le hangar et la ligne de départ.
+        let veh_yellow = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.94, 0.72, 0.08),
+            perceptual_roughness: 0.38,
+            ..default()
         });
+        let (vx, vy) = (hx - nx * 13.0 - ux * 16.0, hy - ny * 13.0 - uy * 16.0);
+        let vz = ts.ground.height(vx, vy);
+        commands
+            .spawn((
+                Transform::from_rotation(club_rot * Quat::from_rotation_y(0.45)),
+                Visibility::default(),
+                AirfieldProp {
+                    local_pos: DVec3::new(vx, vy, vz + 0.75),
+                },
+            ))
+            .with_children(|p| {
+                p.spawn((
+                    Mesh3d(meshes.add(Cuboid::new(1.85, 0.95, 4.1))),
+                    MeshMaterial3d(veh_yellow),
+                    Transform::default(),
+                ));
+                p.spawn((
+                    Mesh3d(meshes.add(Cuboid::new(1.65, 0.70, 1.9))),
+                    MeshMaterial3d(glass_mat),
+                    Transform::from_xyz(0.0, 0.75, -0.2),
+                ));
+            });
+    }
+}
+
+/// Pièces d'un appareil à l'arrêt sous `p`, avec ses matières `[coque, liseré, sombre, verre]`.
+fn garnir_machine(
+    p: &mut ChildSpawnerCommands,
+    ac: crate::ac3d::GliderAcMeshes,
+    meshes: &mut Assets<Mesh>,
+    [coque, lisere, sombre, verre]: [&Handle<StandardMaterial>; 4],
+) {
+    let mut piece = |mesh: Mesh, mat: &Handle<StandardMaterial>, at: Vec3| {
+        p.spawn((
+            Mesh3d(meshes.add(mesh)),
+            MeshMaterial3d(mat.clone()),
+            Transform::from_translation(at),
+        ));
+    };
+    piece(ac.body, coque, Vec3::ZERO);
+    for (m, mat) in [
+        (ac.trim, lisere),
+        (ac.dark, sombre),
+        (ac.canopy, verre),
+        (ac.habitacle, sombre),
+    ] {
+        if let Some(m) = m {
+            piece(m, mat, Vec3::ZERO);
+        }
+    }
+    for part in ac.articulated {
+        let mat = match part.material {
+            crate::ac3d::AcMaterialKind::Body => coque,
+            crate::ac3d::AcMaterialKind::Trim => lisere,
+            crate::ac3d::AcMaterialKind::Dark => sombre,
+            crate::ac3d::AcMaterialKind::Canopy => verre,
+        };
+        piece(part.mesh, mat, part.pivot);
+    }
+    let racine = p.target_entity();
+    crate::mobiles::garnir(
+        &mut p.commands(),
+        racine,
+        ac.mobiles,
+        meshes,
+        [coque, lisere, sombre, verre],
+        false,
+        |_| {},
+    );
+}
+
+/// Appareils de la fiche à leur place, roues au sol.
+#[allow(clippy::too_many_arguments)]
+fn stationner(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+    ts: &TerrainSeed,
+    site: (f64, f64),
+    fiche: &crate::aerodrome::Fiche,
+    teintes: [&Handle<StandardMaterial>; 4],
+) {
+    use crate::menu_data::GliderKind;
+    let [coque, lisere, sombre, verre] = teintes;
+    let planeurs = [
+        GliderKind::Ask21,
+        GliderKind::Dg101g,
+        GliderKind::Asw20,
+        GliderKind::Discus2c,
+    ];
+    let mut rang = 0;
+    for place in &fiche.stationnement {
+        let ac = if place.avion {
+            crate::ac3d::load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Commodore180)
+        } else {
+            rang += 1;
+            crate::ac3d::load_glider_ac(planeurs[(rang - 1) % planeurs.len()])
+        };
+        let Some(ac) = ac else { continue };
+        let (x, y) = crate::monde_stream::local_site(site, place.p.0, place.p.1);
+        let [a, b, c] = crate::glb_aircraft::habiller(
+            ac.atlas.as_deref(),
+            images,
+            materials,
+            [coque, lisere, sombre],
+        );
+        let bas = [Some(&ac.body), ac.dark.as_ref(), ac.trim.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter_map(crate::ui::scene_hangar::y_min)
+            .reduce(f32::min)
+            .unwrap_or(-0.55);
+        // Un planeur à l'arrêt repose sur une roue et un bout d'aile.
+        let gite = if place.avion {
+            0.0
+        } else {
+            0.055 * if rang % 2 == 0 { 1.0 } else { -1.0 }
+        };
+        commands
+            .spawn((
+                Transform::from_rotation(
+                    Quat::from_rotation_y(-(place.cap as f32).to_radians())
+                        * Quat::from_rotation_z(gite),
+                ),
+                Visibility::default(),
+                AirfieldProp {
+                    local_pos: DVec3::new(x, y, ts.ground.height(x, y) - f64::from(bas)),
+                },
+            ))
+            .with_children(|p| garnir_machine(p, ac, meshes, [&a, &b, &c, verre]));
+    }
 }
 
 /// Calcule l'orientation de la manche à air (lacet vers où souffle le vent, inclinaison selon la vitesse du vent).

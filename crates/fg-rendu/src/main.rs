@@ -8,6 +8,7 @@
 #![allow(clippy::too_many_arguments, clippy::type_complexity)]
 mod a_pied;
 mod ac3d;
+mod aerodrome;
 mod airfield_view;
 mod atmo_view;
 mod audio_cfg;
@@ -487,6 +488,7 @@ fn flight_plugin(app: &mut App) {
             (
                 recenter_origin,
                 ground_detail::update_origin,
+                ground_detail::update_bande,
                 ground_detail::update_sun,
                 ombres::cuire,
                 ground_detail::update_cloud_shadows,

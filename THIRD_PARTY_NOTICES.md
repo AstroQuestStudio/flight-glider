@@ -3,8 +3,8 @@
 Ce fichier rassemble automatiquement les attributions et licences des ressources tierces intégrées dans `assets/` (généré par `tools/audit_assets.py` depuis `assets/manifest.json`).
 
 ## Résumé des statuts (NG-02)
-- Total des assets suivis dans Git : **252**
-- Approuvés : **252**
+- Total des assets suivis dans Git : **253**
+- Approuvés : **253**
 - En quarantaine (à clarifier ou remplacer avant distribution publique `NG-38`) : **0**
 
 ---
@@ -33,6 +33,7 @@ Ce fichier rassemble automatiquement les attributions et licences des ressources
 ### 4. Données géographiques et aéronautiques
 - **IGN (Géoplateforme / Admin Express 2018)** : Licence Ouverte Etalab 2.0 (`Etalab-2.0`), incluant `gregoiredavid/france-geojson` (`5d34ee6d`).
 - **OurAirports** (`aerodromes.csv`, `aerodromes_monde.csv`, `pistes_fr.csv`, `pistes_monde.csv`) : Domaine public (`CC0-1.0` / PD).
+- **OpenStreetMap** (`assets/aerodromes/`) : © les contributeurs d'OpenStreetMap, Open Database License (`ODbL-1.0`), https://www.openstreetmap.org/copyright. Les fiches d'aérodrome sont elles-mêmes publiées sous ODbL.
 
 Données téléchargées pendant le jeu, hors de France (non redistribuées avec lui, gardées en cache local) :
 

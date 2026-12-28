@@ -450,6 +450,18 @@ def classify_asset(rel: str) -> dict:
             status="approved",
             notes="Capture in-engine propre sans aucun asset en quarantaine.",
         )
+    elif rel.startswith("assets/aerodromes/"):
+        rec.update(
+            upstream_url="https://www.openstreetmap.org/copyright",
+            author="Les contributeurs d'OpenStreetMap ; relevé AstroQuestStudio sur IGN BD ORTHO et BD TOPO",
+            date="2026-12-28",
+            spdx="ODbL-1.0",
+            editable_source=rel,
+            modifications="Extraits d'OpenStreetMap complétés par un relevé des vues et bâtiments de l'IGN",
+            attribution="© les contributeurs d'OpenStreetMap (ODbL 1.0) ; IGN BD ORTHO et BD TOPO (Licence Ouverte Etalab 2.0)",
+            fidelity="Positions relevées ; hauteur du radôme et habillage des hangars estimés",
+            status="approved",
+        )
     elif rel.startswith(("assets/menu/affiches/", "assets/menu/vignettes/", "assets/menu/hangar/")):
         script = (
             "tools/blender/affiches/vignettes.py" if "/vignettes/" in rel else "tools/blender/affiches/monter.py"
@@ -540,6 +552,7 @@ def render_notices(manifest: dict) -> str:
         "### 4. Données géographiques et aéronautiques",
         "- **IGN (Géoplateforme / Admin Express 2018)** : Licence Ouverte Etalab 2.0 (`Etalab-2.0`), incluant `gregoiredavid/france-geojson` (`5d34ee6d`).",
         "- **OurAirports** (`aerodromes.csv`, `aerodromes_monde.csv`, `pistes_fr.csv`, `pistes_monde.csv`) : Domaine public (`CC0-1.0` / PD).",
+        "- **OpenStreetMap** (`assets/aerodromes/`) : © les contributeurs d'OpenStreetMap, Open Database License (`ODbL-1.0`), https://www.openstreetmap.org/copyright. Les fiches d'aérodrome sont elles-mêmes publiées sous ODbL.",
         "",
         "Données téléchargées pendant le jeu, hors de France (non redistribuées avec lui, gardées en cache local) :",
         "",

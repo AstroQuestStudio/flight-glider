@@ -64,6 +64,15 @@ pub struct GroundDetail {
     /// Carte des ombres de nuages : xy centre en repère de rendu (x, z), z : 1 / côté, w : force (0 = aucune).
     #[uniform(100)]
     pub cloud: Vec4,
+    /// Bande en herbe : xy milieu en repère de rendu (x, z), zw : direction de son axe.
+    #[uniform(100)]
+    pub piste: Vec4,
+    /// x : demi-longueur, y : demi-largeur, z : passage de tondeuse (m), w : marge de la plateforme (m), 0 sans bande.
+    #[uniform(100)]
+    pub piste_dim: Vec4,
+    /// Appareils imprimés sur la photo aérienne, à effacer : xy position (x, z) de rendu, z rayon (0 : case libre).
+    #[uniform(100)]
+    pub gommes: [Vec4; GOMMES],
     #[texture(112)]
     #[sampler(113)]
     pub ombre: Handle<Image>,
@@ -120,6 +129,9 @@ impl GroundDetail {
             photo: Vec4::ZERO,
             alpine: Vec4::ZERO,
             cloud: Vec4::ZERO,
+            piste: Vec4::ZERO,
+            piste_dim: Vec4::ZERO,
+            gommes: [Vec4::ZERO; GOMMES],
             ombre: crate::ombres::CARTE,
             grass: None,
             soil: None,
@@ -235,6 +247,88 @@ fn sun_moved(last: Option<Vec4>, new: Vec4) -> bool {
     last.is_none_or(|l| (l - new).abs().max_element() >= SUN_EPSILON)
 }
 
+/// Largeur d'un passage de tondeuse (m). Valeur d'habillage.
+const PASSAGE_M: f32 = 4.0;
+/// Marge de la plateforme autour de la bande (m) : hangars, parkings et abords, jamais labourés.
+const PLATEFORME_M: f32 = 150.0;
+
+/// Nombre d'appareils de la photo aérienne que le sol sait effacer.
+pub const GOMMES: usize = 8;
+/// Rayon effacé autour d'un appareil (m) : demi-envergure d'un planeur, flou de la photo compris.
+const GOMME_M: f32 = 11.0;
+
+/// La bande en herbe du terrain de départ, en repère local : ses deux seuils (x est, y nord) et sa largeur (m).
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct BandeTondue {
+    pub a: (f64, f64),
+    pub b: (f64, f64),
+    pub largeur: f64,
+    /// Places où la photo aérienne montre un appareil.
+    pub appareils: Vec<(f64, f64)>,
+}
+
+impl BandeTondue {
+    /// `(piste, piste_dim)` du shader pour une origine de rendu `origine`.
+    fn uniformes(&self, origine: DVec3) -> (Vec4, Vec4) {
+        let (dx, dy) = (self.b.0 - self.a.0, self.b.1 - self.a.1);
+        let long = dx.hypot(dy).max(1.0);
+        let milieu = (
+            (self.a.0 + self.b.0) * 0.5 - origine.x,
+            (self.a.1 + self.b.1) * 0.5 - origine.y,
+        );
+        (
+            Vec4::new(
+                milieu.0 as f32,
+                -milieu.1 as f32,
+                (dx / long) as f32,
+                (-dy / long) as f32,
+            ),
+            Vec4::new(
+                (long * 0.5) as f32,
+                (self.largeur * 0.5) as f32,
+                PASSAGE_M,
+                PLATEFORME_M,
+            ),
+        )
+    }
+}
+
+/// Reporte la bande tondue sur les matériaux du sol qui ne l'ont pas encore : morceaux nouveaux ou rendu recentré.
+/// Comparer quelques centaines de matériaux ne coûte rien ; seuls ceux qui diffèrent sont réécrits.
+pub fn update_bande(
+    bande: Option<Res<BandeTondue>>,
+    origin: Res<RenderOrigin>,
+    mut materials: ResMut<Assets<GroundMaterial>>,
+) {
+    let Some(bande) = bande else { return };
+    let (piste, dim) = bande.uniformes(origin.0);
+    let gommes: [Vec4; GOMMES] = std::array::from_fn(|k| {
+        bande.appareils.get(k).map_or(Vec4::ZERO, |p| {
+            Vec4::new(
+                (p.0 - origin.0.x) as f32,
+                (origin.0.y - p.1) as f32,
+                GOMME_M,
+                0.0,
+            )
+        })
+    });
+    let ids: Vec<_> = materials
+        .iter()
+        .filter(|(_, m)| {
+            let e = &m.extension;
+            e.piste != piste || e.piste_dim != dim || e.gommes != gommes
+        })
+        .map(|(id, _)| id)
+        .collect();
+    for id in ids {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.extension.piste = piste;
+            m.extension.piste_dim = dim;
+            m.extension.gommes = gommes;
+        }
+    }
+}
+
 /// Met à jour l'origine de tous les matériaux du sol quand le rendu est recentré (rare : tous les 6 km).
 pub fn update_origin(origin: Res<RenderOrigin>, mut materials: ResMut<Assets<GroundMaterial>>) {
     if !origin.is_changed() {
@@ -274,6 +368,20 @@ pub fn update_cloud_shadows(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_bande_suit_l_origine_de_rendu() {
+        let b = BandeTondue {
+            a: (-300.0, -400.0),
+            b: (300.0, 400.0),
+            largeur: 100.0,
+            appareils: Vec::new(),
+        };
+        let (p, d) = b.uniformes(DVec3::new(100.0, 50.0, 0.0));
+        // Milieu (0, 0) : à l'ouest et au sud de l'origine, donc x négatif et z positif en repère de rendu.
+        assert_eq!(p, Vec4::new(-100.0, 50.0, 0.6, -0.8));
+        assert_eq!(d.truncate(), Vec3::new(500.0, 50.0, PASSAGE_M));
+    }
 
     #[test]
     fn la_direction_du_soleil_pour_le_shader_est_horizontale_et_nulle_au_zenith() {

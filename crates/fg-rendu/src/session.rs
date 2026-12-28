@@ -347,11 +347,21 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         .and_then(|dir| {
             let dir = std::path::Path::new(dir).with_file_name("bati");
             match fg_sim::fg_zone::bati::load_dir(&dir) {
-                Ok((b, info)) => {
+                Ok((mut b, info)) => {
                     eprintln!(
                         "bâti : {} bâtiments ({} doublons écartés) — source : IGN, BD TOPO",
                         info.buildings, info.duplicates
                     );
+                    // Les hangars relevés d'une fiche d'aérodrome remplacent les blocs de la BD TOPO.
+                    if let Some((ident, lat, lon)) = args.lancement.stream_site.as_ref()
+                        && let Some(fiche) = crate::aerodrome::charger(ident)
+                    {
+                        let couvert = fiche.couvert((*lat, *lon));
+                        b.retain(|bat| {
+                            let [x, y] = fg_sim::fg_zone::bati::centroid(&bat.footprint);
+                            !couvert.contient((x, y))
+                        });
+                    }
                     let mut data = bati_view::BatiData::new(
                         b,
                         args.bati_radius.unwrap_or(bati_view::DEFAULT_RADIUS),

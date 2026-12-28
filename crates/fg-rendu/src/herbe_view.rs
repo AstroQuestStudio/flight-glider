@@ -322,7 +322,10 @@ pub fn update(
                 &|x, y| ground.height(x, y),
             );
             let [mx, my] = cell_center(cell);
-            if pistes.iter().any(|e| e.proche(mx, my, TONDU_M)) {
+            if pistes
+                .iter()
+                .any(|e| e.proche(mx, my, TONDU_M.max(e.demi_largeur())))
+            {
                 tondre(&mut herbe.positions, TONTE);
             }
             herbe

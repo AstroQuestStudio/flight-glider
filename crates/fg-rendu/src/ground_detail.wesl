@@ -24,6 +24,13 @@ struct Detail {
     alpine: vec4<f32>,
     // Carte des ombres : xy centre en repère de rendu (x, z), z : 1 / côté, w : force.
     cloud: vec4<f32>,
+    // Bande en herbe : xy milieu en repère de rendu (x, z), zw : direction de son axe (x, z).
+    piste: vec4<f32>,
+    // x : demi-longueur, y : demi-largeur, z : largeur d'un passage de tondeuse (m) ; w : marge de la plateforme
+    // autour de la bande (m), où rien n'est labouré ; 0 sans bande.
+    piste_dim: vec4<f32>,
+    // Appareils imprimés sur la photo aérienne, à effacer : xy position (x, z) de rendu, z rayon (0 : case libre).
+    gommes: array<vec4<f32>, 8>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
 
@@ -110,8 +117,20 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let photo_dy = dpdy(in.uv);
         if detail.photo.x > 0.5 {
             let layer = i32(round(in.uv_b.x));
-            let photo = textureSampleGrad(photos, photo_smp, in.uv, layer, photo_dx, photo_dy);
-            pbr_input.material.base_color = vec4<f32>(pbr_input.material.base_color.rgb * photo.rgb, pbr_input.material.base_color.a);
+            var photo = textureSampleGrad(photos, photo_smp, in.uv, layer, photo_dx, photo_dy).rgb;
+            var efface = 0.0;
+            for (var k = 0; k < 8; k = k + 1) {
+                let g = detail.gommes[k];
+                if g.z > 0.0 {
+                    efface = max(efface, 1.0 - smoothstep(g.z * 0.75, g.z, distance(in.world_position.xz, g.xy)));
+                }
+            }
+            if efface > 0.0 {
+                // Seuls les pixels plus clairs que leur voisinage disparaissent : l'herbe reste telle quelle.
+                let autour = textureSampleLevel(photos, photo_smp, in.uv, layer, 6.0).rgb;
+                photo = mix(photo, min(photo, autour), efface);
+            }
+            pbr_input.material.base_color = vec4<f32>(pbr_input.material.base_color.rgb * photo, pbr_input.material.base_color.a);
         }
     }
     pbr_input.material.base_color = alpha_discard(
@@ -136,6 +155,24 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let ng = textureSampleGrad(grass_nrm, tex_smp, uv_g, dpdx(uv_g), dpdy(uv_g)).xyz * 2.0 - 1.0;
     let ns = textureSampleGrad(soil_nrm, tex_smp, uv_s, dpdx(uv_s), dpdy(uv_s)).xyz * 2.0 - 1.0;
     let np = textureSampleGrad(paved_nrm, tex_smp, uv_p, dpdx(uv_p), dpdy(uv_p)).xyz * 2.0 - 1.0;
+    // Bande en herbe tondue : la photo y ressemble à un champ, elle doit se lire comme une pelouse.
+    var tondu = 0.0;
+    var plateforme = 0.0;
+    if detail.piste_dim.w > 0.0 {
+        let q = world.xz - detail.piste.xy;
+        let le_long = dot(q, detail.piste.zw);
+        let en_travers = dot(q, vec2<f32>(-detail.piste.w, detail.piste.z));
+        let fw_travers = fwidth(en_travers);
+        tondu = (1.0 - smoothstep(detail.piste_dim.x - 3.0, detail.piste_dim.x + 3.0, abs(le_long)))
+            * (1.0 - smoothstep(detail.piste_dim.y - 3.0, detail.piste_dim.y + 3.0, abs(en_travers)));
+        plateforme = (1.0 - smoothstep(0.0, 30.0, abs(le_long) - detail.piste_dim.x - detail.piste_dim.w))
+            * (1.0 - smoothstep(0.0, 30.0, abs(en_travers) - detail.piste_dim.y - detail.piste_dim.w));
+        // Passages de tondeuse dans le sens de la piste ; ils s'éteignent quand un passage approche la taille d'un pixel.
+        let net = clamp(1.0 - 1.5 * fw_travers / detail.piste_dim.z, 0.0, 1.0);
+        let bande = clamp(sin(en_travers * 3.14159 / detail.piste_dim.z) * 4.0, -1.0, 1.0);
+        let pas_blanc = 1.0 - smoothstep(0.35, 0.50, min(rgb.r, min(rgb.g, rgb.b)));
+        rgb = mix(rgb, rgb * vec3<f32>(0.86, 1.07, 0.70), 0.7 * tondu * pas_blanc) * (1.0 + 0.055 * tondu * net * bande);
+    }
     if detail.tune.x > 0.0 && fade > 0.0 {
         // Repère local (est, nord) : indépendant de l'origine flottante du rendu.
         let p = vec2<f32>(world.x + detail.origin.x, -world.z + detail.origin.y);
@@ -147,8 +184,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let mn = min(rgb.r, min(rgb.g, rgb.b));
         let sat = (mx - mn) / max(mx, 1.0e-4);
         let green = rgb.g - 0.5 * (rgb.r + rgb.b);
-        let w_green = smoothstep(0.0, 0.04 * max(lum * 4.0, 0.2), green);
-        let w_grey = 1.0 - smoothstep(0.05, 0.16, sat);
+        let w_green = mix(smoothstep(0.0, 0.04 * max(lum * 4.0, 0.2), green), 1.0, tondu);
+        let w_grey = (1.0 - smoothstep(0.05, 0.16, sat)) * (1.0 - tondu);
         let w_bare = (1.0 - w_green) * (1.0 - w_grey);
         let w_dark = 1.0 - smoothstep(0.015, 0.06, lum);
 
@@ -165,7 +202,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let dir = vec2<f32>(cos(ang), sin(ang));
             let rows_on = step(0.45, hash12(cell + vec2<f32>(17.0, 3.0)));
             let rows_w = clamp(1.0 - fw * 2.5, 0.0, 1.0);
-            let rows = sin(dot(p, dir) * 8.37758) * rows_on * rows_w;
+            let rows = sin(dot(p, dir) * 8.37758) * rows_on * rows_w * (1.0 - plateforme);
             m += w_green * (0.20 * blades + 0.14 * swell + 0.07 * rows);
         }
 

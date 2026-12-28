@@ -303,7 +303,7 @@ fn rebuild(
     let title = commands
         .spawn((
             Text::new("PAUSE"),
-            fonts.text(&fonts.bold, 54.0),
+            fonts.text(&fonts.bold, 40.0),
             TextColor(Color::WHITE),
         ))
         .id();
@@ -313,7 +313,7 @@ fn rebuild(
             fonts.text(&fonts.medium, 20.0),
             TextColor(ICE),
             Node {
-                margin: UiRect::bottom(px(22)),
+                margin: UiRect::bottom(px(12)),
                 ..default()
             },
         ))
@@ -325,7 +325,7 @@ fn rebuild(
         let name = commands
             .spawn((
                 Text::new(main),
-                fonts.text(&fonts.semibold, 26.0),
+                fonts.text(&fonts.semibold, 22.0),
                 TextColor(if selected {
                     Color::WHITE
                 } else {
@@ -336,7 +336,7 @@ fn rebuild(
         let hint_e = commands
             .spawn((
                 Text::new(hint),
-                fonts.text(&fonts.regular, 16.0),
+                fonts.text(&fonts.regular, 14.0),
                 TextColor(if selected {
                     ACCENT
                 } else {
@@ -368,7 +368,7 @@ fn rebuild(
                 Interaction::default(),
                 Node {
                     width: percent(100),
-                    min_height: px(64),
+                    min_height: px(52),
                     align_items: AlignItems::Center,
                     ..default()
                 },
@@ -387,8 +387,8 @@ fn rebuild(
             Node {
                 width: px(560),
                 flex_direction: FlexDirection::Column,
-                row_gap: px(8),
-                padding: UiRect::all(px(36)),
+                row_gap: px(6),
+                padding: UiRect::all(px(24)),
                 ..default()
             },
             BackgroundColor(Color::srgba(0.03, 0.05, 0.09, 0.92)),

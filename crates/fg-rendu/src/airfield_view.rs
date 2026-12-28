@@ -644,6 +644,12 @@ pub fn setup(
         };
         let gz = ts.ground.height(gx, gy);
         let ac_opt = crate::ac3d::load_glider_ac(*kind);
+        let [park_white, park_trim, park_dark] = crate::glb_aircraft::habiller(
+            ac_opt.as_ref().and_then(|a| a.atlas.as_deref()),
+            &mut images,
+            &mut materials,
+            [&park_white, &park_trim, &park_dark],
+        );
         commands
             .spawn((
                 Transform::from_rotation(club_rot * Quat::from_rotation_y(1.35)),
@@ -751,6 +757,12 @@ pub fn setup(
     .enumerate()
     {
         let ai_ac = crate::ac3d::load_glider_ac(gl_kind);
+        let [park_white, park_trim, park_dark] = crate::glb_aircraft::habiller(
+            ai_ac.as_ref().and_then(|a| a.atlas.as_deref()),
+            &mut images,
+            &mut materials,
+            [&park_white, &park_trim, &park_dark],
+        );
         let traffic_comp = AiTrafficGlider {
             center_xy: primary_center,
             ground_z: ground_center_z,

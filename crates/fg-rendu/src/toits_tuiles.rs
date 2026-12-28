@@ -181,7 +181,13 @@ pub fn load_tiling_image_stats(path: &str, srgb: bool) -> Option<(Image, f32, f3
     let rgba = image::open(path).ok()?.to_rgba8();
     let (mean, rel_std) = luminance_stats(rgba.as_raw(), srgb);
     let (w, h) = (rgba.width() as usize, rgba.height() as usize);
-    let (data, levels) = mip_chain(w, h, rgba.as_raw(), srgb);
+    let image = image_depuis_rgba(w, h, rgba.as_raw(), srgb);
+    Some((image, mean, rel_std))
+}
+
+/// Texture répétée à partir de pixels RGBA 8 bits : mipmaps, anisotropie, et BC1 pour les couleurs carrées en puissance de deux.
+pub fn image_depuis_rgba(w: usize, h: usize, rgba: &[u8], srgb: bool) -> Image {
+    let (data, levels) = mip_chain(w, h, rgba, srgb);
     // Cartes de couleur carrées en puissance de deux : compressées en BC1 (4 bits par texel au lieu de 32, soit 8 fois moins de
     // mémoire de carte graphique : 22,4 Mo → 2,8 Mo pour une carte de 2 048 px avec ses mipmaps). Les cartes de normales et de
     // rugosité (linéaires) restent en RGBA8 : BC1 les abîmerait.
@@ -229,7 +235,7 @@ pub fn load_tiling_image_stats(path: &str, srgb: bool) -> Option<(Image, f32, f3
         anisotropy_clamp: 8,
         ..ImageSamplerDescriptor::linear()
     });
-    Some((image, mean, rel_std))
+    image
 }
 
 /// Moyenne et écart-type relatif de la luminosité linéaire d'une image RGBA 8 bits sRGB (`srgb`), ou du canal rouge tel quel

@@ -3,9 +3,13 @@
 //! `canopy`), les transformations hiérarchiques des nœuds et les gouvernes articulées
 //! (`aileronL/R`, `elevator`, `rudder`, `speedbrakeL/R`) vers le format unifié `GliderAcMeshes`.
 
-use std::collections::HashMap;
+use std::{
+    collections::{HashMap, hash_map::DefaultHasher},
+    hash::{Hash, Hasher},
+    sync::Arc,
+};
 
-use bevy::prelude::*;
+use bevy::{asset::uuid::Uuid, prelude::*};
 
 use crate::ac3d::{
     AcMaterialKind, AcObjectNode, AcParsedCore, ControlSurfaceRole, GeoAccum, GliderAcMeshes,
@@ -19,6 +23,128 @@ fn read_asset_bytes(rel: &str) -> Option<Vec<u8>> {
     ];
     let path = candidates.into_iter().find(|p| p.is_file())?;
     std::fs::read(path).ok()
+}
+
+/// Textures embarquées d'un `.glb`, communes aux matériaux opaques (coque, liseré, pièces sombres). Gardées **encodées** :
+/// elles ne sont décodées que si la carte graphique ne les a pas déjà.
+#[derive(Debug)]
+pub struct Atlas {
+    /// Empreinte des images : deux chargements du même avion partagent les mêmes textures.
+    cle: u64,
+    couleur: Vec<u8>,
+    /// R : occlusion, V : rugosité, B : métal (format glTF, canaux regroupés).
+    orm: Option<Vec<u8>>,
+    normales: Option<Vec<u8>>,
+}
+
+/// Côté au plus des cartes linéaires (ORM, normales) : elles restent en RGBA8, donc quatre fois plus lourdes par texel.
+const COTE_CARTES_MAX: u32 = 1024;
+
+impl Atlas {
+    fn lire(document: &gltf::Document, blob: &[u8]) -> Option<Self> {
+        let octets = |image: gltf::Image<'_>| -> Option<Vec<u8>> {
+            let gltf::image::Source::View { view, .. } = image.source() else {
+                return None;
+            };
+            blob.get(view.offset()..view.offset() + view.length())
+                .map(<[u8]>::to_vec)
+        };
+        let materiau = document.materials().find(|m| {
+            m.alpha_mode() != gltf::material::AlphaMode::Blend
+                && m.pbr_metallic_roughness().base_color_texture().is_some()
+        })?;
+        let pbr = materiau.pbr_metallic_roughness();
+        let couleur = octets(pbr.base_color_texture()?.texture().source())?;
+        let orm = pbr
+            .metallic_roughness_texture()
+            .and_then(|t| octets(t.texture().source()));
+        let normales = materiau
+            .normal_texture()
+            .and_then(|t| octets(t.texture().source()));
+        let mut h = DefaultHasher::new();
+        (&couleur, &orm, &normales).hash(&mut h);
+        Some(Self {
+            cle: h.finish(),
+            couleur,
+            orm,
+            normales,
+        })
+    }
+
+    /// Poignée stable de l'image `rang` de cet atlas, décodée et ajoutée si elle manque.
+    fn image(&self, rang: u8, octets: &[u8], images: &mut Assets<Image>) -> Option<Handle<Image>> {
+        let uuid = Uuid::from_u128((u128::from(self.cle) << 8) | u128::from(rang));
+        let id = AssetId::<Image>::Uuid { uuid };
+        if !images.contains(id) {
+            let mut rgba = image::load_from_memory(octets).ok()?.to_rgba8();
+            let couleur = rang == 0;
+            if !couleur && rgba.width().max(rgba.height()) > COTE_CARTES_MAX {
+                rgba = image::imageops::resize(
+                    &rgba,
+                    COTE_CARTES_MAX,
+                    COTE_CARTES_MAX,
+                    image::imageops::FilterType::Triangle,
+                );
+            }
+            let (w, h) = (rgba.width() as usize, rgba.height() as usize);
+            let im = crate::toits_tuiles::image_depuis_rgba(w, h, rgba.as_raw(), couleur);
+            images.insert(id, im).ok()?;
+        }
+        Some(Handle::Uuid(uuid, default()))
+    }
+}
+
+/// Matériaux `[coque, liseré, sombre]` habillés de l'atlas du modèle ; les originaux si le modèle n'en a pas. La couleur de
+/// la coque et du liseré (la livrée) teinte l'atlas ; les pièces sombres gardent les couleurs de l'atlas.
+pub fn habiller(
+    atlas: Option<&Atlas>,
+    images: &mut Assets<Image>,
+    materials: &mut Assets<StandardMaterial>,
+    originaux: [&Handle<StandardMaterial>; 3],
+) -> [Handle<StandardMaterial>; 3] {
+    let garder = || originaux.map(Clone::clone);
+    let Some(a) = atlas else {
+        return garder();
+    };
+    let Some(couleur) = a.image(0, &a.couleur, images) else {
+        return garder();
+    };
+    let orm = a.orm.as_deref().and_then(|o| a.image(1, o, images));
+    let normales = a.normales.as_deref().and_then(|o| a.image(2, o, images));
+    let mut rang = 0;
+    originaux.map(|poignee| {
+        let sombre = rang == 2;
+        let coque = rang == 0;
+        rang += 1;
+        let Some(mut m) = materials.get(poignee).cloned() else {
+            return poignee.clone();
+        };
+        m.base_color_texture = Some(couleur.clone());
+        if sombre {
+            m.base_color = Color::WHITE;
+        }
+        if let Some(orm) = &orm {
+            // Les facteurs multiplient la carte : à 1, c'est elle qui décide.
+            m.perceptual_roughness = 1.0;
+            m.metallic = 1.0;
+            m.metallic_roughness_texture = Some(orm.clone());
+            m.occlusion_texture = Some(orm.clone());
+        }
+        m.normal_map_texture = normales.clone();
+        if coque {
+            // Vernis du gelcoat.
+            m.clearcoat = 0.6;
+            m.clearcoat_perceptual_roughness = 0.08;
+        }
+        materials.add(m)
+    })
+}
+
+/// Les cartes de normales demandent des tangentes (un maillage sans UV utile les refuse : il garde alors son ombrage lisse).
+fn avec_tangentes(mesh: &mut Mesh) {
+    if let Err(e) = mesh.generate_tangents() {
+        warn!("tangentes impossibles pour un maillage d'avion : {e}");
+    }
 }
 
 fn classify_glb_material(
@@ -145,7 +271,21 @@ pub fn parse_glb_aircraft(bytes: &[u8], target_span_m: f32) -> Option<GliderAcMe
         let obj = visit_node(&node, Mat4::IDENTITY, blob, &mut core);
         core.hierarchy.push(obj);
     }
-    finalize_parsed_glider(core, target_span_m, false)
+    let mut meshes = finalize_parsed_glider(core, target_span_m, false)?;
+    let atlas = Atlas::lire(&gltf.document, blob);
+    if atlas.as_ref().is_some_and(|a| a.normales.is_some()) {
+        avec_tangentes(&mut meshes.body);
+        [&mut meshes.trim, &mut meshes.dark]
+            .into_iter()
+            .flatten()
+            .for_each(avec_tangentes);
+        meshes
+            .articulated
+            .iter_mut()
+            .for_each(|p| avec_tangentes(&mut p.mesh));
+    }
+    meshes.atlas = atlas.map(Arc::new);
+    Some(meshes)
 }
 
 /// Lit et parse un fichier `.glb` depuis le dépôt d'assets (`assets/models/...`).
@@ -158,6 +298,116 @@ pub fn load_glb_aircraft(rel_path: &str, target_span_m: f32) -> Option<GliderAcM
 mod tests {
     use super::*;
     use crate::menu_data::GliderKind;
+
+    /// Un triangle texturé (couleur, ORM, normales) rangé dans un `.glb` fait à la main.
+    fn glb_texture() -> Vec<u8> {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 180, 160, 255]))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
+        let mut bin = Vec::new();
+        for f in [
+            // Positions, normales, UV.
+            -1.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0, //
+            0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, //
+            0.0, 0.0, 1.0, 0.0, 0.5, 1.0,
+        ] {
+            bin.extend_from_slice(&f.to_le_bytes());
+        }
+        bin.extend_from_slice(&png);
+        bin.resize(bin.len().next_multiple_of(4), 0);
+        let json = serde_json::json!({
+            "asset": {"version": "2.0"},
+            "scene": 0,
+            "scenes": [{"nodes": [0]}],
+            "nodes": [{"name": "fuselage", "mesh": 0}],
+            "meshes": [{"primitives": [{
+                "attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "material": 0}]}],
+            "materials": [{"name": "Mat_Body",
+                "pbrMetallicRoughness": {
+                    "baseColorTexture": {"index": 0}, "metallicRoughnessTexture": {"index": 0}},
+                "normalTexture": {"index": 0}}],
+            "textures": [{"source": 0}],
+            "images": [{"bufferView": 3, "mimeType": "image/png"}],
+            "buffers": [{"byteLength": bin.len()}],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 36},
+                {"buffer": 0, "byteOffset": 36, "byteLength": 36},
+                {"buffer": 0, "byteOffset": 72, "byteLength": 24},
+                {"buffer": 0, "byteOffset": 96, "byteLength": png.len()}
+            ],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                 "min": [-1.0, 0.0, -1.0], "max": [1.0, 0.0, 0.0]},
+                {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC2"}
+            ]
+        });
+        let mut json = serde_json::to_vec(&json).unwrap();
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let total = 12 + 8 + json.len() + 8 + bin.len();
+        let mut glb = Vec::new();
+        for v in [
+            0x4654_6C67u32,
+            2,
+            total as u32,
+            json.len() as u32,
+            0x4E4F_534A,
+        ] {
+            glb.extend_from_slice(&v.to_le_bytes());
+        }
+        glb.extend_from_slice(&json);
+        for v in [bin.len() as u32, 0x004E_4942] {
+            glb.extend_from_slice(&v.to_le_bytes());
+        }
+        glb.extend_from_slice(&bin);
+        glb
+    }
+
+    #[test]
+    fn les_textures_embarquees_habillent_les_materiaux() {
+        let m = parse_glb_aircraft(&glb_texture(), 2.0).expect("glb texturé");
+        assert!(m.body.attribute(Mesh::ATTRIBUTE_TANGENT).is_some());
+        let atlas = m.atlas.expect("atlas lu");
+        let mut images = Assets::<Image>::default();
+        let mut materials = Assets::<StandardMaterial>::default();
+        let livree = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.9, 0.1, 0.1),
+            ..default()
+        });
+        let [coque, lisere, sombre] = habiller(
+            Some(&atlas),
+            &mut images,
+            &mut materials,
+            [&livree, &livree, &livree],
+        );
+        for h in [&coque, &lisere, &sombre] {
+            let m = materials.get(h).unwrap();
+            assert!(m.base_color_texture.is_some() && m.normal_map_texture.is_some());
+            assert!(m.metallic_roughness_texture.is_some());
+        }
+        // La livrée teinte la coque ; les pièces sombres gardent les couleurs de l'atlas.
+        assert_eq!(materials.get(&sombre).unwrap().base_color, Color::WHITE);
+        assert_ne!(materials.get(&coque).unwrap().base_color, Color::WHITE);
+        // Un second habillage réutilise les mêmes images.
+        let n = images.len();
+        habiller(
+            Some(&atlas),
+            &mut images,
+            &mut materials,
+            [&livree, &livree, &livree],
+        );
+        assert_eq!(images.len(), n);
+        // Sans atlas, les matériaux d'origine sont rendus tels quels.
+        let [a, ..] = habiller(
+            None,
+            &mut images,
+            &mut materials,
+            [&livree, &livree, &livree],
+        );
+        assert_eq!(a, livree);
+    }
 
     #[test]
     fn ng22_charge_flotte_glb_blender_et_gouvernes() {

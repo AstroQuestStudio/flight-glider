@@ -317,7 +317,13 @@ pub fn setup(
         MirrorCamera,
     ));
 
-    spawn_glider(&mut commands, &mut meshes, &mut materials, &args);
+    spawn_glider(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+        &args,
+    );
 
     if let Some(v) = &args.view {
         *mode = match v.as_str() {
@@ -340,6 +346,7 @@ fn spawn_glider(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
     args: &crate::Args,
 ) {
     let kind = args.lancement.glider_kind();
@@ -405,6 +412,12 @@ fn spawn_glider(
                 })
             });
             if let Some(ac) = ac_meshes {
+                let [white, red, dark_mat] = crate::glb_aircraft::habiller(
+                    ac.atlas.as_deref(),
+                    images,
+                    materials,
+                    [&white, &red, &dark_mat],
+                );
                 let half_span = 0.5 * ac.wingspan_m;
                 let base_body = match ac.body.attribute(Mesh::ATTRIBUTE_POSITION) {
                     Some(bevy::mesh::VertexAttributeValues::Float32x3(v)) => v.clone(),

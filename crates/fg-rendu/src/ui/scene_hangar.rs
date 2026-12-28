@@ -37,8 +37,9 @@ pub struct PlaneurAppareil(pub GliderKind);
 /// Matériaux modifiables du planeur (livrée).
 #[derive(Resource)]
 pub struct MateriauxPlaneur {
-    pub coque: Handle<StandardMaterial>,
-    pub liseré: Handle<StandardMaterial>,
+    /// Une entrée par matériau teinté par la livrée (les appareils texturés ont leurs copies).
+    pub coque: Vec<Handle<StandardMaterial>>,
+    pub liseré: Vec<Handle<StandardMaterial>>,
 }
 
 /// Vue orbitale : angles, distance, décalage horizontal du sujet à l'écran, inertie de la rotation.
@@ -218,6 +219,7 @@ pub fn creer(
             couche.clone(),
         ))
         .id();
+    let (mut coques, mut liseres) = (vec![coque.clone()], vec![lisere.clone()]);
     for &kind in GliderKind::ALL.iter() {
         let visible = kind == prep.loadout.glider_kind();
         let vis = if visible {
@@ -228,6 +230,14 @@ pub fn creer(
         let Some(ac) = crate::ac3d::load_glider_ac(kind) else {
             continue;
         };
+        let [coque_k, lisere_k, sombre_k] = crate::glb_aircraft::habiller(
+            ac.atlas.as_deref(),
+            &mut images,
+            &mut materials,
+            [&coque, &lisere, &sombre],
+        );
+        coques.push(coque_k.clone());
+        liseres.push(lisere_k.clone());
         // Les roues touchent le sol : le point le plus bas du modèle est posé à y = 0.
         let bas = [Some(&ac.body), ac.dark.as_ref(), ac.trim.as_ref()]
             .into_iter()
@@ -247,7 +257,7 @@ pub fn creer(
             commands
                 .spawn((
                     Mesh3d(meshes.add(ac.body)),
-                    MeshMaterial3d(coque.clone()),
+                    MeshMaterial3d(coque_k.clone()),
                     couche.clone(),
                 ))
                 .id(),
@@ -257,7 +267,7 @@ pub fn creer(
                 commands
                     .spawn((
                         Mesh3d(meshes.add(m)),
-                        MeshMaterial3d(lisere.clone()),
+                        MeshMaterial3d(lisere_k.clone()),
                         couche.clone(),
                     ))
                     .id(),
@@ -268,7 +278,7 @@ pub fn creer(
                 commands
                     .spawn((
                         Mesh3d(meshes.add(m)),
-                        MeshMaterial3d(sombre.clone()),
+                        MeshMaterial3d(sombre_k.clone()),
                         couche.clone(),
                     ))
                     .id(),
@@ -288,9 +298,9 @@ pub fn creer(
         }
         for part in ac.articulated {
             let mat = match part.material {
-                crate::ac3d::AcMaterialKind::Body => coque.clone(),
-                crate::ac3d::AcMaterialKind::Trim => lisere.clone(),
-                crate::ac3d::AcMaterialKind::Dark => sombre.clone(),
+                crate::ac3d::AcMaterialKind::Body => coque_k.clone(),
+                crate::ac3d::AcMaterialKind::Trim => lisere_k.clone(),
+                crate::ac3d::AcMaterialKind::Dark => sombre_k.clone(),
                 crate::ac3d::AcMaterialKind::Canopy => verre.clone(),
             };
             kids.push(
@@ -308,8 +318,8 @@ pub fn creer(
         commands.entity(racine).add_child(slot);
     }
     commands.insert_resource(MateriauxPlaneur {
-        coque,
-        liseré: lisere,
+        coque: coques,
+        liseré: liseres,
     });
     commands.insert_resource(VueHangar::default());
 }
@@ -328,13 +338,15 @@ pub fn appliquer_preparation(
         return;
     }
     let liv: GliderLivery = prep.loadout.livery_kind();
-    if let Some(mut m) = materiaux.get_mut(&mats.coque) {
-        let b = liv.body_color();
-        m.base_color = Color::srgb(b[0], b[1], b[2]);
-    }
-    if let Some(mut m) = materiaux.get_mut(&mats.liseré) {
-        let t = liv.trim_color();
-        m.base_color = Color::srgb(t[0], t[1], t[2]);
+    for (poignees, c) in [
+        (&mats.coque, liv.body_color()),
+        (&mats.liseré, liv.trim_color()),
+    ] {
+        for h in poignees {
+            if let Some(mut m) = materiaux.get_mut(h) {
+                m.base_color = Color::srgb(c[0], c[1], c[2]);
+            }
+        }
     }
     let kind = prep.loadout.glider_kind();
     for (a, mut v) in &mut slots {

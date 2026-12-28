@@ -277,6 +277,8 @@ pub struct GliderAcMeshes {
     pub hierarchy: Vec<AcObjectNode>,
     /// Gouvernes et aérofreins riggés avec leur pivot et axe locaux (NG-11).
     pub articulated: Vec<AcArticulatedPart>,
+    /// Textures embarquées (modèles `.glb` seulement).
+    pub atlas: Option<std::sync::Arc<crate::glb_aircraft::Atlas>>,
 }
 
 /// Chemin relatif du fichier `.ac` uniquement si un vrai maillage correspondant au type exact existe.
@@ -291,7 +293,8 @@ pub fn glider_ac_path(kind: GliderKind) -> Option<&'static str> {
 /// Chemin `.glb` Blender PBR généré en CC0-1.0 pour la flotte monoplace et haute performance.
 pub fn glider_glb_path(kind: GliderKind) -> Option<&'static str> {
     match kind {
-        GliderKind::Ask21 => None,
+        // Repli sur `ask21.ac` si le fichier manque.
+        GliderKind::Ask21 => Some("assets/models/planeurs/ask21.glb"),
         GliderKind::Dg101g => Some("assets/models/planeurs/dg101g.glb"),
         GliderKind::Asw20 => Some("assets/models/planeurs/asw20.glb"),
         GliderKind::Ash31Mi => Some("assets/models/planeurs/ash31mi.glb"),
@@ -903,6 +906,7 @@ pub(crate) fn finalize_parsed_glider(
         wingspan_m: target_span_m,
         hierarchy: parsed.hierarchy,
         articulated,
+        atlas: None,
     })
 }
 
@@ -922,6 +926,7 @@ pub fn parse_ac3d_raw(src: &str) -> Option<GliderAcMeshes> {
         wingspan_m: span,
         hierarchy: parsed.hierarchy,
         articulated: Vec::new(),
+        atlas: None,
     })
 }
 

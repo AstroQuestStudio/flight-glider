@@ -136,6 +136,12 @@ pub fn spawn_hangar_scene(
                     Visibility::Hidden
                 };
                 if let Some(ac) = crate::ac3d::load_glider_ac(kind) {
+                    let [body_mat, trim_mat, dark_mat] = crate::glb_aircraft::habiller(
+                        ac.atlas.as_deref(),
+                        images,
+                        materials,
+                        [&body_mat, &trim_mat, &dark_mat],
+                    );
                     p.spawn((HangarAcSlot(kind), Transform::default(), vis))
                         .with_children(|slot| {
                             slot.spawn((

@@ -175,10 +175,12 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         sc.model = fg_sim::FlightModel::Rigid;
     }
     let selected_glider = args.lancement.glider_kind();
-    if selected_glider == crate::menu_data::GliderKind::Ask21 {
-        sc.airframe = fg_sim::AirframeKind::Ask21;
+    sc.airframe = selected_glider.fiche().cellule;
+    if selected_glider.ballast_max_kg() == 0 {
         sc.water_kg = 0.0;
     }
+    // Pas de groupe motopropulseur sur un planeur pur, quoi que demande la ligne de commande.
+    sc.powered &= sc.airframe.capacites().a_moteur();
     if args.lancement.month.is_some()
         || args.lancement.hour.is_some()
         || args.lancement.day_class.is_some()

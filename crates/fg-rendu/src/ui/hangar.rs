@@ -63,8 +63,9 @@ fn vignette(c: &mut Commands, ic: &Icones, nom: &str, choisie: bool, a: Act, val
     let e = c
         .spawn((
             Node {
-                width: px(164),
-                height: px(110),
+                // Six vignettes tiennent à gauche du panneau dès 1280 px de large.
+                width: px(124),
+                height: px(104),
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
@@ -158,10 +159,15 @@ pub fn construire_avec(
             ..default()
         },
     );
+    // Une vignette par planeur : la première version de chaque famille.
     let mut vs = Vec::new();
     for (n, k) in GliderKind::ALL.iter().enumerate() {
-        let o = options_appareil::pour(*k);
-        vs.push(vignette(c, ic, &o.nom, *k == kind, A_APPAREIL, n as f32));
+        if k.versions().next() != Some(*k) {
+            continue;
+        }
+        let choisie = k.fiche().famille == kind.fiche().famille;
+        let nom = &k.identite().nom_court;
+        vs.push(vignette(c, ic, nom, choisie, A_APPAREIL, n as f32));
     }
     avec(c, rangee, &vs);
 
@@ -236,9 +242,10 @@ pub fn construire_avec(
 
     // Options propres à l'appareil.
     if opt.envergures.len() > 1 {
-        kids.push(titre_reglage(c, ic, Icone::Envergure, "Envergure"));
+        kids.push(titre_reglage(c, ic, Icone::Envergure, "Version"));
         let noms: Vec<&str> = opt.envergures.iter().map(|x| x.libelle.as_str()).collect();
-        kids.push(segments(c, &noms, Some(prep.config.envergure), A_ENVERGURE));
+        let choisie = opt.envergures.iter().position(|x| x.id == kind.code());
+        kids.push(segments(c, &noms, choisie, A_ENVERGURE));
     }
     if opt.winglets {
         kids.push(titre_reglage(c, ic, Icone::Planeur, "Winglets"));
@@ -367,8 +374,12 @@ pub fn gerer(mut lus: MessageReader<UiEvt>, mut nav: ResMut<Nav>, mut prep: ResM
                 }
             }
             A_ENVERGURE => {
-                prep.config.envergure = n;
-                nav.actualiser();
+                let choisie = prep.loadout.glider_kind().versions().nth(n);
+                if let Some(k) = choisie {
+                    prep.loadout.glider = k as usize;
+                    prep.eau_kg = 0;
+                    nav.actualiser();
+                }
             }
             A_WINGLETS => {
                 prep.config.winglets = n == 1;

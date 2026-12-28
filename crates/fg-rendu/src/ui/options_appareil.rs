@@ -67,11 +67,15 @@ impl OptionsAppareil {
 }
 
 fn manifeste(kind: GliderKind) -> &'static str {
-    match kind {
-        GliderKind::Ask21 => include_str!("../../../../assets/aircraft/ask21/aircraft.toml"),
-        GliderKind::Dg101g => include_str!("../../../../assets/aircraft/dg101g/aircraft.toml"),
-        GliderKind::Asw20 => include_str!("../../../../assets/aircraft/asw20/aircraft.toml"),
-        GliderKind::Ash31Mi => include_str!("../../../../assets/aircraft/ash31/aircraft.toml"),
+    match kind.fiche().cellule.manifest_id() {
+        "ask21mi" => include_str!("../../../../assets/aircraft/ask21mi/aircraft.toml"),
+        "dg101g" => include_str!("../../../../assets/aircraft/dg101g/aircraft.toml"),
+        "asw20" => include_str!("../../../../assets/aircraft/asw20/aircraft.toml"),
+        "ash31" => include_str!("../../../../assets/aircraft/ash31/aircraft.toml"),
+        "discus2c" => include_str!("../../../../assets/aircraft/discus2c/aircraft.toml"),
+        "dg500" => include_str!("../../../../assets/aircraft/dg500/aircraft.toml"),
+        "dg500t" => include_str!("../../../../assets/aircraft/dg500t/aircraft.toml"),
+        _ => include_str!("../../../../assets/aircraft/ask21/aircraft.toml"),
     }
 }
 
@@ -98,52 +102,38 @@ pub fn lire(src: &str, section: &str, cle: &str) -> Option<String> {
     None
 }
 
-fn nombre(src: &str, section: &str, cle: &str) -> Option<f64> {
-    lire(src, section, cle)?.parse().ok()
-}
-
-fn type_de(kind: GliderKind) -> &'static str {
-    match kind {
-        GliderKind::Ask21 => "Planeur biplace d'école",
-        GliderKind::Dg101g => "Planeur monoplace, classe standard",
-        GliderKind::Asw20 => "Planeur monoplace, classe 15 m",
-        GliderKind::Ash31Mi => "Motoplaneur monoplace, 21 m",
-    }
-}
-
 /// Options de l'appareil. C'est ici que L3 se branche (`Capacites`, `Configurations`).
 pub fn pour(kind: GliderKind) -> OptionsAppareil {
-    let mut o = OptionsAppareil {
-        nom: kind
-            .label()
-            .split(" (")
-            .next()
-            .unwrap_or("")
-            .replace(" [PROTOTYPE]", ""),
-        type_appareil: Some(type_de(kind).to_string()),
+    let c = kind.configuration();
+    let versions: Vec<Choix> = kind
+        .versions()
+        .map(|v| Choix {
+            id: v.code().to_string(),
+            libelle: v.fiche().version.to_string(),
+        })
+        .collect();
+    OptionsAppareil {
+        nom: kind.identite().nom_court.clone(),
+        type_appareil: Some(kind.fiche().categorie.to_string()),
+        envergure_m: kind.envergure_m(),
+        masse_max_kg: c.masse_max_kg.connue(),
+        finesse_max: c.finesse_max.connue(),
+        envergures: if versions.len() > 1 {
+            versions
+        } else {
+            Vec::new()
+        },
+        ballast_eau_max_kg: Some(kind.ballast_max_kg())
+            .filter(|b| *b > 0)
+            .map(|b| b as f32),
         liverees: GliderLivery::ALL.to_vec(),
         provisoire: kind.is_prototype(),
+        source: format!(
+            "manifeste d'appareil du dépôt, fidélité {}",
+            lire(manifeste(kind), "", "fidelity").unwrap_or_else(|| "inconnue".into())
+        ),
         ..Default::default()
-    };
-    let m = manifeste(kind);
-    if let Some(nom) = lire(m, "", "name") {
-        o.nom = nom
-            .strip_prefix("Schleicher ")
-            .or_else(|| nom.strip_prefix("Glaser-Dirks "))
-            .unwrap_or(&nom)
-            .to_string();
     }
-    o.envergure_m = nombre(m, "geometry", "wingspan_m");
-    o.masse_max_kg = nombre(m, "masses", "mtow_kg");
-    o.finesse_max = nombre(m, "polars", "best_glide_ratio").filter(|f| *f > 0.0);
-    o.ballast_eau_max_kg = nombre(m, "masses", "water_ballast_max_kg")
-        .filter(|b| *b > 0.0)
-        .map(|b| b as f32);
-    o.source = format!(
-        "manifeste d'appareil du dépôt, fidélité {}",
-        lire(m, "", "fidelity").unwrap_or_else(|| "inconnue".into())
-    );
-    o
 }
 
 #[cfg(test)]
@@ -165,8 +155,11 @@ mod tests {
         for k in GliderKind::ALL {
             let o = pour(k);
             assert!(!o.nom.is_empty());
-            assert!(o.envergure_m.is_some() && o.masse_max_kg.is_some());
-            assert!(!o.winglets && o.envergures.is_empty());
+            assert!(o.envergure_m.is_some() && o.masse_max_kg.is_some(), "{k:?}");
+            // Les versions d'un même planeur sont proposées ensemble ; les winglets sont une version, pas une case.
+            let n = k.versions().count();
+            assert_eq!(o.envergures.len(), if n > 1 { n } else { 0 }, "{k:?}");
+            assert!(!o.winglets);
             assert!(o.centrage.is_none() && o.masse_pilote.is_none());
             assert!(!o.immatriculation && o.tableaux_de_bord.is_empty());
         }

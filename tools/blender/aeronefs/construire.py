@@ -39,7 +39,7 @@ def main():
         extras = {"extras": {"course_aerofrein_m": round(W["course_frein"], 3), "origine": "centre de gravite"}}
         bilan[nom] = atelier.fabriquer(mod, sortie / f"{nom}.glb", lambda tr: peinture.peindre(tr, planeur.peinture_planeur(S)),
                                        teintes, 1024 if brouillon else 2048, 0 if brouillon else 64, extras)
-        if "--sans-poste" not in a:
+        if "--sans-poste" not in a and nom in types.POSTES_PROPRES:
             poste.batir(nom, sortie / f"{nom}_cockpit.glb", brouillon)
     print("BILAN", json.dumps(bilan))
 

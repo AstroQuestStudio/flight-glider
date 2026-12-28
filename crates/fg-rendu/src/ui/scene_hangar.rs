@@ -37,6 +37,9 @@ pub struct PlaneurAppareil(pub GliderKind);
 /// Matériaux modifiables du planeur (livrée).
 #[derive(Resource)]
 pub struct MateriauxPlaneur {
+    /// Coque, liseré, parties sombres, verre : les matériaux dont chaque appareil chargé dérive les siens.
+    base: [Handle<StandardMaterial>; 4],
+    racine: Entity,
     /// Une entrée par matériau teinté par la livrée (les appareils texturés ont leurs copies).
     pub coque: Vec<Handle<StandardMaterial>>,
     pub liseré: Vec<Handle<StandardMaterial>>,
@@ -219,145 +222,184 @@ pub fn creer(
             couche.clone(),
         ))
         .id();
-    let (mut coques, mut liseres) = (vec![coque.clone()], vec![lisere.clone()]);
-    for &kind in GliderKind::ALL.iter() {
-        let visible = kind == prep.loadout.glider_kind();
-        let vis = if visible {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
-        let Some(ac) = crate::ac3d::load_glider_ac(kind) else {
-            continue;
-        };
-        let [coque_k, lisere_k, sombre_k] = crate::glb_aircraft::habiller(
-            ac.atlas.as_deref(),
-            &mut images,
-            &mut materials,
-            [&coque, &lisere, &sombre],
-        );
-        coques.push(coque_k.clone());
-        liseres.push(lisere_k.clone());
-        // Les roues touchent le sol : le point le plus bas du modèle est posé à y = 0.
-        let bas = [Some(&ac.body), ac.dark.as_ref(), ac.trim.as_ref()]
-            .into_iter()
-            .flatten()
-            .filter_map(y_min)
-            .reduce(f32::min)
-            .unwrap_or(0.0);
-        let slot = commands
-            .spawn((
-                PlaneurAppareil(kind),
-                Transform::from_xyz(0.0, -bas, 0.0),
-                vis,
-                couche.clone(),
-            ))
-            .id();
-        let mut kids = vec![
-            commands
-                .spawn((
-                    Mesh3d(meshes.add(ac.body)),
-                    MeshMaterial3d(coque_k.clone()),
-                    couche.clone(),
-                ))
-                .id(),
-        ];
-        if let Some(m) = ac.trim {
-            kids.push(
-                commands
-                    .spawn((
-                        Mesh3d(meshes.add(m)),
-                        MeshMaterial3d(lisere_k.clone()),
-                        couche.clone(),
-                    ))
-                    .id(),
-            );
-        }
-        if let Some(m) = ac.dark {
-            kids.push(
-                commands
-                    .spawn((
-                        Mesh3d(meshes.add(m)),
-                        MeshMaterial3d(sombre_k.clone()),
-                        couche.clone(),
-                    ))
-                    .id(),
-            );
-        }
-        if let Some(m) = ac.canopy {
-            kids.push(
-                commands
-                    .spawn((
-                        Mesh3d(meshes.add(m)),
-                        MeshMaterial3d(verre.clone()),
-                        bevy::light::NotShadowCaster,
-                        couche.clone(),
-                    ))
-                    .id(),
-            );
-        }
-        if let Some(m) = ac.habitacle {
-            kids.push(
-                commands
-                    .spawn((
-                        Mesh3d(meshes.add(m)),
-                        MeshMaterial3d(sombre_k.clone()),
-                        couche.clone(),
-                    ))
-                    .id(),
-            );
-        }
-        crate::mobiles::garnir(
-            &mut commands,
-            slot,
-            ac.mobiles,
-            &mut meshes,
-            [&coque_k, &lisere_k, &sombre_k, &verre],
-            false,
-            |e| {
-                e.insert(couche.clone());
-            },
-        );
-        for part in ac.articulated {
-            let mat = match part.material {
-                crate::ac3d::AcMaterialKind::Body => coque_k.clone(),
-                crate::ac3d::AcMaterialKind::Trim => lisere_k.clone(),
-                crate::ac3d::AcMaterialKind::Dark => sombre_k.clone(),
-                crate::ac3d::AcMaterialKind::Canopy => verre.clone(),
-            };
-            kids.push(
-                commands
-                    .spawn((
-                        Mesh3d(meshes.add(part.mesh)),
-                        MeshMaterial3d(mat),
-                        Transform::from_translation(part.pivot),
-                        couche.clone(),
-                    ))
-                    .id(),
-            );
-        }
-        commands.entity(slot).add_children(&kids);
-        commands.entity(racine).add_child(slot);
-    }
-    commands.insert_resource(MateriauxPlaneur {
-        coque: coques,
-        liseré: liseres,
-    });
+    let mut mats = MateriauxPlaneur {
+        coque: vec![coque.clone()],
+        liseré: vec![lisere.clone()],
+        base: [coque, lisere, sombre, verre],
+        racine,
+    };
+    // Seul le planeur affiché est chargé : les autres le sont quand on les choisit.
+    garer(
+        &mut commands,
+        prep.loadout.glider_kind(),
+        &mut mats,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+    );
+    commands.insert_resource(mats);
     commands.insert_resource(VueHangar::default());
 }
 
-/// Livrée et appareil choisis : couleurs des matériaux, appareil visible.
-pub fn appliquer_preparation(
-    prep: Res<Preparation>,
-    mats: Option<Res<MateriauxPlaneur>>,
-    mut materiaux: ResMut<Assets<StandardMaterial>>,
-    mut slots: Query<(&PlaneurAppareil, &mut Visibility)>,
+/// Pose le planeur `kind` dans le hangar, avec ses matériaux de peinture.
+fn garer(
+    commands: &mut Commands,
+    kind: GliderKind,
+    mats: &mut MateriauxPlaneur,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
 ) {
-    let Some(mats) = mats else {
+    let couche = RenderLayers::layer(COUCHE);
+    let racine = mats.racine;
+    let Some(ac) = crate::ac3d::load_glider_ac(kind) else {
+        return;
+    };
+    let [coque_k, lisere_k, sombre_k] = crate::glb_aircraft::habiller(
+        ac.atlas.as_deref(),
+        images,
+        materials,
+        [&mats.base[0], &mats.base[1], &mats.base[2]],
+    );
+    mats.coque = vec![mats.base[0].clone(), coque_k.clone()];
+    mats.liseré = vec![mats.base[1].clone(), lisere_k.clone()];
+    // Les roues touchent le sol : le point le plus bas du modèle est posé à y = 0.
+    let bas = [Some(&ac.body), ac.dark.as_ref(), ac.trim.as_ref()]
+        .into_iter()
+        .flatten()
+        .filter_map(y_min)
+        .reduce(f32::min)
+        .unwrap_or(0.0);
+    let slot = commands
+        .spawn((
+            PlaneurAppareil(kind),
+            Transform::from_xyz(0.0, -bas, 0.0),
+            Visibility::Inherited,
+            couche.clone(),
+        ))
+        .id();
+    let mut kids = vec![
+        commands
+            .spawn((
+                Mesh3d(meshes.add(ac.body)),
+                MeshMaterial3d(coque_k.clone()),
+                couche.clone(),
+            ))
+            .id(),
+    ];
+    if let Some(m) = ac.trim {
+        kids.push(
+            commands
+                .spawn((
+                    Mesh3d(meshes.add(m)),
+                    MeshMaterial3d(lisere_k.clone()),
+                    couche.clone(),
+                ))
+                .id(),
+        );
+    }
+    if let Some(m) = ac.dark {
+        kids.push(
+            commands
+                .spawn((
+                    Mesh3d(meshes.add(m)),
+                    MeshMaterial3d(sombre_k.clone()),
+                    couche.clone(),
+                ))
+                .id(),
+        );
+    }
+    if let Some(m) = ac.canopy {
+        kids.push(
+            commands
+                .spawn((
+                    Mesh3d(meshes.add(m)),
+                    MeshMaterial3d(mats.base[3].clone()),
+                    bevy::light::NotShadowCaster,
+                    couche.clone(),
+                ))
+                .id(),
+        );
+    }
+    if let Some(m) = ac.habitacle {
+        kids.push(
+            commands
+                .spawn((
+                    Mesh3d(meshes.add(m)),
+                    MeshMaterial3d(sombre_k.clone()),
+                    couche.clone(),
+                ))
+                .id(),
+        );
+    }
+    crate::mobiles::garnir(
+        commands,
+        slot,
+        ac.mobiles,
+        meshes,
+        [&coque_k, &lisere_k, &sombre_k, &mats.base[3]],
+        false,
+        |e| {
+            e.insert(couche.clone());
+        },
+    );
+    for part in ac.articulated {
+        let mat = match part.material {
+            crate::ac3d::AcMaterialKind::Body => coque_k.clone(),
+            crate::ac3d::AcMaterialKind::Trim => lisere_k.clone(),
+            crate::ac3d::AcMaterialKind::Dark => sombre_k.clone(),
+            crate::ac3d::AcMaterialKind::Canopy => mats.base[3].clone(),
+        };
+        kids.push(
+            commands
+                .spawn((
+                    Mesh3d(meshes.add(part.mesh)),
+                    MeshMaterial3d(mat),
+                    Transform::from_translation(part.pivot),
+                    couche.clone(),
+                ))
+                .id(),
+        );
+    }
+    commands.entity(slot).add_children(&kids);
+    commands.entity(racine).add_child(slot);
+}
+
+/// Livrée et appareil choisis : couleurs des matériaux, appareil chargé à la place du précédent.
+pub fn appliquer_preparation(
+    mut commands: Commands,
+    prep: Res<Preparation>,
+    mats: Option<ResMut<MateriauxPlaneur>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materiaux: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    slots: Query<(Entity, &PlaneurAppareil)>,
+) {
+    let Some(mut mats) = mats else {
         return;
     };
     if !prep.is_changed() {
         return;
+    }
+    let kind = prep.loadout.glider_kind();
+    let mut present = false;
+    for (entite, a) in &slots {
+        if a.0 == kind {
+            present = true;
+        } else {
+            commands.entity(entite).despawn();
+        }
+    }
+    // Au premier passage, `creer` vient de garer le bon planeur : ses entités n'existent pas encore pour la requête.
+    if !present && !slots.is_empty() {
+        garer(
+            &mut commands,
+            kind,
+            &mut mats,
+            &mut meshes,
+            &mut materiaux,
+            &mut images,
+        );
     }
     let liv: GliderLivery = prep.loadout.livery_kind();
     for (poignees, c) in [
@@ -369,14 +411,6 @@ pub fn appliquer_preparation(
                 m.base_color = Color::srgb(c[0], c[1], c[2]);
             }
         }
-    }
-    let kind = prep.loadout.glider_kind();
-    for (a, mut v) in &mut slots {
-        *v = if a.0 == kind {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        };
     }
 }
 

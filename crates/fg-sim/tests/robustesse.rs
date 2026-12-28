@@ -351,6 +351,18 @@ fn scenarios() -> Vec<(String, Scenario)> {
             }
         }
     }
+    // Les autres versions : un vol libre chacune, avec leur eau et leur moteur quand elles en ont.
+    for (n, afn) in AirframeKind::TOUTES.into_iter().enumerate().skip(2) {
+        let (nom_cond, cond) = conditions(n % 3);
+        let mut sc = Scenario::rigid();
+        sc.airframe = afn;
+        sc.conditions = cond;
+        sc.seed = 2_000 + n as u64;
+        sc.start_agl = 800.0;
+        sc.powered = afn.capacites().a_moteur();
+        sc.water_kg = afn.cellule().water_capacity;
+        v.push((format!("{afn:?} · {nom_cond} · vol libre 800 m"), sc));
+    }
     v
 }
 

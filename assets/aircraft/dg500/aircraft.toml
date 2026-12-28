@@ -1,0 +1,120 @@
+# Pack Aircraft SDK : DG Flugzeugbau DG-500 Elan (maillage Blender généré par tools/blender/aeronefs)
+
+schema = 1
+id = "dg500"
+simulated_airframe = "dg500"
+name = "DG Flugzeugbau DG-500 Elan"
+short_name = "DG-500"
+category = "Glider"
+units = "SI"
+axis_convention = "body: +X forward, +Y right, +Z down"
+certified = false
+allow_validated_training = false
+fidelity = "Estime"
+unknowns = ["Polaires estimées", "Masses à vide estimées", "Formes du fuselage relevées sur photo"]
+
+[provenance]
+source_url = "local:tools/blender/aeronefs/construire.py"
+upstream_commit = "HEAD"
+license_spdx = "GPL-2.0-or-later"
+attribution = "Flight Glider, avec des éléments des modèles ASK 21 de FlightGear (GPL-2.0-or-later)"
+status = "approved"
+
+[meshes]
+exterior = "assets/models/planeurs/dg500.glb"
+cockpit = "assets/models/planeurs/dg500_cockpit.glb"
+
+[masses]
+empty_kg = 440.0
+pilot_min_kg = 70.0
+pilot_max_kg = 110.0
+mtow_kg = 750.0
+water_ballast_max_kg = 160.0
+
+[geometry]
+wingspan_m = 22.0
+wing_area_m2 = 18.29
+mac_m = 0.9
+cg_ref_m = [0.0, 0.0, 0.0]
+
+[[pivots]]
+name = "aileronL"
+role = "AileronLeft"
+axis = [0.0, 1.0, 0.0]
+min_deg = -20.0
+max_deg = 12.0
+
+[[pivots]]
+name = "aileronR"
+role = "AileronRight"
+axis = [0.0, 1.0, 0.0]
+min_deg = -20.0
+max_deg = 12.0
+
+[[lods]]
+level = 0
+max_distance_m = 550.0
+target_triangles = 150000
+
+[capabilities]
+gear = "rentrant | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III.2, C.III.2 : retractable central landing gear)"
+flaps = "oui | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III.2 : wingflaps)"
+airbrakes = "oui | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III.2 : Schempp-Hirth airbrakes on upper wing surface)"
+water_ballast = "oui | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III.2 : waterballast in wings)"
+tail_ballast = "| inconnu | non relevé"
+engine = "aucun | source | https://www.easa.europa.eu/en/downloads/7224/en (versions DG-500/22 et /20 ELAN ; les DG-500 M et MB motorisés sont des variantes distinctes)"
+nose_hook = "oui | estime | https://www.easa.europa.eu/en/downloads/7224/en (crochet de nez)"
+cg_hook = "oui | estime | https://www.easa.europa.eu/en/downloads/7224/en (crochet de centre de gravité)"
+
+[[configurations]]
+id = "22m"
+label = "22 m"
+default = true
+wingspan = "22.0 m | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III.4)"
+wing_area = "18.29 m2 | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III.4)"
+winglets = "non | estime | https://www.easa.europa.eu/en/downloads/7224/en (A.III.2 : aile en quatre tronçons, sans mention de winglets)"
+empty_mass = "440 kg | estime | ordre de grandeur de la classe biplace 22 m : aucune pesée constructeur retrouvée"
+max_mass = "750 kg | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III.9)"
+pilot_min = "| inconnu | charge minimale du siège : voir la plaquette de chaque appareil"
+pilot_max = "| inconnu | non relevé"
+water_ballast_max = "160 kg | estime | https://en.wikipedia.org/wiki/Glaser-Dirks_DG-500 (DG-500/22 : up to 160 kg of water ballast ; source secondaire)"
+tail_ballast_max = "| inconnu | non relevé"
+cg_front = "185 mm | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III, centrage)"
+cg_rear = "480 mm | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III, centrage)"
+cg_datum = "bord d'attaque de l'aile à l'emplanture (TCDS EASA.A.233)"
+v_ne = "270 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III, Air Speeds)"
+v_a = "197 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III.7)"
+v_t = "197 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III.7)"
+v_w = "140 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (A.III, Air Speeds)"
+best_glide_ratio = "47 | estime | https://github.com/AstroQuestStudio/SoaringEVO/blob/main/core/evo-engine/src/polar.rs (points estimés d'après les chiffres constructeur, pas dans le PolarStore XCSoar)"
+best_glide_speed = "| inconnu | non publiée"
+min_sink = "0.54 m/s | estime | https://github.com/AstroQuestStudio/SoaringEVO/blob/main/core/evo-engine/src/polar.rs (ajustement des 3 points)"
+min_sink_speed = "| inconnu | non publiée"
+v_stall = "| inconnu | non relevée"
+polar_mass = "655 kg | estime | https://github.com/AstroQuestStudio/SoaringEVO/blob/main/core/evo-engine/src/polar.rs (masse de référence)"
+
+[[configurations]]
+id = "20m"
+label = "20 m à winglets"
+wingspan = "20.0 m | source | https://www.easa.europa.eu/en/downloads/7224/en (C.III.4)"
+wing_area = "17.59 m2 | source | https://www.easa.europa.eu/en/downloads/7224/en (C.III.4)"
+winglets = "oui | source | https://www.easa.europa.eu/en/downloads/7224/en (C.III.2 : « 4-piece wings with winglets »)"
+empty_mass = "390 kg | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (entrée « DG-500 (20m) », masse à vide)"
+max_mass = "750 kg | source | https://www.easa.europa.eu/en/downloads/7224/en (C.III.9)"
+pilot_min = "| inconnu | charge minimale du siège : voir la plaquette de chaque appareil"
+pilot_max = "| inconnu | non relevé"
+water_ballast_max = "| inconnu | quantité non relevée"
+tail_ballast_max = "| inconnu | non relevé"
+cg_front = "185 mm | source | https://www.easa.europa.eu/en/downloads/7224/en (C.III, centrage)"
+cg_rear = "480 mm | source | https://www.easa.europa.eu/en/downloads/7224/en (C.III, centrage)"
+cg_datum = "bord d'attaque de l'aile à l'emplanture (TCDS EASA.A.233)"
+v_ne = "270 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (C.III, Air Speeds)"
+v_a = "197 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (C.III.7)"
+v_t = "197 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (C.III.7)"
+v_w = "140 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (C.III, Air Speeds)"
+best_glide_ratio = "47 | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (« DG-500 (20m) », ajustement des 3 points)"
+best_glide_speed = "| inconnu | non publiée"
+min_sink = "0.54 m/s | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (« DG-500 (20m) », ajustement des 3 points)"
+min_sink_speed = "| inconnu | non publiée"
+v_stall = "| inconnu | non relevée"
+polar_mass = "659 kg | estime | https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (masse de référence)"

@@ -1,8 +1,8 @@
-# Pack Aircraft SDK : Schempp-Hirth Discus-2c 18m (maillage Blender .glb CC0-1.0, NG-22/NG-33)
+# Pack Aircraft SDK : Schempp-Hirth Discus-2c 18m (maillage Blender .glb GPL-2.0-or-later, NG-22/NG-33)
 
 schema = 1
 id = "discus2c"
-simulated_airframe = "ash31"
+simulated_airframe = "discus2c"
 name = "Schempp-Hirth Discus-2c"
 short_name = "Discus-2c"
 category = "Glider"
@@ -14,21 +14,22 @@ fidelity = "Estime"
 unknowns = ["Polaire 18 m estimée non validée en vol d'essai"]
 
 [provenance]
-source_url = "local:tools/blender/build_fleet_glb.py"
+source_url = "local:tools/blender/aeronefs/construire.py"
 upstream_commit = "HEAD"
-license_spdx = "CC0-1.0"
-attribution = "Discus-2c Paramétrique Blender — AstroQuestStudio (CC0 1.0 Universal)"
+license_spdx = "GPL-2.0-or-later"
+attribution = "Flight Glider, avec des éléments des modèles ASK 21 de FlightGear (GPL-2.0-or-later)"
 status = "approved"
 
 [meshes]
 exterior = "assets/models/planeurs/discus2c.glb"
+cockpit = "assets/models/planeurs/discus2c_cockpit.glb"
 
 [masses]
 empty_kg = 278.0
 pilot_min_kg = 65.0
 pilot_max_kg = 110.0
 mtow_kg = 565.0
-water_ballast_max_kg = 180.0
+water_ballast_max_kg = 208.0
 
 [geometry]
 wingspan_m = 18.0
@@ -80,7 +81,7 @@ empty_mass = "275 kg | source | https://www.schempp-hirth.com/fileadmin/schempp-
 max_mass = "565 kg | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.9, p. 32)"
 pilot_min = "| inconnu | charge minimale du siège non publiée (manuel de vol non public)"
 pilot_max = "| inconnu | charge maximale du siège non publiée (manuel de vol non public)"
-water_ballast_max = "| inconnu | capacité d'eau d'aile non publiée dans la TCDS ni dans la brochure"
+water_ballast_max = "208 L | estime | https://www.dlr.de/en/research-and-transfer/research-infrastructure/research-aircraft-fleet/discus-2c-dlr (exemplaire du DLR en 18 m : water ballast 208 litres)"
 tail_ballast_max = "| inconnu | capacité du réservoir de dérive non publiée"
 cg_front = "280 mm | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.10, p. 32)"
 cg_rear = "420 mm | source | https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.10, p. 32)"

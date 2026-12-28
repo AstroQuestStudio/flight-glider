@@ -3,6 +3,8 @@
 
 use std::path::Path;
 
+use fg_sim::AirframeKind;
+
 use fg_sim::fg_atmo::climate::{Climate, DayClass};
 
 /// Façon de voler.
@@ -94,118 +96,296 @@ pub const LAST_HOUR: u32 = 19;
 /// Planeurs du catalogue NG-03 : aucun faux alias silencieux (DG500 != DG101G, Discus/ASH31 != ASW20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GliderKind {
-    /// Référence ouverte ASK 21 (`ask21.ac`, cockpit `interior.ac`, GPL-2.0-or-later).
     Ask21,
-    /// DG-101G (maillage Blender `dg101g.glb`, prototype : vole avec la cellule ASH 31 Mi).
+    Ask21Mi,
     Dg101g,
-    /// ASW 20 (maillage Blender `asw20.glb`, prototype : vole avec la cellule ASH 31 Mi).
     Asw20,
-    /// ASH 31 Mi (cellule propre, polaire 21 m provisoire, maillage Blender `ash31mi.glb`).
+    Asw20W,
+    Asw20L,
     Ash31Mi,
+    Ash31Mi18,
+    Discus2c,
+    Discus2c15,
+    Dg500,
+    Dg500M20,
+    Dg500Trainer,
 }
 
+/// Tout ce qui distingue une version d'une autre, en un seul endroit.
+pub struct Fiche {
+    pub kind: GliderKind,
+    /// Valeur de `--planeur`.
+    pub code: &'static str,
+    /// Versions d'un même planeur : le hangar les regroupe (identifiant de la première).
+    pub famille: &'static str,
+    /// Cellule qui fait voler cette version.
+    pub cellule: AirframeKind,
+    /// Libellé de la version dans sa famille.
+    pub version: &'static str,
+    /// Fichiers `assets/models/planeurs/<modele>.glb` et `<poste>_cockpit.glb`.
+    pub modele: &'static str,
+    pub poste: &'static str,
+    pub couleur_derive: [f32; 3],
+    /// Assise du cockpit générique (hauteur, avancée).
+    pub assise: [f32; 2],
+    pub categorie: &'static str,
+}
+
+/// Dans l'ordre de l'énumération ; les versions d'une famille se suivent.
+pub const FICHES: [Fiche; 13] = [
+    Fiche {
+        kind: GliderKind::Ask21,
+        code: "ask21",
+        famille: "ask21",
+        cellule: AirframeKind::Ask21,
+        version: "17 m",
+        modele: "ask21",
+        poste: "ask21",
+        couleur_derive: [0.95, 0.45, 0.08],
+        assise: [-0.45, 1.80],
+        categorie: "Planeur biplace d'école",
+    },
+    Fiche {
+        kind: GliderKind::Ask21Mi,
+        code: "ask21mi",
+        famille: "ask21",
+        cellule: AirframeKind::Ask21Mi,
+        version: "17 m, moteur",
+        modele: "ask21_mi",
+        poste: "ask21",
+        couleur_derive: [0.95, 0.45, 0.08],
+        assise: [-0.45, 1.80],
+        categorie: "Motoplaneur biplace d'école",
+    },
+    Fiche {
+        kind: GliderKind::Dg101g,
+        code: "dg101g",
+        famille: "dg101g",
+        cellule: AirframeKind::Dg101,
+        version: "15 m",
+        modele: "dg101g",
+        poste: "dg101g",
+        couleur_derive: [0.12, 0.44, 0.85],
+        assise: [-0.42, 1.83],
+        categorie: "Planeur monoplace, classe standard",
+    },
+    Fiche {
+        kind: GliderKind::Asw20,
+        code: "asw20",
+        famille: "asw20",
+        cellule: AirframeKind::Asw20,
+        version: "15 m",
+        modele: "asw20",
+        poste: "asw20",
+        couleur_derive: [0.85, 0.14, 0.14],
+        assise: [-0.39, 1.86],
+        categorie: "Planeur monoplace, classe 15 m",
+    },
+    Fiche {
+        kind: GliderKind::Asw20W,
+        code: "asw20-w",
+        famille: "asw20",
+        cellule: AirframeKind::Asw20,
+        version: "15 m, winglets",
+        modele: "asw20_w",
+        poste: "asw20",
+        couleur_derive: [0.85, 0.14, 0.14],
+        assise: [-0.39, 1.86],
+        categorie: "Planeur monoplace, classe 15 m",
+    },
+    Fiche {
+        kind: GliderKind::Asw20L,
+        code: "asw20l",
+        famille: "asw20",
+        cellule: AirframeKind::Asw20L,
+        version: "L 16,6 m",
+        modele: "asw20_l",
+        poste: "asw20",
+        couleur_derive: [0.85, 0.14, 0.14],
+        assise: [-0.39, 1.86],
+        categorie: "Planeur monoplace, rallonges de 16,59 m",
+    },
+    Fiche {
+        kind: GliderKind::Ash31Mi,
+        code: "ash31",
+        famille: "ash31",
+        cellule: AirframeKind::Ash31Mi,
+        version: "21 m",
+        modele: "ash31mi",
+        poste: "ash31mi",
+        couleur_derive: [0.10, 0.36, 0.82],
+        assise: [-0.35, 1.90],
+        categorie: "Motoplaneur monoplace",
+    },
+    Fiche {
+        kind: GliderKind::Ash31Mi18,
+        code: "ash31-18",
+        famille: "ash31",
+        cellule: AirframeKind::Ash31Mi18,
+        version: "18 m",
+        modele: "ash31mi_18m",
+        poste: "ash31mi",
+        couleur_derive: [0.10, 0.36, 0.82],
+        assise: [-0.35, 1.90],
+        categorie: "Motoplaneur monoplace",
+    },
+    Fiche {
+        kind: GliderKind::Discus2c,
+        code: "discus2c",
+        famille: "discus2c",
+        cellule: AirframeKind::Discus2c,
+        version: "18 m",
+        modele: "discus2c",
+        poste: "discus2c",
+        couleur_derive: [0.10, 0.20, 0.62],
+        assise: [-0.39, 1.86],
+        categorie: "Planeur monoplace, classe 18 m",
+    },
+    Fiche {
+        kind: GliderKind::Discus2c15,
+        code: "discus2c-15",
+        famille: "discus2c",
+        cellule: AirframeKind::Discus2c15,
+        version: "15 m",
+        modele: "discus2c_15m",
+        poste: "discus2c",
+        couleur_derive: [0.10, 0.20, 0.62],
+        assise: [-0.39, 1.86],
+        categorie: "Planeur monoplace, classe standard",
+    },
+    Fiche {
+        kind: GliderKind::Dg500,
+        code: "dg500",
+        famille: "dg500",
+        cellule: AirframeKind::Dg500,
+        version: "22 m",
+        modele: "dg500",
+        poste: "dg500",
+        couleur_derive: [0.90, 0.42, 0.06],
+        assise: [-0.45, 1.80],
+        categorie: "Planeur biplace de performance",
+    },
+    Fiche {
+        kind: GliderKind::Dg500M20,
+        code: "dg500-20",
+        famille: "dg500",
+        cellule: AirframeKind::Dg500M20,
+        version: "20 m, winglets",
+        modele: "dg500_20",
+        poste: "dg500_20",
+        couleur_derive: [0.90, 0.42, 0.06],
+        assise: [-0.45, 1.80],
+        categorie: "Planeur biplace, classe 20 m",
+    },
+    Fiche {
+        kind: GliderKind::Dg500Trainer,
+        code: "dg500t",
+        famille: "dg500",
+        cellule: AirframeKind::Dg500Trainer,
+        version: "Trainer 18 m",
+        modele: "dg500_trainer",
+        poste: "dg500_trainer",
+        couleur_derive: [0.90, 0.42, 0.06],
+        assise: [-0.45, 1.80],
+        categorie: "Planeur biplace d'école",
+    },
+];
+
 impl GliderKind {
-    pub const ALL: [GliderKind; 4] = [
+    pub const ALL: [GliderKind; 13] = [
         GliderKind::Ask21,
+        GliderKind::Ask21Mi,
         GliderKind::Dg101g,
         GliderKind::Asw20,
+        GliderKind::Asw20W,
+        GliderKind::Asw20L,
         GliderKind::Ash31Mi,
+        GliderKind::Ash31Mi18,
+        GliderKind::Discus2c,
+        GliderKind::Discus2c15,
+        GliderKind::Dg500,
+        GliderKind::Dg500M20,
+        GliderKind::Dg500Trainer,
     ];
 
+    pub fn fiche(self) -> &'static Fiche {
+        &FICHES[self as usize]
+    }
+
     pub fn code(self) -> &'static str {
-        match self {
-            GliderKind::Ask21 => "ask21",
-            GliderKind::Dg101g => "dg101g",
-            GliderKind::Asw20 => "asw20",
-            GliderKind::Ash31Mi => "ash31",
-        }
+        self.fiche().code
+    }
+
+    /// Les versions du même planeur, celle-ci comprise.
+    pub fn versions(self) -> impl Iterator<Item = GliderKind> {
+        let famille = self.fiche().famille;
+        FICHES
+            .iter()
+            .filter(move |f| f.famille == famille)
+            .map(|f| f.kind)
     }
 
     pub fn parse(s: &str) -> Self {
         let norm = s.trim().to_ascii_lowercase();
-        match norm.as_str() {
-            "ask21" | "ask-21" => GliderKind::Ask21,
-            "dg101" | "dg101g" | "dg-101g" => GliderKind::Dg101g,
-            "asw20" | "asw-20" => GliderKind::Asw20,
-            "ash31" | "ash31mi" | "ash-31" => GliderKind::Ash31Mi,
-            "dg500" | "dg-500" | "discus2c" | "discus-2c" => {
-                eprintln!(
-                    "AVERTISSEMENT NG-03 : '{norm}' n'a pas de modèle dédié et n'est plus substitué silencieusement ; bascule sur prototype générique."
-                );
-                GliderKind::Ash31Mi
-            }
-            _ => GliderKind::Ask21,
-        }
+        let norm = match norm.as_str() {
+            "ask-21" => "ask21",
+            "dg101" | "dg-101g" => "dg101g",
+            "asw-20" => "asw20",
+            "ash31mi" | "ash-31" => "ash31",
+            "discus-2c" => "discus2c",
+            "dg-500" => "dg500",
+            autre => autre,
+        };
+        FICHES
+            .iter()
+            .find(|f| f.code == norm)
+            .map_or(GliderKind::Ask21, |f| f.kind)
     }
 
-    /// Vrai si cet appareil est un prototype / repli non validé (interdit en formation validée).
+    /// Vrai si cet appareil est un prototype non validé (interdit en formation validée).
     pub fn is_prototype(self) -> bool {
         !matches!(self, GliderKind::Ask21)
     }
 
-    /// Identité SDK de l'appareil (manifeste `assets/aircraft/<code>/aircraft.toml`).
+    /// Identité SDK de l'appareil (manifeste `assets/aircraft/<id>/aircraft.toml`).
     pub fn identite(self) -> &'static fg_sim::fg_vol::sdk::Appareil {
-        fg_sim::fg_vol::sdk::appareil(self.code()).expect("manifeste SDK de l'appareil embarqué")
+        fg_sim::fg_vol::sdk::appareil(self.fiche().cellule.manifest_id())
+            .expect("manifeste SDK de l'appareil embarqué")
     }
 
-    /// Capacités réellement simulées : celles de la cellule qui vole (un prototype vole en ASH 31 Mi).
+    /// Configuration publiée de cette version.
+    pub fn configuration(self) -> &'static fg_sim::fg_vol::sdk::Configuration {
+        self.identite()
+            .configurations
+            .trouver(self.fiche().cellule.manifeste().1)
+            .expect("configuration déclarée au manifeste")
+    }
+
+    /// Capacités de la cellule qui vole.
     pub fn capacites_simulees(self) -> &'static fg_sim::Capacites {
-        fg_sim::capacites_simulees(self.code())
+        self.fiche().cellule.capacites()
     }
 
-    /// Nom court de la cellule réellement simulée (« ASK 21 », « ASH 31 Mi »).
-    pub fn cellule_simulee(self) -> &'static str {
-        let cellule = fg_sim::AirframeKind::pour_appareil(self.code());
-        fg_sim::fg_vol::sdk::appareil(cellule.manifest_id())
-            .map_or("cellule inconnue", |a| a.nom_court.as_str())
-    }
-
-    /// Capacité maximale de ballast d'eau (kg) d'après le SDK : toutes configurations, 0 sans ballast. Le ballast
-    /// proposé n'excède jamais la capacité de la cellule réellement simulée (le cœur borne l'eau à celle-ci).
+    /// Capacité de ballast d'eau (kg) de cette version, 0 sans ballast.
     pub fn ballast_max_kg(self) -> u32 {
-        let declare = self.identite().configurations.ballast_eau_max_kg();
-        let cellule = fg_sim::AirframeKind::pour_appareil(self.code());
-        let simule = fg_sim::fg_vol::sdk::configurations(cellule.manifest_id())
-            .map_or(0.0, |c| c.ballast_eau_max_kg());
         if self.capacites_simulees().a_ballast_eau() {
-            declare.min(simule).max(0.0) as u32
+            self.fiche().cellule.cellule().water_capacity as u32
         } else {
             0
         }
     }
 
-    /// Envergure (m) de la configuration par défaut d'après le SDK.
+    /// Envergure (m) publiée de cette version.
     pub fn envergure_m(self) -> Option<f64> {
-        self.identite()
-            .configurations
-            .par_defaut()
-            .envergure_m
-            .connue()
+        self.configuration().envergure_m.connue()
     }
 
     pub fn prototype_reason(self) -> Option<&'static str> {
-        if !self.is_prototype() {
-            return None;
-        }
-        static RAISONS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-        let raisons = RAISONS.get_or_init(|| {
-            GliderKind::ALL
-                .iter()
-                .map(|g| {
-                    format!(
-                        "PROTOTYPE : cellule simulée {} (maillage Blender .glb PBR, polaire estimée)",
-                        g.cellule_simulee()
-                    )
-                })
-                .collect()
-        });
-        GliderKind::ALL
-            .iter()
-            .position(|g| *g == self)
-            .map(|i| raisons[i].as_str())
+        self.is_prototype()
+            .then_some("PROTOTYPE : polaire estimée, maillage Blender, non validé en vol réel")
     }
 
-    /// Libellé du menu, tiré du SDK : un prototype annonce la cellule qu'il simule réellement.
+    /// Libellé du menu : nom du manifeste et version.
     pub fn label(self) -> &'static str {
         static LIBELLES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
         let libelles = LIBELLES.get_or_init(|| {
@@ -213,44 +393,25 @@ impl GliderKind {
                 .iter()
                 .map(|g| {
                     let nom = &g.identite().nom_court;
-                    let env = g
-                        .envergure_m()
-                        .map_or("envergure inconnue".to_string(), |e| {
-                            format!("{} m", e).replace('.', ",")
-                        });
+                    let version = g.fiche().version;
                     if g.is_prototype() {
-                        format!(
-                            "{nom} [PROTOTYPE : cellule {}] ({env})",
-                            g.cellule_simulee()
-                        )
+                        format!("{nom} ({version}) [PROTOTYPE]")
                     } else {
-                        format!("{nom} ({env} · Référence biplace école)")
+                        format!("{nom} ({version} · Référence biplace école)")
                     }
                 })
                 .collect()
         });
-        GliderKind::ALL
-            .iter()
-            .position(|g| *g == self)
-            .map_or("appareil", |i| libelles[i].as_str())
+        &libelles[self as usize]
     }
 
+    /// Échelle d'envergure de l'aile de repli (dessinée pour 18 m) quand le maillage manque.
     pub fn span_scale(self) -> f32 {
-        match self {
-            GliderKind::Ask21 => 0.94,
-            GliderKind::Dg101g => 0.88,
-            GliderKind::Asw20 => 0.88,
-            GliderKind::Ash31Mi => 1.16,
-        }
+        self.envergure_m().map_or(1.0, |e| e as f32 / 18.0)
     }
 
     pub fn fin_color(self) -> [f32; 3] {
-        match self {
-            GliderKind::Ask21 => [0.95, 0.45, 0.08],
-            GliderKind::Dg101g => [0.12, 0.44, 0.85],
-            GliderKind::Asw20 => [0.85, 0.14, 0.14],
-            GliderKind::Ash31Mi => [0.10, 0.36, 0.82],
-        }
+        self.fiche().couleur_derive
     }
 }
 
@@ -795,12 +956,12 @@ mod tests {
 
     #[test]
     fn ng03_aucune_substitution_silencieuse_et_interdiction_en_formation() {
-        assert_eq!(GliderKind::parse("dg500"), GliderKind::Ash31Mi);
-        assert_eq!(GliderKind::parse("discus2c"), GliderKind::Ash31Mi);
-        assert!(!GliderKind::Ask21.is_prototype());
-        assert!(GliderKind::Dg101g.is_prototype());
-        assert!(GliderKind::Asw20.is_prototype());
-        assert!(GliderKind::Ash31Mi.is_prototype());
+        // Chaque code désigne son propre modèle : aucun appareil n'en emprunte un autre.
+        for g in GliderKind::ALL {
+            assert_eq!(GliderKind::parse(g.code()), g);
+            assert_eq!(FICHES[g as usize].kind, g);
+            assert_eq!(g.is_prototype(), g != GliderKind::Ask21);
+        }
 
         let mut l = Loadout {
             mode: 1,   // Mode::Training
@@ -810,7 +971,7 @@ mod tests {
         assert_eq!(l.glider_kind(), GliderKind::Ask21);
         assert!(l.validated_training_allowed().is_ok());
 
-        l.glider = 1; // Dg101g [PROTOTYPE]
+        l.glider = 1; // ASK 21 Mi [PROTOTYPE]
         assert!(l.validated_training_allowed().is_err());
     }
 
@@ -826,14 +987,19 @@ mod tests {
         assert_eq!(l.glider_kind(), GliderKind::Ask21);
         assert_eq!(l.ballast_kg(), 0, "pas de ballast d'eau sur l'ASK 21");
         assert!(!GliderKind::Ask21.capacites_simulees().train_rentrant());
-        assert_eq!(GliderKind::Ask21.cellule_simulee(), "ASK 21");
         assert_eq!(GliderKind::Ask21.envergure_m(), Some(17.0));
 
-        for g in [GliderKind::Dg101g, GliderKind::Asw20] {
-            assert_eq!(g.cellule_simulee(), "ASH 31 Mi", "{g:?}");
-            assert!(g.label().contains("cellule ASH 31 Mi"), "{}", g.label());
-            assert!(g.capacites_simulees().train_rentrant(), "{g:?}");
+        for g in GliderKind::ALL {
+            // La cellule qui vole est celle de l'appareil, à l'envergure de la version choisie.
+            let cellule = g.fiche().cellule.cellule();
+            assert!(
+                (cellule.span - g.envergure_m().unwrap()).abs() < 1e-9,
+                "{g:?}"
+            );
+            assert_eq!(g.versions().filter(|v| *v == g).count(), 1, "{g:?}");
         }
+        assert_eq!(GliderKind::Ash31Mi18.versions().count(), 2);
+        assert_eq!(GliderKind::Dg500.versions().count(), 3);
         // Le ballast proposé n'excède jamais la capacité de l'appareil publiée.
         let l = Loadout {
             ballast_idx: BALLAST_OPTIONS_KG.len() - 1,

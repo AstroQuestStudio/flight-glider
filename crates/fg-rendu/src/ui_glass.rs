@@ -94,28 +94,24 @@ pub struct PolarPoint {
 }
 
 pub fn polar_preview(kind: GliderKind) -> ([PolarPoint; 6], f32, f32) {
-    let (best_ld, best_v, vmin_sink, k_high) = match kind {
-        GliderKind::Ask21 => (34.0, 90.0, 0.65, 1.0),
-        GliderKind::Dg101g => (39.0, 100.0, 0.62, 0.88),
-        GliderKind::Asw20 => (42.5, 105.0, 0.59, 0.78),
-        GliderKind::Ash31Mi => (56.0, 112.0, 0.47, 0.55),
+    // Polaire de la cellule qui vole : CD = CD0 + k·CL², air standard au niveau de la mer.
+    let f = kind.fiche().cellule.cellule();
+    let wing_load = 2.0 * f.mass * 9.80665 / (1.225 * f.wing_area);
+    let chute = |v: f64| {
+        let cl = wing_load / (v * v);
+        v * (f.cd0 + f.k_induced * cl * cl) / cl
     };
-    let speeds = [75.0f32, 90.0, 105.0, 120.0, 140.0, 165.0];
-    let mut pts = [PolarPoint {
-        speed_kmh: 0.0,
-        sink_ms: 0.0,
-        glide_ratio: 0.0,
-    }; 6];
-    for (slot, &v_kmh) in speeds.iter().enumerate() {
-        let dv = (v_kmh - best_v) / 60.0;
-        let sink = (vmin_sink + k_high * dv * dv * 0.95).max(vmin_sink);
-        let ld = (v_kmh / 3.6) / sink;
-        pts[slot] = PolarPoint {
-            speed_kmh: v_kmh,
-            sink_ms: sink,
-            glide_ratio: ld.min(best_ld),
-        };
-    }
+    let best_ld = (1.0 / (2.0 * (f.cd0 * f.k_induced).sqrt())) as f32;
+    let cl_mini = (3.0 * f.cd0 / f.k_induced).sqrt();
+    let vmin_sink = chute((wing_load / cl_mini).sqrt()) as f32;
+    let pts = [75.0f32, 90.0, 105.0, 120.0, 140.0, 165.0].map(|speed_kmh| {
+        let sink_ms = chute(f64::from(speed_kmh) / 3.6) as f32;
+        PolarPoint {
+            speed_kmh,
+            sink_ms,
+            glide_ratio: speed_kmh / 3.6 / sink_ms,
+        }
+    });
     (pts, best_ld, vmin_sink)
 }
 

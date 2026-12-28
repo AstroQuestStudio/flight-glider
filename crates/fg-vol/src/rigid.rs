@@ -254,6 +254,9 @@ pub struct Airframe {
     pub chord: f64,
     /// Bras de levier de l'empennage par rapport au centre de gravité (m). Estimation.
     pub tail_arm: f64,
+    /// Capacité des ballasts d'eau des ailes (kg) et masse maximale (kg), propres à la cellule.
+    pub water_capacity: f64,
+    pub max_mass: f64,
     /// Crochet de remorquage (déclencheur de nez) dans le repère corps (m, z vers le bas). Estimation.
     pub hook: DVec3,
     /// Point d'application de la poussée de l'hélice dans le repère corps (m, z vers le bas). Estimation : l'hélice du
@@ -435,6 +438,8 @@ impl Airframe {
             span: b,
             chord,
             tail_arm: arm,
+            water_capacity: WATER_CAPACITY_KG,
+            max_mass: MTOM_KG,
             // Crochet de nez : 1,9 m en avant du centre de gravité, 0,35 m sous lui (NON VÉRIFIÉ, relevé à faire).
             hook: DVec3::new(1.9, 0.0, 0.35),
             // Hélice à 0,8 m derrière le centre de gravité et 0,6 m au-dessus (NON VÉRIFIÉ, relevé à faire).
@@ -540,6 +545,81 @@ impl Airframe {
         }
     }
 
+    /// La même cellule avec la voilure d'une autre version : envergure, surface, corde, pente de portance, inerties et
+    /// saumons suivent ; la traînée de profil CD0 et le coefficient d'Oswald (rendement de l'aile) sont conservés, la
+    /// traînée induite suit donc l'allongement. Les empennages et le décrochage restent ceux de la cellule de départ.
+    pub fn avec_voilure(mut self, span: f64, s: f64, mass: f64) -> Self {
+        let pi = std::f64::consts::PI;
+        let oswald = 1.0 / (pi * self.span * self.span / self.wing_area * self.k_induced);
+        // Rapport des pentes de portance (formule de Helmbold) des deux allongements.
+        let helmbold = |ar: f64| ar / (2.0 + (4.0 + ar * ar).sqrt());
+        let pente = helmbold(span * span / s) / helmbold(self.span * self.span / self.wing_area);
+        let marge_statique = -self.cm_alpha / self.cl_alpha;
+        self.cl_alpha *= pente;
+        self.cm_alpha = -self.cl_alpha * marge_statique;
+
+        let roulis = self.inertia.x / self.mass / (self.span * self.span);
+        let tangage = self.inertia.y / self.mass;
+        self.inertia = DVec3::new(
+            mass * roulis * span * span,
+            mass * tangage,
+            mass * (roulis * span * span + tangage),
+        );
+        // La plaque des aérofreins garde sa taille : son coefficient suit la surface de référence.
+        self.cd_brake *= self.wing_area / s;
+        for p in &mut self.contacts {
+            if p.kind == ContactKind::WingTip {
+                p.pos.y = p.pos.y.signum() * span / 2.0;
+            }
+        }
+        self.mass = mass;
+        self.span = span;
+        self.wing_area = s;
+        self.chord = s / span;
+        self.k_induced = 1.0 / (pi * oswald * span * span / s);
+        self.compenser();
+        self
+    }
+
+    /// Moment nul à la portance de finesse max, manche au neutre.
+    fn compenser(&mut self) {
+        self.cm0 = -self.cm_alpha * ((self.cd0 / self.k_induced).sqrt() / self.cl_alpha);
+    }
+
+    /// Cellule d'une version décrite par son manifeste : la voilure de la configuration ([`Self::avec_voilure`]), puis
+    /// la polaire **recalée** sur sa finesse maximale et sa chute mini, à sa masse de polaire.
+    ///
+    /// Polaire parabolique CD = CD0 + k·CL². Des deux égalités « finesse max = 1 / (2·√(k·CD0)) » et « chute mini =
+    /// V·CD/CL au CL = √(3·CD0/k) » on tire k = chute²·ρ·S·finesse·3√3 / (16·m·g), puis CD0 = 1 / (4·finesse²·k).
+    ///
+    /// Une finesse ou une chute mini introuvables ne sont pas inventées : la polaire reste alors celle que donne la
+    /// physique de `base` (même profil, même rendement, allongement de la version). Sans masse de polaire publiée :
+    /// masse à vide + 90 kg de pilote. Sans envergure, surface ou masse : `None`.
+    pub fn pour_configuration(base: Self, c: &crate::sdk::Configuration) -> Option<Self> {
+        let span = c.envergure_m.connue()?;
+        let s = c.surface_m2.connue()?;
+        let mass = c
+            .polaire_masse_kg
+            .connue()
+            .or_else(|| c.masse_vide_kg.connue().map(|m| m + 90.0))?;
+        let mut f = base.avec_voilure(span, s, mass);
+        if let (Some(finesse), Some(chute)) = (c.finesse_max.connue(), c.chute_mini_ms.connue()) {
+            f.k_induced =
+                chute * chute * isa::RHO0 * s * finesse * 3.0 * 3f64.sqrt() / (16.0 * mass * G);
+            f.cd0 = 1.0 / (4.0 * finesse * finesse * f.k_induced);
+            f.compenser();
+        }
+        f.water_capacity = c.ballast_eau_max_kg.connue().unwrap_or(0.0);
+        f.max_mass = c.masse_max_kg.connue().unwrap_or(mass + f.water_capacity);
+        if let Some(v) = c.vne_ms.connue() {
+            f.limits.vne = v;
+        }
+        if let Some(v) = c.va_ms.connue() {
+            f.limits.v_a = v;
+        }
+        Some(f)
+    }
+
     /// Schleicher ASK 21 (17 m, 17,95 m², 520 kg en biplace) calé sur finesse 34 à 90,7 km/h et chute mini 0,65 m/s.
     /// Géométrie de référence issues de `ask21-jsb.xml` / manuel (valeurs marquées Estime / Inconnu pour les dérivées).
     pub fn ask21_estimate() -> Self {
@@ -579,6 +659,8 @@ impl Airframe {
             span: b,
             chord,
             tail_arm: arm,
+            water_capacity: 0.0,
+            max_mass: 600.0,
             hook: DVec3::new(2.7, 0.0, 0.35),
             thrust_point: DVec3::new(-0.8, 0.0, -0.6),
             inertia: DVec3::new(
@@ -693,11 +775,11 @@ impl Airframe {
     /// la capacité des ailes (140 L) et à la masse maximale de 700 kg (`docs/recherche/04` §1). Les inerties suivent
     /// la masse (`with_mass`). Sans eau, renvoie la cellule inchangée, bit pour bit.
     pub fn with_water(&self, water_kg: f64) -> Self {
-        let water = water_kg.clamp(0.0, WATER_CAPACITY_KG);
+        let water = water_kg.clamp(0.0, self.water_capacity);
         if water == 0.0 {
             return self.clone();
         }
-        self.with_mass((self.mass + water).min(MTOM_KG))
+        self.with_mass((self.mass + water).min(self.max_mass))
     }
 
     /// Vitesse de décrochage en vol rectiligne en air standard au niveau de la mer (m/s).

@@ -1,0 +1,94 @@
+# Pack Aircraft SDK : Schleicher ASK 21 Mi (maillage Blender généré par tools/blender/aeronefs)
+
+schema = 1
+id = "ask21mi"
+simulated_airframe = "ask21mi"
+name = "Schleicher ASK 21 Mi"
+short_name = "ASK 21 Mi"
+category = "Glider"
+units = "SI"
+axis_convention = "body: +X forward, +Y right, +Z down"
+certified = false
+allow_validated_training = false
+fidelity = "Estime"
+unknowns = ["Polaire et masse à vide estimées", "Cotes de la baie moteur estimées"]
+
+[provenance]
+source_url = "local:tools/blender/aeronefs/construire.py"
+upstream_commit = "HEAD"
+license_spdx = "GPL-2.0-or-later"
+attribution = "Flight Glider, avec des éléments des modèles ASK 21 de FlightGear (GPL-2.0-or-later)"
+status = "approved"
+
+[meshes]
+exterior = "assets/models/planeurs/ask21_mi.glb"
+cockpit = "assets/models/planeurs/ask21_cockpit.glb"
+
+[masses]
+empty_kg = 455.0
+pilot_min_kg = 70.0
+pilot_max_kg = 110.0
+mtow_kg = 705.0
+water_ballast_max_kg = 0.0
+
+[geometry]
+wingspan_m = 17.0
+wing_area_m2 = 17.95
+mac_m = 1.06
+cg_ref_m = [0.0, 0.0, 0.0]
+
+[[pivots]]
+name = "aileronL"
+role = "AileronLeft"
+axis = [0.0, 1.0, 0.0]
+min_deg = -20.0
+max_deg = 12.0
+
+[[pivots]]
+name = "aileronR"
+role = "AileronRight"
+axis = [0.0, 1.0, 0.0]
+min_deg = -20.0
+max_deg = 12.0
+
+[[lods]]
+level = 0
+max_distance_m = 550.0
+target_triangles = 150000
+
+[capabilities]
+gear = "fixe | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.2 : « non-retractable landing gear with nose wheel and shock-absorbing, braked main wheel »)"
+flaps = "non | estime | https://www.easa.europa.eu/en/downloads/7234/en (A.III.2 ne décrit que des aérofreins sur l'extrados, aucun volet de courbure)"
+airbrakes = "oui | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.2 : airbrakes on the upper wing side)"
+water_ballast = "non | estime | aucun réservoir d'eau dans la description du TCDS https://www.easa.europa.eu/en/downloads/7234/en ni dans l'équipement constructeur https://www.alexander-schleicher.de/en/flugzeuge/ask-21/"
+tail_ballast = "oui | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (lest de vrille : jusqu'à 12 plaques de 1 kg sur la dérive, option, non vidangeable)"
+engine = "autonome | source | https://www.easa.europa.eu/en/downloads/7234/en (section B : IAE 50R-AA 37,3 kW, hélice AS2F1-1/R153-92-N1 escamotable)"
+nose_hook = "oui | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.5 : crochet de nez E 72 / E 75 / E 85)"
+cg_hook = "oui | estime | https://www.easa.europa.eu/en/downloads/7234/en (A.III.5 : crochet de sécurité Europa G 72 / G 73 / G 88 ; position non publiée)"
+
+[[configurations]]
+id = "17m"
+label = "17 m"
+default = true
+wingspan = "17.0 m | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.4)"
+wing_area = "17.95 m2 | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.4)"
+winglets = "| inconnu | aucune mention de winglets dans le TCDS"
+empty_mass = "455 kg | estime | cellule ASK 21 plus groupe motopropulseur : ordre de grandeur, pesée non retrouvée"
+max_mass = "705 kg | source | https://www.easa.europa.eu/en/downloads/7234/en (B.III.12)"
+pilot_min = "70 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (siège avant, pilote et parachute ; manuel d'entretien p. 32)"
+pilot_max = "110 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (pour chacun des deux sièges)"
+water_ballast_max = "0 kg | estime | aucun réservoir d'eau publié (voir capacité water_ballast)"
+tail_ballast_max = "12 kg | source | https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (12 plaques de 1 kg, vols à deux pilotes)"
+cg_front = "234 mm | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.10)"
+cg_rear = "469 mm | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.10)"
+cg_datum = "bord d'attaque de l'aile à la nervure d'emplanture (TCDS EASA.A.221, A.III.10)"
+v_ne = "280 km/h | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.7)"
+v_a = "180 km/h | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.7)"
+v_t = "180 km/h | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.7)"
+v_w = "150 km/h | source | https://www.easa.europa.eu/en/downloads/7234/en (A.III.7)"
+best_glide_ratio = "33 | estime | https://www.easa.europa.eu/en/downloads/7234/en (aucune finesse au TCDS : celle de l'ASK 21, un peu réduite par les trappes)"
+best_glide_speed = "| inconnu | non publiée"
+min_sink = "0.71 m/s | estime | https://www.easa.europa.eu/en/downloads/7234/en (ASK 21 à 468 kg mis à l'échelle de la racine de la masse)"
+min_sink_speed = "| inconnu | non publiée"
+v_stall = "| inconnu | non relevée pour le Mi"
+polar_mass = "560 kg | estime | https://www.easa.europa.eu/en/downloads/7234/en (masse type en biplace)"

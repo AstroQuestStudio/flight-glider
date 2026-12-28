@@ -1,9 +1,9 @@
-# Pack Aircraft SDK : DG-101G (maillage Blender .glb CC0-1.0, NG-22/NG-33)
+# Pack Aircraft SDK : DG-101G (maillage Blender .glb GPL-2.0-or-later, NG-22/NG-33)
 # Outil pédagogique et ludique non homologué ; voir docs/REGISTRE-FIDELITE.md.
 
 schema = 1
 id = "dg101g"
-simulated_airframe = "ash31"
+simulated_airframe = "dg101g"
 name = "Glaser-Dirks DG-101G"
 short_name = "DG-101G"
 category = "Glider"
@@ -12,17 +12,18 @@ axis_convention = "body: +X forward, +Y right, +Z down"
 certified = false
 allow_validated_training = false
 fidelity = "Estime"
-unknowns = ["Polaire et déflexion volets non validées en vol réel", "Modèle géométrique paramétrique CC0 Blender"]
+unknowns = ["Polaire et déflexion volets non validées en vol réel"]
 
 [provenance]
-source_url = "local:tools/blender/build_fleet_glb.py"
+source_url = "local:tools/blender/aeronefs/construire.py"
 upstream_commit = "HEAD"
-license_spdx = "CC0-1.0"
-attribution = "DG-101G Paramétrique Blender — AstroQuestStudio (CC0 1.0 Universal)"
+license_spdx = "GPL-2.0-or-later"
+attribution = "Flight Glider, avec des éléments des modèles ASK 21 de FlightGear (GPL-2.0-or-later)"
 status = "approved"
 
 [meshes]
 exterior = "assets/models/planeurs/dg101g.glb"
+cockpit = "assets/models/planeurs/dg101g_cockpit.glb"
 
 [masses]
 empty_kg = 235.0

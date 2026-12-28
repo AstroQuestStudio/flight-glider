@@ -55,23 +55,59 @@ pub enum AirframeKind {
     Ash31Mi = 0,
     /// Référence Schleicher ASK 21 (17 m, 17,95 m², 520 kg en biplace, sans ballast).
     Ask21 = 1,
+    Ash31Mi18 = 2,
+    Asw20 = 3,
+    Asw20L = 4,
+    Dg101 = 5,
+    Discus2c = 6,
+    Discus2c15 = 7,
+    Dg500 = 8,
+    Dg500M20 = 9,
+    Dg500Trainer = 10,
+    Ask21Mi = 11,
 }
 
 impl AirframeKind {
+    /// Dans l'ordre du numéro écrit dans les rejeux : une cellule ajoutée va à la fin.
+    pub const TOUTES: [AirframeKind; 12] = [
+        Self::Ash31Mi,
+        Self::Ask21,
+        Self::Ash31Mi18,
+        Self::Asw20,
+        Self::Asw20L,
+        Self::Dg101,
+        Self::Discus2c,
+        Self::Discus2c15,
+        Self::Dg500,
+        Self::Dg500M20,
+        Self::Dg500Trainer,
+        Self::Ask21Mi,
+    ];
+
     pub fn from_u8(v: u8) -> Option<Self> {
-        match v {
-            0 => Some(Self::Ash31Mi),
-            1 => Some(Self::Ask21),
-            _ => None,
+        Self::TOUTES.get(usize::from(v)).copied()
+    }
+
+    /// Identifiant du manifeste SDK (`assets/aircraft/<id>/aircraft.toml`) et de la configuration simulée.
+    pub fn manifeste(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Ash31Mi => ("ash31", "21m"),
+            Self::Ask21 => ("ask21", "17m"),
+            Self::Ash31Mi18 => ("ash31", "18m"),
+            Self::Asw20 => ("asw20", "15m"),
+            Self::Asw20L => ("asw20", "16m59"),
+            Self::Dg101 => ("dg101g", "15m"),
+            Self::Discus2c => ("discus2c", "18m"),
+            Self::Discus2c15 => ("discus2c", "15m"),
+            Self::Dg500 => ("dg500", "22m"),
+            Self::Dg500M20 => ("dg500", "20m"),
+            Self::Dg500Trainer => ("dg500t", "18m"),
+            Self::Ask21Mi => ("ask21mi", "17m"),
         }
     }
 
-    /// Identifiant du manifeste SDK (`assets/aircraft/<id>/aircraft.toml`) de la cellule réellement simulée.
     pub fn manifest_id(self) -> &'static str {
-        match self {
-            Self::Ash31Mi => "ash31",
-            Self::Ask21 => "ask21",
-        }
+        self.manifeste().0
     }
 
     /// Capacités de la cellule simulée : le cœur refuse toute commande qu'elles ne couvrent pas (CA-05).
@@ -79,14 +115,41 @@ impl AirframeKind {
         fg_vol::sdk::capacites(self.manifest_id()).expect("manifeste SDK de la cellule embarqué")
     }
 
-    /// Cellule qui fait voler l'appareil `id` du SDK, lue dans son manifeste (`simulated_airframe`) : l'ASK 21 et
-    /// l'ASH 31 Mi ont la leur, les autres appareils (prototypes) empruntent celle de l'ASH 31 Mi et ne diffèrent que
-    /// par leur modèle 3D. Un appareil inconnu du SDK vole aussi en ASH 31 Mi.
+    /// Modèle de vol de la cellule, à sec. L'ASH 31 Mi en 21 m et l'ASK 21 ont leur estimation détaillée ; les autres
+    /// partent de la plus proche (monoplace à volets ou biplace d'école) recalée sur leur manifeste.
+    pub fn cellule(self) -> Airframe {
+        let base = match self {
+            Self::Ash31Mi => return Airframe::ash31_21m_estimate(),
+            Self::Ask21 => return Airframe::ask21_estimate(),
+            // Aucune polaire publiée en 15 m : la cellule 18 m calée, avec la voilure de 15 m.
+            Self::Discus2c15 => Self::Discus2c.cellule(),
+            Self::Dg101
+            | Self::Discus2c
+            | Self::Ash31Mi18
+            | Self::Asw20
+            | Self::Asw20L
+            | Self::Dg500
+            | Self::Dg500M20 => Airframe::ash31_21m_estimate(),
+            Self::Dg500Trainer | Self::Ask21Mi => Airframe::ask21_estimate(),
+        };
+        let (id, config) = self.manifeste();
+        let c = fg_vol::sdk::configurations(id)
+            .and_then(|c| c.trouver(config))
+            .expect("configuration déclarée au manifeste");
+        let mut f =
+            Airframe::pour_configuration(base, c).expect("envergure, surface et masse déclarées");
+        f.gear_retractable = self.capacites().train_rentrant();
+        f
+    }
+
+    /// Cellule par défaut de l'appareil `id` du SDK, lue dans son manifeste (`simulated_airframe`). Un appareil
+    /// inconnu vole en ASH 31 Mi.
     pub fn pour_appareil(id: &str) -> Self {
-        match fg_vol::sdk::appareil(id).map(|a| a.cellule_simulee.as_str()) {
-            Some("ask21") => Self::Ask21,
-            _ => Self::Ash31Mi,
-        }
+        let cellule = fg_vol::sdk::appareil(id).map(|a| a.cellule_simulee.as_str());
+        Self::TOUTES
+            .into_iter()
+            .find(|k| Some(k.manifest_id()) == cellule)
+            .unwrap_or_default()
     }
 }
 
@@ -336,13 +399,8 @@ impl Sim {
         let start = DVec3::new(sx, sy, z);
         let glider = Glider::airborne(start, sc.start_heading, START_SPEED);
         // Cellule à vide puis chargée de l'eau du scénario (le point-masse n'a pas de ballast).
-        let (dry_frame, max_water) = match sc.airframe {
-            AirframeKind::Ash31Mi => (
-                Airframe::ash31_21m_estimate(),
-                fg_vol::rigid::WATER_CAPACITY_KG,
-            ),
-            AirframeKind::Ask21 => (Airframe::ask21_estimate(), 0.0),
-        };
+        let dry_frame = sc.airframe.cellule();
+        let max_water = dry_frame.water_capacity;
         let water_kg = if sc.model == FlightModel::Rigid {
             sc.water_kg.clamp(0.0, max_water)
         } else {

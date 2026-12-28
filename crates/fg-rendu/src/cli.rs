@@ -50,7 +50,8 @@ pub struct ProfilLancement {
     pub stream_site: Option<(String, f64, f64)>,
     /// `--circuit <libre|ar40|tri60|tri100>` : circuit FAI chronométré.
     pub circuit: Option<String>,
-    /// `--planeur <ask21|dg101g|asw20|ash31>` : modèle de planeur.
+    /// `--planeur <code>` : planeur et version (`ask21`, `ask21mi`, `dg101g`, `asw20`, `asw20-w`, `asw20l`, `ash31`,
+    /// `ash31-18`, `discus2c`, `discus2c-15`, `dg500`, `dg500-20`, `dg500t`).
     pub glider: Option<String>,
     /// `--livree <rouge|bleu|orange|carbone>` : livrée du planeur.
     pub livery: Option<String>,

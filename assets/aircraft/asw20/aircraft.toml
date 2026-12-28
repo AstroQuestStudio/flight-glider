@@ -1,8 +1,8 @@
-# Pack Aircraft SDK : Schleicher ASW 20 (maillage Blender .glb CC0-1.0, NG-22/NG-33)
+# Pack Aircraft SDK : Schleicher ASW 20 (maillage Blender .glb GPL-2.0-or-later, NG-22/NG-33)
 
 schema = 1
 id = "asw20"
-simulated_airframe = "ash31"
+simulated_airframe = "asw20"
 name = "Schleicher ASW 20"
 short_name = "ASW 20"
 category = "Glider"
@@ -11,17 +11,18 @@ axis_convention = "body: +X forward, +Y right, +Z down"
 certified = false
 allow_validated_training = false
 fidelity = "Estime"
-unknowns = ["Polaire à volets estimée non validée en vol d'essai", "Modèle paramétrique CC0 Blender"]
+unknowns = ["Polaire à volets estimée non validée en vol d'essai"]
 
 [provenance]
-source_url = "local:tools/blender/build_fleet_glb.py"
+source_url = "local:tools/blender/aeronefs/construire.py"
 upstream_commit = "HEAD"
-license_spdx = "CC0-1.0"
-attribution = "ASW 20 Paramétrique Blender — AstroQuestStudio (CC0 1.0 Universal)"
+license_spdx = "GPL-2.0-or-later"
+attribution = "Flight Glider, avec des éléments des modèles ASK 21 de FlightGear (GPL-2.0-or-later)"
 status = "approved"
 
 [meshes]
 exterior = "assets/models/planeurs/asw20.glb"
+cockpit = "assets/models/planeurs/asw20_cockpit.glb"
 
 [masses]
 empty_kg = 260.0

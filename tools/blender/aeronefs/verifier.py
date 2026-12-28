@@ -18,7 +18,8 @@ COMMANDES = {"aileron_g": -1, "aileron_d": -1, "profondeur": -1, "direction": -1
              "roue": 0, "verriere": 0, "verriere_arriere": 0, "verrou": 0, "verrou_arriere": 0, "largage": 0, "sortie_moteur": 0, "helice": 0}
 MOBILES = {"aileronL", "aileronR", "elevator", "rudder", "speedbrakeL", "speedbrakeR", "canopy", "tow_hook", "wheel_main", "wheel_tail"}
 POSTE = {"stick", "pedal_L", "pedal_R", "airbrake_lever", "release_knob", "trim_lever", "needle_asi", "needle_alt", "needle_vario", "canopy", "canopy_lock_L"}
-VOLETS, TRAIN = {"asw20", "ash31mi", "dg500"}, {"asw20", "ash31mi", "dg500", "dg101g", "discus2c"}
+VOLETS = {"asw20", "asw20_l", "asw20_w", "ash31mi", "ash31mi_18m", "dg500", "dg500_20"}
+TRAIN = VOLETS | {"dg101g", "discus2c", "discus2c_15m"}  # le DG-500 Trainer et les ASK 21 sont à train fixe
 TOLERANCE = {"roue": .03}
 
 
@@ -165,7 +166,8 @@ def controle(p, detail=False):
     ok = lambda c, m: c or fautes.append(m)
     tri = sum(d["accessors"][q["indices"]]["count"] // 3 for m in d["meshes"] for q in m["primitives"])
     mo = p.stat().st_size / 1e6
-    ok(tri <= (125_000 if poste else 165_000), f"{tri} triangles")
+    # La qualité passe avant le budget : ce plafond ne sert qu'à repérer une géométrie partie en vrille.
+    ok(tri <= (150_000 if poste else 220_000), f"{tri} triangles")
     ok(mo <= 8, f"{mo:.2f} Mo")
     noms = {n["name"]: n for n in d["nodes"]}
     ok(len(noms) == len(d["nodes"]), "noms de noeuds en double")
@@ -178,7 +180,7 @@ def controle(p, detail=False):
         veut |= {"gear_lever", "gear_lever_catch"} if poste else {"wheel_leg", "gear_brace_up", "gear_brace_low", "gear_doorL", "gear_doorR"}
     if type_ == "ash31mi" and not poste:
         veut |= {"engine_mast", "propeller", "engine_doorL", "engine_doorR"}
-    if type_ == "asw20":
+    if type_.startswith("asw20"):
         veut -= {"wheel_tail"}
     ok(not veut - set(noms), f"noeuds manquants {veut - set(noms)}")
     ok(poste or len(d["materials"]) <= 4, "plus de 4 materiaux")

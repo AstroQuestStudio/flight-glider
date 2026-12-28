@@ -343,31 +343,22 @@ impl GliderAcMeshes {
 /// Chemin relatif du fichier `.ac` uniquement si un vrai maillage correspondant au type exact existe.
 /// NG-03 : aucun remplacement silencieux (`ASH31 != ASW20`, `DG500 != DG101G`).
 pub fn glider_ac_path(kind: GliderKind) -> Option<&'static str> {
-    match kind {
-        GliderKind::Ask21 => Some("assets/models/planeurs/ask21.ac"),
-        GliderKind::Dg101g | GliderKind::Asw20 | GliderKind::Ash31Mi => None,
-    }
+    (kind == GliderKind::Ask21).then_some("assets/models/planeurs/ask21.ac")
 }
 
-/// Chemin `.glb` Blender PBR généré en CC0-1.0 pour la flotte monoplace et haute performance.
-pub fn glider_glb_path(kind: GliderKind) -> Option<&'static str> {
-    match kind {
-        // Repli sur `ask21.ac` si le fichier manque.
-        GliderKind::Ask21 => Some("assets/models/planeurs/ask21.glb"),
-        GliderKind::Dg101g => Some("assets/models/planeurs/dg101g.glb"),
-        GliderKind::Asw20 => Some("assets/models/planeurs/asw20.glb"),
-        GliderKind::Ash31Mi => Some("assets/models/planeurs/ash31mi.glb"),
-    }
+/// Maillage extérieur `.glb` de la version. L'ASK 21 se replie sur `ask21.ac` si le fichier manque.
+pub fn glider_glb_path(kind: GliderKind) -> String {
+    format!("assets/models/planeurs/{}.glb", kind.fiche().modele)
 }
 
-/// Envergure cible (m) pour mettre le maillage `.ac` à la vraie cote du planeur choisi.
+/// Poste de pilotage `.glb` de la version (commun à celles dont le poste est le même).
+pub fn glider_cockpit_path(kind: GliderKind) -> String {
+    format!("assets/models/planeurs/{}_cockpit.glb", kind.fiche().poste)
+}
+
+/// Envergure cible (m) pour mettre le maillage à la vraie cote de la version choisie.
 pub fn target_wingspan_m(kind: GliderKind) -> f32 {
-    match kind {
-        GliderKind::Ask21 => 17.0,
-        GliderKind::Dg101g => 15.0,
-        GliderKind::Asw20 => 15.0,
-        GliderKind::Ash31Mi => 21.0,
-    }
+    kind.envergure_m().unwrap_or(18.0) as f32
 }
 
 /// Sous-objets du kit moteur `-mi` présents dans `ask21.ac`, à masquer en configuration planeur pur.
@@ -386,9 +377,8 @@ const ASK21_MI_PARTS: &[&str] = &[
 
 /// Charge le modèle `.ac` (ASK 21 réel) ou `.glb` PBR Blender (DG-101G, ASW 20, ASH 31 Mi) selon le type exact.
 pub fn load_glider_ac(kind: GliderKind) -> Option<GliderAcMeshes> {
-    if let Some(glb_path) = glider_glb_path(kind)
-        && let Some(loaded) =
-            crate::glb_aircraft::load_glb_aircraft(glb_path, target_wingspan_m(kind))
+    if let Some(loaded) =
+        crate::glb_aircraft::load_glb_aircraft(&glider_glb_path(kind), target_wingspan_m(kind))
     {
         return Some(loaded);
     }
@@ -1146,19 +1136,21 @@ kids 0
             ask21.a_une_verriere(),
             "ASK 21 devrait séparer une verrière transparente"
         );
-        for (proto, span) in [
-            (GliderKind::Dg101g, 15.0f32),
-            (GliderKind::Asw20, 15.0f32),
-            (GliderKind::Ash31Mi, 21.0f32),
-        ] {
+        // Chaque version a son maillage, à son envergure publiée, et son poste.
+        for kind in GliderKind::ALL {
+            if kind != GliderKind::Ask21 {
+                assert!(glider_ac_path(kind).is_none(), "NG-03 : {kind:?}");
+            }
+            let glb = load_glider_ac(kind)
+                .unwrap_or_else(|| panic!("modèle Blender .glb attendu pour {kind:?}"));
             assert!(
-                glider_ac_path(proto).is_none(),
-                "NG-03 : {:?} n'a pas de .ac tiers redistribué",
-                proto
+                (glb.wingspan_m - target_wingspan_m(kind)).abs() < 0.01,
+                "{kind:?}"
             );
-            let glb = load_glider_ac(proto)
-                .unwrap_or_else(|| panic!("modèle Blender .glb attendu pour {:?}", proto));
-            assert!((glb.wingspan_m - span).abs() < 0.01);
+            assert!(
+                crate::glb_aircraft::read_asset_bytes(&glider_cockpit_path(kind)).is_some(),
+                "poste absent : {kind:?}"
+            );
         }
         assert!(
             load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Wt9Dynamic).is_none(),

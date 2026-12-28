@@ -1174,7 +1174,7 @@ fn controle_donnee(
 }
 
 /// Manifestes de la flotte, embarqués dans le binaire : le cœur n'a ni fichier ni chemin à retrouver.
-const MANIFESTES: [(&str, &str); 6] = [
+const MANIFESTES: [(&str, &str); 9] = [
     (
         "ask21",
         include_str!("../../../assets/aircraft/ask21/aircraft.toml"),
@@ -1194,6 +1194,18 @@ const MANIFESTES: [(&str, &str); 6] = [
     (
         "discus2c",
         include_str!("../../../assets/aircraft/discus2c/aircraft.toml"),
+    ),
+    (
+        "ask21mi",
+        include_str!("../../../assets/aircraft/ask21mi/aircraft.toml"),
+    ),
+    (
+        "dg500",
+        include_str!("../../../assets/aircraft/dg500/aircraft.toml"),
+    ),
+    (
+        "dg500t",
+        include_str!("../../../assets/aircraft/dg500t/aircraft.toml"),
     ),
     (
         "dr400_180r",

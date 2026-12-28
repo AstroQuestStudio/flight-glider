@@ -288,10 +288,7 @@ fn installer_cockpit_fidele(
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
 ) -> bool {
-    let Some(exterieur) = crate::ac3d::glider_glb_path(kind) else {
-        return false;
-    };
-    let chemin = exterieur.replace(".glb", "_cockpit.glb");
+    let chemin = crate::ac3d::glider_cockpit_path(kind);
     let Some(modele) = crate::glb_aircraft::read_asset_bytes(&chemin)
         .and_then(|octets| crate::glb_scene::lire(&octets, images))
     else {
@@ -392,13 +389,8 @@ pub struct Parts(pub HashMap<String, (Entity, Quat, Vec3)>);
 
 /// Décalage d'assise du cockpit selon le planeur (de l'ASK 21 assis droit à l'ASH 31 allongé).
 pub fn seating_offset(kind: crate::menu_data::GliderKind) -> Vec3 {
-    use crate::menu_data::GliderKind;
-    match kind {
-        GliderKind::Ask21 => Vec3::new(0.0, -0.45, 1.80),
-        GliderKind::Dg101g => Vec3::new(0.0, -0.42, 1.83),
-        GliderKind::Asw20 => Vec3::new(0.0, -0.39, 1.86),
-        GliderKind::Ash31Mi => Vec3::new(0.0, -0.35, 1.90),
-    }
+    let [hauteur, avancee] = kind.fiche().assise;
+    Vec3::new(0.0, hauteur, avancee)
 }
 
 fn load_carbon_texture(images: &mut Assets<Image>) -> Option<Handle<Image>> {

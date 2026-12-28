@@ -1,0 +1,94 @@
+# Pack Aircraft SDK : DG Flugzeugbau DG-500 Elan Trainer (maillage Blender généré par tools/blender/aeronefs)
+
+schema = 1
+id = "dg500t"
+simulated_airframe = "dg500t"
+name = "DG Flugzeugbau DG-500 Elan Trainer"
+short_name = "DG-500 Trainer"
+category = "Glider"
+units = "SI"
+axis_convention = "body: +X forward, +Y right, +Z down"
+certified = false
+allow_validated_training = false
+fidelity = "Estime"
+unknowns = ["Chute mini et masse à vide estimées", "Plan d'aile estimé"]
+
+[provenance]
+source_url = "local:tools/blender/aeronefs/construire.py"
+upstream_commit = "HEAD"
+license_spdx = "GPL-2.0-or-later"
+attribution = "Flight Glider, avec des éléments des modèles ASK 21 de FlightGear (GPL-2.0-or-later)"
+status = "approved"
+
+[meshes]
+exterior = "assets/models/planeurs/dg500_trainer.glb"
+cockpit = "assets/models/planeurs/dg500_trainer_cockpit.glb"
+
+[masses]
+empty_kg = 390.0
+pilot_min_kg = 70.0
+pilot_max_kg = 110.0
+mtow_kg = 615.0
+water_ballast_max_kg = 0.0
+
+[geometry]
+wingspan_m = 18.0
+wing_area_m2 = 16.65
+mac_m = 0.92
+cg_ref_m = [0.0, 0.0, 0.0]
+
+[[pivots]]
+name = "aileronL"
+role = "AileronLeft"
+axis = [0.0, 1.0, 0.0]
+min_deg = -20.0
+max_deg = 12.0
+
+[[pivots]]
+name = "aileronR"
+role = "AileronRight"
+axis = [0.0, 1.0, 0.0]
+min_deg = -20.0
+max_deg = 12.0
+
+[[lods]]
+level = 0
+max_distance_m = 550.0
+target_triangles = 150000
+
+[capabilities]
+gear = "fixe | source | https://www.easa.europa.eu/en/downloads/7224/en (B.III.2 : « fixed or optional retractable central landing gear » ; version fixe retenue)"
+flaps = "non | estime | https://www.easa.europa.eu/en/downloads/7224/en (B.III.2 ne décrit que des aérofreins, aucun volet)"
+airbrakes = "oui | source | https://www.easa.europa.eu/en/downloads/7224/en (B.III.2 : airbrakes on upper wing surface)"
+water_ballast = "non | estime | https://www.easa.europa.eu/en/downloads/7224/en (B.III.2 ne cite aucun réservoir d'eau)"
+tail_ballast = "| inconnu | non relevé"
+engine = "aucun | source | https://www.easa.europa.eu/en/downloads/7224/en (planeur pur)"
+nose_hook = "oui | estime | https://www.easa.europa.eu/en/downloads/7224/en (crochet de nez)"
+cg_hook = "oui | estime | https://www.easa.europa.eu/en/downloads/7224/en (crochet de centre de gravité)"
+
+[[configurations]]
+id = "18m"
+label = "18 m"
+default = true
+wingspan = "18.0 m | source | https://www.easa.europa.eu/en/downloads/7224/en (B.III.4)"
+wing_area = "16.65 m2 | source | https://www.easa.europa.eu/en/downloads/7224/en (B.III.4)"
+winglets = "non | estime | https://www.easa.europa.eu/en/downloads/7224/en (B.III.2 : ni volets ni winglets mentionnés)"
+empty_mass = "390 kg | estime | ordre de grandeur : aucune pesée constructeur retrouvée"
+max_mass = "615 kg | source | https://www.easa.europa.eu/en/downloads/7224/en (B.III.9)"
+pilot_min = "| inconnu | charge minimale du siège : voir la plaquette de chaque appareil"
+pilot_max = "| inconnu | non relevé"
+water_ballast_max = "0 kg | estime | aucun réservoir publié"
+tail_ballast_max = "| inconnu | non relevé"
+cg_front = "185 mm | source | https://www.easa.europa.eu/en/downloads/7224/en (B.III, centrage)"
+cg_rear = "480 mm | source | https://www.easa.europa.eu/en/downloads/7224/en (B.III, centrage)"
+cg_datum = "bord d'attaque de l'aile à l'emplanture (TCDS EASA.A.233)"
+v_ne = "270 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (B.III, Air Speeds)"
+v_a = "205 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (B.III.7)"
+v_t = "205 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (B.III.7)"
+v_w = "140 km/h | source | https://www.easa.europa.eu/en/downloads/7224/en (B.III, Air Speeds)"
+best_glide_ratio = "40 | estime | https://en.wikipedia.org/wiki/Glaser-Dirks_DG-500 (finesse max 40 à 109 km/h)"
+best_glide_speed = "| inconnu | non publiée"
+min_sink = "0.65 m/s | estime | aucune valeur publiée retrouvée : prise égale à celle de l'ASK 21"
+min_sink_speed = "| inconnu | non publiée"
+v_stall = "| inconnu | non relevée"
+polar_mass = "| inconnu | non publiée"

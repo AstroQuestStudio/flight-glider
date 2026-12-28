@@ -20,11 +20,14 @@ Classification explicite des niveaux de fidélité :
 
 | Appareil | Géométrie (modèle 3D, provenance) | Physique (cellule réellement simulée) | Cockpit | Validation par source ou instructeur |
 |---|---|---|---|---|
-| **Schleicher ASH 31 Mi** (`ash31`) | `assets/models/planeurs/ash31mi.glb` (CC0-1.0, approved) | cellule propre (`Estime`, calage provisoire) | aucun cockpit propre (cockpit générique) | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
+| **Schleicher ASH 31 Mi** (`ash31`) | `assets/models/planeurs/ash31mi.glb` (GPL-2.0-or-later, approved) | cellule propre (`Estime`, calage provisoire) | `assets/models/planeurs/ash31mi_cockpit.glb` | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
 | **Schleicher ASK 21** (`ask21`) | `assets/models/planeurs/ask21.ac` (GPL-2.0-or-later, approved) | cellule propre (`Estime`, calage provisoire) | `assets/models/cockpit/interior.ac` | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué |
-| **Schleicher ASW 20** (`asw20`) | `assets/models/planeurs/asw20.glb` (CC0-1.0, approved) | **PROTOTYPE** : vole avec la cellule Schleicher ASH 31 Mi (`ash31`) ; seul le modèle 3D diffère | aucun cockpit propre (cockpit générique) | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
-| **Glaser-Dirks DG-101G** (`dg101g`) | `assets/models/planeurs/dg101g.glb` (CC0-1.0, approved) | **PROTOTYPE** : vole avec la cellule Schleicher ASH 31 Mi (`ash31`) ; seul le modèle 3D diffère | aucun cockpit propre (cockpit générique) | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
-| **Schempp-Hirth Discus-2c** (`discus2c`) | `assets/models/planeurs/discus2c.glb` (CC0-1.0, approved) | **PROTOTYPE** : vole avec la cellule Schleicher ASH 31 Mi (`ash31`) ; seul le modèle 3D diffère | aucun cockpit propre (cockpit générique) | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
+| **Schleicher ASK 21 Mi** (`ask21mi`) | `assets/models/planeurs/ask21_mi.glb` (GPL-2.0-or-later, approved) | cellule propre (`Estime`, calage provisoire) | `assets/models/planeurs/ask21_cockpit.glb` | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
+| **Schleicher ASW 20** (`asw20`) | `assets/models/planeurs/asw20.glb` (GPL-2.0-or-later, approved) | cellule propre (`Estime`, calage provisoire) | `assets/models/planeurs/asw20_cockpit.glb` | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
+| **Glaser-Dirks DG-101G** (`dg101g`) | `assets/models/planeurs/dg101g.glb` (GPL-2.0-or-later, approved) | cellule propre (`Estime`, calage provisoire) | `assets/models/planeurs/dg101g_cockpit.glb` | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
+| **DG Flugzeugbau DG-500 Elan** (`dg500`) | `assets/models/planeurs/dg500.glb` (GPL-2.0-or-later, approved) | cellule propre (`Estime`, calage provisoire) | `assets/models/planeurs/dg500_cockpit.glb` | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
+| **DG Flugzeugbau DG-500 Elan Trainer** (`dg500t`) | `assets/models/planeurs/dg500_trainer.glb` (GPL-2.0-or-later, approved) | cellule propre (`Estime`, calage provisoire) | `assets/models/planeurs/dg500_trainer_cockpit.glb` | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
+| **Schempp-Hirth Discus-2c** (`discus2c`) | `assets/models/planeurs/discus2c.glb` (GPL-2.0-or-later, approved) | cellule propre (`Estime`, calage provisoire) | `assets/models/planeurs/discus2c_cockpit.glb` | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
 | **Robin DR400-180R Remorqueur** (`dr400_180r`) | `assets/models/remorqueur/dr400_180r.glb` (CC0-1.0, approved) | modèle de remorqueur IA (pas de corps rigide) | aucun cockpit propre (cockpit générique) | données publiées citées plus bas ; aucune validation par un instructeur ni par un vol réel ; non homologué ; interdit en formation validée |
 
 ### 1.2 Capacités
@@ -33,8 +36,11 @@ Classification explicite des niveaux de fidélité :
 |---|---|---|---|---|---|---|---|
 | **Schleicher ASH 31 Mi** (`ash31`) | rentrant (S) | oui (S) | oui (S) | oui (S) | autonome (S) | interdite (`[PROTOTYPE]`) | `Estime` |
 | **Schleicher ASK 21** (`ask21`) | fixe (S) | non (E) | non (E) | oui (S) | aucun (S) | autorisée | `Estime` |
+| **Schleicher ASK 21 Mi** (`ask21mi`) | fixe (S) | non (E) | non (E) | oui (S) | autonome (S) | interdite (`[PROTOTYPE]`) | `Estime` |
 | **Schleicher ASW 20** (`asw20`) | rentrant (S) | oui (S) | oui (S) | non (E) | aucun (S) | interdite (`[PROTOTYPE]`) | `Estime` |
 | **Glaser-Dirks DG-101G** (`dg101g`) | rentrant (S) | non (E) | oui (S) | inconnu | aucun (S) | interdite (`[PROTOTYPE]`) | `Estime` |
+| **DG Flugzeugbau DG-500 Elan** (`dg500`) | rentrant (S) | oui (S) | oui (S) | inconnu | aucun (S) | interdite (`[PROTOTYPE]`) | `Estime` |
+| **DG Flugzeugbau DG-500 Elan Trainer** (`dg500t`) | fixe (S) | non (E) | non (E) | inconnu | aucun (S) | interdite (`[PROTOTYPE]`) | `Estime` |
 | **Schempp-Hirth Discus-2c** (`discus2c`) | rentrant (S) | non (E) | oui (S) | oui (S) | aucun (S) | interdite (`[PROTOTYPE]`) | `Estime` |
 | **Robin DR400-180R Remorqueur** (`dr400_180r`) | fixe (S) | oui (S) | non (E) | non (E) | piston (S) | interdite (`[PROTOTYPE]`) | `Estime` |
 
@@ -68,7 +74,7 @@ Classification explicite des niveaux de fidélité :
 
 Repère de centrage : bord d'attaque de l'aile à la nervure d'emplanture (TCDS EASA.A.538, A.III.17).
 
-Réserves : Polaire 21 m et motorisation solo estimées ; Modèle paramétrique CC0 Blender.
+Réserves : Polaire 21 m et motorisation solo estimées.
 
 Modèle 3D : `assets/models/planeurs/ash31mi.glb`. Sources citées :
 - https://www.easa.europa.eu/en/downloads/7088/en (A.III.2, p. 5 : « Retractable landing gear with brake »)
@@ -161,6 +167,58 @@ Modèle 3D : `assets/models/planeurs/ask21.ac`. Sources citées :
 - https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « ASK-21 », 468 kg ; ajustement quadratique des 3 points : 0,66 m/s à 68,1 km/h ; XCSoar GPL-2.0-or-later ; Jane's 1988-89 donne 67 km/h)
 - https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (manuel de vol p. 26, biplace 600 kg sans aérofreins)
 
+#### Schleicher ASK 21 Mi (`ask21mi`)
+
+| Paramètre | 17 m (défaut) |
+|---|---|
+| Envergure | 17 m (S) |
+| Surface alaire | 17,95 m² (S) |
+| Winglets | inconnu |
+| Masse à vide | 455 kg (E) |
+| Masse maximale | 705 kg (S) |
+| Pilote (min) | 70 kg (S) |
+| Pilote (max) | 110 kg (S) |
+| Ballast d'eau (max) | 0 kg (E) |
+| Ballast de queue (max) | 12 kg (S) |
+| Centrage avant | 234 mm (S) |
+| Centrage arrière | 469 mm (S) |
+| VNE | 280 km/h (S) |
+| VA | 180 km/h (S) |
+| VT (remorquage avion) | 180 km/h (S) |
+| VW (treuil) | 150 km/h (S) |
+| Finesse maximale | 33  (E) |
+| Vitesse de finesse max | inconnu |
+| Chute minimale | 0,71 m/s (E) |
+| Vitesse de chute mini | inconnu |
+| Décrochage | inconnu |
+| Masse de la polaire | 560 kg (E) |
+
+Repère de centrage : bord d'attaque de l'aile à la nervure d'emplanture (TCDS EASA.A.221, A.III.10).
+
+Réserves : Polaire et masse à vide estimées ; Cotes de la baie moteur estimées.
+
+Modèle 3D : `assets/models/planeurs/ask21_mi.glb`. Sources citées :
+- https://www.easa.europa.eu/en/downloads/7234/en (A.III.2 : « non-retractable landing gear with nose wheel and shock-absorbing, braked main wheel »)
+- https://www.easa.europa.eu/en/downloads/7234/en (A.III.2 ne décrit que des aérofreins sur l'extrados, aucun volet de courbure)
+- https://www.easa.europa.eu/en/downloads/7234/en (A.III.2 : airbrakes on the upper wing side)
+- aucun réservoir d'eau dans la description du TCDS https://www.easa.europa.eu/en/downloads/7234/en ni dans l'équipement constructeur https://www.alexander-schleicher.de/en/flugzeuge/ask-21/
+- https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (lest de vrille : jusqu'à 12 plaques de 1 kg sur la dérive, option, non vidangeable)
+- https://www.easa.europa.eu/en/downloads/7234/en (section B : IAE 50R-AA 37,3 kW, hélice AS2F1-1/R153-92-N1 escamotable)
+- https://www.easa.europa.eu/en/downloads/7234/en (A.III.5 : crochet de nez E 72 / E 75 / E 85)
+- https://www.easa.europa.eu/en/downloads/7234/en (A.III.5 : crochet de sécurité Europa G 72 / G 73 / G 88 ; position non publiée)
+- https://www.easa.europa.eu/en/downloads/7234/en (A.III.4)
+- cellule ASK 21 plus groupe motopropulseur : ordre de grandeur, pesée non retrouvée
+- https://www.easa.europa.eu/en/downloads/7234/en (B.III.12)
+- https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (siège avant, pilote et parachute ; manuel d'entretien p. 32)
+- https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (pour chacun des deux sièges)
+- aucun réservoir d'eau publié (voir capacité water_ballast)
+- https://www.alexander-schleicher.de/wp-content/uploads/2015/02/210_TM04B_E_HB.pdf (12 plaques de 1 kg, vols à deux pilotes)
+- https://www.easa.europa.eu/en/downloads/7234/en (A.III.10)
+- https://www.easa.europa.eu/en/downloads/7234/en (A.III.7)
+- https://www.easa.europa.eu/en/downloads/7234/en (aucune finesse au TCDS : celle de l'ASK 21, un peu réduite par les trappes)
+- https://www.easa.europa.eu/en/downloads/7234/en (ASK 21 à 468 kg mis à l'échelle de la racine de la masse)
+- https://www.easa.europa.eu/en/downloads/7234/en (masse type en biplace)
+
 #### Schleicher ASW 20 (`asw20`)
 
 | Paramètre | 15 m (défaut) | 16,59 m (ASW 20 L) |
@@ -189,7 +247,7 @@ Modèle 3D : `assets/models/planeurs/ask21.ac`. Sources citées :
 
 Repère de centrage : bord d'attaque de la nervure d'emplanture (TCDS EASA.A.603, p. 9).
 
-Réserves : Polaire à volets estimée non validée en vol d'essai ; Modèle paramétrique CC0 Blender.
+Réserves : Polaire à volets estimée non validée en vol d'essai.
 
 Modèle 3D : `assets/models/planeurs/asw20.glb`. Sources citées :
 - https://www.alexander-schleicher.de/wp-content/uploads/2015/02/201_TM15_E_HB.pdf (FM p. 7 I.6 : sprung retractable landing gear with hydraulic brake)
@@ -253,7 +311,7 @@ Modèle 3D : `assets/models/planeurs/asw20.glb`. Sources citées :
 
 Repère de centrage : bord d'attaque de l'aile à la nervure d'emplanture (TCDS EASA.A.239, p. 20).
 
-Réserves : Polaire et déflexion volets non validées en vol réel ; Modèle géométrique paramétrique CC0 Blender.
+Réserves : Polaire et déflexion volets non validées en vol réel.
 
 Modèle 3D : `assets/models/planeurs/dg101g.glb`. Sources citées :
 - https://www.easa.europa.eu/en/downloads/7220/en (p. 19, section D : fuselage with retractable main wheel)
@@ -277,6 +335,114 @@ Modèle 3D : `assets/models/planeurs/dg101g.glb`. Sources citées :
 - https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (polaire « DG-101 G » : 0,58 m/s à 71,7 km/h par ajustement quadratique ; masse de référence incohérente, vitesse indicative ; XCSoar GPL-2.0-or-later)
 - https://all-aero.com/2025/01/08/glaser-dirks-dg-100-dg-101-elan-dg-100-dg-101 (DG-100, masse non précisée)
 
+#### DG Flugzeugbau DG-500 Elan (`dg500`)
+
+| Paramètre | 22 m (défaut) | 20 m à winglets |
+|---|---|---|
+| Envergure | 22 m (S) | 20 m (S) |
+| Surface alaire | 18,29 m² (S) | 17,59 m² (S) |
+| Winglets | non (E) | oui (S) |
+| Masse à vide | 440 kg (E) | 390 kg (E) |
+| Masse maximale | 750 kg (S) | 750 kg (S) |
+| Pilote (min) | inconnu | inconnu |
+| Pilote (max) | inconnu | inconnu |
+| Ballast d'eau (max) | 160 kg (E) | inconnu |
+| Ballast de queue (max) | inconnu | inconnu |
+| Centrage avant | 185 mm (S) | 185 mm (S) |
+| Centrage arrière | 480 mm (S) | 480 mm (S) |
+| VNE | 270 km/h (S) | 270 km/h (S) |
+| VA | 197 km/h (S) | 197 km/h (S) |
+| VT (remorquage avion) | 197 km/h (S) | 197 km/h (S) |
+| VW (treuil) | 140 km/h (S) | 140 km/h (S) |
+| Finesse maximale | 47  (E) | 47  (E) |
+| Vitesse de finesse max | inconnu | inconnu |
+| Chute minimale | 0,54 m/s (E) | 0,54 m/s (E) |
+| Vitesse de chute mini | inconnu | inconnu |
+| Décrochage | inconnu | inconnu |
+| Masse de la polaire | 655 kg (E) | 659 kg (E) |
+
+Repère de centrage : bord d'attaque de l'aile à l'emplanture (TCDS EASA.A.233).
+
+Réserves : Polaires estimées ; Masses à vide estimées ; Formes du fuselage relevées sur photo.
+
+Modèle 3D : `assets/models/planeurs/dg500.glb`. Sources citées :
+- https://www.easa.europa.eu/en/downloads/7224/en (A.III.2, C.III.2 : retractable central landing gear)
+- https://www.easa.europa.eu/en/downloads/7224/en (A.III.2 : wingflaps)
+- https://www.easa.europa.eu/en/downloads/7224/en (A.III.2 : Schempp-Hirth airbrakes on upper wing surface)
+- https://www.easa.europa.eu/en/downloads/7224/en (A.III.2 : waterballast in wings)
+- https://www.easa.europa.eu/en/downloads/7224/en (versions DG-500/22 et /20 ELAN ; les DG-500 M et MB motorisés sont des variantes distinctes)
+- https://www.easa.europa.eu/en/downloads/7224/en (crochet de nez)
+- https://www.easa.europa.eu/en/downloads/7224/en (crochet de centre de gravité)
+- https://www.easa.europa.eu/en/downloads/7224/en (A.III.4)
+- https://www.easa.europa.eu/en/downloads/7224/en (A.III.2 : aile en quatre tronçons, sans mention de winglets)
+- ordre de grandeur de la classe biplace 22 m : aucune pesée constructeur retrouvée
+- https://www.easa.europa.eu/en/downloads/7224/en (A.III.9)
+- https://en.wikipedia.org/wiki/Glaser-Dirks_DG-500 (DG-500/22 : up to 160 kg of water ballast ; source secondaire)
+- https://www.easa.europa.eu/en/downloads/7224/en (A.III, centrage)
+- https://www.easa.europa.eu/en/downloads/7224/en (A.III, Air Speeds)
+- https://www.easa.europa.eu/en/downloads/7224/en (A.III.7)
+- https://github.com/AstroQuestStudio/SoaringEVO/blob/main/core/evo-engine/src/polar.rs (points estimés d'après les chiffres constructeur, pas dans le PolarStore XCSoar)
+- https://github.com/AstroQuestStudio/SoaringEVO/blob/main/core/evo-engine/src/polar.rs (ajustement des 3 points)
+- https://github.com/AstroQuestStudio/SoaringEVO/blob/main/core/evo-engine/src/polar.rs (masse de référence)
+- https://www.easa.europa.eu/en/downloads/7224/en (C.III.4)
+- https://www.easa.europa.eu/en/downloads/7224/en (C.III.2 : « 4-piece wings with winglets »)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (entrée « DG-500 (20m) », masse à vide)
+- https://www.easa.europa.eu/en/downloads/7224/en (C.III.9)
+- https://www.easa.europa.eu/en/downloads/7224/en (C.III, centrage)
+- https://www.easa.europa.eu/en/downloads/7224/en (C.III, Air Speeds)
+- https://www.easa.europa.eu/en/downloads/7224/en (C.III.7)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (« DG-500 (20m) », ajustement des 3 points)
+- https://github.com/XCSoar/XCSoar/blob/master/src/Polar/PolarStore.cpp (masse de référence)
+
+#### DG Flugzeugbau DG-500 Elan Trainer (`dg500t`)
+
+| Paramètre | 18 m (défaut) |
+|---|---|
+| Envergure | 18 m (S) |
+| Surface alaire | 16,65 m² (S) |
+| Winglets | non (E) |
+| Masse à vide | 390 kg (E) |
+| Masse maximale | 615 kg (S) |
+| Pilote (min) | inconnu |
+| Pilote (max) | inconnu |
+| Ballast d'eau (max) | 0 kg (E) |
+| Ballast de queue (max) | inconnu |
+| Centrage avant | 185 mm (S) |
+| Centrage arrière | 480 mm (S) |
+| VNE | 270 km/h (S) |
+| VA | 205 km/h (S) |
+| VT (remorquage avion) | 205 km/h (S) |
+| VW (treuil) | 140 km/h (S) |
+| Finesse maximale | 40  (E) |
+| Vitesse de finesse max | inconnu |
+| Chute minimale | 0,65 m/s (E) |
+| Vitesse de chute mini | inconnu |
+| Décrochage | inconnu |
+| Masse de la polaire | inconnu |
+
+Repère de centrage : bord d'attaque de l'aile à l'emplanture (TCDS EASA.A.233).
+
+Réserves : Chute mini et masse à vide estimées ; Plan d'aile estimé.
+
+Modèle 3D : `assets/models/planeurs/dg500_trainer.glb`. Sources citées :
+- https://www.easa.europa.eu/en/downloads/7224/en (B.III.2 : « fixed or optional retractable central landing gear » ; version fixe retenue)
+- https://www.easa.europa.eu/en/downloads/7224/en (B.III.2 ne décrit que des aérofreins, aucun volet)
+- https://www.easa.europa.eu/en/downloads/7224/en (B.III.2 : airbrakes on upper wing surface)
+- https://www.easa.europa.eu/en/downloads/7224/en (B.III.2 ne cite aucun réservoir d'eau)
+- https://www.easa.europa.eu/en/downloads/7224/en (planeur pur)
+- https://www.easa.europa.eu/en/downloads/7224/en (crochet de nez)
+- https://www.easa.europa.eu/en/downloads/7224/en (crochet de centre de gravité)
+- https://www.easa.europa.eu/en/downloads/7224/en (B.III.4)
+- https://www.easa.europa.eu/en/downloads/7224/en (B.III.2 : ni volets ni winglets mentionnés)
+- ordre de grandeur : aucune pesée constructeur retrouvée
+- https://www.easa.europa.eu/en/downloads/7224/en (B.III.9)
+- aucun réservoir publié
+- https://www.easa.europa.eu/en/downloads/7224/en (B.III, centrage)
+- https://www.easa.europa.eu/en/downloads/7224/en (B.III, Air Speeds)
+- https://www.easa.europa.eu/en/downloads/7224/en (B.III.7)
+- https://en.wikipedia.org/wiki/Glaser-Dirks_DG-500 (finesse max 40 à 109 km/h)
+- aucune valeur publiée retrouvée : prise égale à celle de l'ASK 21
+
 #### Schempp-Hirth Discus-2c (`discus2c`)
 
 | Paramètre | 18 m (défaut) | 15 m |
@@ -288,7 +454,7 @@ Modèle 3D : `assets/models/planeurs/dg101g.glb`. Sources citées :
 | Masse maximale | 565 kg (S) | 525 kg (S) |
 | Pilote (min) | inconnu | inconnu |
 | Pilote (max) | inconnu | inconnu |
-| Ballast d'eau (max) | inconnu | inconnu |
+| Ballast d'eau (max) | 208 kg (E) | inconnu |
 | Ballast de queue (max) | inconnu | inconnu |
 | Centrage avant | 280 mm (S) | 280 mm (S) |
 | Centrage arrière | 420 mm (S) | 420 mm (S) |
@@ -320,6 +486,7 @@ Modèle 3D : `assets/models/planeurs/discus2c.glb`. Sources citées :
 - https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.2, p. 30 : bouts d'aile avec winglets) ; brochure : winglets Maughmer
 - https://www.schempp-hirth.com/fileadmin/schempp-hirth/Resources/Documents/Prospekte/Discus-2c.pdf (Technical Data : environ 275 kg)
 - https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.9, p. 32)
+- https://www.dlr.de/en/research-and-transfer/research-infrastructure/research-aircraft-fleet/discus-2c-dlr (exemplaire du DLR en 18 m : water ballast 208 litres)
 - https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.10, p. 32)
 - https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.8, p. 32)
 - https://www.easa.europa.eu/sites/default/files/dfu/EASA_TCDS_A_049_Schempp-Hirth_Discus_a_issue_03.pdf (E.III.7, p. 31)

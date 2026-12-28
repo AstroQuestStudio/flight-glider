@@ -1,4 +1,4 @@
-# Pack Aircraft SDK : Schleicher ASH 31 Mi (maillage Blender .glb CC0-1.0, NG-22/NG-33)
+# Pack Aircraft SDK : Schleicher ASH 31 Mi (maillage Blender .glb GPL-2.0-or-later, NG-22/NG-33)
 
 schema = 1
 id = "ash31"
@@ -11,17 +11,18 @@ axis_convention = "body: +X forward, +Y right, +Z down"
 certified = false
 allow_validated_training = false
 fidelity = "Estime"
-unknowns = ["Polaire 21 m et motorisation solo estimées", "Modèle paramétrique CC0 Blender"]
+unknowns = ["Polaire 21 m et motorisation solo estimées"]
 
 [provenance]
-source_url = "local:tools/blender/build_fleet_glb.py"
+source_url = "local:tools/blender/aeronefs/construire.py"
 upstream_commit = "HEAD"
-license_spdx = "CC0-1.0"
-attribution = "ASH 31 Mi Paramétrique Blender — AstroQuestStudio (CC0 1.0 Universal)"
+license_spdx = "GPL-2.0-or-later"
+attribution = "Flight Glider, avec des éléments des modèles ASK 21 de FlightGear (GPL-2.0-or-later)"
 status = "approved"
 
 [meshes]
 exterior = "assets/models/planeurs/ash31mi.glb"
+cockpit = "assets/models/planeurs/ash31mi_cockpit.glb"
 
 [masses]
 empty_kg = 435.0

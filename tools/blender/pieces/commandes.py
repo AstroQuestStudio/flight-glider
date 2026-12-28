@@ -172,7 +172,7 @@ def tirette(S, nom, p, axe, couleur="Cab_Jaune", r=.017, course=.05, **k):
     a = np.linspace(0, np.pi, 15)
     tour(S, nom, couleur, R, (0, 0, 0), [(r * np.sin(t), r * np.cos(t)) for t in a], n=28, lisse=True)
     tour(S, nom, "Cab_Metal", R, (0, 0, 0), [(.0045, r + .004), (.0045, r * .8)], n=12)
-    tuyau(S, nom, "Cab_Metal", [p, p - axe * (r + course + .035)], .0018, n=8, seg=2)  # câble : il suit la boule et coulisse dans sa gaine
+    tuyau(S, nom, "Cab_Metal", [p, p - axe * (r + course + .035)], .0018, n=8, seg=12)  # câble : il suit la boule et coulisse dans sa gaine
     G = Repere(p - axe * (r + .016), 0)
     G.R = R.R
     tour(S, "cockpit", "Cab_Noir", G, (0, 0, 0), [(.0032, -.004), (.0085, -.004), (.0085, .010), (.0055, .012), (.0055, .030), (.0032, .030)], n=18)

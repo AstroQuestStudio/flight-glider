@@ -287,7 +287,7 @@ def discus2c():
         charnieres=dict(canopy=((.262, 1.13, z(-.135)), (0, 1, 0), 80.0)),
         poste=dict(hanche=(0, 1.04, z(-.455)), oeil=(0, .745, z(.130) + .012), planche=(1.48, z(-.10)), y0=.30, y1=2.08, accoudoir=(z(-.265), z(-.300)),
                    larg_planche=.42, haut_planche=.24, x_console=.215, train=True, planche_mobile=False, cotes_verrou=(-1,), poignee_avant=True, limites=(90, 200, 280, 100),
-                   plaquette=("Discus-2c", [("Span", "18 m"), ("Wing area", "11.36 m2")])),
+                   plaquette=("Discus-2c", [("Span", "15 / 18 m"), ("VNE", "280 km/h")])),
         aile=dict(
             demi=9.0, z=-.005, diedre=PALIER(R(3.0), 5.0, R(3.6)), bout=[(.10, R(35)), (.09, R(74)), (.33, R(80))],
             arrondi=.05, rayon_cassure=.25,
@@ -339,7 +339,7 @@ def ash31mi():
         charnieres=dict(canopy=((0, 1.975, -.085), (-1, 0, 0), 56.0)),
         poste=dict(hanche=(0, 1.06, z(-.455)), oeil=(0, .765, z(.130)), planche=(1.52, z(-.085)), y0=.32, y1=2.14, accoudoir=(z(-.265), z(-.300)),
                    larg_planche=.44, haut_planche=.27, deux_poignees=True, console_moteur=True, train=True, volets=True, planche_mobile=True, limites=(90, 200, 270, 100),
-                   plaquette=("ASH 31 Mi", [("Span", "21 m"), ("Wing area", "13.2 m2")])),
+                   plaquette=("ASH 31 Mi", [("Span", "18 / 21 m"), ("VNE", "270 km/h")])),
         aile=dict(
             demi=10.5, z=-.005, diedre=PALIER(R(2.8), 6.04, R(6.2)), bout=[(.10, R(38)), (.09, R(76)), (.42, R(82))], arrondi=.05, rayon_cassure=.25,
             plan=[(0, .345, .790), (4.6, .325, .710), (7.6, .270, .565), (9.4, .185, .410), (10.2, .095, .300), (10.42, .045, .250), (10.95, -.150, .120)],
@@ -438,7 +438,133 @@ def dg500():
     return f
 
 
+# ------------------------------------------------------------------------------------------------ versions
+# Une version = la fiche du type, puis seulement ce qui change. Envergures et surfaces : fiches de navigabilité EASA (A.233
+# DG-500, A.538 ASH 31 Mi, A.221 ASK 21, A.049 Discus-2c, ASW 20). Les plans d'aile des versions (cassures, gouvernes) sont
+# estimés : aucun trois-vues coté n'a été consulté pour elles.
+
+# Ailette du DG-500/20 et de l'ASH 31 (la même en 18 et 21 m : prospectus Schleicher).
+AILETTE = [(.10, R(38)), (.09, R(76)), (.42, R(82))]
+
+
+def version(base, nom, aile=(), **reste):
+    def f():
+        S = base()
+        S["nom"] = nom
+        S["aile"].update(dict(aile))
+        S.update(reste)
+        return S
+
+    return f
+
+
+def plaquette(S, titre, lignes):
+    for cle in ("poste", "poste_arriere"):
+        if cle in S:
+            S[cle]["plaquette"] = (titre, lignes)
+
+
+def dg500_20():
+    """DG-500/20 Elan : 20,0 m, 17,59 m2, quatre tronçons à ailettes, volets (EASA A.233, section C)."""
+    S = version(dg500, "dg500_20", dict(
+        demi=10.0, diedre=PALIER(R(3.0), 6.20, R(3.6)), bout=AILETTE, arrondi=.05, arrondi_ba=.45, rayon_cassure=.22,
+        plan=[(0, .315, 1.060), (6.20, .262, .880), (8.60, .205, .670), (9.45, .150, .520), (9.70, .085, .370), (9.95, .040, .280),
+              (10.45, -.160, .130)],
+        profils=[(0, "fx62k131", .170), (6.20, "fx62k131", .165), (9.2, "fx60126", None), (10.6, "fx60126", None)],
+        aileron=(6.20, 9.40), trim_s=9.75, carenages=[(2.4, .15), (5.0, .15), (7.4, .14)], zigzag=(.70, .6, 9.4), roulette_saumon=None,
+        marque=("FG7", 6.6, .33, .38)))()
+    plaquette(S, "DG-500/20", [("VNE", "270 km/h"), ("Rough air", "197 km/h"), ("Span", "20 m")])
+    return S
+
+
+def dg500_trainer():
+    """DG-500 Elan Trainer : 18,0 m, 16,65 m2, sans volets ni ailettes, train fixe (rentrant en option) : EASA A.233, section B."""
+    S = version(dg500, "dg500_trainer", dict(
+        demi=9.0, diedre=lambda s: R(3.0) + 0 * s, bout=[(.10, R(4)), (.10, R(4))], arrondi=.10, arrondi_ba=.65,
+        plan=[(0, .315, 1.060), (6.20, .262, .880), (8.60, .190, .610), (9.10, .160, .520)],
+        profils=[(0, "fx62k131", .170), (6.20, "fx62k131", .165), (8.6, "fx60126", None), (9.2, "fx60126", None)],
+        charniere=lambda s: np.interp(s, [.3, 5.2, 8.8], [.800, .790, .745]), volet=None, aileron=(5.20, 8.55), deb_aileron=(20, 12),
+        suivi_aileron=(0, 0), suivi_courbe=[(1, 1)], trim_s=8.65, carenages=[(6.8, .14)], zigzag=(.70, .6, 8.5), joints_s=[],
+        trous=[(3.0, .4), (6.4, .4)], marque=("FG8", 5.6, .33, .38)))()
+    del S["train"]
+    # Roue principale fixe, à demi sortie sous le ventre.
+    S["ouvertures"].append((-.215, .215, .088, .20))
+    for c in (S["poste"], S["poste_arriere"]):
+        c["train"] = c["volets"] = False
+        c.pop("crans", None)
+        c.pop("cran_neutre", None)
+    plaquette(S, "DG-500 Trainer", [("Rough air", "205 km/h"), ("Span", "18 m")])
+    avant = S["extra"]
+
+    def extra(mod, F, S):
+        avant(mod, F, S)
+        roue(mod, "wheel_main", (0, 0.0, -.090), .190, .140, n=44)
+
+    S["extra"] = extra
+    return S
+
+
+def ash31mi_18m():
+    """ASH 31 Mi en 18 m : 11,83 m2, mêmes ailettes qu'en 21 m (EASA A.538, prospectus Schleicher)."""
+    return version(ash31mi, "ash31mi_18m", dict(
+        demi=9.0,
+        plan=[(0, .345, .790), (4.6, .325, .710), (7.6, .262, .535), (8.45, .170, .360), (8.72, .095, .300), (8.94, .045, .250),
+              (9.47, -.150, .120)],
+        profils=[(0, "du86137_25", .130), (8.2, "du86137_25", .130), (9.6, "du86137_25", .12)],
+        charniere=lambda s: np.interp(s, [.3, 6.0, 8.5], [.850, .835, .800]), aileron=(6.04, 8.55), trim_s=8.85,
+        carenages=[(3.0, .13), (7.4, .13)], zigzag=(.74, .5, 8.6), marque=("FG5", 6.4, .33, .28)))()
+
+
+def discus2c_15m():
+    """Discus-2c en 15 m : 10,58 m2, ailettes (EASA A.049)."""
+    return version(discus2c, "discus2c_15m", dict(
+        demi=7.5,
+        plan=[(0, .335, .800), (3.6, .323, .740), (5.9, .250, .605), (7.0, .120, .420), (7.20, .060, .340), (7.42, -.010, .275),
+              (7.87, -.180, .125)],
+        profils=[(0, "hq3014", .140), (6.6, "hq3014", .135), (8.0, "hq3014", .12)],
+        charniere=lambda s: np.interp(s, [4.3, 7.0], [.800, .770]), aileron=(4.30, 7.05), aerofrein=(1.90, 3.35, .560, .046),
+        trim_s=7.30, carenages=[(5.4, .14)], zigzag=(.72, .5, 7.0), joints_s=[], marque=("FG9", 4.6, .33, .28)))()
+
+
+def asw20_l():
+    """ASW 20 L : rallonges de bout d'aile, 16,59 m, 11,05 m2 (EASA, fiche ASW 20 ; constructeur)."""
+    return version(asw20, "asw20_l", dict(
+        demi=8.295,
+        plan=[(0, .365, .905), (4.45, .336, .690), (7.40, .262, .425), (8.20, .235, .320), (8.45, .225, .290)],
+        profils=[(0, "fx62k131", .144), (4.45, "fx62k131", .144), (7.4, "fx60126", None), (8.5, "fx60126", None)],
+        charniere=lambda s: np.interp(s, [.3, 4.45, 7.4], [.835, .800, .740]), trim_s=7.95, zigzag=(.68, .5, 8.0),
+        trous=[(2.0, .4), (6.0, .4)]))()
+
+
+def asw20_w():
+    """ASW 20 avec les ailettes du kit tiers Lindner (TN 37, cité au manifeste). Leur forme exacte n'est pas publiée :
+    ailettes génériques plus courtes que celles de l'ASH 31, estimées."""
+    return version(asw20, "asw20_w", dict(
+        bout=[(.08, R(36)), (.07, R(74)), (.28, R(80))], arrondi=.04, rayon_cassure=.18,
+        plan=[(0, .365, .905), (4.45, .336, .690), (7.05, .262, .445), (7.45, .200, .340), (7.60, .130, .260), (7.95, -.040, .120)],
+        profils=[(0, "fx62k131", .144), (4.45, "fx62k131", .144), (7.2, "fx60126", None), (8.1, "fx60126", None)],
+        aileron=(4.45, 7.05), trim_s=7.45, zigzag=(.68, .5, 7.0), roulette_saumon=None,
+        trous=[(2.0, .4), (6.0, .4)]))()
+
+
+def ask21_mi():
+    """ASK 21 Mi : 17 m, moteur rotatif IAE50R-AA derrière l'aile, hélice AS2F1-1/R153-92-N1 sur mât escamotable (EASA A.221,
+    section B) — le même couple moteur-hélice que l'ASH 31 Mi. Cotes de la baie : estimées."""
+    S = ask21()
+    S["nom"] = "ask21_mi"
+    S["moteur"] = dict(y0=.02, y1=-1.78, h0=.160, h1=.078, pivot=(-.106, .895), L=.925, avant=.084, couche=8.0, verin=(-.544, .810), x_verin=-.045)
+    return S
+
+
 # Nom du modèle -> fiche ; l'ASK 21 d'abord : c'est la référence de qualité.
-FICHES = dict(ask21=ask21, dg500=dg500, discus2c=discus2c, asw20=asw20, dg101g=dg101g, ash31mi=ash31mi)
+FICHES = dict(ask21=ask21, dg500=dg500, discus2c=discus2c, asw20=asw20, dg101g=dg101g, ash31mi=ash31mi,
+              ask21_mi=ask21_mi, dg500_20=dg500_20, dg500_trainer=dg500_trainer, discus2c_15m=discus2c_15m, asw20_l=asw20_l,
+              asw20_w=asw20_w,
+              ash31mi_18m=ash31mi_18m)
+# Versions dont le poste diffère de celui du type de base ; les autres reprennent son fichier de poste.
+POSTES_PROPRES = {"ask21", "dg500", "discus2c", "asw20", "dg101g", "ash31mi", "dg500_20", "dg500_trainer"}
 TEINTES = dict(ask21=(0.55, 0.018, 0.022), dg500=(0.62, 0.055, 0.012), discus2c=(0.02, 0.10, 0.42), asw20=(0.62, 0.05, 0.02), dg101g=(0.012, 0.13, 0.50),
                ash31mi=(0.010, 0.20, 0.13))
+for _v, _base in dict(ask21_mi="ask21", dg500_20="dg500", dg500_trainer="dg500", discus2c_15m="discus2c", asw20_l="asw20", asw20_w="asw20",
+                      ash31mi_18m="ash31mi").items():
+    TEINTES[_v] = TEINTES[_base]

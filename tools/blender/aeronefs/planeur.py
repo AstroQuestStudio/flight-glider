@@ -87,7 +87,14 @@ def aile(mod, F, W):
     n_b = W.get("n_bout", 16)
     t = np.linspace(0, 1, n_b)
     fin_s = s_plat + (s_max - s_plat) * (1 - (1 - t) ** 1.6)
-    r = np.unique(np.concatenate([pas(*blocs), fin_s, [k for k in W.get("rangees", [])]]))
+    # Coude d'une ailette : une rangée tous les 6° de courbure, pour qu'aucune facette ne se voie.
+    coude, s0, a0_ = [], s_plat, float(dev(np.array([s_plat]))[0])
+    for l, af in W["bout"]:
+        k = int(np.ceil(abs(af - a0_) / np.radians(6)))
+        if k > 1:
+            coude.extend(np.linspace(s0, min(s0 + l, s_max), k + 1))
+        s0, a0_ = s0 + l, af
+    r = np.unique(np.concatenate([pas(*blocs), fin_s, coude, [k for k in W.get("rangees", [])]]))
     r = r[np.concatenate([[True], np.diff(r) > 1e-4])]
     trim_s = W.get("trim_s", 1e9)
     if trim_s < s_max:

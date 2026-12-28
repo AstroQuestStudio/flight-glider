@@ -97,34 +97,73 @@ fn le_filtre_du_cœur_est_celui_du_sdk() {
 }
 
 #[test]
-fn les_prototypes_volent_en_cellule_ash31_et_en_heritent_les_capacites() {
-    for id in ["dg101g", "asw20", "discus2c", "ash31"] {
+fn chaque_appareil_vole_dans_sa_propre_cellule_avec_ses_capacites() {
+    for a in sdk::flotte() {
+        if a.cellule_simulee == "remorqueur" {
+            continue;
+        }
+        let simulee = AirframeKind::pour_appareil(&a.id);
+        assert_eq!(simulee.manifest_id(), a.id, "{}", a.id);
         assert_eq!(
-            AirframeKind::pour_appareil(id),
-            AirframeKind::Ash31Mi,
-            "{id}"
+            simulee.manifeste().1,
+            a.configurations.par_defaut().id,
+            "{}",
+            a.id
         );
-        assert_eq!(
-            capacites_simulees(id),
-            AirframeKind::Ash31Mi.capacites(),
-            "{id}"
-        );
+        assert_eq!(capacites_simulees(&a.id), &a.capacites, "{}", a.id);
     }
-    assert_eq!(AirframeKind::pour_appareil("ask21"), AirframeKind::Ask21);
+    assert_eq!(
+        AirframeKind::pour_appareil("inconnu-xyz"),
+        AirframeKind::Ash31Mi
+    );
     assert!(!capacites_simulees("ask21").train_rentrant());
     assert!(!capacites_simulees("ask21").a_volets());
     assert!(!capacites_simulees("ask21").a_ballast_eau());
-    // Les capacités déclarées d'un appareil du SDK restent celles de l'appareil réel, pas celles de la cellule.
-    assert!(capacites("ask21").is_some());
     assert!(capacites("inconnu-xyz").is_none());
 }
 
+/// Chaque cellule a son numéro de rejeu, son envergure publiée et une polaire qui redonne la finesse et la chute mini
+/// de son manifeste (les deux cellules détaillées, ASH 31 Mi 21 m et ASK 21, sont calées dans leurs propres tests).
 #[test]
-fn chaque_appareil_du_sdk_a_une_cellule_ou_un_repli_documente() {
-    for a in sdk::flotte() {
-        let simulee = AirframeKind::pour_appareil(&a.id);
-        // Tout appareil vole dans l'une des deux cellules : jamais dans une cellule sans manifeste.
-        assert!(sdk::appareil(simulee.manifest_id()).is_some(), "{}", a.id);
+fn chaque_version_a_la_geometrie_et_la_polaire_de_son_manifeste() {
+    for k in AirframeKind::TOUTES {
+        assert_eq!(AirframeKind::from_u8(k as u8), Some(k));
+        let (id, config) = k.manifeste();
+        let c = sdk::configurations(id)
+            .and_then(|c| c.trouver(config))
+            .unwrap_or_else(|| panic!("{id} : configuration {config} absente"));
+        let f = k.cellule();
+        assert!(
+            (f.span - c.envergure_m.connue().unwrap()).abs() < 1e-9,
+            "{k:?} : envergure"
+        );
+        if matches!(k, AirframeKind::Ash31Mi | AirframeKind::Ask21) {
+            continue;
+        }
+        let finesse = 1.0 / (2.0 * (f.cd0 * f.k_induced).sqrt());
+        if let (Some(publiee), Some(mini)) = (c.finesse_max.connue(), c.chute_mini_ms.connue()) {
+            assert!(
+                (finesse - publiee).abs() < 1e-6,
+                "{k:?} : finesse {finesse}"
+            );
+            // Chute mini de la polaire parabolique : au CL = √(3·CD0/k), à la masse de la cellule.
+            let cl = (3.0 * f.cd0 / f.k_induced).sqrt();
+            let v = (2.0 * f.mass * 9.80665 / (1.225 * f.wing_area * cl)).sqrt();
+            let chute = v * 4.0 * f.cd0 / cl;
+            assert!((chute - mini).abs() < 0.005, "{k:?} : chute mini {chute}");
+        } else {
+            // Polaire introuvable : déduite de la même famille, donc moins bonne avec moins d'envergure.
+            let grand = AirframeKind::pour_appareil(id).cellule();
+            assert_eq!(f.cd0, grand.cd0, "{k:?}");
+            let reference = 1.0 / (2.0 * (grand.cd0 * grand.k_induced).sqrt());
+            assert!(
+                finesse < reference,
+                "{k:?} : finesse {finesse} / {reference}"
+            );
+        }
+        // Une aile plate et un fuselage de planeur : le coefficient d'Oswald reste plausible.
+        let e = 1.0 / (std::f64::consts::PI * f.span * f.span / f.wing_area * f.k_induced);
+        assert!((0.55..=1.1).contains(&e), "{k:?} : Oswald {e}");
     }
 }
 
@@ -139,6 +178,9 @@ fn chaque_type_de_la_flotte_a_les_capacites_de_sa_source() {
         ("dg101g", true, false, true, false),
         ("discus2c", true, false, true, false),
         ("dr400_180r", false, true, false, true),
+        ("ask21mi", false, false, false, true),
+        ("dg500", true, true, true, false),
+        ("dg500t", false, false, false, false),
     ];
     assert_eq!(
         sdk::flotte().len(),

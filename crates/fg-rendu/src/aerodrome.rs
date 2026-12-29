@@ -458,15 +458,16 @@ fn fabriquer_tole(images: &mut Assets<Image>) -> Tole {
         .iter()
         .flat_map(|p| [255 - p[3], 255 - p[3], 255 - p[3], 255])
         .collect();
-    let mut image = |data: &[u8], srgb| {
-        images.add(crate::toits_tuiles::image_depuis_rgba(
-            TOLE_PX, TOLE_PX, data, srgb,
-        ))
-    };
+    use crate::toits_tuiles::{Carte, carte_depuis_rgba, image_depuis_rgba};
     Tole {
-        couleur: image(&m.couleur, true),
-        normale: image(&m.relief, false),
-        profondeur: image(&fond, false),
+        couleur: images.add(image_depuis_rgba(TOLE_PX, TOLE_PX, &m.couleur, true)),
+        normale: images.add(carte_depuis_rgba(
+            TOLE_PX,
+            TOLE_PX,
+            &m.relief,
+            Carte::Normales,
+        )),
+        profondeur: images.add(carte_depuis_rgba(TOLE_PX, TOLE_PX, &fond, Carte::Gris)),
     }
 }
 

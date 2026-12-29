@@ -170,6 +170,8 @@ Gros postes restants : cartes de relief (75 Mio), atlas des arbres lointains (64
 - **Cartes de normales des avions** en BC5 (deux canaux, quatre fois plus légères que le RGBA8 d'avant).
 - **Planeurs garés et en vol** (`lod.rs`, meshoptimizer) : maillage d'origine à moins de 20 m, copies à 5 mm puis 5 cm d'écart au-delà, soit sous le demi-pixel à 1080 lignes (calcul). Sur les fichiers, à 5 mm, 112 000 à 146 000 triangles tombent à 11 000 à 23 000. Gain en images par seconde non mesuré (pas de carte graphique).
 - **Faces à l'ombre noires, par intermittence** : Bevy 0.20 réserve les tables du ciel à la caméra du rétroviseur même éteinte, sans les calculer, et la lumière d'ambiance pouvait en être tirée. Le rétroviseur ne reçoit plus le ciel qu'à l'allumage (`sky.rs`).
+- **Rendu des tons** : TonyMcMapface à la place d'AgX en vol, comparés sur la même vue : saturation de l'herbe mesurée 0,28 → 0,44, ciel plus bleu, sans les noirs bouchés des AgX renforcés. Teintes non comparées à des photos prises sur place.
+- **Cartes compressées** : occlusion-rugosité-métal des avions en BC1, tôle des hangars en BC5 (normales) et BC4 (profondeur), reliefs du bâti en BC5.
 
 ## Saisons des arbres (29/12/2026)
 

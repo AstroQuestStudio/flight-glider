@@ -6,6 +6,7 @@
 
 use bevy::{
     camera::Exposure,
+    core_pipeline::tonemapping::Tonemapping,
     light::{
         Atmosphere, AtmosphereEnvironmentMapLight, atmosphere::ScatteringMedium, light_consts::lux,
     },
@@ -103,14 +104,20 @@ pub fn habiller(camera: &mut EntityCommands) {
         },
         AtmosphereEnvironmentMapLight::default(),
         Exposure { ev100: EXPOSITION },
-        // AgX garde les hautes lumières mais aplatit un peu : un soupçon de contraste rendu.
+        // Même rendu des tons pour toutes les vues. Comparé à AgX sur la scène de Falaise (29/12/2026) : ciel plus bleu,
+        // herbe moins grise, sans noirs bouchés ; un soupçon de saturation et de contraste.
+        Tonemapping::TonyMcMapface,
         ColorGrading {
             global: ColorGradingGlobal {
-                post_saturation: 1.0,
+                post_saturation: 1.1,
+                ..default()
+            },
+            shadows: ColorGradingSection {
+                contrast: 1.08,
                 ..default()
             },
             midtones: ColorGradingSection {
-                contrast: 1.06,
+                contrast: 1.08,
                 ..default()
             },
             ..default()

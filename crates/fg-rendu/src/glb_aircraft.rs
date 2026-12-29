@@ -44,7 +44,7 @@ pub struct Atlas {
 static DEJA: std::sync::Mutex<std::collections::BTreeSet<u128>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
 
-/// Côté au plus des cartes linéaires (ORM, normales) : elles restent en RGBA8, donc quatre fois plus lourdes par texel.
+/// Côté au plus des cartes linéaires (ORM, normales) : leur finesse ne se voit pas au-delà.
 const COTE_CARTES_MAX: u32 = 1024;
 
 impl Atlas {
@@ -96,10 +96,11 @@ impl Atlas {
             );
         }
         let (w, h) = (rgba.width() as usize, rgba.height() as usize);
-        Some(if rang == 2 {
-            crate::toits_tuiles::normales_depuis_rgba(w, h, rgba.as_raw())
-        } else {
-            crate::toits_tuiles::image_depuis_rgba(w, h, rgba.as_raw(), couleur)
+        use crate::toits_tuiles::{Carte, carte_depuis_rgba, image_depuis_rgba};
+        Some(match rang {
+            0 => image_depuis_rgba(w, h, rgba.as_raw(), true),
+            1 => carte_depuis_rgba(w, h, rgba.as_raw(), Carte::Orm),
+            _ => carte_depuis_rgba(w, h, rgba.as_raw(), Carte::Normales),
         })
     }
 

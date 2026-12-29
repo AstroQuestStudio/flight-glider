@@ -46,12 +46,8 @@ pub struct RoofTiles {
 /// Côté (texels) des matières du bâti : 2 à 5 mm par texel.
 pub const BATI_PX: usize = 512;
 
-/// Empile des images carrées de même taille en un tableau de textures répétées (mipmaps ; BC1 si `srgb`).
-fn empiler(n: usize, couches: &[&[u8]], srgb: bool) -> Image {
-    let images: Vec<Image> = couches
-        .iter()
-        .map(|c| image_depuis_rgba(n, n, c, srgb))
-        .collect();
+/// Empile des images de même format en un tableau de textures répétées.
+fn empiler(images: Vec<Image>) -> Image {
     let mut tableau = images[0].clone();
     tableau.texture_descriptor.size.depth_or_array_layers = images.len() as u32;
     tableau.data = Some(
@@ -71,13 +67,16 @@ fn empiler(n: usize, couches: &[&[u8]], srgb: bool) -> Image {
 /// Fabrique les matières du bâti : tableau des couleurs et tableau des reliefs.
 pub fn fabriquer(images: &mut Assets<Image>) -> (Handle<Image>, Handle<Image>) {
     let matieres = fg_sim::fg_zone::matieres::du_bati(BATI_PX);
-    let couches = |f: fn(&fg_sim::fg_zone::matieres::Matiere) -> &[u8], srgb| {
-        let c: Vec<&[u8]> = matieres.iter().map(f).collect();
-        empiler(BATI_PX, &c, srgb)
-    };
+    let n = BATI_PX;
+    let couleurs = matieres
+        .iter()
+        .map(|m| image_depuis_rgba(n, n, &m.couleur, true));
+    let reliefs = matieres
+        .iter()
+        .map(|m| carte_depuis_rgba(n, n, &m.relief, Carte::Normales));
     (
-        images.add(couches(|m| &m.couleur, true)),
-        images.add(couches(|m| &m.relief, false)),
+        images.add(empiler(couleurs.collect())),
+        images.add(empiler(reliefs.collect())),
     )
 }
 
@@ -218,46 +217,76 @@ fn repetee() -> ImageSampler {
     })
 }
 
-/// Carte de normales pour un `StandardMaterial` : BC5 (x et y seuls, 8 bits par texel au lieu de 32 ; le moteur recalcule
-/// z) pour les cartes carrées en puissance de deux, sinon telle quelle.
-pub fn normales_depuis_rgba(w: usize, h: usize, rgba: &[u8]) -> Image {
+/// Compression d'une carte linéaire : ce que le matériau y lit, et rien d'autre.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Carte {
+    /// Normales : x et y seuls (BC5), 8 bits par texel ; z est recalculé à la lecture.
+    Normales,
+    /// Trois canaux peu contrastés, comme occlusion, rugosité et métal (BC1), 4 bits par texel.
+    Orm,
+    /// Un seul canal, le premier (BC4), 4 bits par texel.
+    Gris,
+}
+
+/// Carte linéaire compressée avec ses mipmaps, pour les images carrées en puissance de deux ; sinon telle quelle.
+pub fn carte_depuis_rgba(w: usize, h: usize, rgba: &[u8], carte: Carte) -> Image {
     if w != h || !w.is_power_of_two() || w < 4 || NO_BC.load(std::sync::atomic::Ordering::Relaxed) {
         return image_depuis_rgba(w, h, rgba, false);
     }
     let (chaine, niveaux) = mip_chain(w, h, rgba, false);
-    let mut data = Vec::new();
-    let (mut debut, mut cote) = (0, w);
-    for _ in 0..niveaux {
-        let px = &chaine[debut..debut + cote * cote * 4];
-        for by in 0..cote.div_ceil(4) {
-            for bx in 0..cote.div_ceil(4) {
-                // Les niveaux plus petits qu'un bloc répètent leur dernier texel.
-                let canal = |c: usize| {
-                    std::array::from_fn(|i| {
-                        let x = (bx * 4 + i % 4).min(cote - 1);
-                        let y = (by * 4 + i / 4).min(cote - 1);
-                        px[(y * cote + x) * 4 + c]
-                    })
-                };
-                data.extend_from_slice(&crate::foret_textures::bc4_bloc(canal(0)));
-                data.extend_from_slice(&crate::foret_textures::bc4_bloc(canal(1)));
-            }
-        }
-        debut += cote * cote * 4;
-        cote = (cote / 2).max(1);
-    }
+    let data = if carte == Carte::Orm {
+        crate::ortho::bc1_chain(&chaine, w)
+    } else {
+        let canaux: &[usize] = if carte == Carte::Normales {
+            &[0, 1]
+        } else {
+            &[0]
+        };
+        bc4_chaine(&chaine, w, canaux)
+    };
     let mut image = Image::default();
     image.texture_descriptor.size = Extent3d {
         width: w as u32,
         height: h as u32,
         depth_or_array_layers: 1,
     };
-    image.texture_descriptor.format = TextureFormat::Bc5RgUnorm;
+    image.texture_descriptor.format = match carte {
+        Carte::Normales => TextureFormat::Bc5RgUnorm,
+        Carte::Orm => TextureFormat::Bc1RgbaUnorm,
+        Carte::Gris => TextureFormat::Bc4RUnorm,
+    };
     image.texture_descriptor.mip_level_count = niveaux;
     image.asset_usage = RenderAssetUsages::RENDER_WORLD;
     image.data = Some(data);
     image.sampler = repetee();
     image
+}
+
+/// Chaîne de mipmaps RGBA8 carrée → blocs BC4 des canaux demandés, entrelacés (un canal : BC4 ; deux : BC5).
+fn bc4_chaine(chaine: &[u8], side: usize, canaux: &[usize]) -> Vec<u8> {
+    let mut data = Vec::new();
+    let (mut debut, mut cote) = (0, side);
+    loop {
+        let px = &chaine[debut..debut + cote * cote * 4];
+        for by in 0..cote.div_ceil(4) {
+            for bx in 0..cote.div_ceil(4) {
+                for &c in canaux {
+                    // Les niveaux plus petits qu'un bloc répètent leur dernier texel.
+                    let bloc = std::array::from_fn(|i| {
+                        let x = (bx * 4 + i % 4).min(cote - 1);
+                        let y = (by * 4 + i / 4).min(cote - 1);
+                        px[(y * cote + x) * 4 + c]
+                    });
+                    data.extend_from_slice(&crate::foret_textures::bc4_bloc(bloc));
+                }
+            }
+        }
+        if cote == 1 {
+            return data;
+        }
+        debut += cote * cote * 4;
+        cote /= 2;
+    }
 }
 
 impl MaterialExtension for RoofTiles {
@@ -331,10 +360,27 @@ mod tests {
     #[test]
     fn les_couches_s_empilent_avec_leurs_mipmaps() {
         let (a, b) = (vec![10u8; 8 * 8 * 4], vec![200u8; 8 * 8 * 4]);
-        let t = empiler(8, &[&a, &b], false);
+        let t = empiler(vec![
+            image_depuis_rgba(8, 8, &a, false),
+            image_depuis_rgba(8, 8, &b, false),
+        ]);
         assert_eq!(t.texture_descriptor.size.depth_or_array_layers, 2);
         // 8, 4, 2 et 1 texels de côté, pour chacune des deux couches.
         assert_eq!(t.data.map(|d| d.len()), Some(2 * (64 + 16 + 4 + 1) * 4));
+    }
+
+    #[test]
+    fn les_cartes_compressees_ont_la_taille_de_leur_format() {
+        let px = vec![128u8; 8 * 8 * 4];
+        // Blocs par niveau (8, 4, 2 et 1 texels) : 4, 1, 1 et 1.
+        for (carte, octets) in [(Carte::Normales, 16), (Carte::Orm, 8), (Carte::Gris, 8)] {
+            let t = carte_depuis_rgba(8, 8, &px, carte);
+            assert_eq!(t.texture_descriptor.mip_level_count, 4);
+            assert_eq!(t.data.map(|d| d.len()), Some(7 * octets));
+        }
+        // Un côté qui n'est pas une puissance de deux reste en RGBA8.
+        let t = carte_depuis_rgba(6, 6, &vec![0u8; 6 * 6 * 4], Carte::Normales);
+        assert_eq!(t.texture_descriptor.format, TextureFormat::Rgba8Unorm);
     }
 
     #[test]

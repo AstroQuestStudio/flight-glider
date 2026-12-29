@@ -211,7 +211,6 @@ pub fn setup(
                 ..default()
             }),
             Msaa::Off,
-            bevy::core_pipeline::tonemapping::Tonemapping::AgX,
             bevy::post_process::bloom::Bloom {
                 intensity: 0.06,
                 ..bevy::post_process::bloom::Bloom::NATURAL

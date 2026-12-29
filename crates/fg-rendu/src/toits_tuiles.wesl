@@ -82,7 +82,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let gx = dpdx(uv);
     let gy = dpdy(uv);
     let c = textureSampleGrad(matieres_tex, matieres_smp, uv, couche, gx, gy).rgb;
-    let r = textureSampleGrad(reliefs_tex, matieres_smp, uv, couche, gx, gy).xyz * 2.0 - 1.0;
+    // La carte ne garde que x et y (BC5) ; z s'en déduit.
+    let rxy = textureSampleGrad(reliefs_tex, matieres_smp, uv, couche, gx, gy).xy * 2.0 - 1.0;
+    let r = vec3<f32>(rxy, sqrt(max(1.0 - dot(rxy, rxy), 0.0)));
     // Position sur la façade (m) : travées en `u`, étages en `v` (le rez-de-chaussée commence à v = 1).
     let facade = in.uv * TRAVEE;
     let fw = fwidth(facade);

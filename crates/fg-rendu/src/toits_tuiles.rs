@@ -379,7 +379,7 @@ mod tests {
             assert_eq!(t.data.map(|d| d.len()), Some(7 * octets));
         }
         // Un côté qui n'est pas une puissance de deux reste en RGBA8.
-        let t = carte_depuis_rgba(6, 6, &vec![0u8; 6 * 6 * 4], Carte::Normales);
+        let t = carte_depuis_rgba(6, 6, &[0u8; 6 * 6 * 4], Carte::Normales);
         assert_eq!(t.texture_descriptor.format, TextureFormat::Rgba8Unorm);
     }
 

@@ -71,7 +71,7 @@ struct Detail {
 @group(constants::MATERIAL_BIND_GROUP) @binding(116) var teinte_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(117) var gravel_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(118) var gravel_nrm: texture_2d<f32>;
-// Champs (registre parcellaire) : rouge culture, vert sens du travail, bleu hasard de la parcelle, alpha bordure.
+// Champs (registre parcellaire), deux octets par case : voir `parcelle`.
 @group(constants::MATERIAL_BIND_GROUP) @binding(119) var parc_tex: texture_2d<f32>;
 const RELIEF_TEX_K: f32 = 0.9;
 // Largeur au sol d'une tuile (m), celle de `Genre::cote_m`.
@@ -126,6 +126,13 @@ fn fbm(p: vec2<f32>, f0: f32, octaves: i32, fw: f32) -> f32 {
 // Rangs de période `periode` (m) : effacés quand elle approche deux pixels.
 fn rangs(s: f32, periode: f32, fw: f32) -> f32 {
     return clamp(1.0 - 2.0 * fw / periode, 0.0, 1.0) * cos(6.2831853 * s / periode);
+}
+
+// Case de la carte des champs : deux octets lus comme un entier (voir `fg_zone::parcelles`).
+// x : famille de culture, y : sens du travail (rad), z : hasard de la parcelle (0 à 1), w : distance au bord (m).
+fn parcelle(t: vec4<f32>) -> vec4<f32> {
+    let v = u32(t.r * 255.0 + 0.5) | (u32(t.g * 255.0 + 0.5) << 8u);
+    return vec4<f32>(f32(v & 15u), f32((v >> 4u) & 31u) * (3.1415927 / 32.0), (f32((v >> 9u) & 7u) + 0.5) / 8.0, f32(v >> 12u));
 }
 
 // Un champ vu de dessus : couleur de sa culture au mois du vol, rangs dans le sens du travail, traces du pulvérisateur,
@@ -413,24 +420,27 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var couvert = 0.0;
         var meilleur = 0.0;
         var texel = vec4<f32>(0.0);
+        // La distance au bord se filtre à la main : les bits d'une case ne supportent pas le filtrage de la carte.
+        var bord_m = 0.0;
         for (var k = 0; k < 4; k = k + 1) {
             let o = vec2<i32>(k & 1, k >> 1);
             let voisin = textureLoad(parc_tex, clamp(coin + o, vec2<i32>(0), vec2<i32>(taille) - 1), 0);
             let poids = select(1.0 - t.x, t.x, o.x == 1) * select(1.0 - t.y, t.y, o.y == 1);
-            if voisin.r > 0.5 / 255.0 {
+            let info = parcelle(voisin);
+            bord_m += poids * info.w;
+            if info.x > 0.5 {
                 couvert += poids;
                 if poids >= meilleur {
                     meilleur = poids;
-                    texel = voisin;
+                    texel = info;
                 }
             }
         }
-        let famille = i32(round(texel.r * 255.0));
+        let famille = i32(texel.x);
         if famille > 0 {
-            let bord_m = textureSampleLevel(parc_tex, tex_smp, uv_p, 0.0).a * 16.0;
             let culture = detail.cultures[min(famille, 11)];
             let fw_c = max(length(vec2<f32>(length(dpx), length(dpy))) * 0.5, 1.0e-4);
-            let sol = champ(culture, p_t, fw_c, texel.g * 255.0 / 256.0 * 3.1415927, texel.b, bord_m);
+            let sol = champ(culture, p_t, fw_c, texel.y, texel.z, bord_m);
             let lumiere_photo = clamp(dot(rgb, lum_w) / 0.11, 0.45, 1.5);
             champ_part = (1.0 - tondu) * (1.0 - plateforme) * smoothstep(0.2, 0.8, couvert);
             rgb = mix(rgb, sol * (0.72 + 0.28 * lumiere_photo), 0.86 * champ_part);

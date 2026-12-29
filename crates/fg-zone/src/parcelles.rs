@@ -283,7 +283,7 @@ pub fn charger(dir: &Path) -> Vec<Parcelle> {
 }
 
 /// Distance à la bordure (m) notée au plus dans la carte.
-pub const BORD_MAX_M: f64 = 16.0;
+pub const BORD_MAX_M: f64 = 15.0;
 
 /// Carte carrée centrée sur le terrain, quatre octets par case : culture, sens du travail (0 à 180°), hasard propre à la
 /// parcelle, distance à la bordure. La première ligne est au nord.
@@ -293,6 +293,8 @@ pub struct CarteParcelles {
     pub cote: f64,
     /// Cases par côté.
     pub n: usize,
+    /// Deux octets par case, à lire comme un entier de 16 bits (petit-boutiste) : bits 0–3 culture, 4–8 sens du travail
+    /// (32 pas sur un demi-tour), 9–11 hasard de la parcelle, 12–15 distance au bord en mètres (15 au-delà).
     pub donnees: Vec<u8>,
 }
 
@@ -314,9 +316,10 @@ pub fn sens(anneau: &[[f64; 2]]) -> f64 {
 impl CarteParcelles {
     pub fn new(parcelles: &[Parcelle], cote: f64, n: usize) -> Self {
         let pas = cote / n as f64;
-        let mut donnees = vec![0u8; n * n * 4];
-        for d in donnees.iter_mut().skip(3).step_by(4) {
-            *d = 255;
+        let mut donnees = vec![0u8; n * n * 2];
+        // Distance au bord au maximum partout.
+        for d in donnees.iter_mut().skip(1).step_by(2) {
+            *d = 0xF0;
         }
         // Centre de la case (i, j) : j = 0 au nord.
         let x = |i: usize| -cote * 0.5 + (i as f64 + 0.5) * pas;
@@ -326,8 +329,9 @@ impl CarteParcelles {
             let Some(dehors) = p.anneaux.first() else {
                 continue;
             };
-            let angle = (sens(dehors) / std::f64::consts::PI * 256.0) as u32 as u8;
-            let hasard = (fg_base::splitmix64(k as u64 + 1) >> 56) as u8;
+            let angle = (sens(dehors) / std::f64::consts::PI * 32.0).round() as u16 % 32;
+            let hasard = (fg_base::splitmix64(k as u64 + 1) >> 61) as u16;
+            let [bas_mot, haut_mot] = (p.culture as u16 | angle << 4 | hasard << 9).to_le_bytes();
             let (mut bas, mut haut) = (f64::MAX, f64::MIN);
             for q in dehors {
                 bas = bas.min(q[1]);
@@ -355,10 +359,9 @@ impl CarteParcelles {
                     let i0 = borne((paire[0] + cote * 0.5) / pas + 0.5);
                     let i1 = borne((paire[1] + cote * 0.5) / pas + 0.5);
                     for i in i0..i1 {
-                        let c = (j * n + i) * 4;
-                        donnees[c] = p.culture as u8;
-                        donnees[c + 1] = angle;
-                        donnees[c + 2] = hasard;
+                        let c = (j * n + i) * 2;
+                        donnees[c] = bas_mot;
+                        donnees[c + 1] = (donnees[c + 1] & 0xF0) | haut_mot;
                     }
                 }
             }
@@ -377,9 +380,9 @@ impl CarteParcelles {
                             let (px, py) = (x(i), y(j));
                             let t = (((px - u[0]) * dx + (py - u[1]) * dy) / l2).clamp(0.0, 1.0);
                             let d = (px - u[0] - t * dx).hypot(py - u[1] - t * dy);
-                            let code = (d / BORD_MAX_M * 255.0).min(255.0) as u8;
-                            let c = (j * n + i) * 4 + 3;
-                            donnees[c] = donnees[c].min(code);
+                            let code = d.round().min(BORD_MAX_M) as u8;
+                            let c = (j * n + i) * 2 + 1;
+                            donnees[c] = (donnees[c] & 0x0F) | ((donnees[c] >> 4).min(code) << 4);
                         }
                     }
                 }
@@ -395,7 +398,7 @@ impl CarteParcelles {
         let j = ((self.cote * 0.5 - y) / pas).floor();
         let dans = |v: f64| (0.0..self.n as f64).contains(&v);
         if dans(i) && dans(j) {
-            Culture::de_code(self.donnees[(j as usize * self.n + i as usize) * 4])
+            Culture::de_code(self.donnees[(j as usize * self.n + i as usize) * 2] & 0x0F)
         } else {
             Culture::Aucune
         }
@@ -445,10 +448,17 @@ mod tests {
         let bord = |x: f64, y: f64| {
             let i = ((x + 500.0) / 5.0) as usize;
             let j = ((500.0 - y) / 5.0) as usize;
-            f64::from(carte.donnees[(j * 200 + i) * 4 + 3]) / 255.0 * BORD_MAX_M
+            f64::from(carte.donnees[(j * 200 + i) * 2 + 1] >> 4)
         };
+        let mot = |x: f64, y: f64| {
+            let c = (((500.0 - y) / 5.0) as usize * 200 + ((x + 500.0) / 5.0) as usize) * 2;
+            u16::from_le_bytes([carte.donnees[c], carte.donnees[c + 1]])
+        };
+        // Culture et sens (0 ou 180° : le même) se relisent dans le mot de 16 bits.
+        assert_eq!(mot(100.0, 0.0) & 15, Culture::Lin as u16);
+        assert_eq!((mot(100.0, 0.0) >> 4) & 31, 0);
         assert!(bord(100.0, 46.0) < 5.0, "{}", bord(100.0, 46.0));
-        assert!(bord(100.0, 1.0) > 15.0);
+        assert!(bord(100.0, 1.0) >= 15.0);
     }
 
     #[test]

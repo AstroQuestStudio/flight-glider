@@ -1,5 +1,19 @@
 # Flight Glider • Plus de paysage par milliseconde
 
+## Reprise sur la branche de travail (29/12/2026)
+
+| Proposition | Sort |
+|---|---|
+| Herbe à gabarit partagé (`1ad9fea`) | **Reprise, active par défaut** (`FG_HERBE_BLOCS=0` pour l'ancien), par-dessus les cultures debout. Image inchangée (écart moyen 0,7 sur 255 avec le vent) |
+| Normales des arbres lointains lues après le test de couverture (`a1770fa`) | **Reprise**, adaptée à l'atlas fabriqué par le jeu |
+| Banc A/B (`722f062`, `7f2a3b2`) | **Repris** ; à lancer sur un PC avec carte graphique |
+| Audit de transparence de l'atlas | **Retiré** : l'atlas PNG n'existe plus, les arbres sont fabriqués par le code (24 cases, autre format). Ses chiffres ci-dessous ne valent que pour l'ancien atlas |
+| Arbres lointains en 16 octets, distances du ciel en 16 bits, définition interne réduite | **Non faits** |
+
+Pour savoir où part la mémoire : `FG_MEMOIRE=1` (inventaire des allocations, textures et maillages) et `FG_CHRONO=1` (mémoire à chaque étape du chargement).
+
+---
+
 **Mandat pour Claude** — Priorité au cockpit lisible, au terrain identifiable et à la fluidité sur mémoire partagée, puis aux cartes de 2 à 4 Gio et aux RTX. Préserver la cadence de la simulation, les commandes, le vol et la météo physique. Les optimisations restent dans `fg-rendu` et les outils. Travaille sur une branche d'essai. Mesure, implémente, compare et garde les gagnants. Un seul build lourd à la fois, `-j 2`.
 
 Base inspectée à `96e49284` sur `claude/clever-babbage-gqhl73`. Refaire l'inventaire sur ton HEAD, surtout si la génération procédurale d'arbres est en cours. Branche de propositions `perf/propositions-gpu-modestes`. Les deux essais graphiques sont indépendants et à évaluer séparément. Aucun résultat FPS ou VRAM matérielle ici.

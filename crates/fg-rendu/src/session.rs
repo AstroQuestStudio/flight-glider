@@ -49,7 +49,10 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     // Avec `FG_CHRONO=1`, la mémoire prise à chaque étape du chargement est écrite.
     let progress = |part: f32, texte: &str| {
         if std::env::var_os("FG_CHRONO").is_some() {
-            eprintln!("mémoire : {:>5} Mo avant « {texte} »", memoire_mo());
+            eprintln!(
+                "mémoire : {:>5} Mo avant « {texte} »",
+                crate::memoire::residente_mo()
+            );
         }
         progress(part, texte);
     };
@@ -869,18 +872,6 @@ fn load_canopy(
     }
 }
 
-/// Mémoire résidente du jeu (Mio), lue dans `/proc` ; 0 hors de Linux.
-fn memoire_mo() -> u64 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|s| {
-            s.lines()
-                .find_map(|l| l.strip_prefix("VmRSS:"))
-                .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
-        })
-        .map_or(0, |ko| ko / 1024)
-}
-
 /// Jalon chronométré de la construction de la scène : avec `FG_CHRONO=1`, écrit le temps écoulé depuis l'entrée en vol.
 /// Sert à trouver ce qui bloque l'écran de chargement.
 pub fn stamp(label: &'static str) -> impl FnMut() {
@@ -892,7 +883,7 @@ pub fn stamp(label: &'static str) -> impl FnMut() {
             eprintln!(
                 "chrono : {:>7.2} s  {:>5} Mo  {label}",
                 t0.elapsed().as_secs_f32(),
-                memoire_mo()
+                crate::memoire::residente_mo()
             );
         }
     }

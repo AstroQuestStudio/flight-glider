@@ -422,9 +422,9 @@ mod tests {
             panic!("indices 16 bits attendus");
         };
         assert_eq!(indices.len(), BRINS_PAR_BLOC as usize * 9);
-        for (i, triangle) in indices.chunks_exact(9).enumerate() {
+        for (i, triangle) in indices.as_chunks::<9>().0.iter().enumerate() {
             let base = (i * 5) as u16;
-            assert_eq!(triangle, [0, 1, 2, 1, 3, 2, 2, 3, 4].map(|k| base + k));
+            assert_eq!(*triangle, [0, 1, 2, 1, 3, 2, 2, 3, 4].map(|k| base + k));
         }
     }
 

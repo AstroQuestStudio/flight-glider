@@ -92,6 +92,13 @@ fn cache() -> Brin {
     return out;
 }
 
+// Case de la carte des champs : deux octets lus comme un entier (voir `fg_zone::parcelles`).
+// x : famille de culture, y : sens du travail (rad), z : hasard de la parcelle (0 à 1), w : distance au bord (m).
+fn parcelle(t: vec4<f32>) -> vec4<f32> {
+    let v = u32(t.r * 255.0 + 0.5) | (u32(t.g * 255.0 + 0.5) << 8u);
+    return vec4<f32>(f32(v & 15u), f32((v >> 4u) & 31u) * (3.1415927 / 32.0), (f32((v >> 9u) & 7u) + 0.5) / 8.0, f32(v >> 12u));
+}
+
 @vertex
 fn vertex(s: Sommet) -> Brin {
     let ecart = herbe.anneau.x;
@@ -122,22 +129,23 @@ fn vertex(s: Sommet) -> Brin {
         let uv_p = vec2<f32>(pied.x * herbe.parc.x + 0.5, 0.5 - pied.y * herbe.parc.x);
         if all(uv_p > vec2<f32>(0.0)) && all(uv_p < vec2<f32>(1.0)) {
             let texel = textureLoad(parc_tex, vec2<i32>(uv_p * vec2<f32>(textureDimensions(parc_tex))), 0);
-            let f = min(i32(round(texel.r * 255.0)), 11);
-            if f > 0 && texel.a * 16.0 > 2.8 {
+            let info = parcelle(texel);
+            let f = min(i32(info.x), 11);
+            if f > 0 && info.w > 2.5 {
                 famille = f;
                 plante = herbe.plantes[f];
                 teinte = herbe.cultures[f].rgb;
                 motif = herbe.cultures[f].w;
                 // Rangs (maïs, tournesol, betteraves, chaumes) : le pied se range sur sa ligne.
-                let angle = texel.g * 255.0 / 256.0 * 3.1415927;
+                let angle = info.y;
                 let perp = vec2<f32>(-sin(angle), cos(angle));
                 let travers_champ = dot(pied, perp);
                 if plante.z > 0.0 {
                     pied += perp * (round(travers_champ / plante.z) * plante.z - travers_champ) * 0.82;
                 }
                 // Traces du pulvérisateur, les mêmes qu'au sol.
-                let voie = select(24.0, 36.0, texel.b > 0.5);
-                let u = fract(dot(pied, perp) / voie + texel.b * 7.0) * voie;
+                let voie = select(24.0, 36.0, info.z > 0.5);
+                let u = fract(dot(pied, perp) / voie + info.z * 7.0) * voie;
                 if motif >= 0.5 && motif < 4.5 && abs(abs(u - 0.5 * voie) - 0.9) < 0.27 {
                     return cache();
                 }

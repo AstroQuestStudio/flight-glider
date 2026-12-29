@@ -152,6 +152,18 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **Ombres de contact** au pied des objets en qualité élevée et ultra (Bevy `ContactShadows`) ; les arbres et les herbes n'en projettent pas.
 - Limites : formes des arbres et des ouvrages NON VÉRIFIÉES contre des photos ; la hauteur IGN d'une éolienne est lue comme sa hauteur en bout de pale (hypothèse).
 
+## Mémoire de la carte graphique (29/12/2026)
+
+Mesuré sur la scène de Falaise (LFAS) en 640 × 360 avec le rendu logiciel, par l'inventaire `FG_MEMOIRE=1` : **724 Mio alloués → 643 Mio**, image inchangée à l'œil. Sur un vrai pilote les tailles de textures et de maillages sont les mêmes ; la définition d'écran change le reste. La mémoire *réservée* par blocs, elle, n'a pas baissé (1 216 Mio aux deux mesures).
+
+- Carte des champs : deux octets par case au lieu de quatre (−32 Mio).
+- Ombre des lampes ponctuelles : réduite, aucune lampe n'en projette (−24 Mio).
+- Maillages : indices sur 16 bits quand c'est exact, couleurs de sommet en demi-précision (`memoire.rs`), −22 Mio (155 → 134 Mio).
+- Herbe à gabarit partagé : 27 Mio de géométrie en moins (**calcul**, la mesure de départ l'incluait déjà).
+- Essayé et écarté : BC7 en mode 6 pour les cartes de relief (écart de 18 sur 255, beaucoup trop visible).
+
+Gros postes restants : cartes de relief (75 Mio), atlas des arbres lointains (64), ombres du soleil (64), maillages (environ 130), panoramas du ciel (40).
+
 ## Saisons des arbres (29/12/2026)
 
 - Le feuillage suit le mois du vol (`--mois`) : tendre au printemps, roux à l'automne, ramure presque nue l'hiver ; les résineux ne changent pas. Sans coût en jeu : les textures et les vues lointaines sont fabriquées au lancement pour le mois choisi.

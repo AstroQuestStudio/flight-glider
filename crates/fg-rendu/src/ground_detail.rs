@@ -495,7 +495,7 @@ pub fn update_fine(
     }
 }
 
-/// Côté (m) et cases de la carte des champs : 4 m par case sur 16 km autour du terrain (64 Mo, une seule carte).
+/// Côté (m) et cases de la carte des champs : 4 m par case sur 16 km autour du terrain (32 Mio, deux octets par case).
 pub const PARCELLES_COTE_M: f64 = 16_384.0;
 const PARCELLES_PX: usize = 4_096;
 
@@ -543,7 +543,7 @@ pub fn installer_champs(cartes: CartesChamps, mois: u32, images: &mut Assets<Ima
     let image = images.add(texture_plate(
         cartes.fine.n,
         cartes.fine.donnees,
-        TextureFormat::Rgba8Unorm,
+        TextureFormat::Rg8Unorm,
     ));
     Champs {
         image,

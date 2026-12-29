@@ -371,6 +371,8 @@ pub fn apply_settings(
         1024
     };
     commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: shadow_size });
+    // Aucune lampe ponctuelle ne projette d'ombre, mais le moteur réserve sa carte quand même (24 Mio à 1 024 px).
+    commands.insert_resource(bevy::light::PointLightShadowMap { size: 16 });
     trees.radius = settings.tree_radius;
     bati.radius = settings.building_radius;
     let ids: Vec<_> = materials.ids().collect();

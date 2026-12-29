@@ -47,6 +47,7 @@ mod lan_play;
 mod live_weather;
 mod lx9000;
 mod manette;
+mod memoire;
 mod menu;
 mod menu_data;
 mod menu_map;
@@ -402,6 +403,7 @@ fn main() {
     .add_plugins(toits_tuiles::plugin)
     .add_plugins(herbe_view::plugin)
     .add_plugins(herbe_gpu::plugin)
+    .add_plugins(memoire::MemoirePlugin)
     .add_plugins(ui_glass::plugin)
     .add_plugins(foret_view::plugin)
     .add_plugins(tornade_view::plugin)

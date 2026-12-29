@@ -45,6 +45,7 @@ mod ign_stream;
 mod keybinds;
 mod lan_play;
 mod live_weather;
+mod lod;
 mod lx9000;
 mod manette;
 mod memoire;

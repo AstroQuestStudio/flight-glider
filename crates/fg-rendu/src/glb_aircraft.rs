@@ -36,7 +36,13 @@ pub struct Atlas {
     /// R : occlusion, V : rugosité, B : métal (format glTF, canaux regroupés).
     orm: Option<Vec<u8>>,
     normales: Option<Vec<u8>>,
+    /// Images décodées d'avance par [`Atlas::preparer`], retirées à leur premier emploi.
+    pretes: std::sync::Mutex<[Option<Image>; 3]>,
 }
+
+/// Images des avions déjà remises au moteur : inutile de les décoder une seconde fois d'avance.
+static DEJA: std::sync::Mutex<std::collections::BTreeSet<u128>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
 
 /// Côté au plus des cartes linéaires (ORM, normales) : elles restent en RGBA8, donc quatre fois plus lourdes par texel.
 const COTE_CARTES_MAX: u32 = 1024;
@@ -69,27 +75,78 @@ impl Atlas {
             couleur,
             orm,
             normales,
+            pretes: std::sync::Mutex::default(),
         })
+    }
+
+    fn identite(&self, rang: u8) -> u128 {
+        (u128::from(self.cle) << 8) | u128::from(rang)
+    }
+
+    /// Décode une carte et la met à son format de carte graphique : de loin le plus long au chargement d'un avion.
+    fn fabriquer(rang: u8, octets: &[u8]) -> Option<Image> {
+        let mut rgba = image::load_from_memory(octets).ok()?.to_rgba8();
+        let couleur = rang == 0;
+        if !couleur && rgba.width().max(rgba.height()) > COTE_CARTES_MAX {
+            rgba = image::imageops::resize(
+                &rgba,
+                COTE_CARTES_MAX,
+                COTE_CARTES_MAX,
+                image::imageops::FilterType::Triangle,
+            );
+        }
+        let (w, h) = (rgba.width() as usize, rgba.height() as usize);
+        Some(if rang == 2 {
+            crate::toits_tuiles::normales_depuis_rgba(w, h, rgba.as_raw())
+        } else {
+            crate::toits_tuiles::image_depuis_rgba(w, h, rgba.as_raw(), couleur)
+        })
+    }
+
+    /// Décode d'avance les cartes que le moteur n'a pas encore, chacune sur son fil.
+    pub fn preparer(&self) {
+        let cartes = [
+            Some(self.couleur.as_slice()),
+            self.orm.as_deref(),
+            self.normales.as_deref(),
+        ];
+        std::thread::scope(|s| {
+            for (rang, octets) in cartes.into_iter().enumerate() {
+                let Some(octets) = octets else { continue };
+                let connue = DEJA
+                    .lock()
+                    .is_ok_and(|d| d.contains(&self.identite(rang as u8)));
+                if connue || self.pretes.lock().is_ok_and(|p| p[rang].is_some()) {
+                    continue;
+                }
+                s.spawn(move || {
+                    let im = Self::fabriquer(rang as u8, octets);
+                    if let Ok(mut pretes) = self.pretes.lock() {
+                        pretes[rang] = im;
+                    }
+                });
+            }
+        });
     }
 
     /// Poignée stable de l'image `rang` de cet atlas, décodée et ajoutée si elle manque.
     fn image(&self, rang: u8, octets: &[u8], images: &mut Assets<Image>) -> Option<Handle<Image>> {
-        let uuid = Uuid::from_u128((u128::from(self.cle) << 8) | u128::from(rang));
+        let uuid = Uuid::from_u128(self.identite(rang));
         let id = AssetId::<Image>::Uuid { uuid };
         if !images.contains(id) {
-            let mut rgba = image::load_from_memory(octets).ok()?.to_rgba8();
-            let couleur = rang == 0;
-            if !couleur && rgba.width().max(rgba.height()) > COTE_CARTES_MAX {
-                rgba = image::imageops::resize(
-                    &rgba,
-                    COTE_CARTES_MAX,
-                    COTE_CARTES_MAX,
-                    image::imageops::FilterType::Triangle,
-                );
-            }
-            let (w, h) = (rgba.width() as usize, rgba.height() as usize);
-            let im = crate::toits_tuiles::image_depuis_rgba(w, h, rgba.as_raw(), couleur);
+            let prete = self
+                .pretes
+                .lock()
+                .ok()
+                .and_then(|mut p| p[usize::from(rang)].take());
+            let im = match prete {
+                Some(im) => im,
+                None => Self::fabriquer(rang, octets)?,
+            };
             images.insert(id, im).ok()?;
+            if let Ok(mut d) = DEJA.lock() {
+                d.insert(self.identite(rang));
+            }
         }
         Some(Handle::Uuid(uuid, default()))
     }
@@ -107,6 +164,8 @@ pub fn habiller(
     let Some(a) = atlas else {
         return garder();
     };
+    // Les cartes pas encore décodées le sont ensemble, sur plusieurs cœurs.
+    a.preparer();
     let Some(couleur) = a.image(0, &a.couleur, images) else {
         return garder();
     };

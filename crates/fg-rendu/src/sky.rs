@@ -118,6 +118,13 @@ pub fn habiller(camera: &mut EntityCommands) {
     ));
 }
 
+/// Retire le ciel d'une caméra qu'on éteint. Indispensable : Bevy (0.20) réserve les tables du ciel à toute caméra 3D
+/// qui le porte, même éteinte, sans jamais les calculer ; la lumière d'ambiance pouvait alors être tirée de ces tables
+/// vides, et toutes les faces à l'ombre devenaient noires.
+pub fn deshabiller(camera: &mut EntityCommands) {
+    camera.remove::<(AtmosphereSettings, AtmosphereEnvironmentMapLight)>();
+}
+
 /// Éclairement du soleil tel que le voient les matières qui ne passent pas par l'atmosphère du moteur (les nuages) :
 /// plus faible et plus chaud quand le soleil est bas.
 pub fn teinte_soleil(elevation_deg: f32) -> Vec3 {

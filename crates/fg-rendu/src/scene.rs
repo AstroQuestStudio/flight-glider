@@ -258,28 +258,26 @@ pub fn setup(
         Visibility::Hidden,
         MirrorUi,
     ));
-    let retroviseur = commands
-        .spawn((
-            Camera3d::default(),
-            Camera {
-                order: -1,
-                is_active: false,
-                ..default()
-            },
-            bevy::camera::RenderTarget::from(mirror_image),
-            Projection::Perspective(PerspectiveProjection {
-                // Champ serré : le planeur est à 60-70 m, il doit se lire dans une petite fenêtre.
-                fov: 14f32.to_radians(),
-                near: 0.4,
-                far: 420_000.0,
-                ..default()
-            }),
-            Msaa::Off,
-            Transform::default(),
-            MirrorCamera,
-        ))
-        .id();
-    crate::sky::habiller(&mut commands.entity(retroviseur));
+    commands.spawn((
+        Camera3d::default(),
+        Camera {
+            order: -1,
+            is_active: false,
+            ..default()
+        },
+        bevy::camera::RenderTarget::from(mirror_image),
+        Projection::Perspective(PerspectiveProjection {
+            // Champ serré : le planeur est à 60-70 m, il doit se lire dans une petite fenêtre.
+            fov: 14f32.to_radians(),
+            near: 0.4,
+            far: 420_000.0,
+            ..default()
+        }),
+        Msaa::Off,
+        Transform::default(),
+        // Sans ciel : il ne le reçoit qu'à l'allumage, voir `update_mirror`.
+        MirrorCamera,
+    ));
 
     spawn_glider(
         &mut commands,
@@ -1096,18 +1094,26 @@ pub fn fixed_camera(
 /// Rétroviseur du remorqueur : allumé en vue « remorqueur » seulement, petite fenêtre à droite, sous le texte du HUD, qui
 /// regarde vers l'arrière, vers le planeur au bout du câble.
 pub fn update_mirror(
+    mut commands: Commands,
     clock: Res<Clock>,
     origin: Res<RenderOrigin>,
     mode: Res<CamMode>,
-    mut q: Query<(&mut Camera, &mut Transform), With<MirrorCamera>>,
+    mut q: Query<(Entity, &mut Camera, &mut Transform), With<MirrorCamera>>,
     mut ui: Query<&mut Visibility, With<MirrorUi>>,
 ) {
     let _prof = crate::prof::scope("scene::update_mirror");
-    let Ok((mut cam, mut t)) = q.single_mut() else {
+    let Ok((camera, mut cam, mut t)) = q.single_mut() else {
         return;
     };
     let on = matches!((clock.cur.tow, *mode), (Some(_), CamMode::Tug));
-    cam.is_active = on;
+    if cam.is_active != on {
+        cam.is_active = on;
+        if on {
+            crate::sky::habiller(&mut commands.entity(camera));
+        } else {
+            crate::sky::deshabiller(&mut commands.entity(camera));
+        }
+    }
     for mut v in &mut ui {
         *v = if on {
             Visibility::Inherited

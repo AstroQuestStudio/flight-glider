@@ -107,8 +107,18 @@ impl RoofTiles {
 pub fn mip_chain(width: usize, height: usize, rgba: &[u8], srgb: bool) -> (Vec<u8>, u32) {
     assert_eq!(rgba.len(), width * height * 4);
     let g = if srgb { 2.2 } else { 1.0 };
-    let to_lin = |v: u8| (f32::from(v) / 255.0).powf(g);
-    let to_srgb = |v: f32| (v.clamp(0.0, 1.0).powf(1.0 / g) * 255.0).round() as u8;
+    // Des tables au lieu d'une puissance par texel : des millions d'appels à chaque chargement, pour le même résultat.
+    let lineaire: [f32; 256] = std::array::from_fn(|v| (v as f32 / 255.0).powf(g));
+    // Frontières linéaires entre deux valeurs voisines de sortie.
+    let seuils: [f32; 255] = std::array::from_fn(|k| ((k as f32 + 0.5) / 255.0).powf(g));
+    let to_lin = |v: u8| lineaire[usize::from(v)];
+    let to_srgb = |v: f32| {
+        if srgb {
+            seuils.partition_point(|&s| s <= v) as u8
+        } else {
+            (v.clamp(0.0, 1.0) * 255.0).round() as u8
+        }
+    };
     let mut data = rgba.to_vec();
     let (mut cur, mut w, mut h) = (rgba.to_vec(), width, height);
     let mut levels = 1;
@@ -195,12 +205,58 @@ pub fn image_depuis_rgba(w: usize, h: usize, rgba: &[u8], srgb: bool) -> Image {
     } else {
         data
     });
-    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+    image.sampler = repetee();
+    image
+}
+
+fn repetee() -> ImageSampler {
+    ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
         anisotropy_clamp: 8,
         ..ImageSamplerDescriptor::linear()
-    });
+    })
+}
+
+/// Carte de normales pour un `StandardMaterial` : BC5 (x et y seuls, 8 bits par texel au lieu de 32 ; le moteur recalcule
+/// z) pour les cartes carrées en puissance de deux, sinon telle quelle.
+pub fn normales_depuis_rgba(w: usize, h: usize, rgba: &[u8]) -> Image {
+    if w != h || !w.is_power_of_two() || w < 4 || NO_BC.load(std::sync::atomic::Ordering::Relaxed) {
+        return image_depuis_rgba(w, h, rgba, false);
+    }
+    let (chaine, niveaux) = mip_chain(w, h, rgba, false);
+    let mut data = Vec::new();
+    let (mut debut, mut cote) = (0, w);
+    for _ in 0..niveaux {
+        let px = &chaine[debut..debut + cote * cote * 4];
+        for by in 0..cote.div_ceil(4) {
+            for bx in 0..cote.div_ceil(4) {
+                // Les niveaux plus petits qu'un bloc répètent leur dernier texel.
+                let canal = |c: usize| {
+                    std::array::from_fn(|i| {
+                        let x = (bx * 4 + i % 4).min(cote - 1);
+                        let y = (by * 4 + i / 4).min(cote - 1);
+                        px[(y * cote + x) * 4 + c]
+                    })
+                };
+                data.extend_from_slice(&crate::foret_textures::bc4_bloc(canal(0)));
+                data.extend_from_slice(&crate::foret_textures::bc4_bloc(canal(1)));
+            }
+        }
+        debut += cote * cote * 4;
+        cote = (cote / 2).max(1);
+    }
+    let mut image = Image::default();
+    image.texture_descriptor.size = Extent3d {
+        width: w as u32,
+        height: h as u32,
+        depth_or_array_layers: 1,
+    };
+    image.texture_descriptor.format = TextureFormat::Bc5RgUnorm;
+    image.texture_descriptor.mip_level_count = niveaux;
+    image.asset_usage = RenderAssetUsages::RENDER_WORLD;
+    image.data = Some(data);
+    image.sampler = repetee();
     image
 }
 
@@ -229,6 +285,28 @@ pub fn update_origin(origin: Res<RenderOrigin>, mut materials: ResMut<Assets<Bui
         if let Some(mut m) = materials.get_mut(id) {
             m.extension.origin.x = v.x;
             m.extension.origin.y = v.y;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests_mips {
+    #[test]
+    fn les_tables_des_mipmaps_rendent_les_memes_valeurs_que_la_puissance() {
+        // Toutes les paires de niveaux d'entrée : la moyenne tombe partout entre deux valeurs de sortie.
+        for a in 0..=255u8 {
+            for b in (0..=255u8).step_by(7) {
+                let px = [a, a, a, 255, b, b, b, 255];
+                let (data, _) = super::mip_chain(2, 1, &px, true);
+                let lin = |v: u8| (f32::from(v) / 255.0).powf(2.2);
+                let moyenne = (lin(a) + lin(b) + lin(a) + lin(b)) / 4.0;
+                let attendu = (moyenne.powf(1.0 / 2.2) * 255.0).round() as u8;
+                assert!(
+                    data[8].abs_diff(attendu) == 0,
+                    "{a} {b} : {} {attendu}",
+                    data[8]
+                );
+            }
         }
     }
 }

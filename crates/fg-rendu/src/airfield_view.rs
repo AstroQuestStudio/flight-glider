@@ -752,7 +752,7 @@ pub fn setup(
                 if let Some(ac) = ac_opt {
                     garnir_machine(
                         p,
-                        ac,
+                        Appareil::alleger(ac).a_vide(),
                         &mut meshes,
                         [&park_white, &park_trim, &park_dark, &glass_mat],
                     );
@@ -833,62 +833,15 @@ pub fn setup(
             .spawn((Transform::default(), Visibility::default(), traffic_comp))
             .with_children(|p| {
                 if let Some(ac) = ai_ac {
-                    p.spawn((
-                        Mesh3d(meshes.add(ac.body)),
-                        MeshMaterial3d(park_white.clone()),
-                        Transform::default(),
-                    ));
-                    if let Some(tm) = ac.trim {
-                        p.spawn((
-                            Mesh3d(meshes.add(tm)),
-                            MeshMaterial3d(park_trim.clone()),
-                            Transform::default(),
-                        ));
-                    }
-                    if let Some(cm) = ac.canopy {
-                        p.spawn((
-                            Mesh3d(meshes.add(cm)),
-                            MeshMaterial3d(glass_mat.clone()),
-                            Transform::default(),
-                        ));
-                    }
-                    if let Some(m) = ac.habitacle {
-                        p.spawn((
-                            Mesh3d(meshes.add(m)),
-                            MeshMaterial3d(park_dark.clone()),
-                            Transform::default(),
-                        ));
-                    }
-                    if let Some(m) = ac.pilotes {
-                        p.spawn((
-                            Mesh3d(meshes.add(m)),
-                            MeshMaterial3d(park_dark.clone()),
-                            Transform::default(),
-                        ));
-                    }
-                    let racine_piece = p.target_entity();
-                    crate::mobiles::garnir(
-                        &mut p.commands(),
-                        racine_piece,
-                        ac.mobiles,
+                    let mut appareil = Appareil::alleger(ac);
+                    // En vol, train rentré : pas de parties sombres à montrer.
+                    appareil.autres[1].clear();
+                    garnir_machine(
+                        p,
+                        appareil,
                         &mut meshes,
                         [&park_white, &park_trim, &park_dark, &glass_mat],
-                        false,
-                        |_| {},
                     );
-                    for part in ac.articulated {
-                        let mat = match part.material {
-                            crate::ac3d::AcMaterialKind::Body => park_white.clone(),
-                            crate::ac3d::AcMaterialKind::Trim => park_trim.clone(),
-                            crate::ac3d::AcMaterialKind::Dark => park_dark.clone(),
-                            crate::ac3d::AcMaterialKind::Canopy => glass_mat.clone(),
-                        };
-                        p.spawn((
-                            Mesh3d(meshes.add(part.mesh)),
-                            MeshMaterial3d(mat),
-                            Transform::from_translation(part.pivot),
-                        ));
-                    }
                 } else {
                     p.spawn((
                         Mesh3d(park_fus.clone()),
@@ -944,36 +897,45 @@ pub fn setup(
 /// Pièces d'un appareil à l'arrêt sous `p`, avec ses matières `[coque, liseré, sombre, verre]`.
 fn garnir_machine(
     p: &mut ChildSpawnerCommands,
-    ac: crate::ac3d::GliderAcMeshes,
+    appareil: Appareil,
     meshes: &mut Assets<Mesh>,
     [coque, lisere, sombre, verre]: [&Handle<StandardMaterial>; 4],
 ) {
-    let mut piece = |mesh: Mesh, mat: &Handle<StandardMaterial>, at: Vec3| {
-        p.spawn((
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(mat.clone()),
-            Transform::from_translation(at),
-        ));
-    };
-    piece(ac.body, coque, Vec3::ZERO);
-    for (m, mat) in [
-        (ac.trim, lisere),
-        (ac.dark, sombre),
-        (ac.canopy, verre),
-        (ac.habitacle, sombre),
-    ] {
-        if let Some(m) = m {
-            piece(m, mat, Vec3::ZERO);
+    let Appareil {
+        corps,
+        autres,
+        mut ac,
+    } = appareil;
+    let mut piece =
+        |(mesh, plage): crate::lod::Niveau, mat: &Handle<StandardMaterial>, at: Vec3| {
+            let mut e = p.spawn((
+                Mesh3d(meshes.add(mesh)),
+                MeshMaterial3d(mat.clone()),
+                Transform::from_translation(at),
+            ));
+            if let Some(plage) = plage {
+                e.insert(plage);
+            }
+        };
+    for niveau in corps {
+        piece(niveau, coque, Vec3::ZERO);
+    }
+    for (niveaux, mat) in autres
+        .into_iter()
+        .zip([lisere, sombre, verre, sombre, sombre])
+    {
+        for niveau in niveaux {
+            piece(niveau, mat, Vec3::ZERO);
         }
     }
-    for part in ac.articulated {
+    for part in std::mem::take(&mut ac.articulated) {
         let mat = match part.material {
             crate::ac3d::AcMaterialKind::Body => coque,
             crate::ac3d::AcMaterialKind::Trim => lisere,
             crate::ac3d::AcMaterialKind::Dark => sombre,
             crate::ac3d::AcMaterialKind::Canopy => verre,
         };
-        piece(part.mesh, mat, part.pivot);
+        piece((part.mesh, None), mat, part.pivot);
     }
     let racine = p.target_entity();
     crate::mobiles::garnir(
@@ -985,6 +947,47 @@ fn garnir_machine(
         false,
         |_| {},
     );
+}
+
+/// Un appareil au parking : ses grandes pièces fixes en plusieurs niveaux de détail, et le reste du modèle.
+struct Appareil {
+    corps: Vec<crate::lod::Niveau>,
+    /// Liseré, parties sombres, verrière, habitacle, pilotes.
+    autres: [Vec<crate::lod::Niveau>; 5],
+    ac: crate::ac3d::GliderAcMeshes,
+}
+
+impl Appareil {
+    fn alleger(mut ac: crate::ac3d::GliderAcMeshes) -> Self {
+        let vide = Mesh::new(
+            bevy::mesh::PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::default(),
+        );
+        let corps = crate::lod::niveaux(std::mem::replace(&mut ac.body, vide));
+        let autres = [
+            &mut ac.trim,
+            &mut ac.dark,
+            &mut ac.canopy,
+            &mut ac.habitacle,
+            &mut ac.pilotes,
+        ]
+        .map(|m| m.take().map(crate::lod::niveaux).unwrap_or_default());
+        Self { corps, autres, ac }
+    }
+
+    /// Au parking, personne à bord.
+    fn a_vide(mut self) -> Self {
+        self.autres[4].clear();
+        self
+    }
+
+    fn lisere(&self) -> Option<&Mesh> {
+        self.autres[0].first().map(|n| &n.0)
+    }
+
+    fn sombre(&self) -> Option<&Mesh> {
+        self.autres[1].first().map(|n| &n.0)
+    }
 }
 
 /// Appareils de la fiche à leur place, roues au sol.
@@ -1007,23 +1010,55 @@ fn stationner(
         GliderKind::Asw20,
         GliderKind::Discus2c,
     ];
+    // Quel planeur à quelle place ; `None` pour un avion.
+    let mut n = 0;
+    let demandes: Vec<Option<GliderKind>> = fiche
+        .stationnement
+        .iter()
+        .map(|p| {
+            (!p.avion).then(|| {
+                n += 1;
+                planeurs[(n - 1) % planeurs.len()]
+            })
+        })
+        .collect();
+    // Un fil par appareil : lire le modèle et décoder ses textures est de loin le plus long du chargement de l'aérodrome.
+    let modeles: Vec<_> = std::thread::scope(|s| {
+        let fils: Vec<_> = demandes
+            .iter()
+            .map(|&d| {
+                s.spawn(move || {
+                    let ac = match d {
+                        Some(kind) => crate::ac3d::load_glider_ac(kind),
+                        None => crate::ac3d::load_towplane_ac(
+                            fg_sim::fg_vol::tug::TugKind::Commodore180,
+                        ),
+                    };
+                    if let Some(atlas) = ac.as_ref().and_then(|a| a.atlas.as_deref()) {
+                        atlas.preparer();
+                    }
+                    ac.map(|ac| Appareil::alleger(ac).a_vide())
+                })
+            })
+            .collect();
+        fils.into_iter()
+            .map(|f| f.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
     let mut rang = 0;
-    for place in &fiche.stationnement {
-        let ac = if place.avion {
-            crate::ac3d::load_towplane_ac(fg_sim::fg_vol::tug::TugKind::Commodore180)
-        } else {
+    for (place, ac) in fiche.stationnement.iter().zip(modeles) {
+        if !place.avion {
             rang += 1;
-            crate::ac3d::load_glider_ac(planeurs[(rang - 1) % planeurs.len()])
-        };
+        }
         let Some(ac) = ac else { continue };
         let (x, y) = crate::monde_stream::local_site(site, place.p.0, place.p.1);
         let [a, b, c] = crate::glb_aircraft::habiller(
-            ac.atlas.as_deref(),
+            ac.ac.atlas.as_deref(),
             images,
             materials,
             [coque, lisere, sombre],
         );
-        let bas = [Some(&ac.body), ac.dark.as_ref(), ac.trim.as_ref()]
+        let bas = [Some(&ac.corps[0].0), ac.sombre(), ac.lisere()]
             .into_iter()
             .flatten()
             .filter_map(crate::ui::scene_hangar::y_min)

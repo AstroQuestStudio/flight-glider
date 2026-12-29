@@ -494,6 +494,84 @@ fn push_face(mesh: &mut BuildingMesh, pts: &[[f32; 3]], outward: [f32; 3]) {
     }
 }
 
+/// Hauteur (m) au-dessus de laquelle un château découvert reçoit des créneaux.
+const CRENEAUX_MIN_HAUTEUR: f64 = 7.0;
+/// Un merlon (longueur, hauteur, épaisseur) et le vide qui le suit, en mètres (**supposés**).
+const MERLON: [f64; 3] = [1.0, 0.9, 0.55];
+const CRENEAU: f64 = 0.8;
+
+/// Couronne un château découvert (donjon, tour) de merlons posés tout autour de son emprise.
+fn creneler(mesh: &mut BuildingMesh, b: &Building, ground_h: f64, center: [f64; 2]) {
+    if b.fiche.nature != crate::fiche::Nature::Chateau || b.height < CRENEAUX_MIN_HAUTEUR {
+        return;
+    }
+    let mut ring = b.footprint.clone();
+    if signed_area(&ring) < 0.0 {
+        ring.reverse();
+    }
+    let avec_roles = !mesh.roles.is_empty();
+    let [long, haut, epais] = MERLON;
+    let top = ground_h + b.height;
+    let h = top + haut;
+    // On avance le long du périmètre : une tour ronde à petites facettes a des créneaux réguliers.
+    let mut reste = 0.0;
+    for i in 0..ring.len() {
+        let (p, q) = (ring[i], ring[(i + 1) % ring.len()]);
+        let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+        let len = dx.hypot(dy);
+        if len < MERGE_DIST {
+            continue;
+        }
+        let (u, dedans) = ([dx / len, dy / len], [-dy / len, dx / len]);
+        let mut t = reste;
+        while t < len {
+            let t1 = (t + long).min(len + 0.3);
+            let coin = |s: f64, e: f64, alt: f64| -> [f32; 3] {
+                [
+                    (p[0] + u[0] * s + dedans[0] * e - center[0]) as f32,
+                    alt as f32,
+                    (-(p[1] + u[1] * s + dedans[1] * e - center[1])) as f32,
+                ]
+            };
+            let dehors = [-dedans[0] as f32, 0.0, dedans[1] as f32];
+            let fil = [u[0] as f32, 0.0, -u[1] as f32];
+            let faces = [
+                ([(t, 0.0), (t1, 0.0)], dehors),
+                ([(t1, epais), (t, epais)], [-dehors[0], 0.0, -dehors[2]]),
+                ([(t1, 0.0), (t1, epais)], fil),
+                ([(t, epais), (t, 0.0)], [-fil[0], 0.0, -fil[2]]),
+            ];
+            for ([(sa, ea), (sb, eb)], n) in faces {
+                push_face(
+                    mesh,
+                    &[
+                        coin(sa, ea, top),
+                        coin(sb, eb, top),
+                        coin(sb, eb, h),
+                        coin(sa, ea, h),
+                    ],
+                    n,
+                );
+            }
+            push_face(
+                mesh,
+                &[
+                    coin(t, 0.0, h),
+                    coin(t1, 0.0, h),
+                    coin(t1, epais, h),
+                    coin(t, epais, h),
+                ],
+                [0.0, 1.0, 0.0],
+            );
+            t += long + CRENEAU;
+        }
+        reste = (t - len).clamp(0.0, long + CRENEAU);
+    }
+    if avec_roles {
+        mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
+    }
+}
+
 /// Comme [`extrude_at`], mais les petites emprises rectangulaires reçoivent un **toit à deux pans** (faîtage selon l'axe
 /// long) : les murs montent à l'égout, le faîtage est à la hauteur totale du bâtiment (la `hauteur` de la BD TOPO est celle du
 /// point haut). Les autres bâtiments gardent le toit plat. La forme du toit est une hypothèse de modélisation, **pas une
@@ -550,9 +628,11 @@ pub fn extrude_with_roof(
     }
     match toits_a_ailes(b) {
         Some(t) => mesh_a_ailes(b, &t, ground_h, center, 0.0),
-        None => {
-            mesh_en_biais(b, ground_h, center).unwrap_or_else(|| extrude_at(b, ground_h, center))
-        }
+        None => mesh_en_biais(b, ground_h, center).unwrap_or_else(|| {
+            let mut m = extrude_at(b, ground_h, center);
+            creneler(&mut m, b, ground_h, center);
+            m
+        }),
     }
 }
 
@@ -1180,7 +1260,9 @@ pub fn extrude_detailed_at(
     } else {
         // Pas de toit en pente : un immeuble rectangulaire reçoit des balcons, le reste reste identique à `extrude_at`.
         let mut mesh = extrude_at(b, ground_h, center);
-        if let Some(r) = oriented_rect(&b.footprint) {
+        if b.fiche.nature == crate::fiche::Nature::Chateau {
+            creneler(&mut mesh, b, ground_h, center);
+        } else if let Some(r) = oriented_rect(&b.footprint) {
             add_balconies(&mut mesh, b, ground_h, floor_alt, center, &r);
         }
         return mesh;
@@ -1716,6 +1798,27 @@ mod tests {
         let d = extrude_detailed_at(&b, 0.0, [0.0, 0.0], 0.0);
         assert_eq!(d.positions.len(), d.roles.len());
         assert!(d.roles.contains(&ROLE_DOOR));
+    }
+
+    #[test]
+    fn un_donjon_est_crenele_tout_autour() {
+        let mut b = Building {
+            footprint: vec![[0.0, 0.0], [20.0, 0.0], [20.0, 16.0], [0.0, 16.0]],
+            height: 24.0,
+            ground: 0.0,
+            fiche: Default::default(),
+        };
+        let nu = extrude_roofed_at(&b, 0.0, [0.0, 0.0]);
+        b.fiche.nature = crate::fiche::Nature::Chateau;
+        let m = extrude_roofed_at(&b, 0.0, [0.0, 0.0]);
+        // 72 m de tour, un merlon tous les 1,8 m, 5 faces de 4 sommets.
+        assert_eq!((m.positions.len() - nu.positions.len()) / 20, 40);
+        let haut = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+        assert!((haut - 24.9).abs() < 1e-4, "{haut}");
+        // Les merlons restent dans l'emprise (au plus 0,3 m de débord au bout d'un côté).
+        assert!(m.positions.iter().all(|p| (-0.31..=20.31).contains(&p[0])));
+        let d = extrude_detailed_at(&b, 0.0, [0.0, 0.0], 0.0);
+        assert!(d.positions.len() >= m.positions.len());
     }
 
     #[test]

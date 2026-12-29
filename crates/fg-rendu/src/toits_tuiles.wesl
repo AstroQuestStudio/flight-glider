@@ -248,6 +248,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             norm = normalize(mix(norm, n, chaine * 0.7));
         }
 
+        // Château découvert : contreforts plats toutes les deux travées.
+        let fort = style == 5u && couverture == 3u;
+        if fort && travees >= 3.0 {
+            let x = abs(fract(facade.x / (2.0 * TRAVEE.x) + 0.5) - 0.5) * 2.0 * TRAVEE.x;
+            let pile = 1.0 - smoothstep(0.75 - fw.x, 0.75 + fw.x, x);
+            let ombre_pile = (1.0 - smoothstep(0.75, 1.15, x)) * (1.0 - pile);
+            col = mix(col, col * 1.10, pile);
+            col *= 1.0 - 0.30 * ombre_pile * fade;
+        }
+
         // Soubassement : pierre sombre ou enduit taloché, humidité qui monte.
         if code <= 3 {
             let socle = 1.0 - smoothstep(0.42 - fw.y, 0.42 + fw.y, hauteur);
@@ -317,7 +327,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             var p = vec2<f32>(fract(in.uv.x), fract(in.uv.y)) * TRAVEE;
             let baie = hash12(floor(in.uv) + bati * 61.0);
             let vitrine = style == 4u && etage_n == 1.0;
-            let lancette = style == 5u;
+            // Au château, de petites baies cintrées, rares et jamais au même endroit.
+            let lancette = style == 5u && !fort;
             // L'ouverture de la baie dans sa travée, selon l'époque.
             var bas = vec2<f32>(1.15, 0.90);
             var haut = vec2<f32>(2.35, 2.28);
@@ -333,7 +344,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 haut = vec2<f32>(3.28, 2.42);
             }
             var presente = true;
-            if lancette {
+            if fort {
+                let etage = floor(hauteur / 4.0);
+                p = vec2<f32>(p.x, hauteur - 4.0 * etage);
+                let arc = sqrt(max(1.0 - pow((p.x - 1.75) / 0.34, 2.0), 0.0));
+                bas = vec2<f32>(1.41, 1.5);
+                haut = vec2<f32>(2.09, 2.45 + 0.34 * arc);
+                presente = etage >= 1.0 && hauteur - p.y + 3.2 < egout && hash12(vec2<f32>(travee_n + floor(3.0 * hn.x + 0.13) * 5.0, etage) + bati * 41.0) > 0.62;
+            } else if lancette {
                 // Une haute baie cintrée par travée, comptée depuis le sol et non par étage.
                 let sommet = min(max(egout - 0.9, 3.0), 6.6);
                 p = vec2<f32>(p.x, hauteur);
@@ -343,9 +361,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 presente = egout >= 3.0 && haut.y > bas.y;
             }
             // Fenêtres de toit et pignons : pas de baie au-dessus de la gouttière.
-            presente = presente && (lancette || etage_n <= etages);
+            presente = presente && (lancette || fort || etage_n <= etages);
             if presente {
-                let volets = !vitrine && !lancette && ((style == 0u && bati < 0.68) || (style == 1u && bati < 0.45));
+                let volets = !vitrine && !lancette && !fort && ((style == 0u && bati < 0.68) || (style == 1u && bati < 0.45));
                 let lv = 0.5 * (haut.x - bas.x);
                 let vg = vec2<f32>(bas.x - lv - 0.02, bas.y);
                 let vd = vec2<f32>(haut.x + 0.02, bas.y);
@@ -382,7 +400,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 }
 
                 // Encadrement : pierre de taille sur l'ancien, enduit blanc parfois sur les autres.
-                let pierre_autour = (ancien && (code != 0 || bati > 0.35)) || code == 1;
+                let pierre_autour = !fort && ((ancien && (code != 0 || bati > 0.35)) || code == 1);
                 if pierre_autour && !vitrine {
                     let large = 0.15;
                     let autour = couvre(p, bas - vec2<f32>(large, 0.0), haut + vec2<f32>(large, large + 0.04), fw)
@@ -396,7 +414,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     norm = normalize(mix(norm, n, cadre_pierre * 0.6));
                 }
                 // Appui en saillie et son ombre.
-                if !vitrine {
+                if !vitrine && !fort {
                     let appui_bas = vec2<f32>(bas.x - 0.09, bas.y - 0.09);
                     let appui_haut = vec2<f32>(haut.x + 0.09, bas.y);
                     let appui = couvre(p, appui_bas, appui_haut, fw);
@@ -504,11 +522,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                         let graine = fract(baie * 9.17);
                         var interieur = piece(vec2<f32>(touche.x, select(touche.y, fract(in.uv.y) * TRAVEE.y, lancette)), vec3<f32>(-vt.x, -vt.y, max(vt.z, 0.05)), graine);
                         interieur = mix(interieur, vec3<f32>(0.022, 0.025, 0.030), smoothstep(0.015, 0.07, max(fw.x, fw.y)));
+                        if fort {
+                            interieur = vec3<f32>(0.012);
+                            cadre = 1.0 - smoothstep(0.04, 0.05, bord);
+                        }
                         if lancette {
                             interieur = vec3<f32>(0.02, 0.03, 0.06) + 0.05 * vec3<f32>(hash12(floor(m * 7.0)), hash12(floor(m * 7.0) + 9.0), 0.4);
                         }
                         var rideau = 0.0;
-                        if !vitrine && !lancette {
+                        if !vitrine && !lancette && !fort {
                             let ouvert = 0.12 + 0.3 * fract(baie * 7.3);
                             let x = m.x / t.x;
                             rideau = select(0.0, 1.0, (x < ouvert * step(0.3, baie)) || (x > 1.0 - ouvert * step(baie, 0.75)));
@@ -530,7 +552,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                             }
                         }
                         // La nuit, certaines pièces sont allumées.
-                        if soleil.y < 0.03 && (baie > 0.55 || vitrine) {
+                        if soleil.y < 0.03 && !fort && (baie > 0.55 || vitrine) {
                             lueur = vec3<f32>(0.55, 0.36, 0.14) * (1.0 - cadre) * (0.4 + 0.6 * rideau + interieur.r);
                         }
                     }
@@ -543,6 +565,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                 part = select(select(0.14, 0.26, volets), 0.45, vitrine);
                 if lancette {
                     part = 0.08;
+                }
+                if fort {
+                    part = 0.02;
                 }
             }
         }

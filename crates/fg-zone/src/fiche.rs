@@ -215,6 +215,10 @@ pub fn couverture(f: &Fiche, style: Style, photo: Option<[u8; 3]>, h: u64) -> Co
         4 => return Couverture::Plate,
         _ => {}
     }
+    // Un château sans toit mesuré est découvert : terrasses et chemin de ronde.
+    if f.nature == Nature::Chateau && f.toit.is_none_or(|m| m < TOIT_PLAT) {
+        return Couverture::Plate;
+    }
     if let Some([r, v, b]) = photo {
         let (r, v, b) = (i32::from(r), i32::from(v), i32::from(b));
         let clarte = (r + v + b) / 3;
@@ -277,6 +281,16 @@ mod tests {
         assert_eq!(style(&f, 40.0, 0), Style::Annexe);
         f.nature = Nature::Eglise;
         assert_eq!(style(&f, 400.0, 0), Style::Monument);
+    }
+
+    #[test]
+    fn un_chateau_sans_toit_est_decouvert() {
+        let f = Fiche {
+            nature: Nature::Chateau,
+            ..Fiche::default()
+        };
+        assert_eq!(style(&f, 900.0, 0), Style::Monument);
+        assert_eq!(couverture(&f, Style::Monument, None, 0), Couverture::Plate);
     }
 
     #[test]

@@ -93,9 +93,12 @@ class TestBanc(unittest.TestCase):
                 os.chdir(tmp)
                 Path("data/mnt").mkdir(parents=True)
                 Path("fictif").write_bytes(b"test")
-                for mode in ("api", "herbe"):
+                Path("candidat").write_bytes(b"autre")
+                for mode in ("api", "herbe", "foret"):
                     args = argparse.Namespace(exe="fictif", sortie=mode, test=mode, backend="auto",
                                               res="1280x720", secondes=12, cycles=3, profil=False)
+                    args.exe_b = "candidat" if mode == "foret" else None
+                    args.rayon, args.cam_fixe = 1800, [0, 0, 150, 135, -12]
                     with patch.object(banc.subprocess, "run", side_effect=lancer) as run:
                         banc.comparer(args)
                         self.assertEqual(run.call_count, 14)

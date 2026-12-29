@@ -297,15 +297,24 @@ const FLAT_ROOFS: [[f32; 3]; 8] = [
     [0.300, 0.300, 0.310],
 ];
 
-/// Albédo d'un toit d'après sa couleur sur la photo (sRGB) : la teinte est gardée, un peu ravivée contre le voile de la
-/// photo, et la clarté bornée à celles des couvertures (ardoise sombre à bac clair). Réglages jugés à l'œil.
-fn couleur_de_toit(photo: [u8; 3]) -> [f32; 3] {
+/// Albédo d'un toit d'après sa couleur sur la photo (sRGB) : la clarté vient de la photo, bornée à celles des couvertures
+/// (ardoise sombre à bac clair), la teinte aussi mais ramenée vers celle de la couverture, car la photo voile tout de bleu
+/// (une tuile sortait mauve). Réglages jugés à l'œil.
+fn couleur_de_toit(photo: [u8; 3], couverture: Couverture) -> [f32; 3] {
     let lin = photo.map(|v| (f32::from(v) / 255.0).powf(2.2));
     let lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
     // Le shader multiplie par la texture de couverture et son gain (1,4) : on vise donc plus bas que la photo.
     let k = (lum * 0.72).clamp(0.028, 0.20) / lum.max(1.0e-4);
     let gris = lum * k;
-    lin.map(|v| (gris + (v * k - gris) * 1.35).max(0.01))
+    let vue = lin.map(|v| (gris + (v * k - gris) * 1.35).max(0.01));
+    // Teinte attendue (rapports linéaires) et part qu'elle prend : terre cuite, ardoise ; métal et terrasses restent tels quels.
+    let (teinte, part) = match couverture {
+        Couverture::Tuile => ([1.0, 0.50, 0.32], 0.65),
+        Couverture::Ardoise => ([0.82, 0.90, 1.0], 0.60),
+        Couverture::Metal | Couverture::Plate => return vue,
+    };
+    let clarte_teinte = 0.2126 * teinte[0] + 0.7152 * teinte[1] + 0.0722 * teinte[2];
+    std::array::from_fn(|i| vue[i] + (teinte[i] * gris / clarte_teinte - vue[i]) * part)
 }
 
 /// Enduits clairs de la reconstruction et pavillons (teintes d'essai NON VÉRIFIÉES).
@@ -364,7 +373,7 @@ fn face_color(
         && let Some(p) = photo
     {
         // Le toit a la couleur qu'on lui voit d'en haut sur la photo aérienne.
-        let c = couleur_de_toit(p);
+        let c = couleur_de_toit(p, couverture);
         [c[0], c[1], c[2], 1.0]
     } else if ny > 0.99 {
         // Toit plat (immeubles, entrepôts, maisons modernes).
@@ -653,6 +662,18 @@ mod tests {
                 .zip(&m.normals)
                 .all(|(u, n)| n[1].abs() > 0.5 || u[1] < 1.0)
         );
+    }
+
+    #[test]
+    fn une_tuile_voilee_de_bleu_redevient_rousse() {
+        let mauve = [140, 110, 125];
+        let t = couleur_de_toit(mauve, Couverture::Tuile);
+        assert!(t[0] > t[1] && t[1] > t[2], "{t:?}");
+        let a = couleur_de_toit(mauve, Couverture::Ardoise);
+        assert!(a[0] < a[2] * 1.3 && a[0] - a[1] < t[0] - t[1], "{a:?}");
+        // La clarté reste celle de la photo.
+        let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        assert!((lum(t) - lum(a)).abs() < 0.02);
     }
 
     #[test]

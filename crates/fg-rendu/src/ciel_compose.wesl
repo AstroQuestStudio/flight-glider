@@ -119,5 +119,9 @@ fn fragment(in: VertexOutput) -> Sortie {
     let clip = position_world_to_clip(lieu);
     // Perspective aérienne : au loin le nuage se fond dans le ciel qui est derrière lui, dans sa direction.
     let voile = exp(-pow(t / 55000.0, 1.5));
-    return Sortie(vec4<f32>(c.rgb * alpha, alpha) * voile, clamp(clip.z / clip.w, 0.0, 1.0));
+    // Le disque solaire, des millions de fois plus clair que le ciel, perçait le moindre reste de transparence : là, et là
+    // seulement, un nuage un peu épais est opaque.
+    let devant = smoothstep(cos(0.016), cos(0.009), dot(d, vers_soleil)) * smoothstep(0.1, 0.45, alpha);
+    let sortie = mix(vec4<f32>(c.rgb * alpha, alpha) * voile, vec4<f32>(c.rgb, 1.0), devant);
+    return Sortie(sortie, clamp(clip.z / clip.w, 0.0, 1.0));
 }

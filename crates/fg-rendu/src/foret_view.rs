@@ -288,6 +288,13 @@ struct Sources {
     pistes: Arc<Vec<Emprise>>,
     moyennes: [Vec3; 8],
     haies: Arc<Haies>,
+    /// La photo aérienne (prise l'été) ne teinte les arbres qu'à la belle saison.
+    teinte_photo: bool,
+}
+
+/// Mois pendant lesquels les arbres ont la couleur que montre la photo aérienne.
+fn belle_saison(mois: Option<u32>) -> bool {
+    (5..=9).contains(&mois.unwrap_or(7))
 }
 
 fn tirage(sel: u64, i: i64, j: i64) -> f64 {
@@ -416,7 +423,7 @@ fn semer(c: (i64, i64), niveau: u8, s: &Sources) -> Vec<Arbre> {
             }
             // La photo donne la teinte d'ensemble ; chaque arbre garde ses nuances.
             let mut t = Vec3::ONE;
-            if let Some(rgb) = couleur {
+            if let Some(rgb) = couleur.filter(|_| s.teinte_photo) {
                 let photo = Vec3::new(lineaire(rgb[0]), lineaire(rgb[1]), lineaire(rgb[2]));
                 let rapport = (photo / s.moyennes[essence as usize].max(Vec3::splat(0.01)))
                     .clamp(Vec3::splat(0.45), Vec3::splat(1.8));
@@ -493,7 +500,12 @@ fn semer_haies(c: (i64, i64), garde: f64, compense: f32, s: &Sources, arbres: &m
             };
             let k_teinte = 0.82 + 0.3 * tirage(65, hi, ni) as f32;
             let mut t = Vec3::ONE;
-            if let Some(rgb) = s.ortho.as_ref().and_then(|o| o.sample(x, y)) {
+            if let Some(rgb) = s
+                .ortho
+                .as_ref()
+                .filter(|_| s.teinte_photo)
+                .and_then(|o| o.sample(x, y))
+            {
                 let photo = Vec3::new(lineaire(rgb[0]), lineaire(rgb[1]), lineaire(rgb[2]));
                 let rapport = (photo / s.moyennes[essence as usize].max(Vec3::splat(0.01)))
                     .clamp(Vec3::splat(0.6), Vec3::splat(1.5));
@@ -599,6 +611,7 @@ pub struct TreesView {
     proches: Vec<Parties>,
     /// Le feuillage, puis une écorce par genre.
     materiaux_proches: Vec<Handle<ProcheMaterial>>,
+    teinte_photo: bool,
     moyennes: [Vec3; 8],
     pistes: Arc<Vec<Emprise>>,
     cellules: HashMap<(i64, i64), Cellule>,
@@ -662,9 +675,9 @@ struct Plants {
     duree: f32,
 }
 
-fn fabriquer(bc: bool) -> Plants {
+fn fabriquer(bc: bool, mois: u32) -> Plants {
     let debut = std::time::Instant::now();
-    let atlas = arbres::atlas_feuillage();
+    let atlas = arbres::atlas_feuillage_du_mois(mois);
     let (vues, vues_normales) = arbres::atlas_vues(&atlas);
     let atlas = Rgba::from(atlas);
     let maillages = (0..arbres::ESSENCES * VARIANTES)
@@ -704,8 +717,9 @@ pub fn setup(mut commands: Commands, args: Res<crate::Args>) {
         return;
     }
     let bc = !args.no_bc;
+    let mois = args.lancement.month.unwrap_or(7).clamp(1, 12);
     commands.insert_resource(ForetEnFabrication(
-        AsyncComputeTaskPool::get().spawn(async move { fabriquer(bc) }),
+        AsyncComputeTaskPool::get().spawn(async move { fabriquer(bc, mois) }),
     ));
 }
 
@@ -792,6 +806,7 @@ pub fn installer(
         proches: parties,
         materiaux_proches: materiaux,
         moyennes: plants.moyennes,
+        teinte_photo: belle_saison(args.lancement.month),
         pistes: Arc::new(emprises(ident, (lat, lon))),
         cellules: HashMap::new(),
         instances: HashMap::new(),
@@ -942,6 +957,7 @@ pub fn update(
             canopy: data.canopy.clone(),
             pistes: view.pistes.clone(),
             moyennes: view.moyennes,
+            teinte_photo: view.teinte_photo,
             haies: data.haies.clone(),
         };
         let pool = AsyncComputeTaskPool::get();
@@ -1066,6 +1082,7 @@ mod tests {
             pistes: Arc::new(Vec::new()),
             moyennes: [Vec3::splat(0.1); 8],
             haies: Arc::default(),
+            teinte_photo: true,
         }
     }
 

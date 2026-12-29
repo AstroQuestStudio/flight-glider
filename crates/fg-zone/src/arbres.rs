@@ -707,26 +707,90 @@ fn contour(essence: usize) -> Vec<(f32, f32)> {
     haut.into_iter().chain(bas).collect()
 }
 
+/// Feuillage d'un feuillu au mois donné : part de feuilles restantes et couleurs (sRGB) entre lesquelles chaque feuille
+/// tire la sienne ; vide : le vert d'été. Calendrier d'une année type du nord de la France, NON VÉRIFIÉ.
+fn saison(essence: usize, mois: u32) -> (f32, &'static [[f32; 3]]) {
+    const TENDRE: &[[f32; 3]] = &[[138.0, 168.0, 58.0], [156.0, 176.0, 70.0]];
+    const FRAIS: &[[f32; 3]] = &[[108.0, 146.0, 50.0], [96.0, 134.0, 48.0]];
+    const PALI: &[[f32; 3]] = &[
+        [104.0, 122.0, 46.0],
+        [142.0, 132.0, 48.0],
+        [88.0, 112.0, 44.0],
+    ];
+    const MORTES: &[[f32; 3]] = &[[132.0, 92.0, 48.0], [116.0, 78.0, 42.0]];
+    const CHENE: &[[f32; 3]] = &[
+        [138.0, 112.0, 48.0],
+        [118.0, 94.0, 42.0],
+        [104.0, 114.0, 46.0],
+    ];
+    const HETRE: &[[f32; 3]] = &[
+        [160.0, 110.0, 44.0],
+        [142.0, 90.0, 40.0],
+        [172.0, 138.0, 50.0],
+    ];
+    const PEUPLIER_OR: &[[f32; 3]] = &[
+        [192.0, 168.0, 54.0],
+        [176.0, 154.0, 48.0],
+        [138.0, 146.0, 52.0],
+    ];
+    const ERABLE: &[[f32; 3]] = &[
+        [168.0, 86.0, 38.0],
+        [188.0, 130.0, 44.0],
+        [144.0, 68.0, 34.0],
+    ];
+    let automne = match essence {
+        0 => CHENE,
+        1 => HETRE,
+        PEUPLIER => PEUPLIER_OR,
+        3 => ERABLE,
+        _ => PALI,
+    };
+    match mois.clamp(1, 12) {
+        12 | 1..=3 => match essence {
+            // Le hêtre garde quelques feuilles mortes tout l'hiver (très peu par rameau : des dizaines se superposent).
+            1 => (0.006, MORTES),
+            _ => (0.0, &[]),
+        },
+        4 => (0.42, TENDRE),
+        5 => (0.9, FRAIS),
+        9 => (0.95, PALI),
+        10 => (0.82, automne),
+        11 => (0.25, automne),
+        _ => (1.0, &[]),
+    }
+}
+
 /// Grappe de feuilles sur quelques brindilles partant du bas de la case.
-fn rameau_feuillu(d: &mut Toile, h: &mut Hasard, essence: usize, vert: [f32; 3]) {
+fn rameau_feuillu(d: &mut Toile, h: &mut Hasard, essence: usize, vert: [f32; 3], mois: u32) {
     let t = d.n as f32;
     let (cx, cy) = (t * 0.5, t * 0.54);
-    let bois = [74, 58, 42];
+    let (densite, palette) = saison(essence, mois);
+    // Nue, la ramure se voit : brindilles un peu plus grises et plus épaisses.
+    let nu = densite < 0.5;
+    let bois = if nu { [96, 84, 70] } else { [74, 58, 42] };
+    // Des dizaines de rameaux se superposent : nus, leurs brindilles doivent être fines pour que le ciel passe.
+    let ramille = if nu { 1.6 } else { 2.0 };
     let sur = SUR as f32;
+    let branche_mere = if nu { sur * 1.6 } else { sur * 4.0 };
     let bouts: Vec<((f32, f32), f32)> = (0..9)
         .map(|k| {
             let a = -std::f32::consts::FRAC_PI_2 + (k as f32 - 4.0) * 0.52 + h.entre(-0.15, 0.15);
             let r = t * h.entre(0.22, 0.34);
             let fin = (cx + a.cos() * r, cy + a.sin() * r);
-            d.trait_((cx, t * 0.9), (cx, cy), sur * 4.0, bois);
-            d.trait_((cx, cy), fin, sur * 4.0, bois);
+            d.trait_((cx, t * 0.9), (cx, cy), branche_mere, bois);
+            d.trait_((cx, cy), fin, branche_mere, bois);
             // Ramilles latérales : la grappe reste ajourée, le bois se devine entre les feuilles.
             for u in [0.35, 0.6, 0.85] {
                 let p = (cx + (fin.0 - cx) * u, cy + (fin.1 - cy) * u);
                 let signe = if h.un() < 0.5 { -1.0 } else { 1.0 };
                 let b = a + signe * h.entre(0.6, 1.2);
                 let bout = (p.0 + b.cos() * t * 0.09, p.1 + b.sin() * t * 0.09);
-                d.trait_(p, bout, sur * 2.0, bois);
+                d.trait_(p, bout, sur * ramille, bois);
+                if nu {
+                    let c = b + signe * 0.7;
+                    let q = (bout.0 + c.cos() * t * 0.06, bout.1 + c.sin() * t * 0.06);
+                    d.trait_(bout, q, sur * 0.8, bois);
+                }
             }
             (fin, a)
         })
@@ -752,7 +816,16 @@ fn rameau_feuillu(d: &mut Toile, h: &mut Hasard, essence: usize, vert: [f32; 3])
         let angle = a + h.entre(-1.3, 1.3);
         // Les dernières posées sont devant, plus claires.
         let lumiere = 0.78 + 0.36 * (i as f32 / n as f32);
-        let col = ton(vert.map(|v| v * lumiere), h, 0.16);
+        // Feuille tombée ou pas encore sortie ; l'été, aucun tirage (l'arbre reste exactement le même).
+        if densite < 1.0 && h.un() >= densite {
+            continue;
+        }
+        let teinte = if palette.is_empty() {
+            vert
+        } else {
+            palette[((h.un() * palette.len() as f32) as usize).min(palette.len() - 1)]
+        };
+        let col = ton(teinte.map(|v| v * lumiere), h, 0.16);
         let long = t * taille * h.entre(0.75, 1.2);
         let (c, s) = (angle.cos(), angle.sin());
         let monde: Vec<(f32, f32)> = forme
@@ -854,18 +927,18 @@ fn rameau_aiguilles(d: &mut Toile, h: &mut Hasard, vert: [f32; 3], pin: bool, pl
     }
 }
 
-fn case_feuillage(essence: usize) -> Vec<[u8; 4]> {
+fn case_feuillage(essence: usize, mois: u32) -> Vec<[u8; 4]> {
     let mut h = Hasard(melange(0xFE_u64 * 1000 + essence as u64));
     let mut d = Toile::new(CASE * SUR);
     match essence {
-        0 => rameau_feuillu(&mut d, &mut h, 0, [78.0, 112.0, 46.0]),
-        1 => rameau_feuillu(&mut d, &mut h, 1, [86.0, 124.0, 48.0]),
-        PEUPLIER => rameau_feuillu(&mut d, &mut h, PEUPLIER, [108.0, 138.0, 52.0]),
-        3 => rameau_feuillu(&mut d, &mut h, 3, [96.0, 128.0, 46.0]),
+        0 => rameau_feuillu(&mut d, &mut h, 0, [78.0, 112.0, 46.0], mois),
+        1 => rameau_feuillu(&mut d, &mut h, 1, [86.0, 124.0, 48.0], mois),
+        PEUPLIER => rameau_feuillu(&mut d, &mut h, PEUPLIER, [108.0, 138.0, 52.0], mois),
+        3 => rameau_feuillu(&mut d, &mut h, 3, [96.0, 128.0, 46.0], mois),
         EPICEA => rameau_aiguilles(&mut d, &mut h, [48.0, 86.0, 50.0], false, false),
         PIN => rameau_aiguilles(&mut d, &mut h, [60.0, 94.0, 58.0], true, false),
         SAPIN => rameau_aiguilles(&mut d, &mut h, [40.0, 78.0, 54.0], false, true),
-        _ => rameau_feuillu(&mut d, &mut h, BUISSON, [80.0, 108.0, 44.0]),
+        _ => rameau_feuillu(&mut d, &mut h, BUISSON, [80.0, 108.0, 44.0], mois),
     }
     let mut px = d.reduite(SUR);
     etaler(&mut px, CASE, 24);
@@ -912,7 +985,13 @@ fn en_parallele<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
 
 /// Atlas de feuillage : une grappe par essence, 4 × 2 cases de [`CASE`] pixels.
 pub fn atlas_feuillage() -> Image {
-    let cases = en_parallele(ESSENCES, case_feuillage);
+    atlas_feuillage_du_mois(7)
+}
+
+/// Le même atlas au mois `mois` (1 à 12) : feuilles tendres au printemps, rousses à l'automne, ramure nue l'hiver ;
+/// les résineux ne changent pas.
+pub fn atlas_feuillage_du_mois(mois: u32) -> Image {
+    let cases = en_parallele(ESSENCES, |e| case_feuillage(e, mois));
     let (l, h) = (CASE * 4, CASE * 2);
     let mut px = vec![0u8; l * h * 4];
     for (e, case) in cases.iter().enumerate() {
@@ -1291,6 +1370,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn l_hiver_denude_les_feuillus_et_laisse_les_resineux() {
+        let part =
+            |px: &[[u8; 4]]| px.iter().filter(|p| p[3] > 128).count() as f32 / px.len() as f32;
+        let (ete, hiver) = (case_feuillage(2, 7), case_feuillage(2, 1));
+        assert!(
+            part(&hiver) < 0.5 * part(&ete),
+            "{} {}",
+            part(&hiver),
+            part(&ete)
+        );
+        assert_eq!(case_feuillage(EPICEA, 1), case_feuillage(EPICEA, 7));
+        // En octobre l'érable vire au roux : plus de rouge que de vert.
+        let roux = case_feuillage(3, 10);
+        let (r, v) = roux
+            .iter()
+            .filter(|p| p[3] > 128)
+            .fold((0u64, 0u64), |(r, v), p| {
+                (r + u64::from(p[0]), v + u64::from(p[1]))
+            });
+        assert!(r > v, "{r} {v}");
+    }
+
+    #[test]
     fn les_arbres_de_pres_restent_legers_et_dans_leur_boite() {
         for e in 0..ESSENCES {
             for v in 0..VARIANTES {
@@ -1335,7 +1437,7 @@ mod tests {
     #[test]
     fn le_feuillage_laisse_des_trous() {
         for e in [0, 4, 5] {
-            let c = case_feuillage(e);
+            let c = case_feuillage(e, 7);
             let part = c.iter().filter(|p| p[3] > 127).count() as f32 / c.len() as f32;
             assert!((0.08..0.75).contains(&part), "essence {e} : {part}");
         }

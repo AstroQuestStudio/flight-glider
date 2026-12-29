@@ -46,10 +46,17 @@ pub struct Prepared {
 /// Charge tout ce qu'il faut au vol décrit par `args`. `progress(part, texte)` signale l'avancement (0 à 1).
 pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     let t_prepare = std::time::Instant::now();
+    // Avec `FG_CHRONO=1`, la mémoire prise à chaque étape du chargement est écrite.
+    let progress = |part: f32, texte: &str| {
+        if std::env::var_os("FG_CHRONO").is_some() {
+            eprintln!("mémoire : {:>5} Mo avant « {texte} »", memoire_mo());
+        }
+        progress(part, texte);
+    };
     progress(0.01, "Préparation du vol");
     let mut cache_lease = None;
     if let Some((ident, lat, lon)) = args.lancement.stream_site.clone() {
-        let mnt = ign_stream::ensure_site(&ident, lat, lon, progress);
+        let mnt = ign_stream::ensure_site(&ident, lat, lon, &progress);
         cache_lease = mnt
             .parent()
             .and_then(|base| ign_stream::pin_site(base).ok());
@@ -862,6 +869,18 @@ fn load_canopy(
     }
 }
 
+/// Mémoire résidente du jeu (Mio), lue dans `/proc` ; 0 hors de Linux.
+fn memoire_mo() -> u64 {
+    std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find_map(|l| l.strip_prefix("VmRSS:"))
+                .and_then(|v| v.split_whitespace().next()?.parse::<u64>().ok())
+        })
+        .map_or(0, |ko| ko / 1024)
+}
+
 /// Jalon chronométré de la construction de la scène : avec `FG_CHRONO=1`, écrit le temps écoulé depuis l'entrée en vol.
 /// Sert à trouver ce qui bloque l'écran de chargement.
 pub fn stamp(label: &'static str) -> impl FnMut() {
@@ -870,7 +889,11 @@ pub fn stamp(label: &'static str) -> impl FnMut() {
     move || {
         if std::env::var_os("FG_CHRONO").is_some() {
             let t0 = T0.get_or_init(std::time::Instant::now);
-            eprintln!("chrono : {:>7.2} s  {label}", t0.elapsed().as_secs_f32());
+            eprintln!(
+                "chrono : {:>7.2} s  {:>5} Mo  {label}",
+                t0.elapsed().as_secs_f32(),
+                memoire_mo()
+            );
         }
     }
 }

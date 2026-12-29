@@ -152,6 +152,11 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **Ombres de contact** au pied des objets en qualité élevée et ultra (Bevy `ContactShadows`) ; les arbres et les herbes n'en projettent pas.
 - Limites : formes des arbres et des ouvrages NON VÉRIFIÉES contre des photos ; la hauteur IGN d'une éolienne est lue comme sa hauteur en bout de pale (hypothèse).
 
+## Saisons des arbres (29/12/2026)
+
+- Le feuillage suit le mois du vol (`--mois`) : tendre au printemps, roux à l'automne, ramure presque nue l'hiver ; les résineux ne changent pas. Sans coût en jeu : les textures et les vues lointaines sont fabriquées au lancement pour le mois choisi.
+- Limites : calendrier et teintes d'une année type du nord de la France, NON VÉRIFIÉS ; les prés et la photo aérienne hors des champs gardent leur vert d'été.
+
 ## Champs réels et cultures debout (29/12/2026)
 
 - **Registre parcellaire graphique** (IGN et ASP, Licence Ouverte Etalab 2.0) : contour et culture de chaque parcelle sur 12,8 km, téléchargés avec le terrain (`data/parcelles`). France seulement.

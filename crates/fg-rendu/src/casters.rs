@@ -137,6 +137,7 @@ mod tests {
             footprint: vec![[10.0, 10.0], [30.0, 10.0], [30.0, 30.0], [10.0, 30.0]],
             height: 20.0,
             ground: 0.0,
+            fiche: Default::default(),
         }
     }
 

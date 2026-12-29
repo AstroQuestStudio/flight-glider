@@ -6,7 +6,7 @@
   Produit dans data\bati\ des fichiers <ix>_<iy>.geojson (GeoJSON, Lambert-93 EPSG:2154) qui recouvrent exactement les
   memes carres de 6,4 km que les tuiles de relief (tools\telecharger-mnt.ps1), avec le meme origine.txt (copie de
   data\mnt). Couche WFS : BDTOPO_V3:batiment ; attributs gardes : cleabs, hauteur, nombre_d_etages,
-  altitude_minimale_sol, geometrie (les coordonnees portent aussi une altitude Z).
+  altitude_minimale_sol, les altitudes du toit, les materiaux, l'usage, la nature, l'annee, geometrie (Z compris).
   Un batiment a cheval sur deux tuiles figure dans les deux fichiers : fg-zone::bati::load_dir le dedoublonne (cleabs).
   Pagination par startIndex/count, triee par cleabs (pages stables). Un fichier n'est ecrit (puis renomme) que lorsque
   toutes ses pages sont recues : relancer le script reprend ou il s'est arrete (fichiers deja presents conserves).
@@ -40,7 +40,7 @@ $etendue = $meta["cellules"] * $meta["maille"]
 New-Item -ItemType Directory -Force $Dossier | Out-Null
 Copy-Item -Force $origine (Join-Path $Dossier "origine.txt")
 $utf8 = New-Object Text.UTF8Encoding($false)
-$base = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=BDTOPO_V3:batiment&SRSNAME=EPSG:2154&outputFormat=application/json&sortBy=cleabs&PROPERTYNAME=cleabs,hauteur,nombre_d_etages,altitude_minimale_sol,geometrie"
+$base = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=BDTOPO_V3:batiment&SRSNAME=EPSG:2154&outputFormat=application/json&sortBy=cleabs&PROPERTYNAME=cleabs,hauteur,nombre_d_etages,altitude_minimale_sol,altitude_minimale_toit,altitude_maximale_toit,materiaux_des_murs,materiaux_de_la_toiture,usage_1,nature,date_d_apparition,construction_legere,geometrie"
 
 $total = ($IxMax - $IxMin + 1) * ($IyMax - $IyMin + 1); $fait = 0; $nouvelles = 0
 foreach ($iy in $IyMin..$IyMax) {

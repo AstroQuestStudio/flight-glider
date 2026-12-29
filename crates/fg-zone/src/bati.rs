@@ -6,8 +6,9 @@
 //! Disposition du dossier de données :
 //! - `origine.txt` : copie de celui du relief (`origine_x`, `origine_y` en Lambert-93, EPSG:2154) ;
 //! - `<ix>_<iy>.geojson` : une tuile de 6,4 km (mêmes indices que le relief), `FeatureCollection` de `Polygon` ou
-//!   `MultiPolygon` en Lambert-93, avec les propriétés `cleabs`, `hauteur` (m), `nombre_d_etages`,
-//!   `altitude_minimale_sol` (m). Les coordonnées portent une altitude Z, ignorée ici.
+//!   `MultiPolygon` en Lambert-93, avec les propriétés `cleabs`, `hauteur` (m, à la gouttière), `nombre_d_etages`,
+//!   `altitude_minimale_sol` (m) et celles de la fiche ([`crate::fiche`]). Les coordonnées portent une altitude Z,
+//!   ignorée ici.
 //!
 //! Choix de modélisation :
 //! - seul l'**anneau extérieur** de chaque polygone est gardé (les cours intérieures sont comblées) ;
@@ -21,6 +22,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
+use crate::fiche::{Fiche, Style, TOIT_PLAT};
 use crate::real::parse_kv;
 
 /// Hauteur d'un étage (m) quand le bâtiment n'a pas de `hauteur` mais un `nombre_d_etages`.
@@ -44,10 +46,13 @@ pub(crate) const MERGE_DIST: f64 = 1e-4;
 pub struct Building {
     /// Anneau extérieur dans le repère local (x est, y nord), sans point répété (le dernier n'égale pas le premier).
     pub footprint: Vec<[f64; 2]>,
-    /// Hauteur (m) : `hauteur` de la BD TOPO, sinon `nombre_d_etages × FLOOR_HEIGHT`, sinon `DEFAULT_HEIGHT`.
+    /// Hauteur totale (m) : la `hauteur` à la gouttière de la BD TOPO (sinon `nombre_d_etages × FLOOR_HEIGHT`, sinon
+    /// `DEFAULT_HEIGHT`), plus la montée mesurée du toit s'il est en pente.
     pub height: f64,
     /// Altitude du sol sous le bâtiment (m) : `altitude_minimale_sol` de la BD TOPO, 0 si inconnue.
     pub ground: f64,
+    /// Matériaux, usage, année, montée du toit.
+    pub fiche: Fiche,
 }
 
 /// Ce que contient le dossier chargé.
@@ -91,6 +96,8 @@ pub const ROLE_WALL: u8 = 0;
 pub const ROLE_BRICK: u8 = 2;
 pub const ROLE_DOOR: u8 = 3;
 pub const ROLE_GLASS: u8 = 4;
+/// Zinguerie : gouttières et descentes.
+pub const ROLE_ZINC: u8 = 5;
 /// Débord de toit (m) des maisons détaillées.
 pub const DETAIL_OVERHANG: f64 = 0.4;
 
@@ -410,6 +417,15 @@ fn oriented_rect(ring: &[[f64; 2]]) -> Option<OrientedRect> {
 /// [`GABLE_MAX_HEIGHT`], largeur ≥ 3 m.
 pub fn gable_rise(b: &Building) -> Option<f64> {
     let area = signed_area(&b.footprint).abs();
+    if let Some(m) = b.fiche.toit {
+        // Montée relevée par l'IGN : le toit est en pente si elle le dit, sur un rectangle à peu près propre.
+        if m < TOIT_PLAT || !(GABLE_MIN_AREA..=MESURE_MAX_AREA).contains(&area) {
+            return None;
+        }
+        let r = oriented_rect(&b.footprint)?;
+        return (r.fill >= MESURE_MIN_FILL && r.half_short >= 1.5)
+            .then(|| pente_mesuree(m, r.half_short) * r.half_short);
+    }
     if !(GABLE_MIN_AREA..=GABLE_MAX_AREA).contains(&area)
         || !(3.0..=GABLE_MAX_HEIGHT).contains(&b.height)
     {
@@ -425,6 +441,23 @@ pub fn gable_rise(b: &Building) -> Option<f64> {
             .clamp(0.8, 3.5)
             .min(0.5 * b.height),
     )
+}
+
+/// Emprise (m²) et remplissage acceptés pour un toit en pente quand sa montée est mesurée (granges, hangars).
+const MESURE_MAX_AREA: f64 = 3_000.0;
+const MESURE_MIN_FILL: f64 = 0.88;
+
+/// Pente (montée par mètre en travers) d'après la montée mesurée, bornée entre 11° et 48°.
+fn pente_mesuree(montee: f32, demi_largeur: f64) -> f64 {
+    (f64::from(montee) / demi_largeur).clamp(0.2, 1.1)
+}
+
+/// Hauteur (m) de l'égout au-dessus du pied du bâtiment pour un toit qui monte de `rise`.
+fn egout(b: &Building, rise: f64) -> f64 {
+    match b.fiche.toit {
+        Some(m) if m >= TOIT_PLAT => (b.height - f64::from(m)).max(1.8),
+        _ => b.height - rise,
+    }
 }
 
 /// Ajoute une face plane convexe (3 ou 4 sommets) dont la normale est choisie du côté de `outward` (winding corrigé).
@@ -492,7 +525,13 @@ pub fn roof_kind(b: &Building) -> RoofKind {
     h ^= h >> 30;
     h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
     h ^= h >> 31;
-    if h % 100 < HIP_SHARE_PERCENT {
+    // Les maisons d'avant-guerre ont surtout des pignons.
+    let croupes = if (1..1945).contains(&b.fiche.annee) {
+        HIP_SHARE_PERCENT / 2
+    } else {
+        HIP_SHARE_PERCENT
+    };
+    if h % 100 < croupes {
         RoofKind::Hip
     } else {
         RoofKind::Gable
@@ -533,8 +572,9 @@ fn roof_mesh(
     };
     let eave = Building {
         footprint: b.footprint.clone(),
-        height: b.height - rise,
+        height: egout(b, rise),
         ground: b.ground,
+        fiche: b.fiche,
     };
     let mut mesh = extrude_core(&eave, ground_h, center, false);
     let hip = kind == RoofKind::Hip;
@@ -542,7 +582,7 @@ fn roof_mesh(
         &mut mesh,
         &r,
         center,
-        ground_h + b.height,
+        ground_h + eave.height + rise,
         rise,
         overhang,
         [hip, hip],
@@ -601,10 +641,24 @@ fn pans(
         push_face(mesh, &[a, b2, r2, r1], sud);
         push_face(mesh, &[c, d, r1, r2], nord);
     }
-    // Bouts : pan de croupe (vers le haut) ou pignon vertical.
-    let monte = |croupe: bool| if croupe { 1.0 } else { 0.0 };
-    push_face(mesh, &[d, a, r1], [-ur[0], monte(hip[0]), -ur[2]]);
-    push_face(mesh, &[b2, c, r2], [ur[0], monte(hip[1]), ur[2]]);
+    // Bouts : pan de croupe, ou pignon vertical à l'aplomb du mur (le toit le déborde, pas la maçonnerie).
+    let mur_alt = top_alt - rise;
+    for (bout, sens, croupe) in [(0, -1.0, [d, a, r1]), (1, 1.0, [b2, c, r2])] {
+        if hip[bout] {
+            push_face(mesh, &croupe, [sens * ur[0], 1.0, sens * ur[2]]);
+        } else {
+            let au_mur = f64::from(sens) * r.half_long;
+            push_face(
+                mesh,
+                &[
+                    pt(au_mur, -r.half_short, mur_alt),
+                    pt(au_mur, r.half_short, mur_alt),
+                    pt(au_mur, 0.0, top_alt),
+                ],
+                [sens * ur[0], 0.0, sens * ur[2]],
+            );
+        }
+    }
 }
 
 /// Aire (m²) maximale d'une emprise à plusieurs ailes qui reçoit des toits en pente (fermes, longères, églises).
@@ -783,9 +837,14 @@ fn ailes(local: &[[f64; 2]]) -> Option<Vec<Aile>> {
 /// Toits à plusieurs ailes d'un bâtiment que [`gable_rise`] laisse plat, sinon `None`.
 fn toits_a_ailes(b: &Building) -> Option<Toits> {
     let area = signed_area(&b.footprint).abs();
-    if !(GABLE_MIN_AREA..=AILES_MAX_AREA).contains(&area)
-        || !(3.0..=AILES_MAX_HEIGHT).contains(&b.height)
-    {
+    let ecarte = match b.fiche.toit {
+        Some(m) => m < TOIT_PLAT || !(GABLE_MIN_AREA..=MESURE_MAX_AREA).contains(&area),
+        None => {
+            !(GABLE_MIN_AREA..=AILES_MAX_AREA).contains(&area)
+                || !(3.0..=AILES_MAX_HEIGHT).contains(&b.height)
+        }
+    };
+    if ecarte {
         return None;
     }
     let u = oriented_rect(&b.footprint)?.u;
@@ -802,9 +861,12 @@ fn toits_a_ailes(b: &Building) -> Option<Toits> {
         return None;
     }
     // Même pente pour toutes : 35° au plus, moins si le faîtage montait de plus de 5 m ou de la moitié de la hauteur.
-    let pente = (2.0 * GABLE_RISE_RATIO)
-        .min(5.0 / large)
-        .min(0.5 * b.height / large);
+    let pente = match b.fiche.toit {
+        Some(m) => pente_mesuree(m, large),
+        None => (2.0 * GABLE_RISE_RATIO)
+            .min(5.0 / large)
+            .min(0.5 * b.height / large),
+    };
     Some(Toits {
         u,
         montee: pente * large,
@@ -845,9 +907,14 @@ fn quadrilatere(ring: &[[f64; 2]]) -> Option<[[f64; 2]; 4]> {
 /// pignons. `None` si le bâtiment ne s'y prête pas.
 fn mesh_en_biais(b: &Building, ground_h: f64, center: [f64; 2]) -> Option<BuildingMesh> {
     let area = signed_area(&b.footprint).abs();
-    if !(GABLE_MIN_AREA..=BIAIS_MAX_AREA).contains(&area)
-        || !(3.0..=GABLE_MAX_HEIGHT).contains(&b.height)
-    {
+    let ecarte = match b.fiche.toit {
+        Some(m) => m < TOIT_PLAT || !(GABLE_MIN_AREA..=MESURE_MAX_AREA).contains(&area),
+        None => {
+            !(GABLE_MIN_AREA..=BIAIS_MAX_AREA).contains(&area)
+                || !(3.0..=GABLE_MAX_HEIGHT).contains(&b.height)
+        }
+    };
+    if ecarte {
         return None;
     }
     // Un rectangle est jugé par [`gable_rise`] : ici, seulement les emprises vraiment en biais.
@@ -864,16 +931,20 @@ fn mesh_en_biais(b: &Building, ground_h: f64, center: [f64; 2]) -> Option<Buildi
     if largeur < 3.0 {
         return None;
     }
-    let rise = (GABLE_RISE_RATIO * largeur)
-        .clamp(0.8, 3.5)
-        .min(0.5 * b.height);
+    let rise = match b.fiche.toit {
+        Some(m) => pente_mesuree(m, largeur * 0.5) * largeur * 0.5,
+        None => (GABLE_RISE_RATIO * largeur)
+            .clamp(0.8, 3.5)
+            .min(0.5 * b.height),
+    };
     let eave = Building {
         footprint: b.footprint.clone(),
-        height: b.height - rise,
+        height: egout(b, rise),
         ground: b.ground,
+        fiche: b.fiche,
     };
     let mut mesh = extrude_core(&eave, ground_h, center, true);
-    let (egout, faite) = (ground_h + eave.height, ground_h + b.height);
+    let (egout, faite) = (ground_h + eave.height, ground_h + eave.height + rise);
     let pt = |p: [f64; 2], alt: f64| -> [f32; 3] {
         [
             (p[0] - center[0]) as f32,
@@ -921,8 +992,9 @@ fn mesh_a_ailes(
 ) -> BuildingMesh {
     let eave = Building {
         footprint: b.footprint.clone(),
-        height: b.height - t.montee,
+        height: egout(b, t.montee),
         ground: b.ground,
+        fiche: b.fiche,
     };
     // Le plafond plat à l'égout bouche tout jour entre les ailes ; il est caché sous elles.
     let mut mesh = extrude_core(&eave, ground_h, center, true);
@@ -945,7 +1017,7 @@ fn mesh_a_ailes(
 }
 
 /// Hachage déterministe de l'emprise (centroïde arrondi au demi-mètre) pour les choix de détail (cheminée, côté).
-fn house_hash(b: &Building) -> u64 {
+pub fn house_hash(b: &Building) -> u64 {
     let [cx, cy] = centroid(&b.footprint);
     let mut h = ((cx * 2.0).floor() as i64 as u64).wrapping_mul(0xD6E8_FEB8_6659_FD93)
         ^ ((cy * 2.0).floor() as i64 as u64).wrapping_mul(0xA076_1D64_78BD_642F);
@@ -1089,7 +1161,7 @@ pub fn extrude_detailed_at(
     let (mut mesh, r, rise, kind, top_alt, lucarne) = if let Some((rise, r)) = simple {
         let kind = roof_kind(b);
         let mesh = roof_mesh(b, ground_h, center, kind, DETAIL_OVERHANG);
-        (mesh, r, rise, kind, ground_h + b.height, true)
+        (mesh, r, rise, kind, ground_h + egout(b, rise) + rise, true)
     } else if let Some(t) = toits_a_ailes(b) {
         let mesh = mesh_a_ailes(b, &t, ground_h, center, DETAIL_OVERHANG);
         let r = t.rectangle(&t.ailes[0]);
@@ -1100,7 +1172,7 @@ pub fn extrude_detailed_at(
         } else {
             RoofKind::Gable
         };
-        let top = ground_h + b.height - t.montee + rise;
+        let top = ground_h + egout(b, t.montee) + rise;
         (mesh, r, rise, kind, top, false)
     } else if let Some(mut mesh) = mesh_en_biais(b, ground_h, center) {
         mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
@@ -1131,14 +1203,31 @@ pub fn extrude_detailed_at(
     let h = house_hash(b);
 
     // Cheminée en brique, sur le faîtage (au quart de sa longueur, d'un côté ou de l'autre).
-    if h % 100 < CHIMNEY_SHARE_PERCENT {
+    let style = crate::fiche::style(&b.fiche, signed_area(&b.footprint).abs(), h);
+    let ancien = matches!(style, Style::Ancien | Style::Reconstruction);
+    let cheminees: &[f64] = if matches!(style, Style::Hangar | Style::Annexe | Style::Monument) {
+        &[]
+    } else if ancien && kind == RoofKind::Gable && r.half_long >= 3.5 {
+        // Une souche à chaque pignon, comme sur les longères.
+        &[1.0, -1.0]
+    } else if h % 100 < CHIMNEY_SHARE_PERCENT {
+        if (h >> 8) & 1 == 0 { &[0.5] } else { &[-0.5] }
+    } else {
+        &[]
+    };
+    for &place in cheminees {
         let ridge_half = match kind {
             RoofKind::Gable => r.half_long,
             RoofKind::Hip => (r.half_long - r.half_short).max(0.0),
         };
-        let sign = if (h >> 8) & 1 == 0 { 1.0 } else { -1.0 };
-        let a0 = ridge_half * 0.5 * sign;
-        let (low, high, hw) = (top_alt - 0.8, top_alt + 1.0, 0.3);
+        let hw = 0.3;
+        // Au pignon, la souche affleure le mur.
+        let a0 = if place.abs() >= 1.0 {
+            (ridge_half - hw - 0.05) * place
+        } else {
+            ridge_half * place
+        };
+        let (low, high) = (top_alt - 0.8, top_alt + 1.0);
         let corners = [(a0 - hw, -hw), (a0 + hw, -hw), (a0 + hw, hw), (a0 - hw, hw)];
         let start = mesh.positions.len();
         for k in 0..4 {
@@ -1176,6 +1265,72 @@ pub fn extrude_detailed_at(
         mesh.roles.resize(mesh.positions.len(), ROLE_BRICK);
     }
 
+    // Gouttières le long des deux égouts et une descente à deux angles opposés.
+    if lucarne && !matches!(style, Style::Annexe | Style::Monument) {
+        let start = mesh.positions.len();
+        let k = rise / r.half_short;
+        let alt = top_alt - rise - DETAIL_OVERHANG * k;
+        let (hl, hs) = (
+            r.half_long + DETAIL_OVERHANG,
+            r.half_short + DETAIL_OVERHANG,
+        );
+        for cote in [-1.0, 1.0] {
+            let (dedans, dehors) = (cote * (hs - 0.02), cote * (hs + 0.11));
+            let n = [vr[0] * cote as f32, 0.0, vr[2] * cote as f32];
+            push_face(
+                &mut mesh,
+                &[
+                    pt(-hl, dehors, alt - 0.11),
+                    pt(hl, dehors, alt - 0.11),
+                    pt(hl, dehors, alt + 0.02),
+                    pt(-hl, dehors, alt + 0.02),
+                ],
+                n,
+            );
+            push_face(
+                &mut mesh,
+                &[
+                    pt(-hl, dedans, alt - 0.11),
+                    pt(hl, dedans, alt - 0.11),
+                    pt(hl, dehors, alt - 0.11),
+                    pt(-hl, dehors, alt - 0.11),
+                ],
+                [0.0, -1.0, 0.0],
+            );
+            // Descente, devant le mur.
+            let a = cote * (r.half_long - 0.15);
+            let (b0, b1) = (cote * (r.half_short + 0.02), cote * (r.half_short + 0.11));
+            let bas = floor_alt - 0.2;
+            let haut = alt - 0.05;
+            if haut > bas + 1.0 {
+                for (da, sens) in [(-0.045, -1.0), (0.045, 1.0)] {
+                    push_face(
+                        &mut mesh,
+                        &[
+                            pt(a + da, b0, bas),
+                            pt(a + da, b1, bas),
+                            pt(a + da, b1, haut),
+                            pt(a + da, b0, haut),
+                        ],
+                        [ur[0] * sens, 0.0, ur[2] * sens],
+                    );
+                }
+                push_face(
+                    &mut mesh,
+                    &[
+                        pt(a - 0.045, b1, bas),
+                        pt(a + 0.045, b1, bas),
+                        pt(a + 0.045, b1, haut),
+                        pt(a - 0.045, b1, haut),
+                    ],
+                    n,
+                );
+            }
+        }
+        mesh.roles.resize(start, ROLE_WALL);
+        mesh.roles.resize(mesh.positions.len(), ROLE_ZINC);
+    }
+
     // Lucarne sur le pan sud (b < 0) : mur de façade avec fenêtre, deux joues, petit toit à deux pans qui rejoint le grand
     // pan. Hauteurs déduites de la pente du pan (`rise / demi-largeur`) pour que la lucarne repose bien sur lui.
     let ridge_half = match kind {
@@ -1183,6 +1338,7 @@ pub fn extrude_detailed_at(
         RoofKind::Hip => (r.half_long - r.half_short).max(0.0),
     };
     if lucarne
+        && !matches!(style, Style::Hangar | Style::Annexe | Style::Monument)
         && (h >> 12) % 100 < DORMER_SHARE_PERCENT
         && r.half_long * 2.0 >= 8.0
         && ridge_half >= 2.0
@@ -1444,6 +1600,12 @@ fn read_geojson(
             _ => (DEFAULT_HEIGHT, 2),
         };
         let ground = get("altitude_minimale_sol").unwrap_or(0.0);
+        let fiche = Fiche::lire(props);
+        // `hauteur` s'arrête à la gouttière : le faîtage est au-dessus.
+        let height = match fiche.toit {
+            Some(m) if m >= TOIT_PLAT => height + f64::from(m),
+            _ => height,
+        };
         for footprint in rings {
             match source {
                 1 => info.height_from_floors += 1,
@@ -1454,6 +1616,7 @@ fn read_geojson(
                 footprint,
                 height,
                 ground,
+                fiche,
             });
         }
     }
@@ -1534,6 +1697,7 @@ mod tests {
             ],
             height: 7.0,
             ground: 0.0,
+            fiche: Default::default(),
         }
     }
 
@@ -1560,6 +1724,7 @@ mod tests {
             footprint: vec![[0.0, 0.0], [14.0, 0.0], [10.0, 7.0], [0.0, 7.0]],
             height: 7.0,
             ground: 0.0,
+            fiche: Default::default(),
         };
         assert!(gable_rise(&b).is_none() && toits_a_ailes(&b).is_none());
         let m = extrude_roofed_at(&b, 0.0, [0.0, 0.0]);
@@ -1587,6 +1752,7 @@ mod tests {
             footprint: square(w),
             height: h,
             ground,
+            fiche: Default::default(),
         }
     }
 
@@ -1783,6 +1949,7 @@ mod tests {
             ],
             height: 7.5,
             ground: 230.0,
+            fiche: Default::default(),
         };
         let m = extrude(&b, b.ground);
         check_mesh(&m);
@@ -1830,6 +1997,7 @@ mod tests {
                 footprint: ring,
                 height: 9.0,
                 ground: 0.0,
+                fiche: Default::default(),
             };
             let m = extrude(&b, 100.0);
             check_mesh(&m);
@@ -1847,6 +2015,7 @@ mod tests {
             footprint: vec![[0.0, 0.0], [1.0, 1.0]],
             height: 5.0,
             ground: 0.0,
+            fiche: Default::default(),
         };
         assert_eq!(extrude(&b, 0.0), BuildingMesh::default());
         assert!(BuildingMesh::default().bounds().is_none());
@@ -2082,6 +2251,7 @@ mod tests {
                 .collect(),
             height,
             ground: 0.0,
+            fiche: Default::default(),
         }
     }
 
@@ -2176,6 +2346,7 @@ mod tests {
             ],
             height: 7.0,
             ground: 0.0,
+            fiche: Default::default(),
         };
         assert!(gable_rise(&l).is_none());
         // Une maison basse : le faîtage ne dépasse pas la moitié de la hauteur.
@@ -2428,7 +2599,8 @@ mod tests {
             let max_y = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
             if bricks > 0 {
                 with_chimney += 1;
-                assert_eq!(bricks, 20, "4 faces + dessus");
+                // Une souche (4 faces et le dessus), ou une à chaque pignon sur les maisons anciennes.
+                assert!(bricks == 20 || bricks == 40, "{bricks}");
                 assert!(
                     (max_y - 8.0).abs() < 1e-4,
                     "cheminée 1 m au-dessus du faîtage : {max_y}"

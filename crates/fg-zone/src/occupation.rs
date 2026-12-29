@@ -173,6 +173,7 @@ mod tests {
                 ),
                 height: 6.0,
                 ground: 0.0,
+                fiche: Default::default(),
             })
             .collect();
         let o = Occupation::new(3_000.0, &[], &[etang], &[], &maisons);

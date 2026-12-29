@@ -14,9 +14,11 @@ use bevy::{
 };
 use fg_sim::fg_base::{DVec3, Ground};
 use fg_sim::fg_zone::bati::{
-    Building, BuildingMesh, FLOOR_HEIGHT, PLAIN_UV, ROLE_BRICK, ROLE_DOOR, ROLE_GLASS, centroid,
-    extrude_at, extrude_detailed_at, extrude_roofed_at, grid, merge, signed_area,
+    Building, BuildingMesh, FLOOR_HEIGHT, PLAIN_UV, ROLE_BRICK, ROLE_DOOR, ROLE_GLASS, ROLE_ZINC,
+    centroid, extrude_at, extrude_detailed_at, extrude_roofed_at, grid, house_hash, merge,
+    signed_area,
 };
+use fg_sim::fg_zone::fiche::{self, Couverture, Paroi, Style};
 
 use crate::toits_tuiles::{BuildingMaterial, DEFAULT_STRENGTH as DEFAULT_TILE_STRENGTH, RoofTiles};
 use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
@@ -150,38 +152,14 @@ const WALLS: [[f32; 3]; 7] = [
     [0.550, 0.520, 0.390],
 ];
 
-/// Matière d'un mur, couche du shader des façades : 0 enduit, 1 brique, 2 pierre, 3 béton.
-const ENDUIT: u8 = 0;
-const BRIQUE: u8 = 1;
-const PIERRE: u8 = 2;
-const BETON: u8 = 3;
-/// Au-delà de cette emprise (m²), un bâtiment est souvent en béton ou en bardage (entrepôt, gymnase, immeuble).
-const GRANDE_EMPRISE: f64 = 600.0;
-
-/// La matière des murs d'un bâtiment, choisie par hachage de sa position. Proportions NON VÉRIFIÉES : enduit, brique et
-/// pierre calcaire pour les maisons, plus de béton pour les grandes emprises.
-fn matiere_mur(x: f64, y: f64, emprise: f64) -> u8 {
-    let h = fg_sim::fg_base::hash_cell(41, (x * 0.5).floor() as i64, (y * 0.5).floor() as i64, 0);
-    let t = fg_sim::fg_base::unit(h);
-    if emprise > GRANDE_EMPRISE {
-        if t < 0.6 { BETON } else { ENDUIT }
-    } else if t < 0.48 {
-        ENDUIT
-    } else if t < 0.72 {
-        BRIQUE
-    } else {
-        PIERRE
-    }
-}
-
 /// La matière passe au shader par l'alpha de la couleur de sommet.
-fn code_matiere(m: u8) -> f32 {
-    1.0 - f32::from(m) / 8.0
+fn code_matiere(m: Paroi) -> f32 {
+    1.0 - f32::from(m as u8) / 8.0
 }
 
 /// Étages des murs : `v = 1` au sol visible, un nombre entier d'étages jusqu'à la corniche (aucune fenêtre coupée), et
 /// aucune fenêtre sur les annexes trop basses. Les faces sans façade (toits, pignons) gardent leur point uni.
-fn etager(m: &mut BuildingMesh, sol: f32, hauteur: f32) {
+fn etager(m: &mut BuildingMesh, sol: f32, hauteur: f32) -> f32 {
     let etages = (hauteur / FLOOR_HEIGHT as f32 + 0.25).floor();
     for ((uv, p), n) in m.uvs.iter_mut().zip(&m.positions).zip(&m.normals) {
         if n[1].abs() < 0.5 && *uv != PLAIN_UV {
@@ -192,6 +170,45 @@ fn etager(m: &mut BuildingMesh, sol: f32, hauteur: f32) {
             };
         }
     }
+    etages.max(0.0)
+}
+
+/// Hauteur (m) du haut des façades au-dessus du sol visible : la gouttière, sous le toit.
+fn hauteur_des_murs(m: &BuildingMesh, sol: f32) -> f32 {
+    m.positions
+        .iter()
+        .zip(&m.uvs)
+        .zip(&m.normals)
+        .filter(|((_, uv), n)| n[1].abs() < 0.5 && **uv != PLAIN_UV)
+        .map(|((p, _), _)| p[1] - sol)
+        .fold(0.0, f32::max)
+}
+
+/// La fiche que lit le shader, par sommet : nombre de travées du mur, puis
+/// étages + 16 × style + 128 × couverture + 512 × graine du bâtiment (0 à 255, pour ses choix de couleurs et de portes).
+fn fiches_de_sommet(
+    m: &BuildingMesh,
+    etages: f32,
+    style: Style,
+    couverture: Couverture,
+    graine: u8,
+) -> Vec<[f32; 2]> {
+    let mut travees = vec![0.0f32; m.positions.len()];
+    for t in m.indices.as_chunks::<3>().0 {
+        let ids = [t[0] as usize, t[1] as usize, t[2] as usize];
+        if ids.iter().any(|&i| m.uvs[i] == PLAIN_UV) {
+            continue;
+        }
+        let n = ids.iter().map(|&i| m.uvs[i][0]).fold(0.0, f32::max);
+        for i in ids {
+            travees[i] = travees[i].max(n);
+        }
+    }
+    let code = etages.min(15.0)
+        + 16.0 * f32::from(style as u8)
+        + 128.0 * f32::from(couverture as u8)
+        + 512.0 * f32::from(graine);
+    travees.into_iter().map(|n| [n, code]).collect()
 }
 
 /// Toits plats (gravillons, membranes, bitume, zinc) : surtout des gris clairs, rarement un bitume sombre (teintes d'essai).
@@ -211,18 +228,64 @@ const FLAT_ROOFS: [[f32; 3]; 8] = [
 fn couleur_de_toit(photo: [u8; 3]) -> [f32; 3] {
     let lin = photo.map(|v| (f32::from(v) / 255.0).powf(2.2));
     let lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
-    let k = lum.clamp(0.035, 0.30) / lum.max(1.0e-4);
+    // Le shader multiplie par la texture de couverture et son gain (1,4) : on vise donc plus bas que la photo.
+    let k = (lum * 0.72).clamp(0.028, 0.20) / lum.max(1.0e-4);
     let gris = lum * k;
-    lin.map(|v| (gris + (v * k - gris) * 1.25).max(0.01))
+    lin.map(|v| (gris + (v * k - gris) * 1.35).max(0.01))
 }
 
-/// Couleur d'un sommet selon la pente de sa face (`ny` = composante verticale de la normale) : murs enduits (une teinte par
-/// bâtiment), pans de toit en tuiles (terre cuite, brun ou ardoise selon le bâtiment), toit plat gris.
-fn face_color(ny: f32, x: f64, y: f64, mur: u8, photo: Option<[u8; 3]>) -> [f32; 4] {
-    const TILES: [[f32; 3]; 3] = [[0.36, 0.12, 0.06], [0.24, 0.13, 0.08], [0.10, 0.12, 0.16]];
-    let cell = ((x * 0.5).floor() as i64, (y * 0.5).floor() as i64);
+/// Enduits clairs de la reconstruction et pavillons (teintes d'essai NON VÉRIFIÉES).
+const WALLS_CLAIRS: [[f32; 3]; 3] = [
+    [0.720, 0.680, 0.560],
+    [0.750, 0.730, 0.660],
+    [0.640, 0.590, 0.470],
+];
+/// Pierre calcaire : blonde, crème, grise (multiplie la texture de pierre).
+const PIERRES: [[f32; 3]; 4] = [
+    [1.00, 0.93, 0.78],
+    [1.00, 0.96, 0.86],
+    [0.92, 0.84, 0.68],
+    [0.82, 0.80, 0.74],
+];
+/// Bardages de bois : brut grisé, brun, noirci.
+const BOIS: [[f32; 3]; 3] = [
+    [0.230, 0.200, 0.160],
+    [0.220, 0.120, 0.055],
+    [0.070, 0.055, 0.045],
+];
+/// Bacs acier et fibrociment : gris, vert, sable, ardoise, blanc cassé, rouille.
+const METAUX: [[f32; 3]; 6] = [
+    [0.380, 0.390, 0.390],
+    [0.090, 0.180, 0.120],
+    [0.460, 0.400, 0.280],
+    [0.130, 0.160, 0.200],
+    [0.640, 0.640, 0.600],
+    [0.260, 0.120, 0.070],
+];
+/// Portes : bois sombre, vert, bleu, rouge, blanc, anthracite.
+const PORTES: [[f32; 3]; 6] = [
+    [0.160, 0.085, 0.040],
+    [0.050, 0.120, 0.085],
+    [0.055, 0.110, 0.190],
+    [0.190, 0.035, 0.030],
+    [0.640, 0.630, 0.590],
+    [0.045, 0.050, 0.058],
+];
+
+/// Couleur d'un sommet selon la pente de sa face (`ny` = composante verticale de la normale) : murs, pans de toit, toit
+/// plat ; `h` est le hachage du bâtiment, `photo` la couleur de son toit vu d'en haut.
+fn face_color(
+    ny: f32,
+    h: u64,
+    paroi: Paroi,
+    style: Style,
+    couverture: Couverture,
+    photo: Option<[u8; 3]>,
+) -> [f32; 4] {
     // ± 6 % de luminosité par bâtiment.
-    let bright = |h: u64| 0.94 + 0.12 * fg_sim::fg_base::unit(h >> 8) as f32;
+    let k = 0.94 + 0.12 * fg_sim::fg_base::unit(h >> 8) as f32;
+    let de = |t: &[[f32; 3]]| t[((h >> 24) % t.len() as u64) as usize];
+    let teinte = |c: [f32; 3], alpha: f32| [c[0] * k, c[1] * k, c[2] * k, alpha];
     if ny > 0.3
         && let Some(p) = photo
     {
@@ -231,26 +294,28 @@ fn face_color(ny: f32, x: f64, y: f64, mur: u8, photo: Option<[u8; 3]>) -> [f32;
         [c[0], c[1], c[2], 1.0]
     } else if ny > 0.99 {
         // Toit plat (immeubles, entrepôts, maisons modernes).
-        let h = fg_sim::fg_base::hash_cell(37, cell.0, cell.1, 0);
-        let c = FLAT_ROOFS[(h % FLAT_ROOFS.len() as u64) as usize];
-        let k = bright(h);
-        [c[0] * k, c[1] * k, c[2] * k, 1.0]
+        teinte(de(&FLAT_ROOFS), 1.0)
     } else if ny > 0.3 {
-        // Pan incliné : la tuile dépend du bâtiment (même hachage que sa couleur), jamais du sommet.
-        let h = fg_sim::fg_base::hash_cell(29, cell.0, cell.1, 0);
-        let t = TILES[(h % TILES.len() as u64) as usize];
-        let k = bright(h);
-        [t[0] * k, t[1] * k, t[2] * k, 1.0]
+        teinte(
+            match couverture {
+                Couverture::Tuile => de(&[[0.36, 0.12, 0.06], [0.24, 0.13, 0.08]]),
+                Couverture::Ardoise => [0.10, 0.12, 0.16],
+                Couverture::Metal => de(&[[0.30, 0.31, 0.32], [0.22, 0.21, 0.19]]),
+                Couverture::Plate => [0.24, 0.23, 0.21],
+            },
+            1.0,
+        )
     } else {
-        // Mur : la teinte de l'enduit ou du béton ; la brique et la pierre ont leur couleur, à peine nuancée.
-        let h = fg_sim::fg_base::hash_cell(31, cell.0, cell.1, 0);
-        let c = match mur {
-            ENDUIT => WALLS[(h % WALLS.len() as u64) as usize],
-            BETON => [0.55, 0.55, 0.52],
-            _ => [0.95, 0.95, 0.95],
+        let c = match paroi {
+            Paroi::Enduit if style == Style::Reconstruction => de(&WALLS_CLAIRS),
+            Paroi::Enduit => de(&WALLS),
+            Paroi::Brique => [0.95, 0.95, 0.95],
+            Paroi::Pierre => de(&PIERRES),
+            Paroi::Beton => [0.55, 0.55, 0.52],
+            Paroi::Bois => de(&BOIS),
+            Paroi::Metal => de(&METAUX),
         };
-        let k = bright(h);
-        [c[0] * k, c[1] * k, c[2] * k, code_matiere(mur)]
+        teinte(c, code_matiere(paroi))
     }
 }
 
@@ -262,10 +327,11 @@ fn build_cell(
     c: (i64, i64),
     lod: u8,
     toits: &[Option<[u8; 3]>],
-) -> Option<(BuildingMesh, Vec<[f32; 4]>)> {
+) -> Option<Cellule> {
     let ids = data.cells.get(&c)?;
     let center = cell_center(c);
     let mut colors: Vec<[f32; 4]> = Vec::new();
+    let mut fiches: Vec<[f32; 2]> = Vec::new();
     let meshes: Vec<BuildingMesh> = ids
         .iter()
         .map(|&i| {
@@ -277,6 +343,7 @@ fn build_cell(
                 footprint: b.footprint.clone(),
                 height: b.height + EMBED,
                 ground: b.ground,
+                fiche: b.fiche,
             };
             let mut m = if data.flat_roofs {
                 extrude_at(&taller, gh, center)
@@ -287,14 +354,30 @@ fn build_cell(
                 extrude_roofed_at(&taller, gh, center)
             };
             let ground_vis = (gh + EMBED) as f32;
-            etager(&mut m, ground_vis, b.height as f32);
-            let matiere = matiere_mur(cx, cy, signed_area(&b.footprint).abs());
+            let murs = hauteur_des_murs(&m, ground_vis);
+            let etages = etager(&mut m, ground_vis, murs);
+            let h = house_hash(b);
+            let photo = toits.get(i).copied().flatten();
+            let style = fiche::style(&b.fiche, signed_area(&b.footprint).abs(), h);
+            let paroi = fiche::paroi(&b.fiche, style, h);
+            let couverture = fiche::couverture(&b.fiche, style, photo, h);
+            fiches.extend(fiches_de_sommet(
+                &m,
+                etages,
+                style,
+                couverture,
+                (h >> 48) as u8,
+            ));
             colors.extend(m.normals.iter().enumerate().map(|(k, n)| {
                 let mut c = match m.roles.get(k).copied().unwrap_or(0) {
-                    ROLE_BRICK => [0.95, 0.90, 0.88, code_matiere(BRIQUE)],
-                    ROLE_DOOR => [0.28, 0.19, 0.12, 1.0],
+                    ROLE_BRICK => [0.95, 0.90, 0.88, code_matiere(Paroi::Brique)],
+                    ROLE_DOOR => {
+                        let p = PORTES[((h >> 40) % PORTES.len() as u64) as usize];
+                        [p[0], p[1], p[2], 1.0]
+                    }
+                    ROLE_ZINC => [0.26, 0.28, 0.29, 1.0],
                     ROLE_GLASS => [0.14, 0.19, 0.27, 1.0],
-                    _ => face_color(n[1], cx, cy, matiere, toits.get(i).copied().flatten()),
+                    _ => face_color(n[1], h, paroi, style, couverture, photo),
                 };
                 // Occlusion ambiante de contact au pied des murs (0 GPU cost, ancre le bâti au sol).
                 if n[1].abs() < 0.5 {
@@ -310,10 +393,23 @@ fn build_cell(
         })
         .collect();
     let m = merge(&meshes);
-    (!m.indices.is_empty() && colors.len() == m.positions.len()).then_some((m, colors))
+    (!m.indices.is_empty() && colors.len() == m.positions.len() && fiches.len() == colors.len())
+        .then_some(Cellule {
+            maillage: m,
+            couleurs: colors,
+            fiches,
+        })
 }
 
-fn to_bevy(m: BuildingMesh, colors: Vec<[f32; 4]>) -> Mesh {
+/// Une cellule prête : maillage, couleur et fiche de chaque sommet.
+struct Cellule {
+    maillage: BuildingMesh,
+    couleurs: Vec<[f32; 4]>,
+    fiches: Vec<[f32; 2]>,
+}
+
+fn to_bevy(c: Cellule) -> Mesh {
+    let (m, colors) = (c.maillage, c.couleurs);
     Mesh::new(
         PrimitiveTopology::TriangleList,
         RenderAssetUsages::RENDER_WORLD,
@@ -321,6 +417,7 @@ fn to_bevy(m: BuildingMesh, colors: Vec<[f32; 4]>) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, m.positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, m.normals)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, m.uvs)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, c.fiches)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
     .with_inserted_indices(Indices::U32(m.indices))
 }
@@ -400,8 +497,7 @@ pub fn update(
         }
         built += 1;
         // Changement de palier : l'ancien maillage disparaît quand le nouveau est prêt (jamais de trou).
-        let Some((m, colors)) = build_cell(&data, ts.ground.as_ref(), *c, lod, &toits.couleurs)
-        else {
+        let Some(cellule) = build_cell(&data, ts.ground.as_ref(), *c, lod, &toits.couleurs) else {
             continue;
         };
         if let Some((old, _)) = view.live.remove(c) {
@@ -409,7 +505,7 @@ pub fn update(
         }
         let [mx, my] = cell_center(*c);
         let mut ec = commands.spawn((
-            Mesh3d(meshes.add(to_bevy(m, colors))),
+            Mesh3d(meshes.add(to_bevy(cellule))),
             MeshMaterial3d(view.material.clone()),
             Transform::from_translation(to_render(DVec3::new(mx, my, 0.0), origin.0)),
             BatiCell(*c),
@@ -437,6 +533,7 @@ mod tests {
             footprint: vec![[0.0, 0.0], [12.0, 0.0], [12.0, 8.0], [0.0, 8.0]],
             height: 7.0 + EMBED,
             ground: 0.0,
+            fiche: Default::default(),
         };
         let mut m = extrude_at(&b, -EMBED, [0.0, 0.0]);
         etager(&mut m, 0.0, 7.0);
@@ -463,15 +560,34 @@ mod tests {
     }
 
     #[test]
-    fn la_matiere_du_mur_est_stable_et_tient_dans_l_alpha() {
-        let toutes: std::collections::HashSet<u8> = (0..400)
-            .map(|i| matiere_mur(f64::from(i) * 37.0, 12.0, 90.0))
-            .collect();
-        assert_eq!(toutes, [ENDUIT, BRIQUE, PIERRE].into_iter().collect());
-        for m in [ENDUIT, BRIQUE, PIERRE, BETON] {
+    fn la_matiere_tient_dans_l_alpha_et_la_fiche_dans_la_seconde_uv() {
+        for m in [
+            Paroi::Enduit,
+            Paroi::Brique,
+            Paroi::Pierre,
+            Paroi::Beton,
+            Paroi::Bois,
+            Paroi::Metal,
+        ] {
             // Le shader relit : (1 − alpha) × 8, arrondi.
-            assert_eq!(((1.0 - code_matiere(m)) * 8.0).round() as u8, m);
+            assert_eq!(((1.0 - code_matiere(m)) * 8.0).round() as u8, m as u8);
         }
+        let b = Building {
+            footprint: vec![[0.0, 0.0], [14.0, 0.0], [14.0, 7.0], [0.0, 7.0]],
+            height: 6.0,
+            ground: 0.0,
+            fiche: Default::default(),
+        };
+        let mut m = extrude_at(&b, 0.0, [0.0, 0.0]);
+        let murs = hauteur_des_murs(&m, 0.0);
+        assert_eq!(murs, 6.0);
+        let etages = etager(&mut m, 0.0, murs);
+        let f = fiches_de_sommet(&m, etages, Style::Hangar, Couverture::Metal, 2);
+        assert_eq!(f.len(), m.positions.len());
+        // 14 m : quatre travées ; 2 étages, style 3, couverture 2, graine 2.
+        assert_eq!(f[0], [4.0, 2.0 + 48.0 + 256.0 + 1024.0]);
+        // Le toit n'a pas de travées.
+        assert_eq!(f.last().map(|x| x[0]), Some(0.0));
     }
 
     #[test]

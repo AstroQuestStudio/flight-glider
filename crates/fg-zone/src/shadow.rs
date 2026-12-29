@@ -1070,6 +1070,7 @@ mod tests {
             footprint: square(40.5, 40.5, 10.0),
             height: 10.0,
             ground: 123.0,
+            fiche: Default::default(),
         };
         let t = Tree {
             x: 20.0,

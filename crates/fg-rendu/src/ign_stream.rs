@@ -170,6 +170,9 @@ pub fn is_cached(ident: &str) -> bool {
     ready(&cache_dir(ident))
 }
 
+/// Propriété qui témoigne qu'un fichier de bâtiments porte la fiche.
+const FICHE_TEMOIN: &str = "altitude_maximale_toit";
+
 struct Job {
     url: String,
     dest: PathBuf,
@@ -198,7 +201,13 @@ fn valid_file(path: &Path, job: &Job) -> bool {
         }
         Some("png") => image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).is_ok(),
         Some("geojson") => serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|value| {
-            value["type"] == "FeatureCollection" && value["features"].is_array()
+            value["type"] == "FeatureCollection"
+                && value["features"].as_array().is_some_and(|f| {
+                    // Les bâtiments d'un cache d'avant la fiche (matériaux, faîtage) sont à reprendre.
+                    !job.url.contains(FICHE_TEMOIN)
+                        || f.first()
+                            .is_none_or(|f| f["properties"].get(FICHE_TEMOIN).is_some())
+                })
         }),
         _ => false,
     }
@@ -321,7 +330,7 @@ fn site_plan(base: &Path, lat: f64, lon: f64) -> (Vec<(PathBuf, String)>, Vec<Jo
         (
             &bati_dir,
             "BDTOPO_V3:batiment",
-            "cleabs,hauteur,nombre_d_etages,altitude_minimale_sol,geometrie",
+            "cleabs,hauteur,nombre_d_etages,altitude_minimale_sol,altitude_minimale_toit,altitude_maximale_toit,materiaux_des_murs,materiaux_de_la_toiture,usage_1,nature,date_d_apparition,construction_legere,geometrie",
         ),
         (
             &veg_dir,
@@ -399,6 +408,7 @@ pub fn install_site(
     sols_fins(&base, lat, lon, cancel);
     reperes(&base, lat, lon, cancel);
     parcelles(&base, lat, lon, cancel);
+    fiches_bati(&base, lat, lon, cancel);
     let (origins, jobs) = site_plan(&base, lat, lon);
     if ready(&base)
         && origins
@@ -637,6 +647,57 @@ fn sols_fins(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
 }
 
 /// Découpage d'une tuile de 6,4 km par couche de repères : les haies sont trop nombreuses pour une seule réponse.
+/// Fiche des bâtiments pour les terrains mis en cache avant elle ; sans effet si elle y est déjà. Les fichiers repris
+/// sont réinscrits au manifeste : sans cela le terrain entier passerait pour absent.
+fn fiches_bati(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
+    if !crate::monde_stream::couvert_par_ign(lat, lon) || !base.join("bati").is_dir() {
+        return;
+    }
+    let (_, jobs) = site_plan(base, lat, lon);
+    let dir = base.join("bati");
+    let mut repris = Vec::new();
+    for job in jobs
+        .iter()
+        .filter(|j| j.dest.parent() == Some(&dir) && j.dest.exists())
+    {
+        let avant = stamp(&job.dest).ok();
+        if let Err(e) = download(job, cancel, |_| {}) {
+            eprintln!("Fiche des bâtiments {} : {e}", job.dest.display());
+        }
+        if stamp(&job.dest).ok() != avant
+            && let Some(nom) = job.dest.file_name().and_then(|n| n.to_str())
+        {
+            repris.push(format!("bati/{nom}"));
+        }
+    }
+    if let Err(e) = retamponner(base, &repris) {
+        eprintln!("Manifeste du terrain : {e}");
+    }
+}
+
+/// Met à jour, dans le manifeste, la taille et la date des fichiers nommés (`couche/fichier`).
+fn retamponner(base: &Path, fichiers: &[String]) -> io::Result<()> {
+    if fichiers.is_empty() {
+        return Ok(());
+    }
+    let manifeste = base.join(READY);
+    let Ok(ancien) = fs::read_to_string(&manifeste) else {
+        return Ok(());
+    };
+    let mut neuf = String::new();
+    for ligne in ancien.lines() {
+        let nom = ligne.split('\t').next().unwrap_or_default();
+        if fichiers.iter().any(|f| f == nom) {
+            let (taille, date) = stamp(&base.join(nom))?;
+            neuf.push_str(&format!("{nom}\t{taille}\t{date}\n"));
+        } else {
+            neuf.push_str(ligne);
+            neuf.push('\n');
+        }
+    }
+    telechargement::write_atomic(&manifeste, |f| f.write_all(neuf.as_bytes()))
+}
+
 /// Champs du registre parcellaire graphique sur 12,8 km : culture et contour de chaque parcelle, par carreaux de
 /// 3,2 km (moins de 5 000 parcelles chacun). Facultatifs, hors manifeste.
 fn parcelles(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
@@ -739,6 +800,7 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
         sols_fins(&cache_dir(ident), lat, lon, &cancel);
         reperes(&cache_dir(ident), lat, lon, &cancel);
         parcelles(&cache_dir(ident), lat, lon, &cancel);
+        fiches_bati(&cache_dir(ident), lat, lon, &cancel);
     } else {
         progress(0.03, &format!("Téléchargement du terrain {ident}…"));
         if let Err(e) = install_site(
@@ -1129,6 +1191,25 @@ pub fn start_region_pack(sites: Vec<(String, f64, f64)>, progress: Arc<RegionPac
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_fichier_repris_est_reinscrit_au_manifeste() {
+        let base = std::env::temp_dir().join(format!("fg-manifeste-{}", std::process::id()));
+        fs::create_dir_all(base.join("bati")).unwrap();
+        fs::write(base.join("bati/0_0.geojson"), "neuf et plus long").unwrap();
+        fs::write(
+            base.join(READY),
+            "mnt/0_0.bil\t12\t34\nbati/0_0.geojson\t1\t2\n",
+        )
+        .unwrap();
+        retamponner(&base, &["bati/0_0.geojson".to_string()]).unwrap();
+        let (taille, date) = stamp(&base.join("bati/0_0.geojson")).unwrap();
+        assert_eq!(
+            fs::read_to_string(base.join(READY)).unwrap(),
+            format!("mnt/0_0.bil\t12\t34\nbati/0_0.geojson\t{taille}\t{date}\n")
+        );
+        fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn lambert93_corbas_proche_de_la_reference() {

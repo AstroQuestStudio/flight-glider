@@ -9,6 +9,7 @@ pub mod arbres;
 pub mod bati;
 mod ctxcodec;
 pub mod eau;
+pub mod fiche;
 pub mod herbe;
 pub mod matieres;
 pub mod monde;

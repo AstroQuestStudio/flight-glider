@@ -189,6 +189,9 @@ pub fn setup(
     commands.insert_resource(DomeMat(dome_mat.clone()));
     let dome = meshes.add(build_dome(sun.dir));
     commands.insert_resource(DomeMesh(dome.clone()));
+    if std::env::var("FG_ATMO").is_ok() {
+        return;
+    }
     commands.spawn((
         Mesh3d(dome),
         MeshMaterial3d(dome_mat),
@@ -235,6 +238,11 @@ pub fn update_sun(
         *t = Transform::default().looking_to(-new.dir, Vec3::Y);
         l.illuminance = bevy::light::light_consts::lux::AMBIENT_DAYLIGHT * 1.2 * k;
         l.color = Color::srgb(1.0, 0.96 - 0.16 * warm, 0.88 - 0.28 * warm);
+        if std::env::var("FG_ATMO").is_ok() {
+            // Soleil hors atmosphère : c'est elle qui le filtre et le colore.
+            l.illuminance = bevy::light::light_consts::lux::RAW_SUNLIGHT * (1.0 - 0.55 * ombre);
+            l.color = Color::WHITE;
+        }
     }
 }
 

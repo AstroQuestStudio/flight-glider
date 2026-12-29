@@ -256,6 +256,23 @@ pub fn setup(
             IsDefaultUiCamera,
         ))
         .id();
+    // ESSAI (FG_ATMO) : atmosphère physique du moteur à la place du dôme peint et de la brume d'une seule couleur.
+    if std::env::var("FG_ATMO").is_ok() {
+        commands
+            .entity(camera)
+            .remove::<(DistanceFog, EnvironmentMapLight)>()
+            .insert((
+                bevy::pbr::AtmosphereSettings::default(),
+                bevy::light::AtmosphereEnvironmentMapLight::default(),
+                Exposure { ev100: 13.6 },
+            ));
+        commands.queue(|world: &mut World| {
+            let milieu = world
+                .resource_mut::<Assets<bevy::light::atmosphere::ScatteringMedium>>()
+                .add(bevy::light::atmosphere::ScatteringMedium::earth(256, 256));
+            world.spawn(bevy::light::Atmosphere::earth(milieu));
+        });
+    }
     // Passe de profondeur préalable (option `--prepass`) : chaque pixel n'est coloré qu'une fois, mais elle retraite tous
     // les sommets. Mesure 22/11 : −1,4 ms de fragments, +1,7 ms de sommets sur l'iGPU : bilan négatif, désactivée.
     if args.prepass {

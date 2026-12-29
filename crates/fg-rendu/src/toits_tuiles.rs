@@ -224,7 +224,8 @@ pub enum Carte {
     Normales,
     /// Trois canaux peu contrastés, comme occlusion, rugosité et métal (BC1), 4 bits par texel.
     Orm,
-    /// Un seul canal, le premier (BC4), 4 bits par texel.
+    /// Un seul canal, le premier, sur un octet exact (R8). Pour les profondeurs : la parallaxe de Bevy divise par une
+    /// différence de deux d'entre elles, et les valeurs arrondies d'un format compressé la rendaient parfois nulle.
     Gris,
 }
 
@@ -234,15 +235,10 @@ pub fn carte_depuis_rgba(w: usize, h: usize, rgba: &[u8], carte: Carte) -> Image
         return image_depuis_rgba(w, h, rgba, false);
     }
     let (chaine, niveaux) = mip_chain(w, h, rgba, false);
-    let data = if carte == Carte::Orm {
-        crate::ortho::bc1_chain(&chaine, w)
-    } else {
-        let canaux: &[usize] = if carte == Carte::Normales {
-            &[0, 1]
-        } else {
-            &[0]
-        };
-        bc4_chaine(&chaine, w, canaux)
+    let data = match carte {
+        Carte::Normales => bc5_normales(&chaine, w),
+        Carte::Orm => crate::ortho::bc1_chain(&chaine, w),
+        Carte::Gris => chaine.iter().step_by(4).copied().collect(),
     };
     let mut image = Image::default();
     image.texture_descriptor.size = Extent3d {
@@ -253,7 +249,7 @@ pub fn carte_depuis_rgba(w: usize, h: usize, rgba: &[u8], carte: Carte) -> Image
     image.texture_descriptor.format = match carte {
         Carte::Normales => TextureFormat::Bc5RgUnorm,
         Carte::Orm => TextureFormat::Bc1RgbaUnorm,
-        Carte::Gris => TextureFormat::Bc4RUnorm,
+        Carte::Gris => TextureFormat::R8Unorm,
     };
     image.texture_descriptor.mip_level_count = niveaux;
     image.asset_usage = RenderAssetUsages::RENDER_WORLD;
@@ -262,22 +258,24 @@ pub fn carte_depuis_rgba(w: usize, h: usize, rgba: &[u8], carte: Carte) -> Image
     image
 }
 
-/// Chaîne de mipmaps RGBA8 carrée → blocs BC4 des canaux demandés, entrelacés (un canal : BC4 ; deux : BC5).
-fn bc4_chaine(chaine: &[u8], side: usize, canaux: &[usize]) -> Vec<u8> {
+/// Chaîne de mipmaps RGBA8 carrée → blocs BC5 des normales.
+fn bc5_normales(chaine: &[u8], side: usize) -> Vec<u8> {
     let mut data = Vec::new();
     let (mut debut, mut cote) = (0, side);
     loop {
         let px = &chaine[debut..debut + cote * cote * 4];
         for by in 0..cote.div_ceil(4) {
             for bx in 0..cote.div_ceil(4) {
-                for &c in canaux {
-                    // Les niveaux plus petits qu'un bloc répètent leur dernier texel.
-                    let bloc = std::array::from_fn(|i| {
+                // Les niveaux plus petits qu'un bloc répètent leur dernier texel.
+                let canal = |c: usize| -> [u8; 16] {
+                    std::array::from_fn(|i| {
                         let x = (bx * 4 + i % 4).min(cote - 1);
                         let y = (by * 4 + i / 4).min(cote - 1);
                         px[(y * cote + x) * 4 + c]
-                    });
-                    data.extend_from_slice(&crate::foret_textures::bc4_bloc(bloc));
+                    })
+                };
+                for bloc in bloc_normales(canal(0), canal(1)) {
+                    data.extend_from_slice(&bloc);
                 }
             }
         }
@@ -286,6 +284,28 @@ fn bc4_chaine(chaine: &[u8], side: usize, canaux: &[usize]) -> Vec<u8> {
         }
         debut += cote * cote * 4;
         cote /= 2;
+    }
+}
+
+/// Bloc BC5 d'une carte de normales, où chaque texel relu vérifie x² + y² ≤ 1. Bevy (0.20) en tire z par une racine
+/// carrée sans garde : l'erreur de compression d'une pente forte donnait un pixel invalide, vu comme une croix noire. Le
+/// bloc trop penché est redressé jusqu'à rentrer dans le cercle.
+fn bloc_normales(x: [u8; 16], y: [u8; 16]) -> [[u8; 8]; 2] {
+    use crate::foret_textures::{bc4_bloc, bc4_valeurs};
+    let signe = |v: u8| f32::from(v) / 255.0 * 2.0 - 1.0;
+    let mut part = 1.0_f32;
+    loop {
+        let vers_le_plat = |v: [u8; 16]| v.map(|v| (127.5 + signe(v) * part * 127.5).round() as u8);
+        let blocs = [bc4_bloc(vers_le_plat(x)), bc4_bloc(vers_le_plat(y))];
+        let lus = bc4_valeurs(blocs[0]).into_iter().zip(bc4_valeurs(blocs[1]));
+        // Une marge pour l'arrondi du décodage par la carte graphique.
+        if lus
+            .into_iter()
+            .all(|(x, y)| signe(x).powi(2) + signe(y).powi(2) <= 0.99)
+        {
+            return blocs;
+        }
+        part *= 0.95;
     }
 }
 
@@ -370,13 +390,40 @@ mod tests {
     }
 
     #[test]
+    fn aucune_normale_compressee_ne_sort_du_cercle() {
+        // Des blocs aux pentes extrêmes et très différentes d'un texel à l'autre : le pire pour la compression.
+        for graine in 0u32..2000 {
+            let angle =
+                |i: usize| (graine.wrapping_mul(2_654_435_761) >> (i % 7)) as f32 + i as f32 * 2.4;
+            let octet = |v: f32| (127.5 + v * 127.0).round() as u8;
+            let x = std::array::from_fn(|i| octet(angle(i).cos()));
+            let y = std::array::from_fn(|i| octet(angle(i).sin()));
+            let [bx, by] = bloc_normales(x, y);
+            let lus = crate::foret_textures::bc4_valeurs(bx)
+                .into_iter()
+                .zip(crate::foret_textures::bc4_valeurs(by));
+            for (x, y) in lus {
+                let v = |v: u8| f32::from(v) / 255.0 * 2.0 - 1.0;
+                assert!(v(x).powi(2) + v(y).powi(2) <= 1.0, "{graine}");
+            }
+        }
+        // Une carte plate n'est pas touchée.
+        let plat = bloc_normales([128; 16], [128; 16]);
+        assert_eq!(crate::foret_textures::bc4_valeurs(plat[0]), [128; 16]);
+    }
+
+    #[test]
     fn les_cartes_compressees_ont_la_taille_de_leur_format() {
         let px = vec![128u8; 8 * 8 * 4];
         // Blocs par niveau (8, 4, 2 et 1 texels) : 4, 1, 1 et 1.
-        for (carte, octets) in [(Carte::Normales, 16), (Carte::Orm, 8), (Carte::Gris, 8)] {
+        for (carte, octets) in [
+            (Carte::Normales, 7 * 16),
+            (Carte::Orm, 7 * 8),
+            (Carte::Gris, 64 + 16 + 4 + 1),
+        ] {
             let t = carte_depuis_rgba(8, 8, &px, carte);
             assert_eq!(t.texture_descriptor.mip_level_count, 4);
-            assert_eq!(t.data.map(|d| d.len()), Some(7 * octets));
+            assert_eq!(t.data.map(|d| d.len()), Some(octets));
         }
         // Un côté qui n'est pas une puissance de deux reste en RGBA8.
         let t = carte_depuis_rgba(6, 6, &[0u8; 6 * 6 * 4], Carte::Normales);

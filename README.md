@@ -171,7 +171,9 @@ Gros postes restants : cartes de relief (75 Mio), atlas des arbres lointains (64
 - **Planeurs garés et en vol** (`lod.rs`, meshoptimizer) : maillage d'origine à moins de 20 m, copies à 5 mm puis 5 cm d'écart au-delà, soit sous le demi-pixel à 1080 lignes (calcul). Sur les fichiers, à 5 mm, 112 000 à 146 000 triangles tombent à 11 000 à 23 000. Gain en images par seconde non mesuré (pas de carte graphique).
 - **Faces à l'ombre noires, par intermittence** : Bevy 0.20 réserve les tables du ciel à la caméra du rétroviseur même éteinte, sans les calculer, et la lumière d'ambiance pouvait en être tirée. Le rétroviseur ne reçoit plus le ciel qu'à l'allumage (`sky.rs`).
 - **Rendu des tons** : TonyMcMapface à la place d'AgX en vol, comparés sur la même vue : saturation de l'herbe mesurée 0,28 → 0,44, ciel plus bleu, sans les noirs bouchés des AgX renforcés. Teintes non comparées à des photos prises sur place.
-- **Cartes compressées** : occlusion-rugosité-métal des avions en BC1, tôle des hangars en BC5 (normales) et BC4 (profondeur), reliefs du bâti en BC5.
+- **Cartes compressées** : occlusion-rugosité-métal des avions en BC1, tôle des hangars en BC5 (normales) et R8 (profondeur, un octet exact), reliefs du bâti en BC5.
+  Bevy 0.20 tire la troisième composante d'une normale BC5 par une racine carrée sans garde : l'erreur de compression d'une pente forte donnait des croix noires sur la tôle. L'encodeur redresse désormais les blocs concernés. Sa parallaxe divise de même par une différence de profondeurs, d'où la profondeur non compressée.
+- **Arbres lointains** : grain de feuillage à l'échelle du paquet de feuilles (bords déchiquetés, taches claires et sombres), effacé quand il passerait sous le pixel.
 
 ## Saisons des arbres (29/12/2026)
 

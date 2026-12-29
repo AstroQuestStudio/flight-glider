@@ -158,6 +158,24 @@ pub fn bc4_bloc(v: [u8; 16]) -> [u8; 8] {
     out
 }
 
+/// Les 16 valeurs qu'un bloc de [`bc4_bloc`] rendra à la lecture.
+pub fn bc4_valeurs(b: [u8; 8]) -> [u8; 16] {
+    let (a0, a1) = (u32::from(b[0]), u32::from(b[1]));
+    let mut bits = [0u8; 8];
+    bits[..6].copy_from_slice(&b[2..8]);
+    let bits = u64::from_le_bytes(bits);
+    std::array::from_fn(|i| {
+        let code = ((bits >> (3 * i)) & 7) as u32;
+        let v = match code {
+            0 => a0,
+            1 => a1,
+            c if a0 > a1 => ((8 - c) * a0 + (c - 1) * a1) / 7,
+            _ => a0,
+        };
+        v as u8
+    })
+}
+
 fn blocs(n: &Rgba, f: impl Fn(&[[u8; 4]; 16]) -> [u8; 16], out: &mut Vec<u8>) {
     for by in 0..n.hauteur.div_ceil(4) {
         for bx in 0..n.largeur.div_ceil(4) {
@@ -260,31 +278,14 @@ pub fn couleurs_moyennes(atlas: &Rgba) -> [Vec3; 8] {
 mod tests {
     use super::*;
 
-    fn bc4_decode(b: [u8; 8]) -> [u8; 16] {
-        let (a0, a1) = (u32::from(b[0]), u32::from(b[1]));
-        let mut bits = [0u8; 8];
-        bits[..6].copy_from_slice(&b[2..8]);
-        let bits = u64::from_le_bytes(bits);
-        std::array::from_fn(|i| {
-            let code = ((bits >> (3 * i)) & 7) as u32;
-            let v = match code {
-                0 => a0,
-                1 => a1,
-                c if a0 > a1 => ((8 - c) * a0 + (c - 1) * a1) / 7,
-                _ => a0,
-            };
-            v as u8
-        })
-    }
-
     #[test]
     fn bc4_reste_proche_de_l_original() {
         let v: [u8; 16] = std::array::from_fn(|i| 10 + (i as u8) * 15);
-        let d = bc4_decode(bc4_bloc(v));
+        let d = bc4_valeurs(bc4_bloc(v));
         for (a, b) in v.iter().zip(d) {
             assert!(a.abs_diff(b) <= 17, "{a} → {b}");
         }
-        assert_eq!(bc4_decode(bc4_bloc([77; 16])), [77; 16]);
+        assert_eq!(bc4_valeurs(bc4_bloc([77; 16])), [77; 16]);
     }
 
     #[test]

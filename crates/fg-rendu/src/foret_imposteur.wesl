@@ -153,6 +153,25 @@ fn trame(p: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(floor(p) + glisse, vec2<f32>(0.06711056, 0.00583715))));
 }
 
+// Bruit de valeur, deux canaux indépendants dans [-0.5, 0.5] : les paquets de feuilles que l'atlas est trop petit pour
+// garder.
+fn feuilles(p: vec2<f32>) -> vec2<f32> {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let h = hache(i);
+    let hx = hache(i + vec2<f32>(1.0, 0.0));
+    let hy = hache(i + vec2<f32>(0.0, 1.0));
+    let hxy = hache(i + vec2<f32>(1.0, 1.0));
+    return mix(mix(h, hx, u.x), mix(hy, hxy, u.x), u.y) - 0.5;
+}
+
+fn hache(p: vec2<f32>) -> vec2<f32> {
+    let q = fract(vec3<f32>(p.x, p.y, p.x) * vec3<f32>(0.1031, 0.1030, 0.0973));
+    let r = q + dot(q, q.yzx + 33.33);
+    return fract((r.xx + r.yz) * r.zy);
+}
+
 struct Vue {
     couleur: vec4<f32>,
     atlas: vec2<f32>,
@@ -201,27 +220,33 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
         w = select(vec3<f32>(0.0), vec3<f32>(1.0), w >= vec3<f32>(m));
         w = w / (w.x + w.y + w.z);
     }
+    // Grain de feuillage : bords déchiquetés et taches claires et sombres, tant qu'une case couvre plus d'un pixel.
+    let cases = in.uv01.xy * 17.0 + vec2<f32>(cas * 7.3, in.teinte.g * 41.0);
+    let par_pixel = fwidth(in.uv01.x + in.uv01.y) * 17.0;
+    let net = 1.0 - smoothstep(0.45, 1.1, par_pixel);
+    let grain = (feuilles(cases) + 0.5 * feuilles(cases * 2.7 + 11.0)) * net;
+    let tremble = grain * 0.045;
     var a = 0.0;
     var rgb = vec3<f32>(0.0);
     var vue0 = vec3<f32>(0.0);
     var vue1 = vec3<f32>(0.0);
     var vue2 = vec3<f32>(0.0);
     if w.x > 0.01 {
-        let v = lire(in.uv01.xy, in.vues01.xy, cas, dx, dy);
+        let v = lire(in.uv01.xy + tremble, in.vues01.xy, cas, dx, dy);
         let k = w.x * v.couleur.a;
         a += k;
         rgb += v.couleur.rgb * k;
         vue0 = vec3<f32>(v.atlas, k);
     }
     if w.y > 0.01 {
-        let v = lire(in.uv01.zw, in.vues01.zw, cas, dx, dy);
+        let v = lire(in.uv01.zw + tremble, in.vues01.zw, cas, dx, dy);
         let k = w.y * v.couleur.a;
         a += k;
         rgb += v.couleur.rgb * k;
         vue1 = vec3<f32>(v.atlas, k);
     }
     if w.z > 0.01 {
-        let v = lire(in.uv2, in.vue2, cas, dx, dy);
+        let v = lire(in.uv2 + tremble, in.vue2, cas, dx, dy);
         let k = w.z * v.couleur.a;
         a += k;
         rgb += v.couleur.rgb * k;
@@ -236,7 +261,8 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
         + normale_ponderee(vue2, dx, dy);
     // Les arbres voisins masquent le ciel en bas des houppiers.
     // Même ombre de sous-bois et même albédo que les arbres proches.
-    let albedo = rgb / a * in.teinte * mix(0.45, 1.1, smoothstep(0.0, 0.9, in.niveau)) * vec3<f32>(0.60, 0.68, 0.74);
+    let albedo = rgb / a * in.teinte * mix(0.45, 1.1, smoothstep(0.0, 0.9, in.niveau)) * vec3<f32>(0.60, 0.68, 0.74)
+        * (1.0 + 0.55 * (grain.x + grain.y));
     let c = nxz / a * 2.0 - 1.0;
     let n_arbre = vec3<f32>(c.x, sqrt(max(0.0, 1.0 - dot(c, c))), c.y);
     let n = normalize(tourner(n_arbre, in.infos.x));

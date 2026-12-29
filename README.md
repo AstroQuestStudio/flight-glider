@@ -953,6 +953,7 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 - **Matières faites par le jeu** (`fg-zone/src/matieres.rs`) : herbe, terre, enrobé, gravier et tôle ondulée sont dessinés au démarrage (brins, cailloux, granulats, avec leur relief). Aucun fichier ni serveur ; les textures ambientCG du sol sont retirées. La photo aérienne ne donne plus que la teinte de près.
 - **Relief sans géométrie** : parallaxe et ombre propre sur le sol à moins de 14 m, carte de profondeur sur la tôle des hangars.
 - **Bords nets** (`fg-zone/src/sols.rs`) : routes, chemins et pistes en dur viennent de la BD TOPO de l'IGN (tout terrain français), sous forme de carte de distances ; l'aire bitumée de Falaise, ses lignes et ses balises rondes sont relevées sur la photo à 25 cm.
+- **Herbe dense** (`fg-rendu/src/herbe_gpu.*`) : environ 300 000 brins placés par la carte graphique autour du terrain (trois anneaux), sans calcul par image côté processeur ; au-delà, l'ancienne herbe par cellules prend le relais.
 - Limites : vérifié en rendu logiciel seulement, **aucun chiffre d'images par seconde sur une vraie carte graphique** ; tailles et couleurs des matières sont des valeurs d'habillage.
 
 ## Par où commencer

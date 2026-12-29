@@ -36,19 +36,6 @@ const CELL: f64 = 24.0;
 pub const DEFAULT_RADIUS: f64 = 45.0;
 pub const DEFAULT_DENSITY: f64 = 30.0;
 const MAX_AGL: f64 = 70.0;
-/// Seconde couche, dense, juste autour d'une caméra posée près du sol : de près, 30 brins par m² ne font pas un tapis.
-/// Côté des cellules, rayon, hauteur maximale de la caméra (m) et multiplicateur de densité.
-const PRES_CELL: f64 = 4.0;
-const PRES_RAYON: f64 = 8.0;
-const PRES_AGL: f64 = 6.0;
-const PRES_DENSITE: f64 = 6.0;
-
-/// Une cellule d'herbe : couche (0 large, 1 proche) et position dans la grille de cette couche.
-type CleHerbe = (u8, i64, i64);
-
-fn cote(couche: u8) -> f64 {
-    if couche == 0 { CELL } else { PRES_CELL }
-}
 /// Autour des pistes l'herbe est tondue : distance à l'axe (m) et part de la hauteur gardée (10–38 cm → 3–11 cm).
 const TONDU_M: f64 = 220.0;
 const TONTE: f32 = 0.3;
@@ -110,6 +97,26 @@ pub fn wash_strength(agl_m: f64, speed_ms: f64, towing: bool) -> f32 {
     (prox * prox * 0.22 * dyn_k).min(0.38)
 }
 
+/// Souffle qui couche l'herbe : remorqueur au sol ou appareil du pilote en passage rasant. xy position (x, z) de rendu,
+/// z rayon (m), w force (m).
+pub fn souffle(clock: &crate::Clock, origine: DVec3) -> Vec4 {
+    let cur = &clock.cur;
+    let ground_z = cur.pos.z - cur.agl;
+    let src = cur
+        .tow
+        .as_ref()
+        .filter(|t| {
+            !t.tug_failed
+                && (t.tug_on_runway || (t.tug_pos.z - ground_z) < 16.0)
+                && matches!(t.status, fg_sim::tow::TowStatus::Attached)
+        })
+        .map(|t| (t.tug_pos, (t.tug_pos.z - ground_z).max(0.0), true))
+        .unwrap_or((cur.pos, cur.agl, false));
+    let p = to_render(src.0, origine);
+    let w = wash_strength(src.1, cur.airspeed, src.2);
+    Vec4::new(p.x, p.z, 15.0, w)
+}
+
 /// Avance le temps du vent et le souffle d'hélice/passage bas (un seul matériau, mis à jour à chaque image).
 pub fn wind_tick(
     time: Res<Time>,
@@ -120,21 +127,7 @@ pub fn wind_tick(
 ) {
     if let Some(mut m) = materials.get_mut(&view.material) {
         m.extension.tune.x = time.elapsed_secs_wrapped();
-        let cur = &clock.cur;
-        let ground_z = cur.pos.z - cur.agl;
-        let src = cur
-            .tow
-            .as_ref()
-            .filter(|t| {
-                !t.tug_failed
-                    && (t.tug_on_runway || (t.tug_pos.z - ground_z) < 16.0)
-                    && matches!(t.status, fg_sim::tow::TowStatus::Attached)
-            })
-            .map(|t| (t.tug_pos, (t.tug_pos.z - ground_z).max(0.0), true))
-            .unwrap_or((cur.pos, cur.agl, false));
-        let p = to_render(src.0, origin.0);
-        let w = wash_strength(src.1, cur.airspeed, src.2);
-        m.extension.wash = Vec4::new(p.x, p.z, 15.0, w);
+        m.extension.wash = souffle(&clock, origin.0);
     }
 }
 
@@ -160,11 +153,11 @@ pub struct GrassView {
     pistes: Arc<Vec<Emprise>>,
     /// Pistes revêtues : aucun brin dessus.
     revetues: Arc<Vec<Emprise>>,
-    live: HashMap<CleHerbe, Cell>,
+    live: HashMap<(i64, i64), Cell>,
 }
 
 #[derive(Component)]
-pub struct GrassCell(pub CleHerbe);
+pub struct GrassCell(pub (i64, i64));
 
 pub fn setup(
     mut commands: Commands,
@@ -245,6 +238,7 @@ pub fn update(
     mut view: ResMut<GrassView>,
     mut meshes: ResMut<Assets<Mesh>>,
     sols: Option<Res<crate::ground_detail::SolsRevetus>>,
+    proche: Res<crate::herbe_gpu::HerbeProche>,
     ts: Res<TerrainSeed>,
     cam: Res<CameraSim>,
     origin: Res<RenderOrigin>,
@@ -253,25 +247,14 @@ pub fn update(
     let _prof = crate::prof::scope("herbe_view::update");
     let (cx, cy) = (cam.pos.x, cam.pos.y);
     let agl = cam.pos.z - ts.ground.height(cx, cy);
-    // Pas de photo, rayon nul ou trop haut : plus d'herbe du tout.
-    let mut wanted: Vec<(CleHerbe, f64)> = Vec::new();
-    if data.radius > 0.0 && ts.ortho.is_some() {
-        // La couche proche d'abord : c'est elle qu'on voit sous ses pieds.
-        for (couche, rayon, plafond) in [
-            (1u8, data.radius.min(PRES_RAYON), PRES_AGL),
-            (0, data.radius, MAX_AGL),
-        ] {
-            if agl < plafond {
-                wanted.extend(
-                    wanted_cells(cx, cy, rayon, cote(couche))
-                        .into_iter()
-                        .map(|((i, j), d)| ((couche, i, j), d)),
-                );
-            }
-        }
+    // Autour du terrain, l'herbe de la carte graphique s'en charge. Ailleurs : pas de photo, rayon nul ou trop haut,
+    // plus d'herbe du tout.
+    let mut wanted: Vec<((i64, i64), f64)> = Vec::new();
+    if data.radius > 0.0 && ts.ortho.is_some() && agl < MAX_AGL && !proche.couvre(cx, cy) {
+        wanted = wanted_cells(cx, cy, data.radius, CELL);
     }
-    let wanted_set: HashSet<CleHerbe> = wanted.iter().map(|w| w.0).collect();
-    let far: Vec<CleHerbe> = view
+    let wanted_set: HashSet<(i64, i64)> = wanted.iter().map(|w| w.0).collect();
+    let far: Vec<(i64, i64)> = view
         .live
         .keys()
         .filter(|k| !wanted_set.contains(k))
@@ -287,12 +270,12 @@ pub fn update(
     };
     // Intégrer les cellules terminées.
     let material = view.material.clone();
-    let keys: Vec<CleHerbe> = view.live.keys().copied().collect();
+    let keys: Vec<(i64, i64)> = view.live.keys().copied().collect();
     for key in keys {
         if let Some(Cell::Building(task)) = view.live.get_mut(&key)
             && let Some(m) = check_ready(task)
         {
-            let center = cell_center((key.1, key.2), cote(key.0));
+            let center = cell_center(key, CELL);
             // Cellule sans herbe : une entité cachée, pour ne pas la recalculer à chaque image.
             let e = if m.blade_count() == 0 {
                 commands
@@ -333,22 +316,16 @@ pub fn update(
             continue;
         }
         building += 1;
-        let (couche, cell) = (c.0, (c.1, c.2));
-        let cote = cote(couche);
-        let density = if couche == 0 {
-            data.density
-        } else {
-            data.density * PRES_DENSITE
-        };
+        let (cell, density) = (*c, data.density);
         let (ground, ortho) = (ts.ground.clone(), ortho.clone());
         let (pistes, revetues) = (view.pistes.clone(), view.revetues.clone());
         let sols = sols.as_ref().map(|s| s.carte.clone());
         let task = pool.spawn(async move {
             let mut herbe = grass_cell(
                 cell,
-                cote,
+                CELL,
                 density,
-                cell_center(cell, cote),
+                cell_center(cell, CELL),
                 &|x, y| {
                     if revetues.iter().any(|e| e.contient(x, y))
                         || sols.as_ref().is_some_and(|s| s.nu(x, y))
@@ -360,7 +337,7 @@ pub fn update(
                 },
                 &|x, y| crate::terrain::hauteur_maillage(&*ground, x, y),
             );
-            let [mx, my] = cell_center(cell, cote);
+            let [mx, my] = cell_center(cell, CELL);
             if pistes
                 .iter()
                 .any(|e| e.proche(mx, my, TONDU_M.max(e.demi_largeur())))
@@ -372,7 +349,7 @@ pub fn update(
         view.live.insert(*c, Cell::Building(task));
     }
     for (tag, mut t) in &mut q {
-        let [mx, my] = cell_center((tag.0.1, tag.0.2), cote(tag.0.0));
+        let [mx, my] = cell_center(tag.0, CELL);
         t.translation = to_render(DVec3::new(mx, my, 0.0), origin.0);
     }
 }
@@ -400,8 +377,6 @@ mod tests {
         assert!(w.iter().all(|(_, d)| *d < 45.0 + CELL * 0.71));
         // Rayon nul : au plus les cellules voisines immédiates, jamais de cellule lointaine.
         assert!(wanted_cells(0.0, 0.0, 0.0, CELL).len() <= 9);
-        // La couche proche reste petite : quelques dizaines de cellules de 4 m.
-        assert!(wanted_cells(1.0, 1.0, PRES_RAYON, PRES_CELL).len() < 40);
     }
 
     #[test]

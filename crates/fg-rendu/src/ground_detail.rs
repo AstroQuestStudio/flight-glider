@@ -294,12 +294,25 @@ fn sun_moved(last: Option<Vec4>, new: Vec4) -> bool {
 #[derive(Resource)]
 pub struct PhotoFine(Handle<Image>);
 
+impl PhotoFine {
+    pub fn handle(&self) -> &Handle<Image> {
+        &self.0
+    }
+}
+
 /// Les revêtements autour du terrain : la carte (pour l'herbe) et ses deux textures (pour le sol).
 #[derive(Resource)]
 pub struct SolsRevetus {
     pub carte: Arc<CarteSols>,
     distances: Handle<Image>,
     teintes: Handle<Image>,
+}
+
+impl SolsRevetus {
+    /// Carte des distances aux revêtements (voir `CarteSols`).
+    pub fn distances(&self) -> &Handle<Image> {
+        &self.distances
+    }
 }
 
 /// Texels de la carte des distances (0,5 m) et de celle des teintes (1 m).
@@ -492,7 +505,7 @@ pub struct BandeTondue {
 
 impl BandeTondue {
     /// `(piste, piste_dim)` du shader pour une origine de rendu `origine`.
-    fn uniformes(&self, origine: DVec3) -> (Vec4, Vec4) {
+    pub fn uniformes(&self, origine: DVec3) -> (Vec4, Vec4) {
         let (dx, dy) = (self.b.0 - self.a.0, self.b.1 - self.a.1);
         let long = dx.hypot(dy).max(1.0);
         let milieu = (

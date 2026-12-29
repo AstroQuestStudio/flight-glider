@@ -38,6 +38,7 @@ mod globe_3d;
 mod ground_detail;
 mod hangar_3d;
 mod head_track;
+mod herbe_gpu;
 mod herbe_view;
 mod hud;
 mod ign_stream;
@@ -399,6 +400,7 @@ fn main() {
     .add_plugins(eau_surface::plugin)
     .add_plugins(toits_tuiles::plugin)
     .add_plugins(herbe_view::plugin)
+    .add_plugins(herbe_gpu::plugin)
     .add_plugins(ui_glass::plugin)
     .add_plugins(foret_view::plugin)
     .add_plugins(tornade_view::plugin)
@@ -529,6 +531,8 @@ fn flight_plugin(app: &mut App) {
                 airfield_view::update,
                 herbe_view::update,
                 herbe_view::wind_tick,
+                herbe_gpu::poser,
+                herbe_gpu::suivre,
             )
                 .chain(),
             (

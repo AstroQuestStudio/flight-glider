@@ -1,0 +1,329 @@
+//! Herbe dense autour du terrain, placée par la carte graphique (voir `herbe_gpu.wesl`). Trois anneaux de grilles fixes
+//! suivent la caméra : très serrés sous les pieds, puis de plus en plus clairsemés et larges. Le processeur ne construit
+//! les grilles et la carte des altitudes qu'une fois ; ensuite seuls quelques nombres changent à chaque image.
+
+use bevy::asset::{RenderAssetUsages, embedded_asset};
+use bevy::camera::visibility::NoFrustumCulling;
+use bevy::light::NotShadowCaster;
+use bevy::mesh::{Indices, MeshVertexBufferLayoutRef};
+use bevy::pbr::{
+    ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+    MaterialPlugin,
+};
+use bevy::prelude::*;
+use bevy::render::render_resource::{
+    AsBindGroup, Extent3d, PrimitiveTopology, RenderPipelineDescriptor, ShaderType,
+    SpecializedMeshPipelineError, TextureDimension, TextureFormat,
+};
+use bevy::shader::ShaderRef;
+
+use crate::ground_detail::{BandeTondue, PhotoFine, SolsRevetus};
+use crate::{CameraSim, RenderOrigin, TerrainSeed};
+
+/// Écart entre brins (m), rayons intérieur et extérieur, largeur d'un brin (m), par anneau. Valeurs d'habillage.
+const ANNEAUX: [[f32; 4]; 3] = [
+    [0.072, 0.0, 13.0, 0.030],
+    [0.25, 12.0, 38.0, 0.075],
+    [0.75, 33.0, 105.0, 0.22],
+];
+/// Densité de réglage pour laquelle les écarts ci-dessus valent tels quels.
+const DENSITE_REF: f32 = 30.0;
+/// Maille du terrain affiché près du site (m), et demi-côté de la carte des altitudes en mailles.
+const MAILLE_M: f64 = 16.0;
+const DEMI_MAILLES: usize = 40;
+/// L'herbe de la carte graphique couvre la photo fine ; au-delà de ce demi-côté, celle du processeur prend le relais.
+pub const DEMI_ZONE_M: f64 = crate::ign_stream::FINE_COTE_M * 0.5 - 100.0;
+
+#[derive(Clone, Copy, Debug, Default, ShaderType)]
+pub struct Reglage {
+    anneau: Vec4,
+    grille: Vec4,
+    origine: Vec4,
+    vent: Vec4,
+    souffle: Vec4,
+    ombre: Vec4,
+    piste: Vec4,
+    piste_dim: Vec4,
+}
+
+#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
+pub struct HerbeGpu {
+    #[uniform(100)]
+    reglage: Reglage,
+    #[texture(101)]
+    #[sampler(102)]
+    photo: Handle<Image>,
+    #[texture(103)]
+    sols: Option<Handle<Image>>,
+    #[texture(104, sample_type = "float", filterable = false)]
+    altitudes: Handle<Image>,
+    #[texture(105)]
+    ombre: Handle<Image>,
+}
+
+impl MaterialExtension for HerbeGpu {
+    fn vertex_shader() -> ShaderRef {
+        "embedded://fg_rendu/herbe_gpu.wesl".into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        "embedded://fg_rendu/herbe_gpu.wesl".into()
+    }
+
+    // Les passes préalables et d'ombre ne connaîtraient pas la place des brins.
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        _: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        let sommets = layout
+            .0
+            .get_layout(&[Mesh::ATTRIBUTE_POSITION.at_shader_location(0)])?;
+        descriptor.vertex.buffers = vec![sommets];
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+pub type HerbeGpuMaterial = ExtendedMaterial<StandardMaterial, HerbeGpu>;
+
+#[derive(Component)]
+pub struct Anneau;
+
+/// Les anneaux en place, et la densité pour laquelle ils ont été construits.
+#[derive(Resource, Default)]
+pub struct HerbeProche {
+    materiaux: Vec<Handle<HerbeGpuMaterial>>,
+    densite: f64,
+}
+
+impl HerbeProche {
+    /// L'herbe de la carte graphique habille-t-elle le point `(x, y)` du repère local ?
+    pub fn couvre(&self, x: f64, y: f64) -> bool {
+        !self.materiaux.is_empty() && x.abs() < DEMI_ZONE_M && y.abs() < DEMI_ZONE_M
+    }
+}
+
+pub fn plugin(app: &mut App) {
+    embedded_asset!(app, "herbe_gpu.wesl");
+    app.add_plugins(MaterialPlugin::<HerbeGpuMaterial>::default())
+        .init_resource::<HerbeProche>();
+}
+
+/// Brins par côté de la grille d'un anneau d'écart `ecart` et de rayon `rayon`.
+fn cote_grille(ecart: f32, rayon: f32) -> u32 {
+    (2.0 * rayon / ecart).ceil() as u32 + 1
+}
+
+/// Grille de `n` × `n` brins : position = (colonne, sommet du brin, rangée) ; trois triangles par brin.
+fn grille(n: u32) -> Mesh {
+    let brins = (n * n) as usize;
+    let mut positions = Vec::with_capacity(brins * 5);
+    let mut indices = Vec::with_capacity(brins * 9);
+    for j in 0..n {
+        for i in 0..n {
+            let base = positions.len() as u32;
+            for k in 0..5 {
+                positions.push([i as f32, k as f32, j as f32]);
+            }
+            indices.extend([0, 1, 2, 1, 3, 2, 2, 3, 4].map(|k| base + k));
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_indices(Indices::U32(indices))
+}
+
+/// Altitudes du terrain affiché aux sommets de ses mailles de 16 m autour du site (colonne vers l'est, ligne vers le nord).
+fn carte_altitudes(hauteur: impl Fn(f64, f64) -> f64) -> Image {
+    let n = 2 * DEMI_MAILLES + 1;
+    let mut data = Vec::with_capacity(n * n * 4);
+    for j in 0..n {
+        for i in 0..n {
+            let v = |k: usize| (k as f64 - DEMI_MAILLES as f64) * MAILLE_M;
+            data.extend((hauteur(v(i), v(j)) as f32).to_le_bytes());
+        }
+    }
+    Image::new(
+        Extent3d {
+            width: n as u32,
+            height: n as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::R32Float,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// Pose les anneaux quand la photo fine du terrain est là, et les refait si elle ou le réglage changent.
+pub fn poser(
+    mut commands: Commands,
+    mut herbe: ResMut<HerbeProche>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<HerbeGpuMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    data: Res<crate::herbe_view::GrassData>,
+    ts: Res<TerrainSeed>,
+    fine: Option<Res<PhotoFine>>,
+    sols: Option<Res<SolsRevetus>>,
+    anneaux: Query<Entity, With<Anneau>>,
+) {
+    let voulue = if fine.is_some() && data.radius > 0.0 {
+        data.density
+    } else {
+        0.0
+    };
+    let neuve = fine.as_ref().is_some_and(|f| f.is_changed())
+        || sols.as_ref().is_some_and(|s| s.is_changed());
+    if !neuve && herbe.densite == voulue {
+        return;
+    }
+    for e in &anneaux {
+        commands.entity(e).despawn();
+    }
+    herbe.materiaux.clear();
+    herbe.densite = voulue;
+    let Some(fine) = fine.filter(|_| voulue > 0.0) else {
+        return;
+    };
+    let ground = ts.ground.clone();
+    let altitudes = images.add(carte_altitudes(|x, y| {
+        crate::terrain::hauteur_maillage(&*ground, x, y)
+    }));
+    let serre = (DENSITE_REF / voulue as f32).sqrt().clamp(0.7, 2.5);
+    for [ecart, dedans, dehors, largeur] in ANNEAUX {
+        let ecart = ecart * serre;
+        let n = cote_grille(ecart, dehors);
+        let material = materials.add(HerbeGpuMaterial {
+            base: StandardMaterial {
+                unlit: true,
+                ..default()
+            },
+            extension: HerbeGpu {
+                reglage: Reglage {
+                    anneau: Vec4::new(ecart, dedans, dehors, largeur * serre),
+                    grille: Vec4::new(
+                        n as f32,
+                        crate::ign_stream::FINE_COTE_M as f32,
+                        f32::from(u8::from(sols.is_some())),
+                        DEMI_MAILLES as f32,
+                    ),
+                    ..default()
+                },
+                photo: fine.handle().clone(),
+                sols: sols.as_ref().map(|s| s.distances().clone()),
+                altitudes: altitudes.clone(),
+                ombre: crate::ombres::CARTE,
+            },
+        });
+        commands.spawn((
+            Mesh3d(meshes.add(grille(n))),
+            MeshMaterial3d(material.clone()),
+            Transform::default(),
+            NoFrustumCulling,
+            NotShadowCaster,
+            Anneau,
+        ));
+        herbe.materiaux.push(material);
+    }
+}
+
+/// Reporte à chaque image ce qui change : origine, vent, souffle, ombres des nuages, bande tondue.
+pub fn suivre(
+    herbe: Res<HerbeProche>,
+    time: Res<Time>,
+    clock: Res<crate::Clock>,
+    origin: Res<RenderOrigin>,
+    cam: Res<CameraSim>,
+    data: Res<crate::herbe_view::GrassData>,
+    ts: Res<TerrainSeed>,
+    ombres: Res<crate::ombres::Ombres>,
+    bande: Option<Res<BandeTondue>>,
+    mut materials: ResMut<Assets<HerbeGpuMaterial>>,
+    mut anneaux: Query<&mut Visibility, With<Anneau>>,
+) {
+    if herbe.materiaux.is_empty() {
+        return;
+    }
+    // Trop haut ou trop loin du terrain : rien à dessiner.
+    let (x, y) = (cam.pos.x, cam.pos.y);
+    let voit = herbe.couvre(x, y) && cam.pos.z - ts.ground.height(x, y) < 90.0;
+    for mut v in &mut anneaux {
+        v.set_if_neq(if voit {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+    if !voit {
+        return;
+    }
+    let souffle = crate::herbe_view::souffle(&clock, origin.0);
+    let ombre = ombres.uniforme(origin.0, clock.sim.atmo.cond.wind, clock.cur.time);
+    let (piste, piste_dim) = bande.map_or((Vec4::ZERO, Vec4::ZERO), |b| b.uniformes(origin.0));
+    for h in &herbe.materiaux {
+        if let Some(mut m) = materials.get_mut(h) {
+            let r = &mut m.extension.reglage;
+            r.origine = Vec4::new(origin.0.x as f32, origin.0.y as f32, 0.0, 0.0);
+            r.vent = Vec4::new(time.elapsed_secs_wrapped(), data.wind, 0.0, 0.0);
+            r.souffle = souffle;
+            r.ombre = ombre;
+            r.piste = piste;
+            r.piste_dim = piste_dim;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn les_anneaux_se_recouvrent_et_restent_sous_le_demi_million_de_brins() {
+        let mut brins = 0;
+        for (k, [ecart, dedans, dehors, _]) in ANNEAUX.into_iter().enumerate() {
+            brins += cote_grille(ecart, dehors).pow(2);
+            // La grille repliée couvre bien son rayon.
+            assert!(cote_grille(ecart, dehors) as f32 * ecart >= 2.0 * dehors);
+            if k > 0 {
+                assert!(dedans < ANNEAUX[k - 1][2], "trou entre deux anneaux");
+            }
+        }
+        assert!((150_000..500_000).contains(&brins), "{brins}");
+    }
+
+    #[test]
+    fn la_grille_a_cinq_sommets_et_trois_triangles_par_brin() {
+        let m = grille(4);
+        assert_eq!(m.count_vertices(), 16 * 5);
+        assert_eq!(m.indices().map(Indices::len), Some(16 * 9));
+    }
+
+    #[test]
+    fn la_carte_des_altitudes_est_rangee_d_ouest_en_est_puis_du_sud_au_nord() {
+        let img = carte_altitudes(|x, y| x + 1000.0 * y);
+        let n = 2 * DEMI_MAILLES + 1;
+        let lire = |i: usize, j: usize| {
+            let k = (j * n + i) * 4;
+            let d = img.data.as_ref().map(|d| d[k..k + 4].to_vec());
+            f32::from_le_bytes(d.and_then(|d| d.try_into().ok()).unwrap_or_default())
+        };
+        assert_eq!(lire(DEMI_MAILLES, DEMI_MAILLES), 0.0);
+        assert_eq!(lire(DEMI_MAILLES + 1, DEMI_MAILLES), 16.0);
+        assert_eq!(lire(DEMI_MAILLES, DEMI_MAILLES + 1), 16_000.0);
+    }
+}

@@ -320,6 +320,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     rgb *= mix(vec3<f32>(1.0), ecart, w_fin * mix(0.45, 1.0, smoothstep(4.0, 40.0, dist)));
     // Lumière cuite du sol (la photo divisée par elle-même), pour éclairer les revêtements comme le reste.
     let lumiere = clamp(dot(rgb, lum_w) / max(dot(net, lum_w), 0.01), 0.3, 1.8);
+    // La photo aérienne est voilée et grise : de près, l'herbe retrouve le vert des brins posés dessus
+    // (voir `herbe_gpu.wesl`, même dosage).
+    let srvb = pow(net, vec3<f32>(1.0 / 2.2)) * 255.0;
+    let vert = smoothstep(3.0, 11.0, srvb.g - 0.5 * (srvb.r + srvb.b)) * smoothstep(-9.0, -1.0, srvb.g - srvb.r);
+    let pre = detail.fin.w * vert * (1.0 - smoothstep(30.0, 110.0, dist)) * (1.0 - smoothstep(0.40, 0.49, bord));
+    rgb = mix(rgb, vec3<f32>(0.72, 1.22, 0.30) * dot(rgb, lum_w), 0.5 * pre);
     // Bande en herbe tondue : la photo y ressemble à un champ, elle doit se lire comme une pelouse.
     var tondu = 0.0;
     var plateforme = 0.0;

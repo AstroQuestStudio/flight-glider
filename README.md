@@ -315,6 +315,8 @@ Aucun nuage n'a de forme dessinée à l'avance : elle sort d'un sondage (couche 
 
 - **Ciel et lumière** : l'atmosphère physique du moteur remplace le dôme peint et la brume d'une seule couleur (ciel, lointain qui bleuit, lumière d'ambiance tirée du ciel). Les nuages se fondent dans le ciel au loin.
 - **Ombres au sol** : le terrain lit la carte d'ombres du soleil ; hangars et planeurs y posent leur ombre (préréglages élevé et ultra). Les arbres n'en projettent pas encore.
+- **Sol net sous la caméra** (France) : une fenêtre de 1 024 m à 50 cm par pixel suit la caméra sous 600 m de hauteur (moins de 3 Mo de mémoire graphique ; la photo d'un morceau proche n'a qu'un point par mètre). Les ombres les plus noires des photos aériennes sont relevées, et les photos chargées en vol apparaissent sans relancer.
+- **Occupation du sol** (France) : la carte CoSIA de l'IGN ([Couverture du Sol par IA](https://www.data.gouv.fr/datasets/cosia), Licence Ouverte 2.0) choisit sous la caméra la matière de chaque mètre carré (enrobé, gravier et terre, sous-bois, herbe) au lieu de la deviner à la couleur de la photo (`cache/<terrain>/cosia/`).
 - **Photo fine** : autour du terrain de départ (France seulement), un carré de 1 024 m en BD ORTHO à 25 cm par pixel ajoute son détail à la photo du morceau (`cache/<terrain>/ortho-fine/site.jpg`, environ 2,4 Mo à Falaise, 11 Mo de mémoire graphique en BC1). `--sans-detail` la coupe. Coût en images par seconde non mesuré : pas de carte graphique dans l'environnement de développement.
 
 ## Photos du sol en tableaux de textures : un matériau pour 32 morceaux (06/12/2026, chantiers 4 et 5)

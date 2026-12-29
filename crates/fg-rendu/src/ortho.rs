@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 /// Nombre de niveaux de mipmaps d'une texture carrée de côté `side` (puissance de deux) : de `side` à 1 pixel.
 pub fn mip_levels(side: usize) -> u32 {
@@ -39,11 +39,67 @@ struct Cache {
     decoded: usize,
 }
 
+/// Chemin et côté (pixels) de chaque photo, par tuile.
+type Fichiers = HashMap<(i64, i64), (PathBuf, usize)>;
+
+/// Relève les photos `ix_iy.jpg` du dossier qui ne sont pas encore dans `files`. Seul l'en-tête JPEG est lu.
+fn indexer(dir: &Path, files: &mut Fichiers) -> Result<usize, String> {
+    let avant = files.len();
+    let entries = std::fs::read_dir(dir).map_err(|e| format!("{} : {e}", dir.display()))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("jpg") {
+            continue;
+        }
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let Some((sx, sy)) = stem.split_once('_') else {
+            continue;
+        };
+        let (Ok(ix), Ok(iy)) = (sx.parse::<i64>(), sy.parse::<i64>()) else {
+            continue;
+        };
+        if files.contains_key(&(ix, iy)) {
+            continue;
+        }
+        let (w, h) =
+            image::image_dimensions(&path).map_err(|e| format!("{} : {e}", path.display()))?;
+        if w != h {
+            return Err(format!("{} : image non carrée", path.display()));
+        }
+        files.insert((ix, iy), (path, w as usize));
+    }
+    Ok(files.len() - avant)
+}
+
+/// Les ombres les plus noires de la photo aérienne sont relevées et perdent leur voile bleu : le jeu pose ses propres
+/// ombres, à l'heure qu'il est, et les deux ensemble faisaient des taches violettes au pied des arbres et des maisons.
+/// Les teintes au-dessus de [`SEUIL_OMBRE`] ne changent pas. Réglage jugé à l'œil.
+fn adoucir_ombres(rgb: &mut [u8]) {
+    for p in rgb.as_chunks_mut::<3>().0 {
+        let lum = (77 * u32::from(p[0]) + 150 * u32::from(p[1]) + 29 * u32::from(p[2])) >> 8;
+        if lum >= SEUIL_OMBRE {
+            continue;
+        }
+        // En deux cent-cinquante-sixièmes : 0 au seuil, 256 au noir.
+        let t = (SEUIL_OMBRE - lum) * 256 / SEUIL_OMBRE;
+        let bleu_en_trop = u32::from(p[2]).saturating_sub(u32::from(p[1]));
+        p[2] -= (bleu_en_trop * t / 256) as u8;
+        for c in p {
+            *c = (u32::from(*c) * (256 + t * 4 / 5) / 256).min(255) as u8;
+        }
+    }
+}
+
+/// Clarté (0 à 255) sous laquelle une photo est tenue pour à l'ombre.
+const SEUIL_OMBRE: u32 = 64;
+
 /// Photos aériennes **à la demande** : seuls les noms de fichiers sont gardés en mémoire ; une tuile est lue et décodée
 /// quand un morceau de terrain en a besoin, puis conservée dans un cache plafonné.
 pub struct Ortho {
     /// Chemin et côté (pixels) de chaque photo.
-    files: HashMap<(i64, i64), (PathBuf, usize)>,
+    files: RwLock<Fichiers>,
+    /// Dossier indexé (`None` pour des photos en mémoire) : relu pour voir les photos arrivées en vol.
+    dir: Option<PathBuf>,
     cache: Mutex<Cache>,
     /// Un verrou par tuile en cours de décodage : la première tâche décode, les autres attendent le résultat au lieu de
     /// décoder la même photo en même temps (plusieurs dizaines de Mo de mémoire temporaire chacune).
@@ -134,31 +190,13 @@ impl Ortho {
         let span = kv(&meta, "cellules").ok_or("origine.txt : `cellules` absent")?
             * kv(&meta, "maille").ok_or("origine.txt : `maille` absent")?;
         let mut files = HashMap::new();
-        let entries = std::fs::read_dir(dir).map_err(|e| format!("{} : {e}", dir.display()))?;
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("jpg") {
-                continue;
-            }
-            let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-            let Some((sx, sy)) = stem.split_once('_') else {
-                continue;
-            };
-            let (Ok(ix), Ok(iy)) = (sx.parse::<i64>(), sy.parse::<i64>()) else {
-                continue;
-            };
-            let (w, h) =
-                image::image_dimensions(&path).map_err(|e| format!("{} : {e}", path.display()))?;
-            if w != h {
-                return Err(format!("{} : image non carrée", path.display()));
-            }
-            files.insert((ix, iy), (path, w as usize));
-        }
+        indexer(dir, &mut files)?;
         if files.is_empty() {
             return Err(format!("aucune photo .jpg dans {}", dir.display()));
         }
         Ok(Self {
-            files,
+            files: RwLock::new(files),
+            dir: Some(dir.to_path_buf()),
             cache: Mutex::new(Cache::default()),
             decoding: Mutex::new(HashMap::new()),
             cap: CACHE_BYTES,
@@ -180,7 +218,8 @@ impl Ortho {
             files.insert(k, (PathBuf::from("memoire"), n));
         }
         Self {
-            files,
+            files: RwLock::new(files),
+            dir: None,
             cache: Mutex::new(cache),
             decoding: Mutex::new(HashMap::new()),
             cap: usize::MAX,
@@ -196,6 +235,37 @@ impl Ortho {
         self
     }
 
+    fn fichiers(&self) -> std::sync::RwLockReadGuard<'_, Fichiers> {
+        self.files.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Dossier des photos, `None` pour des photos en mémoire.
+    pub fn dossier(&self) -> Option<&Path> {
+        self.dir.as_deref()
+    }
+
+    /// Côté (m) d'une tuile.
+    pub fn envergure(&self) -> f64 {
+        self.span
+    }
+
+    /// La couche de détail, si elle existe.
+    pub fn detail(&self) -> Option<&Ortho> {
+        self.detail.as_deref()
+    }
+
+    /// Ajoute les photos apparues dans le dossier depuis l'indexation (chargées en vol). Rend leur nombre.
+    pub fn relire(&self) -> usize {
+        let Some(dir) = &self.dir else { return 0 };
+        // Le dossier est lu à part, sans bloquer les lecteurs.
+        let mut nouveaux = self.fichiers().clone();
+        let Ok(n @ 1..) = indexer(dir, &mut nouveaux) else {
+            return 0;
+        };
+        *self.files.write().unwrap_or_else(|e| e.into_inner()) = nouveaux;
+        n
+    }
+
     /// Distance (m) du point `(x, y)` à la plus proche tuile **absente** parmi les huit voisines de sa tuile (`f64::MAX` s'il
     /// n'y en a pas) : c'est la distance au bord de la couverture, au plus près des tuiles manquantes.
     fn edge_distance(&self, x: f64, y: f64) -> f64 {
@@ -207,7 +277,7 @@ impl Ortho {
         for dj in -1..=1 {
             for di in -1..=1 {
                 let k = (ix + di, iy + dj);
-                if (di, dj) == (0, 0) || self.files.contains_key(&k) {
+                if (di, dj) == (0, 0) || self.fichiers().contains_key(&k) {
                     continue;
                 }
                 let (x0, y0) = (k.0 as f64 * self.span, k.1 as f64 * self.span);
@@ -236,7 +306,7 @@ impl Ortho {
             (y0 / self.span).floor() as i64,
             ((y0 + size) / self.span).floor() as i64,
         );
-        (j0..=j1).all(|j| (i0..=i1).all(|i| self.files.contains_key(&(i, j))))
+        (j0..=j1).all(|j| (i0..=i1).all(|i| self.fichiers().contains_key(&(i, j))))
     }
 
     /// Le carré de côté `size` (coin sud-ouest `(x0, y0)`) touche-t-il la couche de détail ?
@@ -251,11 +321,11 @@ impl Ortho {
 
     /// Nombre de photos disponibles.
     pub fn len(&self) -> usize {
-        self.files.len()
+        self.fichiers().len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty()
+        self.fichiers().is_empty()
     }
 
     /// Le carré de côté size et de coin sud-ouest (x0, y0) touche-t-il au moins une photo ?
@@ -268,7 +338,7 @@ impl Ortho {
             (y0 / self.span).floor() as i64,
             ((y0 + size) / self.span).floor() as i64,
         );
-        (j0..=j1).any(|j| (i0..=i1).any(|i| self.files.contains_key(&(i, j))))
+        (j0..=j1).any(|j| (i0..=i1).any(|i| self.fichiers().contains_key(&(i, j))))
     }
 
     /// Mémoire occupée par les photos décodées en cache (octets) et nombre de décodages depuis le disque.
@@ -293,7 +363,7 @@ impl Ortho {
         if let Some(t) = self.cached(key, lod) {
             return Some(t);
         }
-        let (path, _) = self.files.get(&key)?;
+        let path = self.fichiers().get(&key)?.0.clone();
         // Un seul décodage à la fois par tuile : les autres tâches attendent ici, puis trouvent la tuile en cache.
         let gate = {
             let mut d = self.decoding.lock().unwrap_or_else(|e| e.into_inner());
@@ -303,12 +373,11 @@ impl Ortho {
         if let Some(t) = self.cached(key, lod) {
             return Some(t);
         }
-        let img = image::open(path).ok()?.to_rgb8();
+        let img = image::open(&path).ok()?.to_rgb8();
         let n = img.width() as usize;
-        let full = Tile {
-            rgb: img.into_raw(),
-            n,
-        };
+        let mut rgb = img.into_raw();
+        adoucir_ombres(&mut rgb);
+        let full = Tile { rgb, n };
         let tile = Arc::new(if lod == 0 { full } else { reduce(&full, lod) });
         let mut c = self.cache.lock().unwrap_or_else(|e| e.into_inner());
         c.decoded += 1;
@@ -339,7 +408,8 @@ impl Ortho {
     /// Niveau de réduction adapté à un texel de `texel_m` mètres : on lit des photos dont le pixel est au plus aussi
     /// fin que le texel (sinon on décoderait des millions de pixels pour en garder quelques-uns).
     fn lod_for(&self, key: (i64, i64), texel_m: f64) -> u8 {
-        let Some((_, n)) = self.files.get(&key) else {
+        let fichiers = self.fichiers();
+        let Some((_, n)) = fichiers.get(&key) else {
             return 0;
         };
         let tile_px = self.span / *n as f64;
@@ -660,6 +730,32 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn les_ombres_noires_sont_relevees_et_le_reste_ne_change_pas() {
+        let mut px = [200u8, 190, 180, 20, 24, 44, 70, 70, 60];
+        adoucir_ombres(&mut px);
+        assert_eq!(px[..3], [200, 190, 180]);
+        assert_eq!(px[6..], [70, 70, 60]);
+        // L'ombre est plus claire et moins bleue.
+        assert!(px[3] > 24 && px[4] > 30, "{px:?}");
+        // Sans retrait du voile, l'écart entre bleu et vert serait de 29.
+        assert!(px[5] - px[4] < 15, "{px:?}");
+    }
+
+    #[test]
+    fn les_photos_arrivees_apres_coup_sont_relevees() {
+        let d = std::env::temp_dir().join(format!("fg-ortho-relire-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("origine.txt"), "cellules=256\nmaille=5\n").unwrap();
+        image::RgbImage::new(8, 8).save(d.join("0_0.jpg")).unwrap();
+        let o = Ortho::load(&d).unwrap();
+        assert_eq!(o.relire(), 0);
+        image::RgbImage::new(8, 8).save(d.join("-1_0.jpg")).unwrap();
+        assert_eq!(o.relire(), 1);
+        assert!(o.covers(-1000.0, 100.0, 10.0));
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

@@ -671,6 +671,11 @@ pub struct Terrain {
 }
 
 impl Terrain {
+    /// Les photos aériennes du terrain en service.
+    pub(crate) fn photos(&self) -> Option<&Arc<Ortho>> {
+        self.ortho.as_ref()
+    }
+
     pub(crate) fn envois(&self) -> &[crate::couches::Envoi] {
         &self.arrays.envois
     }

@@ -42,6 +42,8 @@ struct Detail {
     parc: vec4<f32>,
     // Par famille de culture : couleur du mois (linéaire) et motif (w).
     cultures: array<vec4<f32>, 12>,
+    // Fenêtre nette sous la caméra : xy centre en repère de rendu (x, z), z : 1 / côté, w : présente.
+    proche: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
 
@@ -67,6 +69,8 @@ struct Detail {
 @group(constants::MATERIAL_BIND_GROUP) @binding(113) var ombre_smp: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(114) var fine_tex: texture_2d<f32>;
 // Revêtements : distances signées aux bords (m × 16 + 128 : asphalte, gravier, chemin, sentier) et couleur propre.
+@group(constants::MATERIAL_BIND_GROUP) @binding(120) var proche_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(121) var occupation_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(115) var sols_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(116) var teinte_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(117) var gravel_tex: texture_2d<f32>;
@@ -318,6 +322,18 @@ fn revetements(sol: vec3<f32>, uv: vec2<f32>, p: vec2<f32>, dpx: vec2<f32>, dpy:
     return rgb;
 }
 
+// La photo `t` (de `cote` texels) lue pas plus finement que son niveau `niveau` : la finesse de la photo du morceau
+// de terrain, à comparer à la lecture normale. Un simple décalage de niveau ne suffit pas : de près, la photo est
+// agrandie, les deux lectures retombent au niveau 0 et leur rapport vaut toujours un.
+fn a_la_finesse(t: texture_2d<f32>, uv: vec2<f32>, cote: f32, niveau: f32) -> vec3<f32> {
+    let x = dpdx(uv) * cote;
+    let y = dpdy(uv) * cote;
+    let grand = max(dot(x, x), dot(y, y));
+    // Le filtrage anisotrope lit au niveau du petit côté de l'empreinte, jusqu'à huit fois plus petit que le grand.
+    let lu = 0.5 * log2(max(min(dot(x, x), dot(y, y)), grand / 64.0));
+    return textureSampleLevel(t, tex_smp, uv, max(lu, niveau)).rgb;
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
@@ -369,7 +385,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // la finesse de la photo du morceau), pour garder ses couleurs et ses ombres. L'écart s'annule de lui-même au loin.
     let uv_f = (world.xz - detail.fin.xy) * detail.fin.z + vec2<f32>(0.5);
     let net = textureSample(fine_tex, tex_smp, uv_f).rgb;
-    let flou = textureSampleBias(fine_tex, tex_smp, uv_f, 2.0).rgb;
+    let flou = a_la_finesse(fine_tex, uv_f, 4096.0, 2.0);
     let bord = max(abs(uv_f.x - 0.5), abs(uv_f.y - 0.5));
     var w_fin = detail.fin.w * (1.0 - smoothstep(0.40, 0.49, bord));
     for (var k = 0; k < 8; k = k + 1) {
@@ -381,6 +397,28 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let ecart = clamp(net / max(flou, vec3<f32>(0.01)), vec3<f32>(0.5), vec3<f32>(1.8));
     // De tout près, les taches de la photo à 25 cm ne sont que du flou : la matière les remplace en partie.
     rgb *= mix(vec3<f32>(1.0), ecart, w_fin * mix(0.45, 1.0, smoothstep(4.0, 40.0, dist)));
+    // Ailleurs qu'au terrain, la fenêtre à 50 cm qui suit la caméra : même principe, à un niveau de flou (1 m, la
+    // finesse de la photo du morceau le plus proche).
+    let uv_nette = (world.xz - detail.proche.xy) * detail.proche.z + vec2<f32>(0.5);
+    let net_nette = textureSample(proche_tex, tex_smp, uv_nette).rgb;
+    let flou_nette = a_la_finesse(proche_tex, uv_nette, 2048.0, 1.0);
+    let bord_nette = max(abs(uv_nette.x - 0.5), abs(uv_nette.y - 0.5));
+    let w_nette = detail.proche.w * (1.0 - smoothstep(0.36, 0.48, bord_nette))
+        * (1.0 - detail.fin.w * (1.0 - smoothstep(0.40, 0.49, bord)));
+    let ecart_nette = clamp(net_nette / max(flou_nette, vec3<f32>(0.01)), vec3<f32>(0.55), vec3<f32>(1.7));
+    // Accentué : la photo arrive adoucie par sa compression et son rééchantillonnage.
+    rgb *= mix(vec3<f32>(1.0), pow(ecart_nette, vec3<f32>(1.35)), w_nette * mix(0.6, 1.0, smoothstep(4.0, 40.0, dist)));
+    // Occupation du sol (IGN) sous la caméra : enrobé, minéral, arbres, herbe au mètre près. Le bord est un peu tordu par un
+    // bruit, pour ne pas montrer la grille.
+    let tordu = vec2<f32>(vnoise(world.xz * 0.9), vnoise(world.xz * 0.9 + vec2<f32>(37.0, 11.0))) - vec2<f32>(0.5);
+    let occ = textureSampleLevel(occupation_tex, tex_smp, uv_nette + tordu * (1.4 / 1024.0), 0.0)
+        * detail.proche.w * (1.0 - smoothstep(0.36, 0.48, bord_nette));
+    // Sous les arbres, la photo montre leur feuillage vu de haut : de la litière et de l'herbe rase à la place.
+    let sous_bois = vec3<f32>(0.060, 0.066, 0.030) * clamp(0.55 + 4.0 * dot(rgb, lum_w), 0.7, 1.5);
+    rgb = mix(rgb, sous_bois, 0.75 * occ.b);
+    // L'enrobé est gris : la photo le teinte de bleu ou de brun.
+    rgb = mix(rgb, vec3<f32>(0.98, 0.99, 1.02) * dot(rgb, lum_w), 0.7 * occ.r);
+    let connu = clamp(occ.r + occ.g + occ.b + occ.a, 0.0, 1.0);
     // Lumière cuite du sol (la photo divisée par elle-même), pour éclairer les revêtements comme le reste.
     let lumiere = clamp(dot(rgb, lum_w) / max(dot(net, lum_w), 0.01), 0.3, 1.8);
     // La photo aérienne est voilée et grise : de près, l'herbe retrouve le vert des brins posés dessus
@@ -459,9 +497,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let sat = (mx - mn) / max(mx, 1.0e-4);
         let green = rgb.g - 0.5 * (rgb.r + rgb.b);
         // Dans un champ, la classe (herbe ou terre nue) vient de la culture et non de la couleur.
-        let w_green = mix(mix(smoothstep(0.0, 0.04 * max(lum * 4.0, 0.2), green), 1.0, tondu), 1.0 - champ_nu, champ_part);
-        let w_grey = (1.0 - smoothstep(0.05, 0.16, sat)) * (1.0 - tondu) * (1.0 - champ_part);
-        let w_bare = (1.0 - w_green) * (1.0 - w_grey);
+        let vert_photo = mix(mix(smoothstep(0.0, 0.04 * max(lum * 4.0, 0.2), green), 1.0, tondu), 1.0 - champ_nu, champ_part);
+        let gris_photo = (1.0 - smoothstep(0.05, 0.16, sat)) * (1.0 - tondu) * (1.0 - champ_part);
+        // La carte d'occupation l'emporte sur la couleur, hors des champs et de la bande, mieux connus.
+        let carte = connu * (1.0 - champ_part) * (1.0 - tondu);
+        let w_green = mix(vert_photo, occ.a + 0.4 * occ.b, carte);
+        let w_grey = mix(gris_photo, occ.r, carte);
+        let w_bare = mix((1.0 - vert_photo) * (1.0 - gris_photo), occ.g + 0.6 * occ.b, carte);
         let w_dark = 1.0 - smoothstep(0.015, 0.06, lum);
 
         // Seules les classes présentes sont calculées (les classes de sol sont groupées dans l'espace : les branches
@@ -478,7 +520,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let rows_on = step(0.45, hash12(cell + vec2<f32>(17.0, 3.0)));
             let rows_w = clamp(1.0 - fw * 2.5, 0.0, 1.0) * (1.0 - champ_part);
             let rows = sin(dot(p, dir) * 8.37758) * rows_on * rows_w * (1.0 - plateforme);
-            m += w_green * (0.20 * blades + 0.14 * swell + 0.07 * rows);
+            // Touffes d'environ 70 cm, entre les brins et les ondulations.
+            let touffes = fbm(p, 1.4, 3, fw) * (1.0 - tondu) * (1.0 - champ_part);
+            m += w_green * (0.20 * blades + 0.14 * swell + 0.12 * touffes + 0.07 * rows);
         }
 
         // Sol nu et chaumes : mottes et grains.

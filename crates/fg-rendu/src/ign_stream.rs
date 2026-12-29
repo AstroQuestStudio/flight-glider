@@ -196,6 +196,7 @@ fn valid_file(path: &Path, job: &Job) -> bool {
             bytes.ends_with(&[0xff, 0xd9])
                 && image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).is_ok()
         }
+        Some("png") => image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).is_ok(),
         Some("geojson") => serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|value| {
             value["type"] == "FeatureCollection" && value["features"].is_array()
         }),
@@ -394,6 +395,7 @@ pub fn install_site(
         return Ok(lease);
     }
     photo_fine(&base, lat, lon, cancel);
+    occupation_du_sol(&base, lat, lon, cancel);
     sols_fins(&base, lat, lon, cancel);
     reperes(&base, lat, lon, cancel);
     parcelles(&base, lat, lon, cancel);
@@ -523,6 +525,62 @@ fn photo_fine(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
     let dossier = base.join("ortho-fine");
     if let Err(e) = fs::create_dir_all(dossier).and_then(|()| download(&job, cancel, |_| {})) {
         eprintln!("photo fine indisponible : {e}");
+    }
+}
+
+/// Requête d'une tuile d'occupation du sol, à 1 m par pixel, sur la grille des photos de détail.
+fn url_occupation(x0: f64, y0: f64) -> String {
+    format!(
+        "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS={}&STYLES=&CRS=EPSG:2154&BBOX={x0:.1},{y0:.1},{:.1},{:.1}&WIDTH=1280&HEIGHT=1280&FORMAT=image/png",
+        crate::occupation::COUCHE,
+        x0 + ETENDUE_5M,
+        y0 + ETENDUE_5M,
+    )
+}
+
+/// Télécharge l'occupation du sol des tuiles de détail qui ne l'ont pas : les quatre autour du terrain, et toutes celles
+/// dont la photo est déjà là. Facultative : sans elle, la matière du sol se devine à la couleur de la photo.
+fn occupation_du_sol(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
+    let dir = base.join(crate::occupation::DOSSIER);
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let (ox, oy) = wgs84_to_lambert93(lat, lon);
+    let (ox, oy) = (ox.round(), oy.round());
+    let mut tuiles: Vec<(i32, i32)> = vec![(-1, -1), (-1, 0), (0, -1), (0, 0)];
+    for entree in fs::read_dir(base.join("ortho-detail"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let chemin = entree.path();
+        let nom = chemin.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if chemin.extension().is_some_and(|e| e == "jpg")
+            && let Some((x, y)) = nom.split_once('_')
+            && let (Ok(x), Ok(y)) = (x.parse(), y.parse())
+            && !tuiles.contains(&(x, y))
+        {
+            tuiles.push((x, y));
+        }
+    }
+    for (ix, iy) in tuiles {
+        let dest = dir.join(format!("{ix}_{iy}.png"));
+        if dest.exists() {
+            continue;
+        }
+        let job = Job {
+            url: url_occupation(
+                ox + f64::from(ix) * ETENDUE_5M,
+                oy + f64::from(iy) * ETENDUE_5M,
+            ),
+            dest,
+            min_bytes: 256,
+            exact_bytes: None,
+        };
+        if let Err(e) = download(&job, cancel, |_| {}) {
+            eprintln!("occupation du sol indisponible : {e}");
+            return;
+        }
     }
 }
 
@@ -677,6 +735,7 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
     if is_cached(ident) {
         let cancel = AtomicBool::new(false);
         photo_fine(&cache_dir(ident), lat, lon, &cancel);
+        occupation_du_sol(&cache_dir(ident), lat, lon, &cancel);
         sols_fins(&cache_dir(ident), lat, lon, &cancel);
         reperes(&cache_dir(ident), lat, lon, &cancel);
         parcelles(&cache_dir(ident), lat, lon, &cancel);
@@ -841,6 +900,22 @@ pub fn prefetch_ahead(
                     dest,
                     min_bytes: BIL_BYTES,
                     exact_bytes: Some(BIL_BYTES),
+                });
+            }
+            let cosia = base.join(crate::occupation::DOSSIER);
+            let sol = cosia.join(format!("{ix}_{iy}.png"));
+            if cosia.is_dir() && ix == cx5 && iy == cy5 && !sol.is_file() {
+                let (tx_m, ty_m) = (
+                    (ix as f64 + 0.5) * ETENDUE_5M,
+                    (iy as f64 + 0.5) * ETENDUE_5M,
+                );
+                new_jobs.push(StreamJob {
+                    priority: tile_priority(dx_m, dy_m, vx, vy, tx_m, ty_m) + 200,
+                    cancel: Arc::clone(&cancel),
+                    url: url_occupation(ox + ix as f64 * ETENDUE_5M, oy + iy as f64 * ETENDUE_5M),
+                    dest: sol,
+                    min_bytes: 256,
+                    exact_bytes: None,
                 });
             }
             if ortho_detail_dir.is_dir() && ix == cx5 && iy == cy5 {

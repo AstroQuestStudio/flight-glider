@@ -2,11 +2,11 @@
   "schema_version": 1,
   "generated_by": "tools/audit_assets.py",
   "counts": {
-    "approved": 250,
+    "approved": 244,
     "quarantine": 0,
     "rejected": 0
   },
-  "total_tracked_assets": 250,
+  "total_tracked_assets": 244,
   "optional_catalog": "assets/textures/manifeste-ambientcg.json",
   "entries": [
     {
@@ -23,8 +23,8 @@
       "status": "approved",
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-001",
-      "size_bytes": 46153,
-      "sha256": "a426ce05fc73c6ebdc9f98bf048d84d4f044683c9afb9443cb97ccb4367d3b7c"
+      "size_bytes": 43171,
+      "sha256": "c2c00b3bb55681dff8ea71119a47d97cac9465436c5fcb273da32b7ae097ec17"
     },
     {
       "path": "assets/aerodromes/LFAS.json",
@@ -40,8 +40,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-002",
-      "size_bytes": 5106,
-      "sha256": "bb685b933798424f86787cb3f166c84bbd7a0e35230490b8a02dbec5fa7ca0b9"
+      "size_bytes": 6874,
+      "sha256": "d9e63ddfc55123ce4d71d5d308c8989f30e41a06ca4b79c8af9e0fdd9e4ba0fd"
     },
     {
       "path": "assets/aircraft/ash31/aircraft.toml",
@@ -448,8 +448,8 @@
       "status": "approved",
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-026",
-      "size_bytes": 224109,
-      "sha256": "681c0dd1903a7668c17a96b07a76bbf83f23da79b88fd5df69842b09270841fd"
+      "size_bytes": 223300,
+      "sha256": "7fcd6074c0be0e722049542db0436efe15824b971d9dc296165b73ada04c0438"
     },
     {
       "path": "assets/menu/affiches/couchant/0_ciel.webp",
@@ -4141,108 +4141,6 @@
       "sha256": "9c91b5a5f159fe151418e21c89dfa7b25dfd1b6667fabeae979ff29e24a63eb8"
     },
     {
-      "path": "assets/textures/sol/asphalte_color.jpg",
-      "upstream_url": "https://ambientcg.com/view?id=Asphalt031",
-      "upstream_commit": "",
-      "author": "ambientCG",
-      "date": "2026-12-01",
-      "spdx": "CC0-1.0",
-      "editable_source": "assets/textures/sol/asphalte_color.jpg",
-      "modifications": "aucune",
-      "attribution": "Texture Asphalt031 by ambientCG (CC0 1.0 Universal)",
-      "fidelity": "N/A",
-      "status": "approved",
-      "notes": "",
-      "asset_id": "AST-244",
-      "size_bytes": 855584,
-      "sha256": "d8301ee35f486ba073bdd5fda3ea9ed7e40f768aa1def75c420bcc5c055e3534"
-    },
-    {
-      "path": "assets/textures/sol/asphalte_normal.jpg",
-      "upstream_url": "https://ambientcg.com/view?id=Asphalt031",
-      "upstream_commit": "",
-      "author": "ambientCG",
-      "date": "2026-12-01",
-      "spdx": "CC0-1.0",
-      "editable_source": "assets/textures/sol/asphalte_normal.jpg",
-      "modifications": "aucune",
-      "attribution": "Texture Asphalt031 by ambientCG (CC0 1.0 Universal)",
-      "fidelity": "N/A",
-      "status": "approved",
-      "notes": "",
-      "asset_id": "AST-245",
-      "size_bytes": 2010745,
-      "sha256": "8afb3f4090793dc9055b861220f5ada95fce232c02e3b3095e2bb10e8fc69775"
-    },
-    {
-      "path": "assets/textures/sol/herbe_color.jpg",
-      "upstream_url": "https://ambientcg.com/view?id=Grass004",
-      "upstream_commit": "",
-      "author": "ambientCG",
-      "date": "2026-12-01",
-      "spdx": "CC0-1.0",
-      "editable_source": "assets/textures/sol/herbe_color.jpg",
-      "modifications": "aucune",
-      "attribution": "Texture Grass004 by ambientCG (CC0 1.0 Universal)",
-      "fidelity": "N/A",
-      "status": "approved",
-      "notes": "",
-      "asset_id": "AST-246",
-      "size_bytes": 1985561,
-      "sha256": "9e1c60da44b34a9738b1256ba827541f097dc583521b1d281e61b5f4b4217bc5"
-    },
-    {
-      "path": "assets/textures/sol/herbe_normal.jpg",
-      "upstream_url": "https://ambientcg.com/view?id=Grass004",
-      "upstream_commit": "",
-      "author": "ambientCG",
-      "date": "2026-12-01",
-      "spdx": "CC0-1.0",
-      "editable_source": "assets/textures/sol/herbe_normal.jpg",
-      "modifications": "aucune",
-      "attribution": "Texture Grass004 by ambientCG (CC0 1.0 Universal)",
-      "fidelity": "N/A",
-      "status": "approved",
-      "notes": "",
-      "asset_id": "AST-247",
-      "size_bytes": 2339612,
-      "sha256": "8014a81d896a5c589b60612a769bc39eb1213e48d96f6146f485ea36e9e9610f"
-    },
-    {
-      "path": "assets/textures/sol/terre_color.jpg",
-      "upstream_url": "https://ambientcg.com/view?id=Ground037",
-      "upstream_commit": "",
-      "author": "ambientCG",
-      "date": "2026-12-01",
-      "spdx": "CC0-1.0",
-      "editable_source": "assets/textures/sol/terre_color.jpg",
-      "modifications": "aucune",
-      "attribution": "Texture Ground037 by ambientCG (CC0 1.0 Universal)",
-      "fidelity": "N/A",
-      "status": "approved",
-      "notes": "",
-      "asset_id": "AST-248",
-      "size_bytes": 2187764,
-      "sha256": "d92bec8a35b9cb16ec79b421ca0f572a7400286eae109beafa266629ef49a6cf"
-    },
-    {
-      "path": "assets/textures/sol/terre_normal.jpg",
-      "upstream_url": "https://ambientcg.com/view?id=Ground037",
-      "upstream_commit": "",
-      "author": "ambientCG",
-      "date": "2026-12-01",
-      "spdx": "CC0-1.0",
-      "editable_source": "assets/textures/sol/terre_normal.jpg",
-      "modifications": "aucune",
-      "attribution": "Texture Ground037 by ambientCG (CC0 1.0 Universal)",
-      "fidelity": "N/A",
-      "status": "approved",
-      "notes": "",
-      "asset_id": "AST-249",
-      "size_bytes": 2474236,
-      "sha256": "ea59dbdcfa5bf2f28bdd4aa896d4e5f96c4cce5939100dcc6db4bbbcdebfe38d"
-    },
-    {
       "path": "assets/textures/stats-textures.json",
       "upstream_url": "local:assets/textures/stats-textures.json",
       "upstream_commit": "",
@@ -4255,7 +4153,7 @@
       "fidelity": "N/A",
       "status": "approved",
       "notes": "",
-      "asset_id": "AST-250",
+      "asset_id": "AST-244",
       "size_bytes": 5080,
       "sha256": "afeff849c35d33a142555f0e00964a223f85fbeeb79153e10b44ce775f67ff93"
     }

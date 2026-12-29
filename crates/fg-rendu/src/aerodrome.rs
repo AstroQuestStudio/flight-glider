@@ -61,6 +61,12 @@ pub struct Fiche {
     pub radome: Option<Radome>,
     pub hangars: Vec<Hangar>,
     pub stationnement: Vec<Place>,
+    /// Aires revêtues (nature « asphalte » ou « jaune ») que la BD TOPO n'a pas.
+    pub aires: Vec<(String, Vec<Point>)>,
+    /// Lignes peintes : extrémités et largeur (m).
+    pub lignes: Vec<(Point, Point, f64)>,
+    /// Petites balises rondes des voies de circulation.
+    pub balises_rondes: Vec<Point>,
 }
 
 fn point(v: &Value) -> Option<Point> {
@@ -121,6 +127,20 @@ pub fn lire(texte: &str) -> Option<Fiche> {
                 })
             })
             .collect(),
+        aires: liste("aires")
+            .iter()
+            .filter_map(|a| {
+                let contour: Vec<Point> =
+                    a["contour"].as_array()?.iter().filter_map(point).collect();
+                (contour.len() >= 3)
+                    .then(|| (a["nature"].as_str().unwrap_or_default().into(), contour))
+            })
+            .collect(),
+        lignes: liste("lignes")
+            .iter()
+            .filter_map(|l| Some((point(&l["a"])?, point(&l["b"])?, nombre(l, "largeur")?)))
+            .collect(),
+        balises_rondes: liste("balises_rondes").iter().filter_map(point).collect(),
     })
 }
 
@@ -182,6 +202,8 @@ impl Fiche {
 struct Forme {
     p: Vec<[f32; 3]>,
     n: Vec<[f32; 3]>,
+    /// Coordonnées en mètres, à plat sur chaque face : `u` horizontal, `v` descend la plus grande pente.
+    uv: Vec<[f32; 2]>,
     i: Vec<u32>,
 }
 
@@ -189,9 +211,12 @@ impl Forme {
     fn triangle(&mut self, a: Vec3, b: Vec3, c: Vec3) {
         let n = (b - a).cross(c - a).normalize_or_zero();
         let base = self.p.len() as u32;
+        let travers = Vec3::Y.cross(n).normalize_or(Vec3::X);
+        let montee = n.cross(travers);
         for v in [a, b, c] {
             self.p.push(v.to_array());
             self.n.push(n.to_array());
+            self.uv.push([v.dot(travers), -v.dot(montee)]);
         }
         self.i.extend([base, base + 1, base + 2]);
     }
@@ -200,6 +225,15 @@ impl Forme {
     fn quad(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3) {
         self.triangle(a, b, c);
         self.triangle(a, c, d);
+    }
+
+    /// Face a→b→c→d tournée vers `dehors`, quel que soit le sens des sommets donnés.
+    fn face(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, dehors: Vec3) {
+        if (b - a).cross(c - a).dot(dehors) >= 0.0 {
+            self.quad(a, b, c, d);
+        } else {
+            self.quad(b, a, d, c);
+        }
     }
 
     /// Boîte de centre `c`, d'axes `u`, `v`, `w` (demi-côtés compris dans leur longueur), avec `u × v = w` en direction.
@@ -247,34 +281,14 @@ impl Forme {
         }
     }
 
-    /// Tôle nervurée tendue entre le bord `a`→`b` et le bord `d`→`c` ; nervures de a vers d, saillie vers `dehors`.
-    fn tole(&mut self, a: Vec3, b: Vec3, c: Vec3, d: Vec3, dehors: Vec3) {
-        const PAS: f32 = 0.42;
-        const CREUX: f32 = 0.05;
-        let longueur = a.distance(b).max(d.distance(c));
-        let n = (longueur / PAS).round().max(1.0) as usize;
-        let mut points = vec![(0.0f32, 0.0f32)];
-        for k in 0..n {
-            for (f, h) in [(0.55, 0.0), (0.66, 1.0), (0.89, 1.0), (1.0, 0.0)] {
-                points.push(((k as f32 + f) / n as f32, h));
-            }
-        }
-        for s in points.windows(2) {
-            let bas = |(f, h): (f32, f32)| a.lerp(b, f) + dehors * (h * CREUX);
-            let haut = |(f, h): (f32, f32)| d.lerp(c, f) + dehors * (h * CREUX);
-            self.quad(bas(s[0]), bas(s[1]), haut(s[1]), haut(s[0]));
-        }
-    }
-
     fn maillage(self) -> Mesh {
-        let uv = vec![[0.0f32, 0.0]; self.p.len()];
         Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::default(),
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.p)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.n)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv)
         .with_inserted_indices(Indices::U32(self.i))
     }
 }
@@ -329,7 +343,7 @@ fn batir_hangar(coins: [Point; 4], hauteur: f32, portes: f64, clair: bool) -> Pi
         .max_by(|&i, &j| murs[i].2.dot(voulu).total_cmp(&murs[j].2.dot(voulu)))
         .unwrap_or(0);
     for &(x, y, n) in &murs {
-        p.bardage.tole(x + fond, y + fond, y + haut, x + haut, n);
+        p.bardage.face(x + fond, y + fond, y + haut, x + haut, n);
     }
     // Pignons et toit à deux pans, faîtage dans le grand axe.
     for s in [-1.0f32, 1.0] {
@@ -343,7 +357,7 @@ fn batir_hangar(coins: [Point; 4], hauteur: f32, portes: f64, clair: bool) -> Pi
         let cime = |sa: f32| a * ((la + debord) * sa) + faite + Vec3::Y * 0.04;
         let dehors = (b * s + Vec3::Y * 2.0).normalize();
         let (x, y) = if s > 0.0 { (-1.0, 1.0) } else { (1.0, -1.0) };
-        p.toit.tole(bas(x), bas(y), cime(y), cime(x), dehors);
+        p.toit.face(bas(x), bas(y), cime(y), cime(x), dehors);
         // Plaques translucides des toits clairs.
         if clair {
             let n = (la / 3.0).round().max(2.0) as i32;
@@ -425,18 +439,70 @@ fn matiere(
     })
 }
 
+/// Textures de la tôle fabriquée : couleur, normale et profondeur (blanc au fond, pour la parallaxe).
+struct Tole {
+    couleur: Handle<Image>,
+    normale: Handle<Image>,
+    profondeur: Handle<Image>,
+}
+
+const TOLE_PX: usize = 1024;
+
+fn fabriquer_tole(images: &mut Assets<Image>) -> Tole {
+    use fg_sim::fg_zone::matieres::{Genre, synthetiser};
+    let m = synthetiser(Genre::Tole, TOLE_PX);
+    let fond: Vec<u8> = m
+        .relief
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| [255 - p[3], 255 - p[3], 255 - p[3], 255])
+        .collect();
+    let mut image = |data: &[u8], srgb| {
+        images.add(crate::toits_tuiles::image_depuis_rgba(
+            TOLE_PX, TOLE_PX, data, srgb,
+        ))
+    };
+    Tole {
+        couleur: image(&m.couleur, true),
+        normale: image(&m.relief, false),
+        profondeur: image(&fond, false),
+    }
+}
+
+/// Matériau PBR de tôle nervurée teintée : relief par la normale et la parallaxe, vus de près.
+fn matiere_tole(
+    materials: &mut Assets<StandardMaterial>,
+    tole: &Tole,
+    couleur: Color,
+) -> Handle<StandardMaterial> {
+    materials.add(StandardMaterial {
+        base_color: couleur,
+        base_color_texture: Some(tole.couleur.clone()),
+        normal_map_texture: Some(tole.normale.clone()),
+        depth_map: Some(tole.profondeur.clone()),
+        parallax_depth_scale: fg_sim::fg_zone::matieres::TOLE_PROFONDEUR,
+        max_parallax_layer_count: 8.0,
+        perceptual_roughness: 0.48,
+        metallic: 0.35,
+        ..default()
+    })
+}
+
 /// Dresse les éléments fixes de la fiche autour du site `site` (origine du repère local). Les appareils stationnés sont
 /// posés par `airfield_view`.
 pub fn poser(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
     ts: &TerrainSeed,
     site: Point,
     fiche: &Fiche,
 ) {
     let local = |q: Point| crate::monde_stream::local_site(site, q.0, q.1);
-    let sol = |p: Point| ts.ground.height(p.0, p.1);
+    // La surface affichée, pas le relief exact : sinon ce qui est à fleur d'herbe s'enterre.
+    let sol = |p: Point| crate::terrain::hauteur_maillage(&*ts.ground, p.0, p.1);
     let poser_a = |commands: &mut Commands,
                    mesh: Handle<Mesh>,
                    mat: Handle<StandardMaterial>,
@@ -469,6 +535,96 @@ pub fn poser(
         );
     }
 
+    // Balises rondes des voies de circulation : un plot jaune à tête blanche sur sa collerette.
+    if !fiche.balises_rondes.is_empty() {
+        let jaune = matiere(materials, Color::srgb(0.95, 0.74, 0.05), 0.6, 0.0);
+        let collerette = meshes.add(Cylinder::new(0.24, 0.03));
+        let plot = meshes.add(ConicalFrustum {
+            radius_top: 0.07,
+            radius_bottom: 0.15,
+            height: 0.20,
+        });
+        let tete = meshes.add(Cylinder::new(0.075, 0.07));
+        for b in &fiche.balises_rondes {
+            let c = local(*b);
+            let z = sol(c);
+            for (mesh, mat, h) in [
+                (&collerette, &blanc, 0.02),
+                (&plot, &jaune, 0.13),
+                (&tete, &blanc, 0.265),
+            ] {
+                poser_a(
+                    commands,
+                    mesh.clone(),
+                    mat.clone(),
+                    Quat::IDENTITY,
+                    DVec3::new(c.0, c.1, z + h),
+                );
+            }
+        }
+    }
+
+    // Lignes peintes, découpées pour suivre le sol.
+    for (a, b, largeur) in &fiche.lignes {
+        let (a, b) = (local(*a), local(*b));
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let n = (dx.hypot(dy) / 1.5).ceil().max(1.0) as usize;
+        let cap = dx.atan2(dy);
+        let troncon = meshes.add(Cuboid::new(
+            *largeur as f32,
+            0.02,
+            (dx.hypot(dy) / n as f64) as f32,
+        ));
+        for k in 0..n {
+            let f = (k as f64 + 0.5) / n as f64;
+            let c = (a.0 + dx * f, a.1 + dy * f);
+            poser_a(
+                commands,
+                troncon.clone(),
+                blanc.clone(),
+                Quat::from_rotation_y(-cap as f32),
+                DVec3::new(c.0, c.1, sol(c) + 0.02),
+            );
+        }
+    }
+
+    // Aires peintes en jaune (point de ravitaillement) : en éventail autour de leur centre, à fleur du sol.
+    for (_, contour) in fiche.aires.iter().filter(|a| a.0 == "jaune") {
+        let pts: Vec<Point> = contour.iter().map(|&p| local(p)).collect();
+        let n = pts.len() as f64;
+        let centre = (
+            pts.iter().map(|p| p.0).sum::<f64>() / n,
+            pts.iter().map(|p| p.1).sum::<f64>() / n,
+        );
+        let z0 = sol(centre);
+        let rel = |p: Point| {
+            Vec3::new(
+                (p.0 - centre.0) as f32,
+                (sol(p) - z0) as f32,
+                -(p.1 - centre.1) as f32,
+            )
+        };
+        let mut forme = Forme::default();
+        for i in 0..pts.len() {
+            let (p, q) = (rel(pts[i]), rel(pts[(i + 1) % pts.len()]));
+            let c = rel(centre);
+            // Toujours visible d'en haut, quel que soit le sens du contour.
+            if (p - c).cross(q - c).y >= 0.0 {
+                forme.triangle(c, p, q);
+            } else {
+                forme.triangle(c, q, p);
+            }
+        }
+        let mat = matiere(materials, Color::srgb(0.86, 0.66, 0.16), 0.85, 0.0);
+        poser_a(
+            commands,
+            meshes.add(forme.maillage()),
+            mat,
+            Quat::IDENTITY,
+            DVec3::new(centre.0, centre.1, z0 + 0.025),
+        );
+    }
+
     // Manche à air : mât, et manche que `airfield_view::update` oriente au vent.
     if let Some(m) = fiche.manche_a_air {
         let c = local(m);
@@ -498,6 +654,7 @@ pub fn poser(
         ));
     }
 
+    let tole = fabriquer_tole(images);
     let acier = matiere(materials, Color::srgb(0.24, 0.26, 0.29), 0.5, 0.5);
     let jour = matiere(materials, Color::srgb(0.62, 0.70, 0.76), 0.2, 0.1);
     let beton = matiere(materials, Color::srgb(0.48, 0.47, 0.45), 0.92, 0.0);
@@ -512,16 +669,15 @@ pub fn poser(
         let [r, g, b] = h.toit;
         let clair = (u32::from(r) + u32::from(g) + u32::from(b)) / 3 > 165;
         let pieces = batir_hangar(relatifs, h.hauteur as f32, h.portes, clair);
-        let toit = matiere(materials, Color::srgb_u8(r, g, b), 0.55, 0.35);
+        let toit = matiere_tole(materials, &tole, Color::srgb_u8(r, g, b));
         // Bardage : tôle grise, à peine teintée comme le toit.
         let teinte = |x: u8| (0.62 + 0.18 * f32::from(x) / 255.0).min(1.0);
-        let bardage = matiere(
+        let bardage = matiere_tole(
             materials,
+            &tole,
             Color::srgb(teinte(r), teinte(g), teinte(b)),
-            0.55,
-            0.25,
         );
-        let porte = matiere(materials, Color::srgb(0.34, 0.40, 0.47), 0.5, 0.35);
+        let porte = matiere_tole(materials, &tole, Color::srgb(0.38, 0.45, 0.53));
         for (forme, mat) in [
             (pieces.bardage, bardage),
             (pieces.toit, toit),
@@ -533,9 +689,13 @@ pub fn poser(
             if forme.i.is_empty() {
                 continue;
             }
+            let mut mesh = forme.maillage();
+            if let Err(e) = mesh.generate_tangents() {
+                eprintln!("relief de la tôle indisponible : {e}");
+            }
             poser_a(
                 commands,
-                meshes.add(forme.maillage()),
+                meshes.add(mesh),
                 mat,
                 Quat::IDENTITY,
                 DVec3::new(centre.0, centre.1, base),

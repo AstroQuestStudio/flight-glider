@@ -9,9 +9,11 @@ pub mod bati;
 mod ctxcodec;
 pub mod eau;
 pub mod herbe;
+pub mod matieres;
 pub mod monde;
 pub mod real;
 pub mod shadow;
+pub mod sols;
 pub mod tile;
 pub mod vegetation;
 

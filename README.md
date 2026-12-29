@@ -948,6 +948,13 @@ Décisions d'architecture : [`docs/decisions/`](docs/decisions/) (ADR 0002 à 00
 | #152 | **Fenêtre unique** : menu, chargement (progression réelle), vol, pause et retour au menu dans un seul processus ; police Barlow avec accents |
 | #144 à #148 | Tailles réelles des couches IGN (agent Sonnet), **correction : le relief est de la BD ALTI 25 m**, références de vrille de monoplaces et données de remorqueurs avec volets (agents Sonnet), mise à jour du README |
 
+## Sols nets, matières fabriquées et balisage (29/12/2026)
+
+- **Matières faites par le jeu** (`fg-zone/src/matieres.rs`) : herbe, terre, enrobé, gravier et tôle ondulée sont dessinés au démarrage (brins, cailloux, granulats, avec leur relief). Aucun fichier ni serveur ; les textures ambientCG du sol sont retirées. La photo aérienne ne donne plus que la teinte de près.
+- **Relief sans géométrie** : parallaxe et ombre propre sur le sol à moins de 14 m, carte de profondeur sur la tôle des hangars.
+- **Bords nets** (`fg-zone/src/sols.rs`) : routes, chemins et pistes en dur viennent de la BD TOPO de l'IGN (tout terrain français), sous forme de carte de distances ; l'aire bitumée de Falaise, ses lignes et ses balises rondes sont relevées sur la photo à 25 cm.
+- Limites : vérifié en rendu logiciel seulement, **aucun chiffre d'images par seconde sur une vraie carte graphique** ; tailles et couleurs des matières sont des valeurs d'habillage.
+
 ## Par où commencer
 
 | Tu es… | Lis |

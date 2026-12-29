@@ -394,6 +394,7 @@ pub fn install_site(
         return Ok(lease);
     }
     photo_fine(&base, lat, lon, cancel);
+    sols_fins(&base, lat, lon, cancel);
     let (origins, jobs) = site_plan(&base, lat, lon);
     if ready(&base)
         && origins
@@ -523,11 +524,65 @@ fn photo_fine(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
     }
 }
 
+/// Routes, chemins et pistes de la BD TOPO sur l'emprise de la photo fine, pour les bords nets du sol. Facultatif comme
+/// elle.
+fn sols_fins(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
+    let dir = base.join("sols");
+    if !crate::monde_stream::couvert_par_ign(lat, lon) {
+        return;
+    }
+    let (ox, oy) = wgs84_to_lambert93(lat, lon);
+    let (ox, oy, demi) = (ox.round(), oy.round(), FINE_COTE_M * 0.5);
+    let couches = [
+        (
+            "routes.geojson",
+            "BDTOPO_V3:troncon_de_route",
+            "cleabs,nature,largeur_de_chaussee,position_par_rapport_au_sol,geometrie",
+        ),
+        (
+            "pistes.geojson",
+            "BDTOPO_V3:piste_d_aerodrome",
+            "cleabs,nature,geometrie",
+        ),
+    ];
+    for (nom, couche, champs) in couches {
+        let dest = dir.join(nom);
+        if dest.exists() {
+            continue;
+        }
+        let job = Job {
+            url: format!(
+                "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES={couche}&SRSNAME=EPSG:2154&outputFormat=application/json&count=5000&sortBy=cleabs&PROPERTYNAME={champs}&BBOX={:.0},{:.0},{:.0},{:.0},EPSG:2154",
+                ox - demi,
+                oy - demi,
+                ox + demi,
+                oy + demi,
+            ),
+            dest,
+            min_bytes: 32,
+            exact_bytes: None,
+        };
+        let ecrit = fs::create_dir_all(&dir)
+            .and_then(|()| {
+                fs::write(
+                    dir.join("origine.txt"),
+                    format!("origine_x={ox:.0}\norigine_y={oy:.0}\n"),
+                )
+            })
+            .and_then(|()| download(&job, cancel, |_| {}));
+        if let Err(e) = ecrit {
+            eprintln!("sols revêtus indisponibles : {e}");
+        }
+    }
+}
+
 /// Interface historique du lancement direct. Le menu valide le terrain avant de préparer le vol.
 pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)) -> PathBuf {
     let mnt = cache_dir(ident).join("mnt");
     if is_cached(ident) {
-        photo_fine(&cache_dir(ident), lat, lon, &AtomicBool::new(false));
+        let cancel = AtomicBool::new(false);
+        photo_fine(&cache_dir(ident), lat, lon, &cancel);
+        sols_fins(&cache_dir(ident), lat, lon, &cancel);
     } else {
         progress(0.03, &format!("Téléchargement du terrain {ident}…"));
         if let Err(e) = install_site(

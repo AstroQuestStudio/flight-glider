@@ -3,15 +3,20 @@
 //! classe de sol ; le détail est multiplicatif, s'efface avec la distance et s'éteint octave par octave quand il serait
 //! plus fin qu'un pixel. `--sans-micro` le coupe. C'est aussi le point d'entrée des futurs packs de textures PBR.
 
+use std::sync::Arc;
+
 use bevy::{
-    asset::embedded_asset,
+    asset::{RenderAssetUsages, embedded_asset},
     pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin},
     prelude::*,
     reflect::TypePath,
-    render::render_resource::AsBindGroup,
+    render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat},
     shader::ShaderRef,
 };
-use fg_sim::fg_base::DVec3;
+use fg_sim::{
+    fg_base::DVec3,
+    fg_zone::sols::{CarteSols, Nature, Sol, Trace},
+};
 
 use crate::RenderOrigin;
 
@@ -76,23 +81,29 @@ pub struct GroundDetail {
     #[texture(112)]
     #[sampler(113)]
     pub ombre: Handle<Image>,
-    /// Herbe (CC0, ambientCG « Grass 004 »), pour les sols verts.
+    /// Herbe fabriquée par le jeu (`fg_zone::matieres`), pour les sols verts.
     #[texture(101)]
     #[sampler(102)]
     pub grass: Option<Handle<Image>>,
-    /// Terre et sous-bois (CC0, ambientCG « Ground 037 »), pour les sols nus.
+    /// Terre fabriquée, pour les sols nus et les chemins.
     #[texture(103)]
     pub soil: Option<Handle<Image>>,
-    /// Asphalte (CC0, ambientCG « Asphalt 031 »), pour les routes et surfaces grises.
+    /// Enrobé fabriqué, pour les routes et surfaces grises.
     #[texture(104)]
     pub paved: Option<Handle<Image>>,
-    /// Normales (OpenGL, linéaires) des trois matières, pour l'ombrage de relief ; elles partagent le sampler de l'herbe.
+    /// Reliefs des matières (normale OpenGL en RVB, hauteur en alpha, linéaires) ; elles partagent le sampler de l'herbe.
     #[texture(105)]
     pub grass_normal: Option<Handle<Image>>,
     #[texture(106)]
     pub soil_normal: Option<Handle<Image>>,
     #[texture(107)]
     pub paved_normal: Option<Handle<Image>>,
+    /// Gravier fabriqué et son relief, pour les routes empierrées et les chemins.
+    #[texture(117)]
+    pub gravel: Option<Handle<Image>>,
+    #[texture(118)]
+    pub gravel_normal: Option<Handle<Image>>,
+
     /// Photos aériennes des morceaux lointains : tableau de textures BC1 de même taille, une couche par morceau (indice porté par
     /// la seconde coordonnée de texture du sommet), son propre échantillonneur (bords tenus, pas de répétition).
     #[texture(108, dimension = "2d_array")]
@@ -110,6 +121,15 @@ pub struct GroundDetail {
     /// Photo aérienne à 25 cm autour du terrain : seuls ses détails s'ajoutent à la photo du morceau.
     #[texture(114)]
     pub fine: Option<Handle<Image>>,
+    /// x : 1 si les cartes des revêtements sont là (même emprise que la photo fine).
+    #[uniform(100)]
+    pub revet: Vec4,
+    /// Distances signées aux bords des revêtements (voir `fg_zone::sols`).
+    #[texture(115)]
+    pub sols: Option<Handle<Image>>,
+    /// Couleur propre des revêtements, tirée de la photo fine ; alpha 0 loin d'eux.
+    #[texture(116)]
+    pub teintes: Option<Handle<Image>>,
 }
 
 /// Couleur (sRGB) et normale (linéaire) d'une matière de sol.
@@ -117,6 +137,21 @@ pub struct GroundDetail {
 pub struct GroundTexture {
     pub color: Handle<Image>,
     pub normal: Handle<Image>,
+}
+
+/// Côté (texels) des matières fabriquées : environ 1 mm par texel.
+const MATIERE_PX: usize = 1024;
+
+/// Fabrique les quatre matières et les met dans les textures du jeu (BC1 et mipmaps pour la couleur).
+pub fn fabriquer_matieres(images: &mut Assets<Image>) -> [Option<GroundTexture>; 4] {
+    fg_sim::fg_zone::matieres::toutes(MATIERE_PX).map(|m| {
+        let image =
+            |data: &[u8], srgb| crate::toits_tuiles::image_depuis_rgba(m.n, m.n, data, srgb);
+        Some(GroundTexture {
+            color: images.add(image(&m.couleur, true)),
+            normal: images.add(image(&m.relief, false)),
+        })
+    })
 }
 
 impl Default for GroundDetail {
@@ -145,35 +180,39 @@ impl GroundDetail {
             grass_normal: None,
             soil_normal: None,
             paved_normal: None,
+            gravel: None,
+            gravel_normal: None,
             photos: None,
             rock: None,
             snow: None,
             fin: Vec4::ZERO,
             fine: None,
+            revet: Vec4::ZERO,
+            sols: None,
+            teintes: None,
         }
     }
 
-    /// Ajoute les textures libres de sol avec la force `strength` (0 à 2) ; une texture absente est ignorée par le shader.
-    pub fn with_textures(
-        mut self,
-        grass: Option<GroundTexture>,
-        soil: Option<GroundTexture>,
-        paved: Option<GroundTexture>,
-        strength: f32,
-    ) -> Self {
+    /// Ajoute les matières de sol (herbe, terre, enrobé, gravier) avec la force `strength` (0 à 2) ; une matière absente
+    /// est ignorée par le shader.
+    pub fn with_textures(mut self, matieres: [Option<GroundTexture>; 4], strength: f32) -> Self {
+        let presence = |k: usize| f32::from(u8::from(matieres[k].is_some()));
         self.extra = Vec4::new(
             strength.clamp(0.0, 2.0),
-            f32::from(u8::from(grass.is_some())),
-            f32::from(u8::from(soil.is_some())),
-            f32::from(u8::from(paved.is_some())),
+            presence(0),
+            presence(1),
+            presence(2),
         );
+        self.alpine.z = presence(3);
         let split = |t: Option<GroundTexture>| match t {
             Some(t) => (Some(t.color), Some(t.normal)),
             None => (None, None),
         };
+        let [grass, soil, paved, gravel] = matieres;
         (self.grass, self.grass_normal) = split(grass);
         (self.soil, self.soil_normal) = split(soil);
         (self.paved, self.paved_normal) = split(paved);
+        (self.gravel, self.gravel_normal) = split(gravel);
         self
     }
 
@@ -185,12 +224,8 @@ impl GroundDetail {
 
     /// Branche les textures PBR générées de roche alpine (triplanaire) et de neige/glacier d'altitude.
     pub fn with_alpine(mut self, rock: Option<Handle<Image>>, snow: Option<Handle<Image>>) -> Self {
-        self.alpine = Vec4::new(
-            f32::from(u8::from(rock.is_some())),
-            f32::from(u8::from(snow.is_some())),
-            0.0,
-            0.0,
-        );
+        self.alpine.x = f32::from(u8::from(rock.is_some()));
+        self.alpine.y = f32::from(u8::from(snow.is_some()));
         self.rock = rock;
         self.snow = snow;
         self
@@ -259,30 +294,150 @@ fn sun_moved(last: Option<Vec4>, new: Vec4) -> bool {
 #[derive(Resource)]
 pub struct PhotoFine(Handle<Image>);
 
-/// Charge la photo fine à côté des photos du terrain, si elle a été téléchargée.
+/// Les revêtements autour du terrain : la carte (pour l'herbe) et ses deux textures (pour le sol).
+#[derive(Resource)]
+pub struct SolsRevetus {
+    pub carte: Arc<CarteSols>,
+    distances: Handle<Image>,
+    teintes: Handle<Image>,
+}
+
+/// Texels de la carte des distances (0,5 m) et de celle des teintes (1 m).
+const DISTANCES_PX: usize = 2048;
+const TEINTES_PX: usize = 1024;
+
+/// Aires revêtues des fiches, en repère local.
+fn aires_de_la_fiche(ident: &str, site: (f64, f64)) -> Vec<Sol> {
+    let Some(fiche) = crate::aerodrome::charger(ident) else {
+        return Vec::new();
+    };
+    fiche
+        .aires
+        .iter()
+        .filter(|a| a.0 == "asphalte")
+        .map(|(_, contour)| Sol {
+            nature: Nature::Asphalte,
+            trace: Trace::Aire(
+                contour
+                    .iter()
+                    .map(|p| {
+                        let (x, y) = crate::monde_stream::local_site(site, p.0, p.1);
+                        [x, y]
+                    })
+                    .collect(),
+            ),
+        })
+        .collect()
+}
+
+/// Cartes à plat (sans mipmaps : le shader les efface avant qu'un pixel couvre deux texels).
+fn texture_plate(n: usize, data: Vec<u8>, format: TextureFormat) -> Image {
+    Image::new(
+        Extent3d {
+            width: n as u32,
+            height: n as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        format,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// Moyenne par blocs de la photo, en linéaire, à `m` texels de côté.
+fn reduire(photo: &image::RgbaImage, m: usize) -> Vec<[f32; 3]> {
+    let (w, h) = (photo.width() as usize, photo.height() as usize);
+    let lineaire: [f32; 256] = std::array::from_fn(|v| {
+        let c = v as f32 / 255.0;
+        if c <= 0.04045 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    });
+    let mut somme = vec![[0.0f32; 4]; m * m];
+    for (x, y, p) in photo.enumerate_pixels() {
+        let s = &mut somme[(y as usize * m / h) * m + x as usize * m / w];
+        for c in 0..3 {
+            s[c] += lineaire[p[c] as usize];
+        }
+        s[3] += 1.0;
+    }
+    somme
+        .iter()
+        .map(|s| [s[0], s[1], s[2]].map(|v| v / s[3].max(1.0)))
+        .collect()
+}
+
+fn srgb8(v: f32) -> u8 {
+    let c = v.clamp(0.0, 1.0);
+    let s = if c <= 0.003_130_8 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0).round() as u8
+}
+
+/// Charge la photo fine à côté des photos du terrain, si elle a été téléchargée, et les revêtements qui vont avec.
 pub fn charger_fine(
     mut commands: Commands,
     args: Res<crate::Args>,
     mut images: ResMut<Assets<Image>>,
 ) {
     commands.remove_resource::<PhotoFine>();
+    commands.remove_resource::<SolsRevetus>();
     let Some(dir) = args.lancement.lyon.as_ref().filter(|_| !args.no_detail) else {
         return;
     };
-    let chemin = std::path::Path::new(dir)
-        .with_file_name("ortho-fine")
-        .join("site.jpg");
-    if let Some(image) = chemin
-        .to_str()
-        .and_then(|c| crate::toits_tuiles::load_tiling_image(c, true))
-    {
-        commands.insert_resource(PhotoFine(images.add(image)));
+    let dir = std::path::Path::new(dir);
+    let chemin = dir.with_file_name("ortho-fine").join("site.jpg");
+    let Ok(photo) = image::open(chemin) else {
+        return;
+    };
+    let photo = photo.to_rgba8();
+    let (w, h) = (photo.width() as usize, photo.height() as usize);
+    commands.insert_resource(PhotoFine(images.add(
+        crate::toits_tuiles::image_depuis_rgba(w, h, photo.as_raw(), true),
+    )));
+
+    // La base topographique (si elle couvre le terrain), plus ce que la fiche a relevé.
+    let mut sols = fg_sim::fg_zone::sols::lire(&dir.with_file_name("sols")).unwrap_or_default();
+    if let Some((ident, lat, lon)) = args.lancement.stream_site.as_ref() {
+        sols.extend(aires_de_la_fiche(ident, (*lat, *lon)));
     }
+    if sols.is_empty() {
+        return;
+    }
+    let carte = CarteSols::cuire(&sols, crate::ign_stream::FINE_COTE_M, DISTANCES_PX);
+    let teintes: Vec<u8> = carte
+        .teintes(&reduire(&photo, TEINTES_PX), TEINTES_PX)
+        .iter()
+        .flat_map(|t| [srgb8(t[0]), srgb8(t[1]), srgb8(t[2]), (t[3] * 255.0) as u8])
+        .collect();
+    let distances = images.add(texture_plate(
+        DISTANCES_PX,
+        carte.distances.clone(),
+        TextureFormat::Rgba8Unorm,
+    ));
+    let teintes = images.add(texture_plate(
+        TEINTES_PX,
+        teintes,
+        TextureFormat::Rgba8UnormSrgb,
+    ));
+    commands.insert_resource(SolsRevetus {
+        carte: Arc::new(carte),
+        distances,
+        teintes,
+    });
 }
 
-/// Reporte la photo fine sur les matériaux du sol qui ne l'ont pas encore (morceaux nouveaux, rendu recentré).
+/// Reporte la photo fine et les revêtements sur les matériaux du sol qui ne les ont pas encore (morceaux nouveaux,
+/// rendu recentré).
 pub fn update_fine(
     fine: Option<Res<PhotoFine>>,
+    sols: Option<Res<SolsRevetus>>,
     origin: Res<RenderOrigin>,
     mut materials: ResMut<Assets<GroundMaterial>>,
 ) {
@@ -293,15 +448,24 @@ pub fn update_fine(
         (1.0 / crate::ign_stream::FINE_COTE_M) as f32,
         1.0,
     );
+    let distances = sols.as_ref().map(|s| s.distances.clone());
+    let teintes = sols.as_ref().map(|s| s.teintes.clone());
+    let revet = Vec4::new(f32::from(u8::from(sols.is_some())), 0.0, 0.0, 0.0);
     let ids: Vec<_> = materials
         .iter()
-        .filter(|(_, m)| m.extension.fin != fin || m.extension.fine.as_ref() != Some(&fine.0))
+        .filter(|(_, m)| {
+            let e = &m.extension;
+            e.fin != fin || e.fine.as_ref() != Some(&fine.0) || e.sols != distances
+        })
         .map(|(id, _)| id)
         .collect();
     for id in ids {
         if let Some(mut m) = materials.get_mut(id) {
             m.extension.fin = fin;
             m.extension.fine = Some(fine.0.clone());
+            m.extension.revet = revet;
+            m.extension.sols = distances.clone();
+            m.extension.teintes = teintes.clone();
         }
     }
 }
@@ -488,24 +652,25 @@ mod tests {
     }
 
     #[test]
-    fn les_textures_du_sol_se_branchent_avec_des_drapeaux_de_presence() {
+    fn les_matieres_du_sol_se_branchent_avec_des_drapeaux_de_presence() {
         let nue = GroundDetail::new(1.0, DVec3::ZERO);
         assert_eq!(nue.extra, Vec4::ZERO);
-        assert!(nue.grass.is_none() && nue.soil.is_none() && nue.paved.is_none());
-        let jeu = || GroundTexture {
-            color: Handle::default(),
-            normal: Handle::default(),
+        assert!(nue.grass.is_none() && nue.paved.is_none() && nue.gravel.is_none());
+        let jeu = || {
+            Some(GroundTexture {
+                color: Handle::default(),
+                normal: Handle::default(),
+            })
         };
-        let seule = GroundDetail::new(1.0, DVec3::ZERO).with_textures(Some(jeu()), None, None, 1.0);
+        let seule =
+            GroundDetail::new(1.0, DVec3::ZERO).with_textures([jeu(), None, None, None], 1.0);
         assert!(seule.grass_normal.is_some() && seule.soil_normal.is_none());
         assert_eq!(seule.extra, Vec4::new(1.0, 1.0, 0.0, 0.0));
-        let toutes = GroundDetail::new(1.0, DVec3::ZERO).with_textures(
-            Some(jeu()),
-            Some(jeu()),
-            Some(jeu()),
-            9.0,
-        );
+        let toutes =
+            GroundDetail::new(1.0, DVec3::ZERO).with_textures([jeu(), jeu(), jeu(), jeu()], 9.0);
         assert_eq!(toutes.extra, Vec4::new(2.0, 1.0, 1.0, 1.0)); // force bornée à 2
+        // La présence du gravier survit aux textures d'altitude, posées ensuite.
+        assert_eq!(toutes.with_alpine(None, None).alpine.z, 1.0);
     }
 
     #[test]

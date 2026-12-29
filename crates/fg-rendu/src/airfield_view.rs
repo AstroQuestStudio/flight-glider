@@ -327,6 +327,7 @@ pub fn setup(
             &mut commands,
             &mut meshes,
             &mut materials,
+            &mut images,
             &ts,
             (site_lat, site_lon),
             f,

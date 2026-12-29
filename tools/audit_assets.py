@@ -349,23 +349,6 @@ def classify_asset(rel: str) -> dict:
             attribution=f"Texture {pack} by ambientCG (CC0 1.0 Universal)",
             status="approved",
         )
-    elif rel.startswith("assets/textures/sol/"):
-        pack = (
-            "Grass004"
-            if "herbe" in rel
-            else "Ground037"
-            if "terre" in rel
-            else "Asphalt031"
-        )
-        rec.update(
-            upstream_url=f"https://ambientCG.com/view?id={pack}".replace("CG", "cg"),
-            author="ambientCG",
-            date="2026-12-01",
-            spdx="CC0-1.0",
-            editable_source=rel,
-            attribution=f"Texture {pack} by ambientCG (CC0 1.0 Universal)",
-            status="approved",
-        )
     elif rel in (
         "assets/textures/manifeste-ambientcg.json",
         "assets/textures/stats-textures.json",

@@ -131,30 +131,12 @@ pub fn setup(
     } else {
         args.micro.unwrap_or(crate::ground_detail::DEFAULT_STRENGTH)
     };
-    // Textures libres du sol (CC0, ambientCG) : absentes ou `--sans-textures-libres`, le détail correspondant est omis.
-    // Un jeu est complet (couleur et normale) ou absent.
-    let mut ground_tex = |name: &str| {
-        if args.no_free_textures {
-            return None;
-        }
-        let color = crate::toits_tuiles::load_tiling_image(
-            &format!("assets/textures/sol/{name}_color.jpg"),
-            true,
-        )?;
-        let normal = crate::toits_tuiles::load_tiling_image(
-            &format!("assets/textures/sol/{name}_normal.jpg"),
-            false,
-        )?;
-        Some(crate::ground_detail::GroundTexture {
-            color: images.add(color),
-            normal: images.add(normal),
-        })
+    // Matières du sol, fabriquées sur place ; `--sans-textures-libres` les coupe.
+    let matieres = if args.no_free_textures {
+        [None, None, None, None]
+    } else {
+        crate::ground_detail::fabriquer_matieres(&mut images)
     };
-    let (grass, soil, paved) = (
-        ground_tex("herbe"),
-        ground_tex("terre"),
-        ground_tex("asphalte"),
-    );
     let rock = (!args.no_free_textures)
         .then(|| {
             crate::toits_tuiles::load_tiling_image(
@@ -189,7 +171,7 @@ pub fn setup(
         },
         extension: crate::ground_detail::GroundDetail::new(strength, origin.0)
             .with_relief(args.relief.unwrap_or(crate::ground_detail::DEFAULT_RELIEF))
-            .with_textures(grass, soil, paved, 1.0)
+            .with_textures(matieres, 1.0)
             .with_alpine(rock, snow),
     });
     commands.insert_resource(make_terrain(&ts, ground_mat));

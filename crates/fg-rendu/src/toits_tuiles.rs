@@ -144,7 +144,8 @@ pub fn mip_chain(width: usize, height: usize, rgba: &[u8], srgb: bool) -> (Vec<u
         let mut next = vec![255u8; nw * nh * 4];
         for y in 0..nh {
             for x in 0..nw {
-                for ch in 0..3 {
+                // Les couleurs gardent leur alpha plein ; les cartes linéaires peuvent y ranger une hauteur.
+                for ch in 0..if srgb { 3 } else { 4 } {
                     let mut sum = 0.0;
                     let mut n = 0.0;
                     for dy in 0..2 {

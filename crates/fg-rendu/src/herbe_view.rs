@@ -244,6 +244,7 @@ pub fn update(
     data: Res<GrassData>,
     mut view: ResMut<GrassView>,
     mut meshes: ResMut<Assets<Mesh>>,
+    sols: Option<Res<crate::ground_detail::SolsRevetus>>,
     ts: Res<TerrainSeed>,
     cam: Res<CameraSim>,
     origin: Res<RenderOrigin>,
@@ -341,6 +342,7 @@ pub fn update(
         };
         let (ground, ortho) = (ts.ground.clone(), ortho.clone());
         let (pistes, revetues) = (view.pistes.clone(), view.revetues.clone());
+        let sols = sols.as_ref().map(|s| s.carte.clone());
         let task = pool.spawn(async move {
             let mut herbe = grass_cell(
                 cell,
@@ -348,7 +350,9 @@ pub fn update(
                 density,
                 cell_center(cell, cote),
                 &|x, y| {
-                    if revetues.iter().any(|e| e.contient(x, y)) {
+                    if revetues.iter().any(|e| e.contient(x, y))
+                        || sols.as_ref().is_some_and(|s| s.nu(x, y))
+                    {
                         None
                     } else {
                         ortho.sample(x, y)

@@ -36,17 +36,19 @@ struct Detail {
     gommes: array<vec4<f32>, 8>,
     // xy : centre de la photo fine en repère de rendu (x, z), z : 1 / côté, w : présente.
     fin: vec4<f32>,
+    // x : 1 si les cartes des revêtements sont présentes.
+    revet: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
 
-// Textures libres (CC0, ambientCG) projetées dans le monde sur le plan (est, nord) : herbe, terre et sous-bois, asphalte. On ne
-// module que la LUMINOSITÉ de la photo, normalisée par la luminosité linéaire moyenne de la texture (mesurée sur le fichier) ; le
-// poids de chaque matière est celui de la classe de sol déjà estimée d'après la couleur. Tailles réelles : NON VÉRIFIÉES.
+// Matières fabriquées par le jeu (voir `fg_zone::matieres`), projetées dans le monde sur le plan (est, nord) : herbe,
+// terre, enrobé, gravier, à environ un millimètre par texel. La photo donne la teinte ; la matière, le détail : on
+// multiplie par `matière / moyenne`, ce qui rend 1 dès que les mipmaps ont tout moyenné (rien ne scintille au loin).
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var grass_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var tex_smp: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var soil_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var paved_tex: texture_2d<f32>;
-// Normales (OpenGL, linéaires) : le sol est cuit (sans éclairage par pixel), on s'en sert pour un ombrage de relief avec la direction
+// Reliefs (normale OpenGL en RVB, hauteur en alpha) : le sol est cuit (sans éclairage par pixel), on s'en sert pour un ombrage de relief avec la direction
 // réelle du soleil (`detail.sun`). Repère local (est, nord, haut) ; « haut de l'image » = vers le sud (v croît vers le nord).
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var grass_nrm: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(106) var soil_nrm: texture_2d<f32>;
@@ -60,14 +62,17 @@ struct Detail {
 @group(constants::MATERIAL_BIND_GROUP) @binding(112) var ombre_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(113) var ombre_smp: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(114) var fine_tex: texture_2d<f32>;
+// Revêtements : distances signées aux bords (m × 16 + 128 : asphalte, gravier, chemin, sentier) et couleur propre.
+@group(constants::MATERIAL_BIND_GROUP) @binding(115) var sols_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(116) var teinte_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(117) var gravel_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(118) var gravel_nrm: texture_2d<f32>;
 const RELIEF_TEX_K: f32 = 0.9;
+// Largeur au sol d'une tuile (m), celle de `Genre::cote_m`.
 const GRASS_TEX_M: f32 = 1.5;
 const SOIL_TEX_M: f32 = 2.0;
-const PAVED_TEX_M: f32 = 2.0;
-const GRASS_MEAN: f32 = 0.1454;
-const SOIL_MEAN: f32 = 0.3022;
-const PAVED_MEAN: f32 = 0.1977;
-const TEX_GAIN: f32 = 0.8;
+const PAVED_TEX_M: f32 = 1.2;
+const GRAVEL_TEX_M: f32 = 1.0;
 
 // Ombre des nuages réels (voir `ombres.rs`) : part de lumière qui reste au point `monde`.
 fn ombre_nuages(monde: vec3<f32>, reglage: vec4<f32>) -> f32 {
@@ -112,6 +117,144 @@ fn fbm(p: vec2<f32>, f0: f32, octaves: i32, fw: f32) -> f32 {
     return sum / norm;
 }
 
+// Couverture d'un revêtement de distance signée `s` (m), bord adouci sur un pixel.
+fn couvre(s: f32, fw: f32) -> f32 {
+    return clamp(s / max(fw, 0.04) + 0.5, 0.0, 1.0);
+}
+
+// Une matière au point `p` (m) : écart de couleur à sa moyenne et normale (est, nord, haut).
+struct Echantillon {
+    ecart: vec3<f32>,
+    nrm: vec3<f32>,
+}
+
+// Vue et soleil (est, nord, haut) au point traité, et force de la parallaxe (1 de près, 0 au loin).
+struct Regard {
+    vue: vec3<f32>,
+    soleil: vec3<f32>,
+    pres: f32,
+}
+
+// Hauteur (0 à 1) de la matière posée deux fois, au point `p`.
+fn hauteur(n: texture_2d<f32>, p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cote: f32) -> f32 {
+    let rot = mat2x2<f32>(vec2<f32>(-0.5885, 0.8085), vec2<f32>(-0.8085, -0.5885));
+    let tirage = vnoise(p * (1.7 / cote)) * 1.6 - 0.8;
+    let a = textureSampleGrad(n, tex_smp, p / cote, dpx / cote, dpy / cote).a;
+    let b = textureSampleGrad(n, tex_smp, rot * p / (cote * 0.83) + vec2<f32>(0.37, 0.61), rot * dpx / (cote * 0.83), rot * dpy / (cote * 0.83)).a;
+    return clamp(max(a + tirage, b - tirage) - abs(tirage), 0.0, 1.0);
+}
+
+// Parallaxe : le sol reste plat, mais on suit le regard dans l'épaisseur `creux` (m) de la matière jusqu'à la première
+// bosse rencontrée. Les cailloux ressortent et se masquent les uns les autres quand on bouge.
+fn parallaxe(n: texture_2d<f32>, p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cote: f32, creux: f32, vue: vec3<f32>) -> vec2<f32> {
+    let glisse = vue.xy / max(vue.z, 0.22) * creux;
+    var fond = 0.0;
+    var avant = 1.0 - hauteur(n, p, dpx, dpy, cote);
+    for (var i = 1; i <= 10; i = i + 1) {
+        let d = f32(i) * 0.1;
+        let ici = 1.0 - hauteur(n, p - glisse * d, dpx, dpy, cote) - d;
+        if ici <= 0.0 {
+            // Entre les deux derniers pas, là où le regard touche.
+            let t = avant / max(avant - ici, 1.0e-4);
+            return p - glisse * (d - 0.1 + 0.1 * t);
+        }
+        avant = ici;
+    }
+    return p - glisse;
+}
+
+// Ombre propre : depuis le point touché, on remonte vers le soleil ; une bosse sur le trajet ombre le point.
+fn ombre_propre(n: texture_2d<f32>, p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cote: f32, creux: f32, soleil: vec3<f32>) -> f32 {
+    if soleil.z <= 0.02 {
+        return 1.0;
+    }
+    let h0 = hauteur(n, p, dpx, dpy, cote);
+    let trajet = soleil.xy / max(soleil.z, 0.25) * creux * (1.0 - h0);
+    var cache = 0.0;
+    for (var i = 1; i <= 4; i = i + 1) {
+        let t = f32(i) * 0.25;
+        cache = max(cache, hauteur(n, p + trajet * t, dpx, dpy, cote) - (h0 + (1.0 - h0) * t));
+    }
+    return 1.0 - 0.55 * clamp(cache * 5.0, 0.0, 1.0);
+}
+
+// La même tuile posée deux fois (tournée, décalée, à une autre échelle) : à chaque point, c'est la plus haute des deux
+// qui l'emporte, comme un caillou ou une touffe passe devant sa voisine. La répétition ne se voit plus, sans fondu flou.
+fn matiere(t: texture_2d<f32>, n: texture_2d<f32>, p0: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, cote: f32, creux: f32, regard: Regard) -> Echantillon {
+    // La dernière mipmap est la couleur moyenne telle que la carte graphique la voit : au loin le rapport vaut 1.
+    let moyenne = textureSampleLevel(t, tex_smp, vec2<f32>(0.5), 20.0).rgb;
+    var p = p0;
+    var ombre = 1.0;
+    if regard.pres > 0.0 {
+        let e = creux * regard.pres;
+        p = parallaxe(n, p0, dpx, dpy, cote, e, regard.vue);
+        ombre = ombre_propre(n, p, dpx, dpy, cote, e, regard.soleil);
+    }
+    let rot = mat2x2<f32>(vec2<f32>(-0.5885, 0.8085), vec2<f32>(-0.8085, -0.5885));
+    let ua = p / cote;
+    let ub = rot * p / (cote * 0.83) + vec2<f32>(0.37, 0.61);
+    let ax = dpx / cote;
+    let ay = dpy / cote;
+    let bx = rot * dpx / (cote * 0.83);
+    let by = rot * dpy / (cote * 0.83);
+    let na = textureSampleGrad(n, tex_smp, ua, ax, ay);
+    let nb = textureSampleGrad(n, tex_smp, ub, bx, by);
+    let tirage = vnoise(p * (1.7 / cote)) * 1.6 - 0.8;
+    let ha = na.a + tirage;
+    let hb = nb.a - tirage;
+    let seuil = max(ha, hb) - 0.12;
+    let pa = max(ha - seuil, 0.0);
+    let pb = max(hb - seuil, 0.0);
+    let wb = pb / (pa + pb);
+    let c = mix(textureSampleGrad(t, tex_smp, ua, ax, ay).rgb, textureSampleGrad(t, tex_smp, ub, bx, by).rgb, wb);
+    var va = na.xyz * 2.0 - vec3<f32>(1.0);
+    var vb = nb.xyz * 2.0 - vec3<f32>(1.0);
+    // « Haut de l'image » = vers le sud ; la seconde pose est tournée, sa normale se détourne d'autant.
+    va.y = -va.y;
+    vb.y = -vb.y;
+    vb = vec3<f32>(transpose(rot) * vb.xy, vb.z);
+    return Echantillon(c * ombre / max(moyenne, vec3<f32>(0.01)), normalize(mix(va, vb, wb)));
+}
+
+fn revetements(sol: vec3<f32>, uv: vec2<f32>, p: vec2<f32>, dpx: vec2<f32>, dpy: vec2<f32>, fw: f32, lumiere: f32, regard: Regard) -> vec3<f32> {
+    let teinte = textureSampleLevel(teinte_tex, tex_smp, uv, 0.0);
+    if teinte.a <= 0.01 {
+        return sol;
+    }
+    let base = teinte.rgb / teinte.a * lumiere;
+    let d = (textureSampleLevel(sols_tex, tex_smp, uv, 0.0) * 255.0 - vec4<f32>(128.0)) / 16.0;
+    // Un bord n'est jamais tiré au cordeau.
+    let frange = (vnoise(p * 2.3) - 0.5) * 0.22 + (vnoise(p * 9.0) - 0.5) * 0.09;
+    let taches = 1.0 + 0.18 * (vnoise(p * 0.45) - 0.5);
+    var rgb = sol;
+
+    // Chemin : deux ornières de terre battue et de cailloux, l'herbe reste au milieu.
+    let axe = 1.5 - d.b;
+    let orniere = couvre(0.36 - abs(axe - 0.75) + frange, fw);
+    let sentier = couvre(d.a + frange, fw);
+    if max(orniere, sentier) > 0.0 {
+        let m = matiere(soil_tex, soil_nrm, p, dpx, dpy, SOIL_TEX_M, 0.025, regard);
+        // La terre tassée d'un chemin est pâle et poussiéreuse.
+        let terre = mix(base * 1.45, vec3<f32>(0.36, 0.30, 0.20) * lumiere, 0.5) * m.ecart * taches;
+        rgb = mix(rgb, terre, max(orniere * 0.92, sentier * 0.85));
+    }
+    let gravier = couvre(d.g + frange, fw);
+    if gravier > 0.0 {
+        let m = matiere(gravel_tex, gravel_nrm, p, dpx, dpy, GRAVEL_TEX_M, 0.018, regard);
+        rgb = mix(rgb, base * mix(vec3<f32>(1.0), m.ecart, detail.alpine.z) * taches, gravier);
+    }
+    let asphalte = couvre(d.r + frange * 0.35, fw);
+    if asphalte > 0.0 {
+        let m = matiere(paved_tex, paved_nrm, p, dpx, dpy, PAVED_TEX_M, 0.004, regard);
+        // L'enrobé est gris : les bleus d'ombre de la photo ne le teintent pas. Quelques fissures fines.
+        let gris = mix(base, vec3<f32>(dot(base, vec3<f32>(0.2126, 0.7152, 0.0722))), 0.75);
+        let fissure = (1.0 - smoothstep(0.0, 0.012, abs(vnoise(p * 0.7) - 0.5))) * clamp(1.0 - fw * 25.0, 0.0, 1.0);
+        let grain = mix(vec3<f32>(1.0), m.ecart, 0.8 * detail.extra.w);
+        rgb = mix(rgb, gris * grain * taches * (1.0 - 0.30 * fissure), asphalte);
+    }
+    return rgb;
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
     var pbr_input = pbr_input_from_standard_material(in, is_front);
@@ -149,18 +292,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let world = in.world_position.xyz;
     let dist = distance(world, view.world_position);
     let fade = 1.0 - smoothstep(detail.tune.y, detail.tune.z, dist);
-    // Échantillons des textures libres, en flot uniforme (les dérivées l'exigent), appliqués plus bas selon la classe de sol.
     let p_t = vec2<f32>(world.x + detail.origin.x, -world.z + detail.origin.y);
-    let uv_g = p_t / GRASS_TEX_M;
-    let uv_s = p_t / SOIL_TEX_M;
-    let uv_p = p_t / PAVED_TEX_M;
+    let dpx = dpdx(p_t);
+    let dpy = dpdy(p_t);
     let lum_w = vec3<f32>(0.2126, 0.7152, 0.0722);
-    let l_grass = dot(textureSampleGrad(grass_tex, tex_smp, uv_g, dpdx(uv_g), dpdy(uv_g)).rgb, lum_w);
-    let l_soil = dot(textureSampleGrad(soil_tex, tex_smp, uv_s, dpdx(uv_s), dpdy(uv_s)).rgb, lum_w);
-    let l_paved = dot(textureSampleGrad(paved_tex, tex_smp, uv_p, dpdx(uv_p), dpdy(uv_p)).rgb, lum_w);
-    let ng = textureSampleGrad(grass_nrm, tex_smp, uv_g, dpdx(uv_g), dpdy(uv_g)).xyz * 2.0 - 1.0;
-    let ns = textureSampleGrad(soil_nrm, tex_smp, uv_s, dpdx(uv_s), dpdy(uv_s)).xyz * 2.0 - 1.0;
-    let np = textureSampleGrad(paved_nrm, tex_smp, uv_p, dpdx(uv_p), dpdy(uv_p)).xyz * 2.0 - 1.0;
+    // Regard et soleil dans le repère du sol, pour la parallaxe des matières ; au-delà de 14 m elle ne se voit plus.
+    let vers_oeil = normalize(view.world_position - world);
+    let sl_h = length(detail.sun.xy);
+    let sin_s = clamp(1.0 - sl_h, 0.0, 1.0);
+    let soleil = vec3<f32>(detail.sun.xy / max(sl_h, 1.0e-4) * sqrt(1.0 - sin_s * sin_s), sin_s * step(1.0e-4, sl_h));
+    let regard = Regard(vec3<f32>(vers_oeil.x, -vers_oeil.z, vers_oeil.y), soleil, 1.0 - smoothstep(7.0, 14.0, dist));
     // Photo à 25 cm autour du terrain : on n'en garde que le détail (rapport à elle-même deux niveaux plus floue, soit
     // la finesse de la photo du morceau), pour garder ses couleurs et ses ombres. L'écart s'annule de lui-même au loin.
     let uv_f = (world.xz - detail.fin.xy) * detail.fin.z + vec2<f32>(0.5);
@@ -175,7 +316,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
     let ecart = clamp(net / max(flou, vec3<f32>(0.01)), vec3<f32>(0.5), vec3<f32>(1.8));
-    rgb *= mix(vec3<f32>(1.0), ecart, w_fin);
+    // De tout près, les taches de la photo à 25 cm ne sont que du flou : la matière les remplace en partie.
+    rgb *= mix(vec3<f32>(1.0), ecart, w_fin * mix(0.45, 1.0, smoothstep(4.0, 40.0, dist)));
+    // Lumière cuite du sol (la photo divisée par elle-même), pour éclairer les revêtements comme le reste.
+    let lumiere = clamp(dot(rgb, lum_w) / max(dot(net, lum_w), 0.01), 0.3, 1.8);
     // Bande en herbe tondue : la photo y ressemble à un champ, elle doit se lire comme une pelouse.
     var tondu = 0.0;
     var plateforme = 0.0;
@@ -248,29 +392,44 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         rgb = rgb * (1.0 + detail.tune.x * fade * m_all);
 
-        // Textures libres : moyenne des rapports de luminosité des matières présentes, pondérée par leur classe de sol.
+        // Matières : moyenne des écarts de couleur de celles présentes, pondérée par leur classe de sol.
         if detail.extra.x > 0.0 {
-            let r_grass = clamp(1.0 + TEX_GAIN * (l_grass / GRASS_MEAN - 1.0), 0.4, 2.2);
-            let r_soil = clamp(1.0 + TEX_GAIN * (l_soil / SOIL_MEAN - 1.0), 0.4, 2.2);
-            let r_paved = clamp(1.0 + TEX_GAIN * (l_paved / PAVED_MEAN - 1.0), 0.4, 2.2);
             let wg = w_green * detail.extra.y;
             let wb = w_bare * detail.extra.z;
             let wp = w_grey * detail.extra.w;
             let wsum = wg + wb + wp;
             if wsum > 0.001 {
-                let r = (wg * r_grass + wb * r_soil + wp * r_paved) / wsum;
-                rgb = rgb * mix(1.0, r, detail.extra.x * fade * min(wsum, 1.0));
+                var e = vec3<f32>(0.0);
+                var tn = vec3<f32>(0.0);
+                if wg > 0.01 {
+                    let m_g = matiere(grass_tex, grass_nrm, p, dpx, dpy, GRASS_TEX_M, 0.035, regard);
+                    e += wg * m_g.ecart;
+                    tn += wg * m_g.nrm;
+                }
+                if wb > 0.01 {
+                    let m_s = matiere(soil_tex, soil_nrm, p, dpx, dpy, SOIL_TEX_M, 0.025, regard);
+                    e += wb * m_s.ecart;
+                    tn += wb * m_s.nrm;
+                }
+                if wp > 0.01 {
+                    let m_p = matiere(paved_tex, paved_nrm, p, dpx, dpy, PAVED_TEX_M, 0.004, regard);
+                    e += wp * m_p.ecart;
+                    tn += wp * m_p.nrm;
+                }
+                let poids = step(0.01, wg) * wg + step(0.01, wb) * wb + step(0.01, wp) * wp;
+                let force = detail.extra.x * min(wsum, 1.0);
+                if poids > 0.0 {
+                    rgb = rgb * mix(vec3<f32>(1.0), clamp(e / poids, vec3<f32>(0.25), vec3<f32>(2.4)), min(force * 0.85, 1.0));
 
-                // Ombrage de relief par les normales : éclairement de la normale perturbée moins celui du sol plat, rapporté à ce
-                // dernier. `detail.sun.xy` a pour longueur 1 − sin(hauteur) (nulle au zénith et sous l'horizon : rien alors).
-                let sl = length(detail.sun.xy);
-                if sl > 1.0e-4 {
-                    let sin_h = clamp(1.0 - sl, 0.0, 1.0);
-                    let sd = vec3<f32>(detail.sun.xy / sl * sqrt(1.0 - sin_h * sin_h), sin_h);
-                    // Normale (x est, y « haut de l'image » = sud, z haut) → (est, nord, haut) : y change de signe.
-                    let tn = (wg * normalize(vec3<f32>(ng.x, -ng.y, ng.z)) + wb * normalize(vec3<f32>(ns.x, -ns.y, ns.z)) + wp * normalize(vec3<f32>(np.x, -np.y, np.z))) / wsum;
-                    let rel = (dot(normalize(tn), sd) - sin_h) / max(sin_h, 0.3);
-                    rgb = rgb * (1.0 + RELIEF_TEX_K * detail.extra.x * fade * min(wsum, 1.0) * clamp(rel, -0.6, 0.6));
+                    // Ombrage de relief par les normales : éclairement de la normale perturbée moins celui du sol plat, rapporté à
+                    // ce dernier. `detail.sun.xy` a pour longueur 1 − sin(hauteur) (nulle au zénith et sous l'horizon : rien alors).
+                    let sl = length(detail.sun.xy);
+                    if sl > 1.0e-4 {
+                        let sin_h = clamp(1.0 - sl, 0.0, 1.0);
+                        let sd = vec3<f32>(detail.sun.xy / sl * sqrt(1.0 - sin_h * sin_h), sin_h);
+                        let rel = (dot(normalize(tn), sd) - sin_h) / max(sin_h, 0.3);
+                        rgb = rgb * (1.0 + RELIEF_TEX_K * force * clamp(rel, -0.6, 0.6));
+                    }
                 }
             }
         }
@@ -285,6 +444,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let slope = -(h1 - h0) / e * s_len;
             rgb = rgb * (1.0 + detail.tune.w * fade * clamp(slope * 0.22, -0.5, 0.5));
         }
+    }
+
+    // Routes, chemins, parkings : la carte de distances donne leur bord exact, la carte de teintes leur couleur, le grain
+    // est calculé. De loin la photo les montre déjà : ils s'effacent avant qu'un pixel couvre deux texels.
+    let fw_m = max(length(fwidth(p_t)), 1.0e-3);
+    let w_sols = detail.revet.x * (1.0 - smoothstep(0.7, 1.8, fw_m)) * (1.0 - step(0.49, bord));
+    if w_sols > 0.0 {
+        rgb = mix(rgb, revetements(rgb, uv_f, p_t, dpx, dpy, fw_m, lumiere, regard), w_sols);
     }
 
     // Détail rocheux triplanaire sur pentes fortes (falaises alpines / crêtes) : échantillonné en flot uniforme.

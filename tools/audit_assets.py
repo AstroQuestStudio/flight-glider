@@ -238,11 +238,9 @@ def classify_asset(rel: str) -> dict:
             fidelity="Prototype générique (à ne pas confondre avec un appareil réel)",
             status="approved",
         )
-    elif rel.startswith(("assets/models/foret/", "assets/textures/foret/", "assets/textures/nuages/")):
+    elif rel.startswith(("assets/models/foret/", "assets/textures/foret/")):
         script = (
-            "tools/nuages.py"
-            if "/nuages/" in rel
-            else "tools/blender/foret_textures.py"
+            "tools/blender/foret_textures.py"
             if rel.endswith("feuillage.png")
             else "tools/blender/foret.py"
         )
@@ -472,7 +470,7 @@ def classify_asset(rel: str) -> dict:
             date="2026-12-28",
             spdx="GPL-2.0-or-later",
             editable_source=script,
-            modifications="Rendus de nos modèles sous Blender 4.0 ; ciels, nuages et paysages calculés par code (aucune photo)",
+            modifications="Rendus de nos modèles sous Blender 4.0 ; ciels et paysages calculés par code (aucune photo)",
             attribution=f"Images Flight Glider, planeurs avec des éléments des modèles ASK 21 de FlightGear ({ASK21_MRCHILL_REPO}, {ASK21_REPO}) — GPL-2.0-or-later",
             status="approved",
             notes="Licence des modèles rendus reprise par prudence.",

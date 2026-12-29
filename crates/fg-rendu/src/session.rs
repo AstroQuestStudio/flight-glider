@@ -591,11 +591,6 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         sun_lon,
     );
     progress(1.0, "Prêt");
-    // Nuages volumétriques si le réglage graphique les demande (sauf `--nuages-boules`) ; sinon les imposteurs.
-    let mut args = args;
-    if gfx_settings.volumetric_clouds && !args.no_vol_clouds {
-        args.vol_clouds = true;
-    }
     let stream_mnt = args.lancement.lyon.as_ref().map(std::path::PathBuf::from);
     let bench_site = args
         .lancement

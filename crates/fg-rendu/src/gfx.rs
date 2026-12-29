@@ -145,9 +145,6 @@ pub struct GfxSettings {
     /// Rayon (m) d'affichage des arbres et des bâtiments.
     pub tree_radius: f64,
     pub building_radius: f64,
-    /// Nuages volumétriques (cumulus à bourgeons, éclairage et diffusion) plutôt que les nuages simples ; pris en compte au
-    /// lancement d'un vol (+ 0,1 ms mesuré à 720p, dev).
-    pub volumetric_clouds: bool,
 }
 
 impl GfxSettings {
@@ -162,7 +159,6 @@ impl GfxSettings {
                 micro: 0.0,
                 tree_radius: 600.0,
                 building_radius: 3_000.0,
-                volumetric_clouds: false,
             },
             Quality::Medium => Self {
                 quality: q,
@@ -171,7 +167,6 @@ impl GfxSettings {
                 micro: 1.5,
                 tree_radius: 1_000.0,
                 building_radius: 4_500.0,
-                volumetric_clouds: false,
             },
             Quality::High => Self {
                 quality: q,
@@ -180,7 +175,6 @@ impl GfxSettings {
                 micro: 2.5,
                 tree_radius: 2_500.0,
                 building_radius: 6_000.0,
-                volumetric_clouds: false,
             },
             Quality::Ultra => Self {
                 quality: q,
@@ -189,7 +183,6 @@ impl GfxSettings {
                 micro: 3.0,
                 tree_radius: 5_000.0,
                 building_radius: 9_000.0,
-                volumetric_clouds: false,
             },
         }
     }
@@ -240,7 +233,6 @@ impl GfxSettings {
                         s.tree_radius = x.clamp(0.0, 12_000.0);
                     }
                 }
-                "nuages-volumetriques" => s.volumetric_clouds = matches!(v, "oui" | "1" | "vrai"),
                 "rayon-batiments" => {
                     if let Ok(x) = v.parse::<f64>()
                         && x.is_finite()
@@ -256,14 +248,13 @@ impl GfxSettings {
 
     pub fn to_text(&self) -> String {
         format!(
-            "# Réglages graphiques (écrits par le simulateur ; modifiables à la main).\nqualite={}\nanticrenelage={}\nnettete={}\ndetail-sol={}\nrayon-arbres={}\nrayon-batiments={}\nnuages-volumetriques={}\n",
+            "# Réglages graphiques (écrits par le simulateur ; modifiables à la main).\nqualite={}\nanticrenelage={}\nnettete={}\ndetail-sol={}\nrayon-arbres={}\nrayon-batiments={}\n",
             self.quality.name(),
             self.aa.name(),
             if self.sharpen { "oui" } else { "non" },
             self.micro,
             self.tree_radius,
             self.building_radius,
-            if self.volumetric_clouds { "oui" } else { "non" },
         )
     }
 
@@ -482,29 +473,6 @@ pub fn taa_reset_on_recenter(origin: Res<RenderOrigin>, mut q: Query<&mut Tempor
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn les_nuages_volumetriques_suivent_la_qualite_et_le_fichier() {
-        // Les imposteurs sont le défaut partout ; le lancer de rayons reste un choix explicite, gardé dans le fichier.
-        for q in [
-            Quality::Light,
-            Quality::Medium,
-            Quality::High,
-            Quality::Ultra,
-        ] {
-            assert!(!GfxSettings::preset(q).volumetric_clouds);
-        }
-        let mut s = GfxSettings::preset(Quality::High);
-        s.volumetric_clouds = false;
-        let r = GfxSettings::from_text(&s.to_text(), GfxSettings::preset(Quality::Light));
-        assert!(!r.volumetric_clouds && r.quality == Quality::High);
-        let r = GfxSettings::from_text(
-            "nuages-volumetriques=oui
-",
-            GfxSettings::preset(Quality::Light),
-        );
-        assert!(r.volumetric_clouds);
-    }
 
     #[test]
     fn les_noms_des_modes_se_relisent_et_le_cycle_boucle() {

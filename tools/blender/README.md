@@ -114,7 +114,6 @@ Les rotations de repos des commandes sont l'identité (axes locaux = axes monde)
 python3 tools/blender/foret_textures.py                                        # atlas de feuillage 2048×1024
 blender -b --python-exit-code 1 --python tools/blender/foret.py -- --vues /tmp/vues   # arbres .glb + 64 vues par essence
 python3 tools/blender/foret_atlas.py /tmp/vues                                 # atlas d'imposteurs 4096×2048 (couleur, normales)
-python3 tools/nuages.py                                                        # cumulus : éclairage dans six directions
 ```
 
 - 8 essences (chêne, hêtre, peuplier, érable, épicéa, pin sylvestre, sapin, buisson), hauteur nominale 1, pied en y = 0.

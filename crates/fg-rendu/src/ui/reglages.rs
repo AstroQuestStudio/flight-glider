@@ -22,7 +22,6 @@ const A_ONGLET: Act = act(ECRAN, 1);
 const A_PRESET: Act = act(ECRAN, 2);
 const A_AA: Act = act(ECRAN, 3);
 const A_NETTETE: Act = act(ECRAN, 4);
-const A_NUAGES: Act = act(ECRAN, 5);
 const A_ARBRES: Act = act(ECRAN, 6);
 const A_BATI: Act = act(ECRAN, 7);
 const A_SOL: Act = act(ECRAN, 8);
@@ -309,12 +308,6 @@ fn graphismes(c: &mut Commands, ic: &Icones, g: &GfxSettings) -> Vec<Entity> {
     let l = large(c, d, 240.0);
     v.push(rangee(c, "Anticrénelage", l));
     v.push(switch_rangee(c, "Netteté adaptative", g.sharpen, A_NETTETE));
-    v.push(switch_rangee(
-        c,
-        "Nuages volumétriques",
-        g.volumetric_clouds,
-        A_NUAGES,
-    ));
     v.push(curseur_rangee(
         c,
         "Distance des arbres",
@@ -527,10 +520,6 @@ pub fn gerer(
             }
             A_NETTETE => {
                 gfx.0.sharpen = oui;
-                gfx.0.save();
-            }
-            A_NUAGES => {
-                gfx.0.volumetric_clouds = oui;
                 gfx.0.save();
             }
             A_ARBRES => {

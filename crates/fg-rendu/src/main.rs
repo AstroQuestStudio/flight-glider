@@ -17,8 +17,8 @@ mod bench;
 mod bilan;
 mod casters;
 mod chargement;
+mod ciel_vol;
 mod cli;
-mod cloud_vol;
 mod cockpit_dials;
 mod cockpit_view;
 mod couches;
@@ -52,7 +52,6 @@ mod menu_map;
 mod mobiles;
 mod models;
 mod monde_stream;
-mod nuages_view;
 mod ombres;
 mod ortho;
 mod pause;
@@ -71,6 +70,7 @@ mod sky_dome;
 mod telechargement;
 mod terrain;
 mod toits_tuiles;
+mod tornade_view;
 mod tow_feel;
 mod tow_view;
 mod ui;
@@ -394,7 +394,7 @@ fn main() {
     })
     .add_plugins(vario_audio::plugin)
     .add_plugins(radio_audio::plugin)
-    .add_plugins(cloud_vol::plugin)
+    .add_plugins(ciel_vol::plugin)
     .add_plugins(couches::plugin)
     .add_plugins(sky_dome::plugin)
     .add_plugins(ground_detail::plugin)
@@ -403,7 +403,7 @@ fn main() {
     .add_plugins(herbe_view::plugin)
     .add_plugins(ui_glass::plugin)
     .add_plugins(foret_view::plugin)
-    .add_plugins(nuages_view::plugin)
+    .add_plugins(tornade_view::plugin)
     .add_plugins(ombres::plugin)
     .add_plugins(menu::plugin)
     .add_plugins(chargement::plugin)
@@ -435,6 +435,8 @@ fn flight_plugin(app: &mut App) {
                 hud::setup,
                 session::stamp("après hud::setup"),
                 sky::setup,
+                ciel_vol::setup,
+                tornade_view::setup,
                 session::stamp("après sky::setup"),
                 tow_view::setup,
                 session::stamp("après tow_view::setup"),
@@ -506,7 +508,13 @@ fn flight_plugin(app: &mut App) {
             )
                 .chain(),
             scene::update_mirror,
-            (sky::update_sun, sky::update).chain(),
+            (
+                sky::update_sun,
+                sky::update,
+                ciel_vol::update,
+                tornade_view::update,
+            )
+                .chain(),
             tow_view::update,
             power_view::update,
             (vario_audio::update, radio_audio::update).chain(),

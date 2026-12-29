@@ -1,0 +1,995 @@
+//! Les nuages en volume pour tout le ciel.
+//!
+//! Aucun nuage n'est une carte ou un objet : la météo de `fg-atmo` (tranches de la montée de l'air, pluie, enclume) est
+//! écrite dans une carte vue de dessus, puis un calcul sur la carte graphique lance des rayons dans cette carte et un bruit
+//! 3D, et remplit un panorama de tout le ciel **une bande par image**. La composition replace chaque pixel à sa distance :
+//! les nuages proches comme lointains ont du volume et de la parallaxe, pour le prix d'une bande par image.
+//!
+//! Trois panoramas tournent : l'un s'efface, l'autre apparaît, le troisième se calcule.
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU32, Ordering},
+};
+
+use bevy::{
+    asset::{RenderAssetUsages, embedded_asset, load_embedded_asset},
+    camera::visibility::NoFrustumCulling,
+    core_pipeline::schedule::camera_driver,
+    image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor},
+    light::NotShadowCaster,
+    mesh::MeshVertexBufferLayoutRef,
+    pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin},
+    prelude::*,
+    reflect::TypePath,
+    render::{
+        Render, RenderApp, RenderStartup, RenderSystems,
+        extract_resource::{ExtractResource, ExtractResourcePlugin},
+        render_asset::RenderAssets,
+        render_resource::{
+            binding_types::{sampler, texture_2d, texture_3d, texture_storage_2d, uniform_buffer},
+            *,
+        },
+        renderer::{RenderContext, RenderDevice, RenderGraph, RenderQueue},
+        texture::GpuImage,
+    },
+    shader::ShaderRef,
+};
+use fg_sim::{fg_atmo::Cloud, fg_base::DVec3};
+
+use crate::{Clock, RenderOrigin, scene::MainCamera, to_render};
+
+/// Côté de la carte météo (texels) et du carré qu'elle couvre (m). La carte se répète au-delà : l'horizon reste nuageux.
+const CARTE: usize = 1024;
+const COTE_M: f64 = 60_000.0;
+/// Distance au-delà de laquelle on ne lance plus de rayon (m).
+const PORTEE_M: f32 = 80_000.0;
+/// Échelles d'altitude des canaux de la carte (m), comme dans le shader.
+const ALT_BASE_MAX: f64 = 8_000.0;
+const ALT_SOMMET_MAX: f64 = 16_000.0;
+/// Nombre de bandes verticales : une par image.
+const BANDES: u32 = 64;
+/// Côté du bruit 3D et nombre de niveaux.
+const BRUIT: usize = 64;
+const NIVEAUX: u32 = 4;
+/// Période commune des échantillons du bruit (m) : multiple de 1 500, 390 et 310.
+const PERIODE_M: f64 = 1_209_000.0;
+
+#[derive(Clone, Copy, Debug, Default, ShaderType)]
+struct Params {
+    cam: Vec4,
+    soleil: Vec4,
+    carte: Vec4,
+    derive: Vec4,
+    tuile: UVec4,
+    reglage: UVec4,
+}
+
+/// Une bande à calculer.
+#[derive(Clone)]
+struct Tache {
+    numero: u32,
+    couleur: Handle<Image>,
+    distance: Handle<Image>,
+    params: Params,
+}
+
+/// Ce que le monde principal demande à la carte graphique.
+#[derive(Resource, Clone, ExtractResource, Default)]
+#[extract_app(RenderApp)]
+pub struct Travail {
+    tache: Option<Tache>,
+    carte_a: Handle<Image>,
+    carte_b: Handle<Image>,
+    bruit: Handle<Image>,
+}
+
+/// Ce que la carte graphique répond : son programme est-il prêt, et quelle est la dernière tâche exécutée.
+#[derive(Resource, Clone, Default)]
+pub struct Fait {
+    pret: Arc<AtomicBool>,
+    numero: Arc<AtomicU32>,
+}
+
+#[derive(Clone, Copy, ShaderType, Debug, Default)]
+pub struct Vue {
+    ancien: Vec4,
+    nouveau: Vec4,
+    eclair: Vec4,
+    ancre: Vec4,
+}
+
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct Composition {
+    #[uniform(0)]
+    vue: Vue,
+    #[texture(1)]
+    #[sampler(2)]
+    couleur_ancienne: Handle<Image>,
+    #[texture(3)]
+    couleur_nouvelle: Handle<Image>,
+    #[texture(4, sample_type = "float", filterable = false)]
+    distance_ancienne: Handle<Image>,
+    #[texture(5, sample_type = "float", filterable = false)]
+    distance_nouvelle: Handle<Image>,
+    #[texture(6, dimension = "3d")]
+    #[sampler(7)]
+    bruit: Handle<Image>,
+}
+
+impl Material for Composition {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://fg_rendu/ciel_compose.wesl".into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Premultiplied
+    }
+
+    // Dessiné avant les autres matières transparentes (verrière, disques d'hélice), qui passent donc devant.
+    fn depth_bias(&self) -> f32 {
+        -1.0e9
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
+    fn specialize(
+        _pipeline: &MaterialPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        _key: MaterialPipelineKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        descriptor.primitive.cull_mode = None;
+        Ok(())
+    }
+}
+
+#[derive(Component)]
+pub struct Dome;
+
+/// État du cycle de calcul.
+#[derive(Resource)]
+pub struct CielVol {
+    couleurs: [Handle<Image>; 3],
+    distances: [Handle<Image>; 3],
+    matiere: Handle<Composition>,
+    taille: UVec2,
+    pas: UVec2,
+    /// Rôles des trois panoramas : celui qui s'efface, celui qui apparaît, celui qu'on calcule.
+    ancien: usize,
+    affiche: usize,
+    calcul: usize,
+    /// Point de vue (repère local du cœur : est, nord, altitude) de chaque panorama.
+    points: [DVec3; 3],
+    /// Bande suivante ; `None` tant que le premier panorama complet n'est pas fait.
+    bande: Option<u32>,
+    numero: u32,
+    attendu: u32,
+    /// Images écoulées depuis la demande du premier panorama.
+    attente: u32,
+    params: Params,
+}
+
+/// Bruit en valeur dans `[0, 1]` pour un nœud d'une grille périodique.
+fn alea(x: i32, y: i32, z: i32, periode: i32, graine: u32) -> f32 {
+    let f = |v: i32| v.rem_euclid(periode) as u32;
+    let mut h = f(x)
+        .wrapping_mul(0x8da6_b343)
+        .wrapping_add(f(y).wrapping_mul(0xd816_3841))
+        .wrapping_add(f(z).wrapping_mul(0xcb1a_b31f))
+        .wrapping_add(graine.wrapping_mul(0x9e37_79b9));
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2c1b_3c6d);
+    h ^= h >> 12;
+    (h >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// Bruit de valeur lissé, périodique, à la fréquence `f` (cellules sur le côté du cube).
+fn lisse(p: Vec3, f: i32, graine: u32) -> f32 {
+    let q = p * f as f32;
+    let i = q.floor().as_ivec3();
+    let t = q - q.floor();
+    let t = t * t * (Vec3::splat(3.0) - 2.0 * t);
+    let n = |dx, dy, dz| alea(i.x + dx, i.y + dy, i.z + dz, f, graine);
+    let x0 = n(0, 0, 0).lerp(n(1, 0, 0), t.x);
+    let x1 = n(0, 1, 0).lerp(n(1, 1, 0), t.x);
+    let x2 = n(0, 0, 1).lerp(n(1, 0, 1), t.x);
+    let x3 = n(0, 1, 1).lerp(n(1, 1, 1), t.x);
+    x0.lerp(x1, t.y).lerp(x2.lerp(x3, t.y), t.z)
+}
+
+/// Bruit cellulaire inversé (1 au cœur d'une bulle), périodique.
+fn bulles(p: Vec3, f: i32, graine: u32) -> f32 {
+    let q = p * f as f32;
+    let i = q.floor().as_ivec3();
+    let mut d = 9.0f32;
+    for dz in -1..=1 {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let c = i + IVec3::new(dx, dy, dz);
+                let germe = c.as_vec3()
+                    + Vec3::new(
+                        alea(c.x, c.y, c.z, f, graine),
+                        alea(c.x, c.y, c.z, f, graine + 1),
+                        alea(c.x, c.y, c.z, f, graine + 2),
+                    );
+                d = d.min(q.distance_squared(germe));
+            }
+        }
+    }
+    (1.0 - d.sqrt()).clamp(0.0, 1.0)
+}
+
+/// Le bruit 3D : r la masse (bruit lisse gonflé de bulles), g, b, a des bulles de plus en plus petites.
+fn cuire_bruit() -> Vec<u8> {
+    let n = BRUIT;
+    let mut v = vec![0u8; n * n * n * 4];
+    std::thread::scope(|s| {
+        for (z, tranche) in v.chunks_mut(n * n * 4).enumerate() {
+            s.spawn(move || {
+                for y in 0..n {
+                    for x in 0..n {
+                        let p = Vec3::new(x as f32, y as f32, z as f32) / n as f32;
+                        let doux =
+                            0.6 * lisse(p, 4, 11) + 0.3 * lisse(p, 8, 12) + 0.1 * lisse(p, 16, 13);
+                        let w = [bulles(p, 4, 21), bulles(p, 8, 31), bulles(p, 16, 41)];
+                        let amas = 0.65 * w[0] + 0.25 * w[1] + 0.1 * w[2];
+                        // « Perlin-Worley » : le bruit lisse, poussé vers le haut là où il y a des bulles.
+                        let masse = (amas + (doux - 0.35).max(0.0) * 0.9).clamp(0.0, 1.0);
+                        let o = (y * n + x) * 4;
+                        for (k, val) in [masse, w[0], w[1], w[2]].into_iter().enumerate() {
+                            tranche[o + k] = (val * 255.0).round() as u8;
+                        }
+                    }
+                }
+            });
+        }
+    });
+    // Niveaux réduits : moyenne de 2×2×2.
+    let mut debut = 0;
+    let mut cote = n;
+    for _ in 1..NIVEAUX {
+        let c = cote / 2;
+        let suivant = v.len();
+        v.resize(suivant + c * c * c * 4, 0);
+        for z in 0..c {
+            for y in 0..c {
+                for x in 0..c {
+                    for k in 0..4 {
+                        let mut s = 0u32;
+                        for i in 0..8 {
+                            let (sx, sy, sz) =
+                                (2 * x + (i & 1), 2 * y + (i >> 1 & 1), 2 * z + (i >> 2));
+                            s += u32::from(v[debut + ((sz * cote + sy) * cote + sx) * 4 + k]);
+                        }
+                        v[suivant + ((z * c + y) * c + x) * 4 + k] = ((s + 4) / 8) as u8;
+                    }
+                }
+            }
+        }
+        debut = suivant;
+        cote = c;
+    }
+    v
+}
+
+/// La carte vue de dessus et les bornes d'altitude des nuages qu'elle porte.
+struct Carte {
+    a: Vec<u8>,
+    b: Vec<u8>,
+    bas: f64,
+    haut: f64,
+}
+
+fn octet(v: f64) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// Parcourt les texels d'un disque, en repliant sur les bords (la carte se répète). `f(indice, distance au centre)`.
+fn disque(centre: (f64, f64), rayon: f64, mut f: impl FnMut(usize, f64, f64)) {
+    let texel = COTE_M / CARTE as f64;
+    let vers = |m: f64| m / texel + CARTE as f64 / 2.0;
+    // x vers l'est, y de la texture vers le sud.
+    let (cx, cy) = (vers(centre.0), vers(-centre.1));
+    let r = (rayon / texel).min(CARTE as f64 / 2.0 - 1.0);
+    for j in (cy - r).floor() as i64..=(cy + r).ceil() as i64 {
+        for i in (cx - r).floor() as i64..=(cx + r).ceil() as i64 {
+            let dx = (i as f64 + 0.5 - cx) * texel;
+            let dy = (j as f64 + 0.5 - cy) * texel;
+            if dx * dx + dy * dy <= rayon * rayon {
+                let n = CARTE as i64;
+                f((j.rem_euclid(n) * n + i.rem_euclid(n)) as usize, dx, -dy);
+            }
+        }
+    }
+}
+
+/// Écrit les nuages dans la carte, centrée sur `centre` (est, nord). `cisaillement` : décalage vers l'est et le nord par
+/// mètre de hauteur, que le shader remet. `sol` donne l'altitude du terrain.
+fn dessiner(
+    clouds: &[Cloud],
+    centre: (f64, f64),
+    cisaillement: (f64, f64),
+    sol: impl Fn(f64, f64) -> f64,
+) -> Carte {
+    let mut a = vec![0u8; CARTE * CARTE * 4];
+    let mut b = vec![0u8; CARTE * CARTE * 4];
+    let (mut bas, mut haut) = (f64::MAX, f64::MIN);
+    for c in clouds {
+        // Au plus près du centre de la carte : le carré se répète.
+        let repli = |d: f64| (d + COTE_M / 2.0).rem_euclid(COTE_M) - COTE_M / 2.0;
+        let (x, y) = (repli(c.x - centre.0), repli(c.y - centre.1));
+        let terrain = sol(c.x, c.y);
+        let base = terrain + c.base_agl;
+        let sommet = base + c.thickness.max(60.0);
+        bas = bas.min(if c.pluie > 0.05 { terrain } else { base });
+        haut = haut.max(sommet);
+        let large = c.tranches.iter().fold(c.radius, |m, t| {
+            m.max(t.rayon + (t.dx - cisaillement.0 * t.h).hypot(t.dy - cisaillement.1 * t.h))
+        });
+        disque((x, y), large * 1.45 + 120.0, |i, dx, dy| {
+            let mut couverture = 0.0f64;
+            let mut hauteur = 0.0f64;
+            for t in &c.tranches {
+                let ex = dx - (t.dx - cisaillement.0 * t.h);
+                let ey = dy - (t.dy - cisaillement.1 * t.h);
+                let r = (t.rayon * 1.25).max(90.0);
+                let v = ((r - ex.hypot(ey)) / (0.65 * r)).clamp(0.0, 1.0);
+                couverture = couverture.max(v);
+                hauteur = hauteur.max(t.h * (v * 2.5).min(1.0));
+            }
+            let o = i * 4;
+            let avant = a[o];
+            let ici = octet(couverture);
+            let cime = octet((base + hauteur.max(c.thickness * 0.3)) / ALT_SOMMET_MAX);
+            // Le nuage le plus couvrant impose sa base ; autour de chacun, la base est écrite un peu plus loin que la
+            // couverture, pour que le mélange des texels voisins ne la tire pas vers zéro.
+            if ici >= avant {
+                a[o] = ici;
+                a[o + 1] = octet(base / ALT_BASE_MAX);
+                a[o + 3] = octet(c.vie);
+            }
+            if couverture > 0.05 || a[o + 2] == 0 {
+                a[o + 2] = a[o + 2].max(cime);
+            }
+        });
+        let (sx, sy) = c.sens;
+        if c.pluie > 0.05 {
+            let pied = (x + sx * c.radius * 0.8, y + sy * c.radius * 0.8);
+            let r = (c.radius * 0.8).max(150.0);
+            disque(pied, r, |i, dx, dy| {
+                let v = c.pluie * ((r - dx.hypot(dy)) / (0.6 * r)).clamp(0.0, 1.0);
+                b[i * 4] = b[i * 4].max(octet(v));
+            });
+        }
+        if c.enclume > 0.0 {
+            let l = c.enclume;
+            let milieu = (x + sx * l * 0.45, y + sy * l * 0.45);
+            let cime = octet((sommet - 500.0) / ALT_SOMMET_MAX);
+            disque(milieu, l, |i, dx, dy| {
+                // Étalée sous le vent, pincée en travers.
+                let long = dx * sx + dy * sy;
+                let travers = -dx * sy + dy * sx;
+                let d = (long / l).hypot(travers / (0.55 * l));
+                let v = ((1.0 - d) / 0.35).clamp(0.0, 1.0);
+                if v > 0.0 {
+                    let o = i * 4;
+                    b[o + 1] = b[o + 1].max(octet(v));
+                    b[o + 2] = b[o + 2].max(cime);
+                }
+            });
+        }
+    }
+    if bas > haut {
+        (bas, haut) = (0.0, 0.0);
+    }
+    Carte {
+        a,
+        b,
+        bas,
+        haut: haut + 100.0,
+    }
+}
+
+fn image_2d(cote: UVec2, format: TextureFormat, octets: Vec<u8>) -> Image {
+    Image::new(
+        Extent3d {
+            width: cote.x,
+            height: cote.y,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        octets,
+        format,
+        RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD,
+    )
+}
+
+fn repetee() -> ImageSampler {
+    ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        address_mode_w: ImageAddressMode::Repeat,
+        mipmap_filter: ImageFilterMode::Linear,
+        ..ImageSamplerDescriptor::linear()
+    })
+}
+
+/// Panorama : répété en azimut, borné en élévation.
+fn panorama(taille: UVec2, format: TextureFormat) -> Image {
+    let par_texel = if format == TextureFormat::R32Float {
+        4
+    } else {
+        8
+    };
+    let octets = vec![0; (taille.x * taille.y * par_texel) as usize];
+    let mut im = image_2d(taille, format, octets);
+    im.asset_usage = RenderAssetUsages::RENDER_WORLD;
+    im.texture_descriptor.usage =
+        TextureUsages::COPY_DST | TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING;
+    im.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        ..ImageSamplerDescriptor::linear()
+    });
+    im
+}
+
+/// Résolution du panorama et pas de calcul selon la qualité graphique.
+fn reglage(q: Option<crate::gfx::Quality>) -> (UVec2, UVec2) {
+    use crate::gfx::Quality;
+    match q {
+        Some(Quality::Light) => (UVec2::new(1024, 512), UVec2::new(64, 4)),
+        Some(Quality::Medium) => (UVec2::new(1536, 768), UVec2::new(96, 5)),
+        Some(Quality::Ultra) => (UVec2::new(2048, 1024), UVec2::new(192, 6)),
+        _ => (UVec2::new(2048, 1024), UVec2::new(128, 6)),
+    }
+}
+
+pub fn setup(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut matieres: ResMut<Assets<Composition>>,
+    reglages: Option<Res<crate::gfx::GfxSettings>>,
+) {
+    let (taille, pas) = reglage(reglages.map(|g| g.quality));
+    let couleurs: [Handle<Image>; 3] =
+        std::array::from_fn(|_| images.add(panorama(taille, TextureFormat::Rgba16Float)));
+    let distances: [Handle<Image>; 3] =
+        std::array::from_fn(|_| images.add(panorama(taille, TextureFormat::R32Float)));
+    let mut carte = image_2d(
+        UVec2::splat(CARTE as u32),
+        TextureFormat::Rgba8Unorm,
+        vec![0; CARTE * CARTE * 4],
+    );
+    carte.sampler = repetee();
+    let carte_a = images.add(carte.clone());
+    let carte_b = images.add(carte);
+
+    let donnees = cuire_bruit();
+    let mut bruit = Image::default();
+    bruit.texture_descriptor.size = Extent3d {
+        width: BRUIT as u32,
+        height: BRUIT as u32,
+        depth_or_array_layers: BRUIT as u32,
+    };
+    bruit.texture_descriptor.dimension = TextureDimension::D3;
+    bruit.texture_descriptor.format = TextureFormat::Rgba8Unorm;
+    bruit.texture_descriptor.mip_level_count = NIVEAUX;
+    bruit.data = Some(donnees);
+    bruit.asset_usage = RenderAssetUsages::RENDER_WORLD;
+    bruit.sampler = repetee();
+    let bruit = images.add(bruit);
+
+    let matiere = matieres.add(Composition {
+        vue: Vue::default(),
+        couleur_ancienne: couleurs[0].clone(),
+        couleur_nouvelle: couleurs[1].clone(),
+        distance_ancienne: distances[0].clone(),
+        distance_nouvelle: distances[1].clone(),
+        bruit: bruit.clone(),
+    });
+    commands.spawn((
+        Mesh3d(
+            meshes.add(
+                Sphere::new(1_000.0)
+                    .mesh()
+                    .ico(2)
+                    .expect("sphère de détail 2"),
+            ),
+        ),
+        MeshMaterial3d(matiere.clone()),
+        Transform::default(),
+        // Rien à voir tant que le premier panorama n'est pas calculé.
+        Visibility::Hidden,
+        NotShadowCaster,
+        NoFrustumCulling,
+        Dome,
+    ));
+    commands.insert_resource(Travail {
+        tache: None,
+        carte_a,
+        carte_b,
+        bruit,
+    });
+    commands.insert_resource(CielVol {
+        couleurs,
+        distances,
+        matiere,
+        taille,
+        pas,
+        ancien: 0,
+        affiche: 1,
+        calcul: 2,
+        points: [DVec3::ZERO; 3],
+        bande: None,
+        numero: 0,
+        attendu: 0,
+        attente: 0,
+        params: Params::default(),
+    });
+}
+
+/// Prépare la météo vue de `point` : cartes et paramètres communs aux bandes d'un même panorama.
+fn preparer(
+    ciel: &mut CielVol,
+    travail: &Travail,
+    images: &mut Assets<Image>,
+    clock: &Clock,
+    soleil: Vec3,
+    point: DVec3,
+) {
+    let texel = COTE_M / CARTE as f64;
+    let centre = (
+        (point.x / texel).round() * texel,
+        (point.y / texel).round() * texel,
+    );
+    let demi = COTE_M / 2.0;
+    let rect = (
+        centre.0 - demi,
+        centre.1 - demi,
+        centre.0 + demi,
+        centre.1 + demi,
+    );
+    let t = clock.sim.time();
+    let clouds = clock.sim.atmo.cumulus_in(rect, t);
+    // Cisaillement moyen du jour, d'après la cime des nuages.
+    let (mut sx, mut sy, mut sh) = (0.0, 0.0, 0.0);
+    for c in &clouds {
+        let haut = c.tranches[c.tranches.len() - 1];
+        sx += haut.dx;
+        sy += haut.dy;
+        sh += haut.h;
+    }
+    let k = if sh > 0.0 { 1.0 / sh } else { 0.0 };
+    let cis = (sx * k, sy * k);
+    let carte = dessiner(&clouds, centre, cis, |x, y| clock.sim.ground.height(x, y));
+    for (h, octets) in [(&travail.carte_a, carte.a), (&travail.carte_b, carte.b)] {
+        if let Some(mut im) = images.get_mut(h) {
+            im.data = Some(octets);
+        }
+    }
+    let vent = clock.sim.atmo.mean_wind(1_000.0);
+    let repli = |v: f64| v.rem_euclid(PERIODE_M) as f32;
+    ciel.params = Params {
+        // Repère du shader : x est, y altitude, z sud, relatif au centre de la carte.
+        cam: Vec4::new(
+            (point.x - centre.0) as f32,
+            point.z as f32,
+            -(point.y - centre.1) as f32,
+            repli(t * 0.6) / 0.6,
+        ),
+        soleil: soleil.extend(0.0),
+        carte: Vec4::new(
+            (1.0 / COTE_M) as f32,
+            carte.bas as f32,
+            carte.haut as f32,
+            PORTEE_M,
+        ),
+        derive: Vec4::new(
+            repli(vent.0 * t - centre.0),
+            repli(centre.1 - vent.1 * t),
+            cis.0 as f32,
+            -cis.1 as f32,
+        ),
+        tuile: UVec4::ZERO,
+        reglage: UVec4::new(ciel.pas.x, ciel.pas.y, ciel.taille.x, ciel.taille.y),
+    };
+}
+
+/// Lueur d'éclair : brève, au hasard, dans les nuages d'orage proches.
+fn eclair(clouds: &[Cloud], t: f64, sol: impl Fn(f64, f64) -> f64) -> Option<(DVec3, f32)> {
+    let instant = (t * 9.0).floor() as i32;
+    clouds
+        .iter()
+        .filter(|c| c.thickness > 6_000.0)
+        .find_map(|c| {
+            let graine = (c.id as u32) ^ (c.id >> 32) as u32;
+            (alea(instant, 0, 0, i32::MAX, graine) > 0.985).then(|| {
+                let h = sol(c.x, c.y) + c.base_agl + c.thickness * 0.35;
+                (
+                    DVec3::new(c.x, c.y, h),
+                    0.3 + 0.7 * alea(instant, 1, 0, i32::MAX, graine),
+                )
+            })
+        })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn update(
+    ciel: Option<ResMut<CielVol>>,
+    travail: Option<ResMut<Travail>>,
+    fait: Res<Fait>,
+    clock: Res<Clock>,
+    origin: Res<RenderOrigin>,
+    soleil: Res<crate::sky::SunState>,
+    mut images: ResMut<Assets<Image>>,
+    mut matieres: ResMut<Assets<Composition>>,
+    cam: Query<&Transform, (With<MainCamera>, Without<Dome>)>,
+    mut dome: Query<(&mut Transform, &mut Visibility), With<Dome>>,
+    mut orages: Local<(Vec<Cloud>, f64)>,
+) {
+    let _prof = crate::prof::scope("ciel_vol::update (nuages)");
+    let (Some(mut ciel), Some(mut travail), Ok(cam)) = (ciel, travail, cam.single()) else {
+        return;
+    };
+    let Ok((mut dome, mut visible)) = dome.single_mut() else {
+        return;
+    };
+    dome.translation = cam.translation;
+    if std::env::var("FG_SANS_NUAGES").is_ok() {
+        return;
+    }
+    let ici = DVec3::new(
+        origin.0.x + f64::from(cam.translation.x),
+        origin.0.y - f64::from(cam.translation.z),
+        f64::from(cam.translation.y),
+    );
+    let termine = fait.numero.load(Ordering::Relaxed);
+    // Un saut (changement de vue lointaine, repositionnement) : on repart d'un panorama complet.
+    if ciel.bande.is_some() && ciel.points[ciel.affiche].distance(ici) > 3_000.0 {
+        ciel.bande = None;
+        ciel.attendu = 0;
+    }
+    travail.tache = None;
+    let mut part = 1.0;
+    match ciel.bande {
+        None => {
+            if ciel.attendu != 0 && termine >= ciel.attendu {
+                // Premier panorama fait : on le montre et on commence le suivant.
+                ciel.bande = Some(0);
+                let calcul = ciel.calcul;
+                ciel.points[calcul] = ici;
+                preparer(&mut ciel, &travail, &mut images, &clock, soleil.dir, ici);
+                *visible = Visibility::Visible;
+            } else if fait.pret.load(Ordering::Relaxed) {
+                // Le premier panorama est demandé d'un coup, une seule fois ; redemandé seulement s'il s'est perdu.
+                ciel.attente += 1;
+                if ciel.attendu == 0 || ciel.attente > 120 {
+                    let affiche = ciel.affiche;
+                    ciel.points[affiche] = ici;
+                    preparer(&mut ciel, &travail, &mut images, &clock, soleil.dir, ici);
+                    ciel.numero += 1;
+                    ciel.attendu = ciel.numero;
+                    ciel.attente = 0;
+                    let mut params = ciel.params;
+                    params.tuile = UVec4::new(0, 0, ciel.taille.x, ciel.taille.y);
+                    travail.tache = Some(Tache {
+                        numero: ciel.numero,
+                        couleur: ciel.couleurs[affiche].clone(),
+                        distance: ciel.distances[affiche].clone(),
+                        params,
+                    });
+                }
+            }
+        }
+        Some(mut bande) => {
+            if bande == BANDES {
+                // Le panorama calculé entre en scène, le plus vieux est recalculé.
+                (ciel.ancien, ciel.affiche, ciel.calcul) = (ciel.affiche, ciel.calcul, ciel.ancien);
+                let calcul = ciel.calcul;
+                ciel.points[calcul] = ici;
+                preparer(&mut ciel, &travail, &mut images, &clock, soleil.dir, ici);
+                bande = 0;
+            }
+            let largeur = ciel.taille.x / BANDES;
+            let mut params = ciel.params;
+            params.tuile = UVec4::new(bande * largeur, 0, largeur, ciel.taille.y);
+            ciel.numero += 1;
+            travail.tache = Some(Tache {
+                numero: ciel.numero,
+                couleur: ciel.couleurs[ciel.calcul].clone(),
+                distance: ciel.distances[ciel.calcul].clone(),
+                params,
+            });
+            ciel.bande = Some(bande + 1);
+            part = (bande + 1) as f32 / BANDES as f32;
+        }
+    }
+
+    // Les orages sont relus une fois par seconde pour les éclairs.
+    let t = clock.sim.time();
+    if (t - orages.1).abs() > 1.0 {
+        let r = 30_000.0;
+        orages.0 = clock
+            .sim
+            .atmo
+            .cumulus_in((ici.x - r, ici.y - r, ici.x + r, ici.y + r), t);
+        orages.0.retain(|c| c.thickness > 6_000.0);
+        orages.1 = t;
+    }
+    let lueur = eclair(&orages.0, t, |x, y| clock.sim.ground.height(x, y))
+        .map_or(Vec4::ZERO, |(p, i)| to_render(p, origin.0).extend(i));
+
+    let Some(mut m) = matieres.get_mut(&ciel.matiere) else {
+        return;
+    };
+    // Avant le premier relais, seul `affiche` contient quelque chose.
+    let ancien = if ciel.points[ciel.ancien] == DVec3::ZERO {
+        ciel.affiche
+    } else {
+        ciel.ancien
+    };
+    let vent = clock.sim.atmo.mean_wind(1_000.0);
+    let repli = |v: f64| v.rem_euclid(PERIODE_M) as f32;
+    m.vue = Vue {
+        ancien: to_render(ciel.points[ancien], origin.0).extend(part),
+        nouveau: to_render(ciel.points[ciel.affiche], origin.0).extend(0.0),
+        eclair: lueur,
+        ancre: Vec4::new(
+            repli(origin.0.x - vent.0 * t),
+            0.0,
+            repli(vent.1 * t - origin.0.y),
+            0.0,
+        ),
+    };
+    m.couleur_ancienne = ciel.couleurs[ancien].clone();
+    m.distance_ancienne = ciel.distances[ancien].clone();
+    m.couleur_nouvelle = ciel.couleurs[ciel.affiche].clone();
+    m.distance_nouvelle = ciel.distances[ciel.affiche].clone();
+}
+
+#[derive(Resource)]
+struct Calcul {
+    disposition: BindGroupLayoutDescriptor,
+    pipeline: CachedComputePipelineId,
+    carte: Sampler,
+    params: UniformBuffer<Params>,
+}
+
+#[derive(Resource, Default)]
+struct Liens(Option<(u32, BindGroup)>);
+
+fn init(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    device: Res<RenderDevice>,
+    cache: Res<PipelineCache>,
+) {
+    let disposition = BindGroupLayoutDescriptor::new(
+        "ciel_nuages",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::COMPUTE,
+            (
+                texture_storage_2d(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
+                uniform_buffer::<Params>(false),
+                texture_2d(TextureSampleType::Float { filterable: true }),
+                texture_2d(TextureSampleType::Float { filterable: true }),
+                sampler(SamplerBindingType::Filtering),
+                texture_3d(TextureSampleType::Float { filterable: true }),
+                sampler(SamplerBindingType::Filtering),
+                texture_storage_2d(TextureFormat::R32Float, StorageTextureAccess::WriteOnly),
+            ),
+        ),
+    );
+    let pipeline = cache.queue_compute_pipeline(ComputePipelineDescriptor {
+        label: Some("ciel_nuages".into()),
+        layout: vec![disposition.clone()],
+        shader: load_embedded_asset!(asset_server.as_ref(), "ciel_nuages.wesl"),
+        entry_point: Some("calculer".into()),
+        ..default()
+    });
+    let carte = device.create_sampler(&SamplerDescriptor {
+        address_mode_u: AddressMode::Repeat,
+        address_mode_v: AddressMode::Repeat,
+        mag_filter: FilterMode::Linear,
+        min_filter: FilterMode::Linear,
+        ..default()
+    });
+    commands.insert_resource(Calcul {
+        disposition,
+        pipeline,
+        carte,
+        params: UniformBuffer::default(),
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lier(
+    travail: Option<Res<Travail>>,
+    calcul: Option<ResMut<Calcul>>,
+    mut liens: ResMut<Liens>,
+    images: Res<RenderAssets<GpuImage>>,
+    device: Res<RenderDevice>,
+    queue: Res<RenderQueue>,
+    cache: Res<PipelineCache>,
+    fait: Res<Fait>,
+) {
+    liens.0 = None;
+    let (Some(travail), Some(mut calcul)) = (travail, calcul) else {
+        return;
+    };
+    if cache.get_compute_pipeline(calcul.pipeline).is_none()
+        || images.get(&travail.carte_a).is_none()
+        || images.get(&travail.bruit).is_none()
+    {
+        return;
+    }
+    fait.pret.store(true, Ordering::Relaxed);
+    let Some(tache) = &travail.tache else {
+        return;
+    };
+    let (Some(couleur), Some(distance), Some(a), Some(b), Some(bruit)) = (
+        images.get(&tache.couleur),
+        images.get(&tache.distance),
+        images.get(&travail.carte_a),
+        images.get(&travail.carte_b),
+        images.get(&travail.bruit),
+    ) else {
+        return;
+    };
+    calcul.params.set(tache.params);
+    calcul.params.write_buffer(&device, &queue);
+    let groupe = device.create_bind_group(
+        "ciel_nuages",
+        &cache.get_bind_group_layout(&calcul.disposition),
+        &BindGroupEntries::sequential((
+            &couleur.texture_view,
+            &calcul.params,
+            &a.texture_view,
+            &b.texture_view,
+            &calcul.carte,
+            &bruit.texture_view,
+            &bruit.sampler,
+            &distance.texture_view,
+        )),
+    );
+    liens.0 = Some((tache.numero, groupe));
+}
+
+fn calculer(
+    mut contexte: RenderContext,
+    travail: Option<Res<Travail>>,
+    calcul: Option<Res<Calcul>>,
+    liens: Res<Liens>,
+    cache: Res<PipelineCache>,
+    fait: Res<Fait>,
+) {
+    let (Some(travail), Some(calcul), Some((numero, groupe))) = (travail, calcul, &liens.0) else {
+        return;
+    };
+    let (Some(tache), Some(pipeline)) =
+        (&travail.tache, cache.get_compute_pipeline(calcul.pipeline))
+    else {
+        return;
+    };
+    let mut passe = contexte
+        .command_encoder()
+        .begin_compute_pass(&ComputePassDescriptor {
+            label: Some("ciel_nuages"),
+            ..default()
+        });
+    passe.set_pipeline(pipeline);
+    passe.set_bind_group(0, groupe, &[]);
+    passe.dispatch_workgroups(
+        tache.params.tuile.z.div_ceil(8),
+        tache.params.tuile.w.div_ceil(8),
+        1,
+    );
+    fait.numero.store(*numero, Ordering::Relaxed);
+}
+
+pub fn plugin(app: &mut App) {
+    embedded_asset!(app, "ciel_nuages.wesl");
+    embedded_asset!(app, "ciel_compose.wesl");
+    let fait = Fait::default();
+    app.add_plugins((
+        MaterialPlugin::<Composition>::default(),
+        ExtractResourcePlugin::<Travail>::default(),
+    ))
+    .insert_resource(fait.clone());
+    let Some(rendu) = app.get_sub_app_mut(RenderApp) else {
+        return;
+    };
+    rendu
+        .insert_resource(fait)
+        .init_resource::<Liens>()
+        .add_systems(RenderStartup, init)
+        .add_systems(Render, lier.in_set(RenderSystems::PrepareBindGroups))
+        .add_systems(RenderGraph, calculer.before(camera_driver));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fg_sim::fg_atmo::{TRANCHES, Tranche, ciel::Genre};
+
+    fn nuage(x: f64, y: f64) -> Cloud {
+        Cloud {
+            id: 1,
+            x,
+            y,
+            base_agl: 1_200.0,
+            thickness: 700.0,
+            radius: 300.0,
+            genre: Genre::de(700.0, 0.0),
+            tranches: std::array::from_fn(|i| {
+                let s = i as f64 / (TRANCHES - 1) as f64;
+                Tranche {
+                    h: 700.0 * s,
+                    rayon: 300.0 * (1.0 - 0.7 * s),
+                    dx: 100.0 * s,
+                    dy: 0.0,
+                }
+            }),
+            pluie: 0.0,
+            vie: 1.0,
+            enclume: 0.0,
+            sens: (1.0, 0.0),
+            tornade: None,
+        }
+    }
+
+    fn texel(est: f64, nord: f64) -> usize {
+        let t = COTE_M / CARTE as f64;
+        let i = (est / t + CARTE as f64 / 2.0).floor() as usize;
+        let j = (-nord / t + CARTE as f64 / 2.0).floor() as usize;
+        (j * CARTE + i) * 4
+    }
+
+    #[test]
+    fn la_carte_place_le_nuage_sa_base_et_sa_cime() {
+        let c = dessiner(
+            &[nuage(5_000.0, -3_000.0)],
+            (0.0, 0.0),
+            // Le cisaillement du nuage d'essai : toutes ses tranches se superposent dans la carte.
+            (100.0 / 700.0, 0.0),
+            |_, _| 100.0,
+        );
+        let o = texel(5_000.0, -3_000.0);
+        assert!(c.a[o] > 240, "couverture au centre : {}", c.a[o]);
+        let base = f64::from(c.a[o + 1]) / 255.0 * ALT_BASE_MAX;
+        assert!((base - 1_300.0).abs() < 40.0, "base {base}");
+        let cime = f64::from(c.a[o + 2]) / 255.0 * ALT_SOMMET_MAX;
+        assert!((cime - 2_000.0).abs() < 70.0, "cime {cime}");
+        // Rien au loin, et la cime est plus basse au bord qu'au cœur : un dôme, pas un cylindre.
+        assert_eq!(c.a[texel(-5_000.0, 3_000.0)], 0);
+        let bord = texel(5_000.0 - 320.0, -3_000.0);
+        assert!(c.a[bord] > 0 && c.a[bord + 2] < c.a[o + 2]);
+        assert!(c.bas < 1_301.0 && c.haut > 2_000.0);
+    }
+
+    #[test]
+    fn la_carte_se_repete_d_un_bord_a_l_autre() {
+        let c = dessiner(
+            &[nuage(COTE_M / 2.0 - 30.0, 0.0)],
+            (0.0, 0.0),
+            (0.0, 0.0),
+            |_, _| 0.0,
+        );
+        assert!(c.a[texel(-COTE_M / 2.0 + 30.0, 0.0)] > 200);
+    }
+
+    #[test]
+    fn le_bruit_a_tous_ses_niveaux_et_du_relief() {
+        let v = cuire_bruit();
+        let attendu: usize = (0..NIVEAUX).map(|n| (BRUIT >> n).pow(3) * 4).sum();
+        assert_eq!(v.len(), attendu);
+        let masse: Vec<u8> = v[..BRUIT.pow(3) * 4].iter().step_by(4).copied().collect();
+        let moyenne = masse.iter().map(|&m| f64::from(m)).sum::<f64>() / masse.len() as f64;
+        assert!((60.0..200.0).contains(&moyenne), "moyenne {moyenne}");
+        assert!(masse.iter().any(|&m| m < 40) && masse.iter().any(|&m| m > 215));
+    }
+}

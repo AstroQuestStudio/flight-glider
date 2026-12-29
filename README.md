@@ -263,9 +263,9 @@ Aucun nuage n'a de forme dessinée à l'avance : elle sort d'un sondage (couche 
 - Les ombres au sol et sur la forêt viennent des nuages réels et de la position du soleil (`fg-rendu/src/ombres.rs`) ; le planeur s'assombrit dessous.
 - **Limites** : modèle à une colonne par cellule, sans rétroaction entre nuages ni grêle ; les seuils et les fréquences d'orage sont des choix, **non calibrés** sur des observations ; ni tonnerre ni éclair en trait.
 
-## Nuages en imposteurs (28/12/2026)
+## Nuages en volume (29/12/2026)
 
-Les cumulus sont des amas de 4 à 6 cartes face à la caméra, montrant des nuages cuits sous 6 élévations et 4 azimuts avec l'éclairage de six directions : le shader recompose le soleil du moment (dessus clair, base grise, liseré à contre-jour) pour quelques lectures de texture. Ils remplacent par défaut le lancer de rayons, toujours disponible (`--nuages-vol` ou « Nuages » dans les réglages) ; `--nuages-boules` force les boules. Coût non mesuré sur une vraie carte graphique.
+**Depuis le 29/12/2026, les nuages sont calculés en volume** (`crates/fg-rendu/src/ciel_vol.rs`) : la météo est écrite dans une carte vue de dessus, un calcul sur la carte graphique lance des rayons dans cette carte et un bruit 3D, et remplit un panorama de tout le ciel, une bande par image ; chaque pixel est ensuite replacé à sa distance. Les cartes, les boules et l'essai `--nuages-vol` décrits plus bas sont retirés. Coût non mesuré sur une vraie carte graphique.
 
 ## Photos du sol en tableaux de textures : un matériau pour 32 morceaux (06/12/2026, chantiers 4 et 5)
 

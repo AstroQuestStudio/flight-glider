@@ -455,10 +455,17 @@ fn flight_plugin(app: &mut App) {
                 eau_view::setup,
                 session::stamp("après eau_view::setup"),
                 herbe_view::setup,
-                airfield_view::setup,
-                reperes_view::setup,
-                ground_detail::charger_fine,
                 session::stamp("après herbe_view::setup"),
+                // Groupés : la liste du moteur s'arrête à vingt éléments.
+                (
+                    airfield_view::setup,
+                    session::stamp("après airfield_view::setup"),
+                    reperes_view::setup,
+                    session::stamp("après reperes_view::setup"),
+                    ground_detail::charger_fine,
+                    session::stamp("après charger_fine"),
+                )
+                    .chain(),
                 crew_view::setup,
                 session::stamp("après crew_view::setup"),
                 power_view::setup,

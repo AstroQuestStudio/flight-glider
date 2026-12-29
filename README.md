@@ -267,6 +267,12 @@ Aucun nuage n'a de forme dessinée à l'avance : elle sort d'un sondage (couche 
 
 **Depuis le 29/12/2026, les nuages sont calculés en volume** (`crates/fg-rendu/src/ciel_vol.rs`) : la météo est écrite dans une carte vue de dessus, un calcul sur la carte graphique lance des rayons dans cette carte et un bruit 3D, et remplit un panorama de tout le ciel, une bande par image ; chaque pixel est ensuite replacé à sa distance. Les cartes, les boules et l'essai `--nuages-vol` décrits plus bas sont retirés. Coût non mesuré sur une vraie carte graphique.
 
+## Lumière, ombres au sol et photo à 25 cm (29/12/2026)
+
+- **Ciel et lumière** : l'atmosphère physique du moteur remplace le dôme peint et la brume d'une seule couleur (ciel, lointain qui bleuit, lumière d'ambiance tirée du ciel). Les nuages se fondent dans le ciel au loin.
+- **Ombres au sol** : le terrain lit la carte d'ombres du soleil ; hangars et planeurs y posent leur ombre (préréglages élevé et ultra). Les arbres n'en projettent pas encore.
+- **Photo fine** : autour du terrain de départ (France seulement), un carré de 1 024 m en BD ORTHO à 25 cm par pixel ajoute son détail à la photo du morceau (`cache/<terrain>/ortho-fine/site.jpg`, environ 2,4 Mo à Falaise, 11 Mo de mémoire graphique en BC1). `--sans-detail` la coupe. Coût en images par seconde non mesuré : pas de carte graphique dans l'environnement de développement.
+
 ## Photos du sol en tableaux de textures : un matériau pour 32 morceaux (06/12/2026, chantiers 4 et 5)
 
 Le plancher de coût mesuré plus haut (228 matériaux → 8,8 ms, une trentaine → 7,0 ms) est maintenant levé pour les morceaux **lointains** : leurs photos (128, 256 et 512 px, BC1) sont rangées dans des **tableaux de 32 couches** (`texture_2d_array`), **un matériau par tableau** (une douzaine au lieu de 228) ; la couche du morceau est portée par la seconde coordonnée de texture de ses sommets (`uv_b`), le shader (`ground_detail.wesl`) l'échantillonne. Les photos de 2 048 px des morceaux proches gardent leur matériau. `FG_SANS_TABLEAU=1` rétablit l'ancien rangement (comparaisons).

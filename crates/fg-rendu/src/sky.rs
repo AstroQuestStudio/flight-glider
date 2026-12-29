@@ -53,10 +53,13 @@ impl Default for SunState {
 }
 
 impl SunState {
-    /// Soleil au point (`lat`, `lon`), le mois `month` (1 à 12, jour du milieu du mois). `heure` est l'heure de la partie :
-    /// l'heure UTC à la longitude de Lyon, décalée ailleurs pour que « 13 h » reste le début d'après-midi sur place.
+    /// Soleil au point (`lat`, `lon`), le mois `month` (1 à 12, jour du milieu du mois). `heure` est l'heure légale de la
+    /// partie (celle du menu) : celle de la France à Lyon, décalée ailleurs pour que « 14 h » reste le début d'après-midi
+    /// sur place.
     pub fn at(month: u32, heure: f64, lat: f64, lon: f64) -> Self {
-        let utc_hours = heure - (lon - ORIGIN_LON_DEG) / 15.0;
+        // Heure d'été d'avril à octobre (la bascule de fin mars et fin octobre est arrondie au mois).
+        let avance = if (4..=10).contains(&month) { 2.0 } else { 1.0 };
+        let utc_hours = heure - avance - (lon - ORIGIN_LON_DEG) / 15.0;
         use fg_sim::fg_atmo::sun::{
             SolarPosition, mid_month_day_of_year, solar_position, sun_direction_enu,
         };
@@ -165,6 +168,16 @@ pub struct FlightEntity;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn l_heure_du_menu_est_l_heure_legale() {
+        // À Falaise en juillet, le soleil est au plus haut vers 14 h légales, à l'est le matin et à l'ouest le soir.
+        let a = |h| SunState::at(7, h, 48.93, -0.14);
+        assert!(a(14.0).elevation_deg > 60.0);
+        assert!(a(14.0).elevation_deg > a(12.0).elevation_deg);
+        assert!(a(8.0).dir.x > 0.5);
+        assert!(a(20.0).dir.x < -0.5);
+    }
 
     #[test]
     fn le_soleil_bas_est_plus_faible_et_plus_chaud() {

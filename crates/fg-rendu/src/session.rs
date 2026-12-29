@@ -181,6 +181,10 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     }
     // Pas de groupe motopropulseur sur un planeur pur, quoi que demande la ligne de commande.
     sc.powered &= sc.airframe.capacites().a_moteur();
+    // L'heure demandée vaut même sans fichier de climat : elle place le soleil.
+    if let Some(heure) = args.lancement.hour {
+        sc.start_time = heure.clamp(0.0, 23.9) * 3600.0;
+    }
     if args.lancement.month.is_some()
         || args.lancement.hour.is_some()
         || args.lancement.day_class.is_some()

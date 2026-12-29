@@ -34,6 +34,8 @@ struct Detail {
     piste_dim: vec4<f32>,
     // Appareils imprimés sur la photo aérienne, à effacer : xy position (x, z) de rendu, z rayon (0 : case libre).
     gommes: array<vec4<f32>, 8>,
+    // xy : centre de la photo fine en repère de rendu (x, z), z : 1 / côté, w : présente.
+    fin: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
 
@@ -57,6 +59,7 @@ struct Detail {
 @group(constants::MATERIAL_BIND_GROUP) @binding(111) var snow_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(112) var ombre_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(113) var ombre_smp: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(114) var fine_tex: texture_2d<f32>;
 const RELIEF_TEX_K: f32 = 0.9;
 const GRASS_TEX_M: f32 = 1.5;
 const SOIL_TEX_M: f32 = 2.0;
@@ -158,6 +161,21 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let ng = textureSampleGrad(grass_nrm, tex_smp, uv_g, dpdx(uv_g), dpdy(uv_g)).xyz * 2.0 - 1.0;
     let ns = textureSampleGrad(soil_nrm, tex_smp, uv_s, dpdx(uv_s), dpdy(uv_s)).xyz * 2.0 - 1.0;
     let np = textureSampleGrad(paved_nrm, tex_smp, uv_p, dpdx(uv_p), dpdy(uv_p)).xyz * 2.0 - 1.0;
+    // Photo à 25 cm autour du terrain : on n'en garde que le détail (rapport à elle-même deux niveaux plus floue, soit
+    // la finesse de la photo du morceau), pour garder ses couleurs et ses ombres. L'écart s'annule de lui-même au loin.
+    let uv_f = (world.xz - detail.fin.xy) * detail.fin.z + vec2<f32>(0.5);
+    let net = textureSample(fine_tex, tex_smp, uv_f).rgb;
+    let flou = textureSampleBias(fine_tex, tex_smp, uv_f, 2.0).rgb;
+    let bord = max(abs(uv_f.x - 0.5), abs(uv_f.y - 0.5));
+    var w_fin = detail.fin.w * (1.0 - smoothstep(0.40, 0.49, bord));
+    for (var k = 0; k < 8; k = k + 1) {
+        let g = detail.gommes[k];
+        if g.z > 0.0 {
+            w_fin *= smoothstep(g.z * 0.75, g.z, distance(world.xz, g.xy));
+        }
+    }
+    let ecart = clamp(net / max(flou, vec3<f32>(0.01)), vec3<f32>(0.5), vec3<f32>(1.8));
+    rgb *= mix(vec3<f32>(1.0), ecart, w_fin);
     // Bande en herbe tondue : la photo y ressemble à un champ, elle doit se lire comme une pelouse.
     var tondu = 0.0;
     var plateforme = 0.0;

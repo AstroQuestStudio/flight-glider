@@ -393,6 +393,7 @@ pub fn install_site(
         }
         return Ok(lease);
     }
+    photo_fine(&base, lat, lon, cancel);
     let (origins, jobs) = site_plan(&base, lat, lon);
     if ready(&base)
         && origins
@@ -491,10 +492,43 @@ fn write_manifest<'a>(base: &Path, files: impl Iterator<Item = &'a PathBuf>) -> 
     telechargement::write_atomic(&base.join(READY), |f| f.write_all(manifest.as_bytes()))
 }
 
+/// Côté (m) et taille (pixels) de la photo fine du terrain de départ : 25 cm par pixel autour de l'aérodrome.
+pub const FINE_COTE_M: f64 = 1024.0;
+const FINE_PX: u32 = 4096;
+
+/// Télécharge la photo fine centrée sur le terrain si elle manque. Facultative : sans elle, le sol garde les photos à
+/// 0,5 m ; un échec est donc seulement signalé.
+fn photo_fine(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
+    let dest = base.join("ortho-fine").join("site.jpg");
+    if dest.exists() || !crate::monde_stream::couvert_par_ign(lat, lon) {
+        return;
+    }
+    let (ox, oy) = wgs84_to_lambert93(lat, lon);
+    let (ox, oy, demi) = (ox.round(), oy.round(), FINE_COTE_M * 0.5);
+    let job = Job {
+        url: format!(
+            "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX={:.1},{:.1},{:.1},{:.1}&WIDTH={FINE_PX}&HEIGHT={FINE_PX}&FORMAT=image/jpeg",
+            ox - demi,
+            oy - demi,
+            ox + demi,
+            oy + demi,
+        ),
+        dest,
+        min_bytes: 4096,
+        exact_bytes: None,
+    };
+    let dossier = base.join("ortho-fine");
+    if let Err(e) = fs::create_dir_all(dossier).and_then(|()| download(&job, cancel, |_| {})) {
+        eprintln!("photo fine indisponible : {e}");
+    }
+}
+
 /// Interface historique du lancement direct. Le menu valide le terrain avant de préparer le vol.
 pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)) -> PathBuf {
     let mnt = cache_dir(ident).join("mnt");
-    if !is_cached(ident) {
+    if is_cached(ident) {
+        photo_fine(&cache_dir(ident), lat, lon, &AtomicBool::new(false));
+    } else {
         progress(0.03, &format!("Téléchargement du terrain {ident}…"));
         if let Err(e) = install_site(
             ident,

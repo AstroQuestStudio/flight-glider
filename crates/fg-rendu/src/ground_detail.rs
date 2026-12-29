@@ -104,6 +104,12 @@ pub struct GroundDetail {
     /// Neige soufflée / névé alpin généré (`assets/textures/gen/neige_glacier_alpes.jpg`), au-dessus de 1950 m.
     #[texture(111)]
     pub snow: Option<Handle<Image>>,
+    /// xy : centre de la photo fine en repère de rendu (x, z), z : 1 / côté, w : 1 si elle est présente.
+    #[uniform(100)]
+    pub fin: Vec4,
+    /// Photo aérienne à 25 cm autour du terrain : seuls ses détails s'ajoutent à la photo du morceau.
+    #[texture(114)]
+    pub fine: Option<Handle<Image>>,
 }
 
 /// Couleur (sRGB) et normale (linéaire) d'une matière de sol.
@@ -142,6 +148,8 @@ impl GroundDetail {
             photos: None,
             rock: None,
             snow: None,
+            fin: Vec4::ZERO,
+            fine: None,
         }
     }
 
@@ -245,6 +253,57 @@ const SUN_EPSILON: f32 = 0.002;
 /// Vrai si le soleil a assez bougé (ou n'a jamais été posé) pour réécrire les matériaux.
 fn sun_moved(last: Option<Vec4>, new: Vec4) -> bool {
     last.is_none_or(|l| (l - new).abs().max_element() >= SUN_EPSILON)
+}
+
+/// La photo fine du terrain de départ, centrée sur l'origine du repère local.
+#[derive(Resource)]
+pub struct PhotoFine(Handle<Image>);
+
+/// Charge la photo fine à côté des photos du terrain, si elle a été téléchargée.
+pub fn charger_fine(
+    mut commands: Commands,
+    args: Res<crate::Args>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    commands.remove_resource::<PhotoFine>();
+    let Some(dir) = args.lancement.lyon.as_ref().filter(|_| !args.no_detail) else {
+        return;
+    };
+    let chemin = std::path::Path::new(dir)
+        .with_file_name("ortho-fine")
+        .join("site.jpg");
+    if let Some(image) = chemin
+        .to_str()
+        .and_then(|c| crate::toits_tuiles::load_tiling_image(c, true))
+    {
+        commands.insert_resource(PhotoFine(images.add(image)));
+    }
+}
+
+/// Reporte la photo fine sur les matériaux du sol qui ne l'ont pas encore (morceaux nouveaux, rendu recentré).
+pub fn update_fine(
+    fine: Option<Res<PhotoFine>>,
+    origin: Res<RenderOrigin>,
+    mut materials: ResMut<Assets<GroundMaterial>>,
+) {
+    let Some(fine) = fine else { return };
+    let fin = Vec4::new(
+        -origin.0.x as f32,
+        origin.0.y as f32,
+        (1.0 / crate::ign_stream::FINE_COTE_M) as f32,
+        1.0,
+    );
+    let ids: Vec<_> = materials
+        .iter()
+        .filter(|(_, m)| m.extension.fin != fin || m.extension.fine.as_ref() != Some(&fine.0))
+        .map(|(id, _)| id)
+        .collect();
+    for id in ids {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.extension.fin = fin;
+            m.extension.fine = Some(fine.0.clone());
+        }
+    }
 }
 
 /// Largeur d'un passage de tondeuse (m). Valeur d'habillage.

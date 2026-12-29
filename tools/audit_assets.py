@@ -238,22 +238,6 @@ def classify_asset(rel: str) -> dict:
             fidelity="Prototype générique (à ne pas confondre avec un appareil réel)",
             status="approved",
         )
-    elif rel.startswith(("assets/models/foret/", "assets/textures/foret/")):
-        script = (
-            "tools/blender/foret_textures.py"
-            if rel.endswith("feuillage.png")
-            else "tools/blender/foret.py"
-        )
-        rec.update(
-            upstream_url=f"local:{script}",
-            author="AstroQuestStudio / scripts Python et Blender",
-            date="2026-12-28",
-            spdx="LicenseRef-FlightGlider-Code",
-            editable_source=script,
-            modifications="Généré de façon reproductible par code (aucune photo ni texture tierce)",
-            fidelity="Formes inventées d'après les silhouettes courantes",
-            status="approved",
-        )
     elif rel.startswith("assets/models/planeurs/") and rel.endswith(".glb"):
         rec.update(
             upstream_url="local:tools/blender/aeronefs/construire.py",
@@ -337,17 +321,6 @@ def classify_asset(rel: str) -> dict:
             fidelity="Maillage ASW 20 (version GPL non précisée dans README.asw20.html)",
             status="quarantine",
             notes="QUARANTAINE NG-02 : README.asw20.html cite GNU GPL sans préciser v2-only vs v2-or-later, pas de COPYING racine. À confirmer ou remplacer avant distribution publique.",
-        )
-    elif rel.startswith("assets/textures/facades/"):
-        pack = "PaintedPlaster017" if "enduit" in rel else "RoofingTiles013A"
-        rec.update(
-            upstream_url=f"https://ambientcg.com/view?id={pack}",
-            author="ambientCG",
-            date="2026-12-01",
-            spdx="CC0-1.0",
-            editable_source=rel,
-            attribution=f"Texture {pack} by ambientCG (CC0 1.0 Universal)",
-            status="approved",
         )
     elif rel in (
         "assets/textures/manifeste-ambientcg.json",

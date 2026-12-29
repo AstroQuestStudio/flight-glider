@@ -60,6 +60,7 @@ mod power_view;
 mod premier_lancement;
 mod prof;
 mod radio_audio;
+mod reperes_view;
 mod ressenti;
 mod salon;
 mod scene;
@@ -455,6 +456,7 @@ fn flight_plugin(app: &mut App) {
                 session::stamp("après eau_view::setup"),
                 herbe_view::setup,
                 airfield_view::setup,
+                reperes_view::setup,
                 ground_detail::charger_fine,
                 session::stamp("après herbe_view::setup"),
                 crew_view::setup,
@@ -526,7 +528,8 @@ fn flight_plugin(app: &mut App) {
                 .chain(),
             (
                 bati_view::update,
-                foret_view::update,
+                (foret_view::installer, foret_view::update).chain(),
+                reperes_view::tourner,
                 eau_view::update,
                 airfield_view::update,
                 herbe_view::update,

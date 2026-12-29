@@ -1,24 +1,21 @@
 //! Bâti en 3D (BD TOPO de l'IGN) : les bâtiments proches de la caméra sont extrudés (murs et toit plat) et fusionnés
 //! en un maillage par cellule de 400 m, créé à la volée et retiré quand la caméra s'éloigne.
 //!
-//! Version simple : toits à deux pans pour les petites maisons rectangulaires (hypothèse de forme, la BD TOPO ne donne que
-//! l'emprise et la hauteur), toits plats sinon ; murs crème et toits teintés par bâtiment ; pas de textures de façade.
+//! Toits à deux pans pour les petites maisons rectangulaires (hypothèse de forme, la BD TOPO ne donne que l'emprise et la
+//! hauteur), toits plats sinon. Chaque bâtiment a sa matière (enduit, brique, pierre, béton) et sa teinte, choisies par
+//! hachage de sa position ; fenêtres, volets et matières viennent de `toits_tuiles`.
 //! Les données viennent de `tools/telecharger-bati.ps1` (dossier `data/bati`), absentes : rien n'est affiché.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy::{
-    asset::RenderAssetUsages,
-    image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
-    mesh::Indices,
-    prelude::*,
-    render::render_resource::{Extent3d, PrimitiveTopology, TextureDimension, TextureFormat},
+    asset::RenderAssetUsages, mesh::Indices, prelude::*, render::render_resource::PrimitiveTopology,
 };
 use fg_sim::fg_base::{DVec3, Ground};
 use fg_sim::fg_zone::bati::{
-    Building, BuildingMesh, ROLE_BRICK, ROLE_DOOR, ROLE_GLASS, centroid, extrude_at,
-    extrude_detailed_at, extrude_roofed_at, grid, merge,
+    Building, BuildingMesh, FLOOR_HEIGHT, PLAIN_UV, ROLE_BRICK, ROLE_DOOR, ROLE_GLASS, centroid,
+    extrude_at, extrude_detailed_at, extrude_roofed_at, grid, merge, signed_area,
 };
 
 use crate::toits_tuiles::{BuildingMaterial, DEFAULT_STRENGTH as DEFAULT_TILE_STRENGTH, RoofTiles};
@@ -90,97 +87,15 @@ pub struct BatiView {
     live: HashMap<(i64, i64), (Entity, u8)>,
 }
 
+impl BatiView {
+    /// Le matériau des façades, pour les murs et les clochers des repères.
+    pub fn materiau(&self) -> Handle<BuildingMaterial> {
+        self.material.clone()
+    }
+}
+
 #[derive(Component)]
 pub struct BatiCell(pub (i64, i64));
-
-/// Côté (px) de la texture de façade : une travée en largeur, un étage en hauteur.
-const FACADE_SIDE: usize = 64;
-
-/// Couleur d'un texel de la tuile de façade (sRGB 0..255) : mur blanc (la couleur du bâtiment vient des sommets), une
-/// fenêtre de verre bleuté avec un reflet de ciel en haut, un cadre clair et une ligne d'ombre sous l'appui. `x` et `y`
-/// en fractions de la tuile (`y` vers le bas). Le point [`fg_sim::fg_zone::bati::PLAIN_UV`] tombe sur du mur blanc.
-fn facade_texel(x: f32, y: f32) -> [u8; 3] {
-    let inside = |x0: f32, x1: f32, y0: f32, y1: f32| x >= x0 && x <= x1 && y >= y0 && y <= y1;
-    if inside(0.30, 0.70, 0.32, 0.76) {
-        // Verre : plus clair en haut (reflet du ciel), plus sombre en bas (intérieur).
-        let k = (y - 0.32) / 0.44;
-        let c = |top: f32, bottom: f32| (top + (bottom - top) * k) as u8;
-        [c(112.0, 52.0), c(138.0, 64.0), c(168.0, 82.0)]
-    } else if inside(0.26, 0.74, 0.28, 0.80) {
-        // Cadre.
-        [236, 234, 228]
-    } else if inside(0.19, 0.26, 0.30, 0.78) || inside(0.74, 0.81, 0.30, 0.78) {
-        // Volets de part et d'autre de la fenêtre (vert-gris : teinte d'essai, pas relevée sur des façades réelles).
-        [96, 118, 104]
-    } else if inside(0.24, 0.76, 0.80, 0.86) {
-        // Ombre portée sous l'appui de fenêtre.
-        [196, 192, 184]
-    } else {
-        [255, 255, 255]
-    }
-}
-
-/// Texture de façade avec chaîne de mipmaps complète (filtrage dans l'espace linéaire : à distance, les fenêtres se
-/// fondent en un gris moyen au lieu de scintiller).
-fn facade_image() -> Image {
-    let side = FACADE_SIDE;
-    let levels = side.ilog2() as usize + 1;
-    let to_lin = |v: u8| (f32::from(v) / 255.0).powf(2.2);
-    let to_srgb = |v: f32| (v.clamp(0.0, 1.0).powf(1.0 / 2.2) * 255.0).round() as u8;
-    // Niveau 0 : échantillonnage au centre du texel.
-    let mut cur: Vec<[u8; 3]> = (0..side * side)
-        .map(|i| {
-            facade_texel(
-                ((i % side) as f32 + 0.5) / side as f32,
-                ((i / side) as f32 + 0.5) / side as f32,
-            )
-        })
-        .collect();
-    let mut data: Vec<u8> = Vec::new();
-    let mut s = side;
-    for level in 0..levels {
-        data.extend(cur.iter().flat_map(|c| [c[0], c[1], c[2], 255]));
-        if level + 1 == levels {
-            break;
-        }
-        let n = s / 2;
-        cur = (0..n * n)
-            .map(|i| {
-                let (x, y) = ((i % n) * 2, (i / n) * 2);
-                let mut out = [0u8; 3];
-                for (ch, o) in out.iter_mut().enumerate() {
-                    let sum: f32 = [(0, 0), (1, 0), (0, 1), (1, 1)]
-                        .iter()
-                        .map(|(dx, dy)| to_lin(cur[(y + dy) * s + x + dx][ch]))
-                        .sum();
-                    *o = to_srgb(sum / 4.0);
-                }
-                out
-            })
-            .collect();
-        s = n;
-    }
-    let mut image = Image::new(
-        Extent3d {
-            width: side as u32,
-            height: side as u32,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data[..side * side * 4].to_vec(),
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    image.texture_descriptor.mip_level_count = levels as u32;
-    image.data = Some(data);
-    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
-        anisotropy_clamp: 8,
-        ..ImageSamplerDescriptor::linear()
-    });
-    image
-}
 
 pub fn setup(
     mut commands: Commands,
@@ -190,48 +105,22 @@ pub fn setup(
 ) {
     let base = StandardMaterial {
         base_color: Color::WHITE,
-        base_color_texture: (!args.no_facades).then(|| images.add(facade_image())),
         perceptual_roughness: 0.9,
         reflectance: 0.1,
         ..default()
     };
-    // Textures libres (CC0, ambientCG) de mur et de toit : absentes ou `--sans-textures-libres`, le détail est simplement omis.
-    // Un jeu est complet (couleur, normale, rugosité) ou absent : un jeu incomplet est ignoré.
-    // Le catalogue 2K (`tools/telecharger-textures.ps1`, hors git) est préféré quand il est présent ; sinon les fichiers 1K versionnés.
-    let load_set = |dir: &str, name: &str, images: &mut Assets<Image>| {
-        use crate::toits_tuiles::{TextureSet, load_tiling_image_stats};
-        let (color, color_mean, color_rel_std) =
-            load_tiling_image_stats(&format!("{dir}/{name}_color.jpg"), true)?;
-        let (normal, _, _) = load_tiling_image_stats(&format!("{dir}/{name}_normal.jpg"), false)?;
-        let (rough, rough_mean, _) =
-            load_tiling_image_stats(&format!("{dir}/{name}_rugosite.jpg"), false)?;
-        Some(TextureSet {
-            color: images.add(color),
-            normal: images.add(normal),
-            rough: images.add(rough),
-            color_mean,
-            color_rel_std,
-            rough_mean,
-        })
+    let relief = if args.no_tiles {
+        0.0
+    } else {
+        DEFAULT_TILE_STRENGTH
     };
-    let pick = |catalogue_id: &str, small: &str, images: &mut Assets<Image>| {
-        if args.no_free_textures {
-            return None;
-        }
-        let cat = format!("assets/textures/catalogue/{catalogue_id}");
-        load_set(&cat, catalogue_id, images)
-            .or_else(|| load_set("assets/textures/facades", small, images))
-    };
-    let wall = pick("PaintedPlaster017", "enduit", &mut images);
-    let roof = pick("RoofingTiles014A", "tuiles", &mut images);
     let material = materials.add(BuildingMaterial {
         base,
-        extension: RoofTiles::new(if args.no_tiles {
-            0.0
-        } else {
-            DEFAULT_TILE_STRENGTH
-        })
-        .with_textures(wall, roof, 1.0),
+        extension: RoofTiles::new(
+            relief,
+            !args.no_facades,
+            crate::toits_tuiles::fabriquer(&mut images),
+        ),
     });
     commands.insert_resource(BatiView {
         material,
@@ -243,53 +132,77 @@ fn cell_center(c: (i64, i64)) -> [f64; 2] {
     [(c.0 as f64 + 0.5) * CELL, (c.1 as f64 + 0.5) * CELL]
 }
 
-/// Palette de teintes (RGB 0..1) : gris, ardoise, crème, tuile, béton clair. Teintes d'essai, choisies par hachage de la
-/// position du bâtiment (jamais de hasard : mêmes bâtiments, mêmes couleurs).
-const PALETTE: [[f32; 3]; 6] = [
-    [0.74, 0.73, 0.70],
-    [0.42, 0.44, 0.48],
-    [0.86, 0.82, 0.72],
-    [0.66, 0.38, 0.30],
-    [0.80, 0.80, 0.78],
-    [0.58, 0.55, 0.50],
+/// Murs enduits (crème, blanc cassé, ocre, rose pâle, gris clair, jaune pâle, beige ; teintes d'essai NON VÉRIFIÉES).
+const WALLS: [[f32; 3]; 7] = [
+    [0.660, 0.580, 0.450],
+    [0.720, 0.700, 0.630],
+    [0.580, 0.430, 0.220],
+    [0.600, 0.410, 0.330],
+    [0.470, 0.470, 0.440],
+    [0.680, 0.580, 0.310],
+    [0.550, 0.520, 0.390],
 ];
 
-fn building_color(x: f64, y: f64) -> [f32; 4] {
-    let h = fg_sim::fg_base::hash_cell(17, (x * 0.5).floor() as i64, (y * 0.5).floor() as i64, 0);
-    let c = PALETTE[(h % PALETTE.len() as u64) as usize];
-    // Légère variation de luminosité (± 6 %).
-    let k = 0.94 + 0.12 * fg_sim::fg_base::unit(h >> 8) as f32;
-    [c[0] * k, c[1] * k, c[2] * k, 1.0]
+/// Matière d'un mur, couche du shader des façades : 0 enduit, 1 brique, 2 pierre, 3 béton.
+const ENDUIT: u8 = 0;
+const BRIQUE: u8 = 1;
+const PIERRE: u8 = 2;
+const BETON: u8 = 3;
+/// Au-delà de cette emprise (m²), un bâtiment est souvent en béton ou en bardage (entrepôt, gymnase, immeuble).
+const GRANDE_EMPRISE: f64 = 600.0;
+
+/// La matière des murs d'un bâtiment, choisie par hachage de sa position. Proportions NON VÉRIFIÉES : enduit, brique et
+/// pierre calcaire pour les maisons, plus de béton pour les grandes emprises.
+fn matiere_mur(x: f64, y: f64, emprise: f64) -> u8 {
+    let h = fg_sim::fg_base::hash_cell(41, (x * 0.5).floor() as i64, (y * 0.5).floor() as i64, 0);
+    let t = fg_sim::fg_base::unit(h);
+    if emprise > GRANDE_EMPRISE {
+        if t < 0.6 { BETON } else { ENDUIT }
+    } else if t < 0.48 {
+        ENDUIT
+    } else if t < 0.72 {
+        BRIQUE
+    } else {
+        PIERRE
+    }
 }
 
-/// Murs (enduits courants de la région, teintes d'essai NON VÉRIFIÉES) : crème, blanc cassé, ocre, rose pâle, gris clair,
-/// jaune pâle, beige. Un enduit par bâtiment, choisi par hachage de sa position (jamais de hasard).
-const WALLS: [[f32; 3]; 7] = [
-    [0.84, 0.80, 0.72],
-    [0.88, 0.87, 0.83],
-    [0.80, 0.70, 0.52],
-    [0.82, 0.70, 0.64],
-    [0.74, 0.74, 0.72],
-    [0.86, 0.80, 0.60],
-    [0.78, 0.76, 0.66],
-];
+/// La matière passe au shader par l'alpha de la couleur de sommet.
+fn code_matiere(m: u8) -> f32 {
+    1.0 - f32::from(m) / 8.0
+}
+
+/// Étages des murs : `v = 1` au sol visible, un nombre entier d'étages jusqu'à la corniche (aucune fenêtre coupée), et
+/// aucune fenêtre sur les annexes trop basses. Les faces sans façade (toits, pignons) gardent leur point uni.
+fn etager(m: &mut BuildingMesh, sol: f32, hauteur: f32) {
+    let etages = (hauteur / FLOOR_HEIGHT as f32 + 0.25).floor();
+    for ((uv, p), n) in m.uvs.iter_mut().zip(&m.positions).zip(&m.normals) {
+        if n[1].abs() < 0.5 && *uv != PLAIN_UV {
+            uv[1] = if etages >= 1.0 {
+                (p[1] - sol) * etages / hauteur + 1.0
+            } else {
+                0.0
+            };
+        }
+    }
+}
 
 /// Toits plats (gravillons, membranes, bitume, zinc) : surtout des gris clairs, rarement un bitume sombre (teintes d'essai).
 const FLAT_ROOFS: [[f32; 3]; 8] = [
-    [0.62, 0.62, 0.60],
-    [0.56, 0.55, 0.52],
-    [0.66, 0.63, 0.57],
-    [0.50, 0.51, 0.52],
-    [0.70, 0.70, 0.68],
-    [0.60, 0.58, 0.54],
-    [0.46, 0.47, 0.49],
-    [0.48, 0.49, 0.52],
+    [0.100, 0.100, 0.095],
+    [0.170, 0.160, 0.140],
+    [0.240, 0.220, 0.190],
+    [0.130, 0.130, 0.140],
+    [0.420, 0.420, 0.400],
+    [0.200, 0.180, 0.150],
+    [0.080, 0.085, 0.095],
+    [0.300, 0.300, 0.310],
 ];
 
 /// Couleur d'un sommet selon la pente de sa face (`ny` = composante verticale de la normale) : murs enduits (une teinte par
 /// bâtiment), pans de toit en tuiles (terre cuite, brun ou ardoise selon le bâtiment), toit plat gris.
-fn face_color(_base: [f32; 4], ny: f32, x: f64, y: f64) -> [f32; 4] {
-    const TILES: [[f32; 3]; 3] = [[0.60, 0.31, 0.22], [0.46, 0.34, 0.28], [0.36, 0.38, 0.42]];
+fn face_color(ny: f32, x: f64, y: f64, mur: u8) -> [f32; 4] {
+    const TILES: [[f32; 3]; 3] = [[0.36, 0.12, 0.06], [0.24, 0.13, 0.08], [0.10, 0.12, 0.16]];
     let cell = ((x * 0.5).floor() as i64, (y * 0.5).floor() as i64);
     // ± 6 % de luminosité par bâtiment.
     let bright = |h: u64| 0.94 + 0.12 * fg_sim::fg_base::unit(h >> 8) as f32;
@@ -306,11 +219,15 @@ fn face_color(_base: [f32; 4], ny: f32, x: f64, y: f64) -> [f32; 4] {
         let k = bright(h);
         [t[0] * k, t[1] * k, t[2] * k, 1.0]
     } else {
-        // Mur : l'enduit du bâtiment.
+        // Mur : la teinte de l'enduit ou du béton ; la brique et la pierre ont leur couleur, à peine nuancée.
         let h = fg_sim::fg_base::hash_cell(31, cell.0, cell.1, 0);
-        let c = WALLS[(h % WALLS.len() as u64) as usize];
+        let c = match mur {
+            ENDUIT => WALLS[(h % WALLS.len() as u64) as usize],
+            BETON => [0.55, 0.55, 0.52],
+            _ => [0.95, 0.95, 0.95],
+        };
         let k = bright(h);
-        [c[0] * k, c[1] * k, c[2] * k, 1.0]
+        [c[0] * k, c[1] * k, c[2] * k, code_matiere(mur)]
     }
 }
 
@@ -337,7 +254,7 @@ fn build_cell(
                 height: b.height + EMBED,
                 ground: b.ground,
             };
-            let m = if data.flat_roofs {
+            let mut m = if data.flat_roofs {
                 extrude_at(&taller, gh, center)
             } else if lod == 0 {
                 // Proche : débord de toit, cheminée, porte (le sol visible est à `gh + EMBED`).
@@ -345,14 +262,15 @@ fn build_cell(
             } else {
                 extrude_roofed_at(&taller, gh, center)
             };
-            let base = building_color(cx, cy);
             let ground_vis = (gh + EMBED) as f32;
+            etager(&mut m, ground_vis, b.height as f32);
+            let matiere = matiere_mur(cx, cy, signed_area(&b.footprint).abs());
             colors.extend(m.normals.iter().enumerate().map(|(k, n)| {
                 let mut c = match m.roles.get(k).copied().unwrap_or(0) {
-                    ROLE_BRICK => [0.55, 0.26, 0.19, 1.0],
+                    ROLE_BRICK => [0.95, 0.90, 0.88, code_matiere(BRIQUE)],
                     ROLE_DOOR => [0.28, 0.19, 0.12, 1.0],
                     ROLE_GLASS => [0.14, 0.19, 0.27, 1.0],
-                    _ => face_color(base, n[1], cx, cy),
+                    _ => face_color(n[1], cx, cy, matiere),
                 };
                 // Occlusion ambiante de contact au pied des murs (0 GPU cost, ancre le bâti au sol).
                 if n[1].abs() < 0.5 {
@@ -472,31 +390,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn la_texture_de_facade_a_ses_mipmaps_une_fenetre_et_un_point_uni() {
-        let im = facade_image();
-        let side = FACADE_SIDE;
-        let levels = side.ilog2() as usize + 1;
-        assert_eq!(im.texture_descriptor.mip_level_count as usize, levels);
-        // Toutes les mipmaps : 64² + 32² + ... + 1.
-        let want: usize = (0..levels).map(|k| (side >> k) * (side >> k) * 4).sum();
-        assert_eq!(im.data.as_ref().unwrap().len(), want);
-        let px = |x: usize, y: usize| {
-            let d = im.data.as_ref().unwrap();
-            let i = (y * side + x) * 4;
-            [d[i], d[i + 1], d[i + 2]]
+    fn les_etages_commencent_au_sol_et_tombent_juste_sous_la_corniche() {
+        let b = Building {
+            footprint: vec![[0.0, 0.0], [12.0, 0.0], [12.0, 8.0], [0.0, 8.0]],
+            height: 7.0 + EMBED,
+            ground: 0.0,
         };
-        // Le point sans fenêtre est du mur blanc ; le centre de la fenêtre est du verre sombre et bleuté.
-        let [u, v] = fg_sim::fg_zone::bati::PLAIN_UV;
-        assert_eq!(
-            px((u * side as f32) as usize, (v * side as f32) as usize),
-            [255, 255, 255]
+        let mut m = extrude_at(&b, -EMBED, [0.0, 0.0]);
+        etager(&mut m, 0.0, 7.0);
+        // 7 m : deux étages entiers, de v = 1 au sol à v = 3 à la corniche.
+        let haut = m.uvs.iter().map(|u| u[1]).fold(0.0, f32::max);
+        assert!((haut - 3.0).abs() < 1e-4, "{haut}");
+        // Sous le sol (la partie enfoncée) : v < 1, donc pas de fenêtre enterrée.
+        let enterres: Vec<f32> = m
+            .positions
+            .iter()
+            .zip(&m.uvs)
+            .filter(|(p, _)| p[1] < 0.0)
+            .map(|(_, u)| u[1])
+            .collect();
+        assert!(!enterres.is_empty() && enterres.iter().all(|&v| v < 1.0));
+        // Une annexe de 2 m n'a pas de fenêtre.
+        etager(&mut m, 0.0, 2.0);
+        assert!(
+            m.uvs
+                .iter()
+                .zip(&m.normals)
+                .all(|(u, n)| n[1].abs() > 0.5 || u[1] < 1.0)
         );
-        let glass = px(side / 2, (0.55 * side as f32) as usize);
-        assert!(glass[2] > glass[0] && glass[0] < 140, "{glass:?}");
-        // Dernier niveau (1 texel) : gris moyen, plus sombre que le mur mais pas noir.
-        let d = im.data.as_ref().unwrap();
-        let last = &d[d.len() - 4..d.len() - 1];
-        assert!(last.iter().all(|c| (200..255).contains(c)), "{last:?}");
+    }
+
+    #[test]
+    fn la_matiere_du_mur_est_stable_et_tient_dans_l_alpha() {
+        let toutes: std::collections::HashSet<u8> = (0..400)
+            .map(|i| matiere_mur(f64::from(i) * 37.0, 12.0, 90.0))
+            .collect();
+        assert_eq!(toutes, [ENDUIT, BRIQUE, PIERRE].into_iter().collect());
+        for m in [ENDUIT, BRIQUE, PIERRE, BETON] {
+            // Le shader relit : (1 − alpha) × 8, arrondi.
+            assert_eq!(((1.0 - code_matiere(m)) * 8.0).round() as u8, m);
+        }
     }
 
     #[test]

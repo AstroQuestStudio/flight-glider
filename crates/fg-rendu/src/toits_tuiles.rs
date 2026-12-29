@@ -1,10 +1,9 @@
-//! Tuiles des toits en pente : matériau étendu qui ajoute, par shader (`toits_tuiles.wesl`), des rangées de tuiles qui se
-//! recouvrent, des joints décalés et une variation de ton, sans texture. Le pan est reconnu à sa pente (cosinus de
-//! l'inclinaison entre 0,5 et 0,96) : ni les murs ni les toits plats ne sont touchés. Le motif s'efface avec la distance et
-//! quand une tuile approche la taille d'un pixel. `--sans-tuiles` le coupe.
+//! Façades et toits des bâtiments : matériau étendu (`toits_tuiles.wesl`) qui habille les murs de brique, pierre, enduit ou
+//! béton et les pans de tuiles ou d'ardoises, **avec des matières fabriquées par le jeu** (`fg_zone::matieres`), et
+//! dessine des fenêtres en creux (embrasures, menuiserie, volets, ombres). Aussi : la fabrication commune des textures
+//! répétées (mipmaps, compression BC1).
 //!
-//! Tailles (rangée de 0,34 m le long du pan, tuile de 0,26 m), contrastes et variation de ton sont des valeurs d'essai
-//! **NON VÉRIFIÉES** (aucune mesure de tuile réelle), non comparées à des photos de toits.
+//! Tailles de fenêtres, palettes et proportions des matières sont des valeurs d'habillage, **NON VÉRIFIÉES**.
 
 use bevy::{
     asset::{RenderAssetUsages, embedded_asset},
@@ -12,7 +11,10 @@ use bevy::{
     pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin},
     prelude::*,
     reflect::TypePath,
-    render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat},
+    render::render_resource::{
+        AsBindGroup, Extent3d, TextureDataOrder, TextureDimension, TextureFormat,
+        TextureViewDescriptor, TextureViewDimension,
+    },
     shader::ShaderRef,
 };
 
@@ -26,105 +28,76 @@ pub const FADE_END_M: f32 = 220.0;
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 pub struct RoofTiles {
-    /// x : force (0 = coupé), y : début du fondu (m), z : fin du fondu (m), w : force du détail des textures libres
-    /// (0 = coupé).
+    /// x : force du relief des matières, y : début du fondu (m), z : fin du fondu (m), w : 1 si les fenêtres sont
+    /// dessinées.
     #[uniform(100)]
     pub tune: Vec4,
-    /// xy : origine de rendu en repère local (m) modulo 8192, z : 1 si la texture de mur est présente, w : 1 si celle de toit
-    /// l'est (une texture absente est remplacée par du blanc par Bevy : le shader doit l'ignorer).
+    /// xy : origine de rendu en repère local (m) modulo 8192.
     #[uniform(100)]
     pub origin: Vec4,
-    /// Moyennes mesurées au chargement : x luminosité linéaire de la couleur du mur, y du toit, z rugosité moyenne du mur,
-    /// w du toit. Elles normalisent le détail (le shader ne code plus de constante par texture).
-    #[uniform(100)]
-    pub means: Vec4,
-    /// x gain du détail de luminosité du mur, y du toit, zw réservés (voir [`detail_gain`]).
-    #[uniform(100)]
-    pub gains: Vec4,
-    /// Enduit (CC0, ambientCG « Painted Plaster 017 ») projeté sur les murs ; `None` : pas de détail de mur. Couleur (sRGB),
-    /// puis normale et rugosité (linéaires) : ces trois textures partagent le sampler de la couleur.
-    #[texture(101)]
+    /// Couleurs des matières du bâti, une couche par matière (voir `fg_zone::matieres::BATI`), et leurs normales.
+    #[texture(101, dimension = "2d_array")]
     #[sampler(102)]
-    pub wall: Option<Handle<Image>>,
-    #[texture(105)]
-    pub wall_normal: Option<Handle<Image>>,
-    #[texture(106)]
-    pub wall_rough: Option<Handle<Image>>,
-    /// Ardoise (CC0, ambientCG « Roofing Tiles 013 A ») projetée sur les pans de toit ; `None` : pas de détail de toit.
-    #[texture(103)]
-    #[sampler(104)]
-    pub roof: Option<Handle<Image>>,
-    #[texture(107)]
-    pub roof_normal: Option<Handle<Image>>,
-    #[texture(108)]
-    pub roof_rough: Option<Handle<Image>>,
+    pub matieres: Handle<Image>,
+    #[texture(103, dimension = "2d_array")]
+    pub reliefs: Handle<Image>,
 }
 
-/// Jeu de textures d'une matière : couleur (sRGB), normale (OpenGL, linéaire) et rugosité (linéaire).
-#[derive(Clone, Debug)]
-pub struct TextureSet {
-    pub color: Handle<Image>,
-    pub normal: Handle<Image>,
-    pub rough: Handle<Image>,
-    /// Luminosité linéaire moyenne de la couleur et écart-type relatif (mesurés au chargement), rugosité moyenne.
-    pub color_mean: f32,
-    pub color_rel_std: f32,
-    pub rough_mean: f32,
+/// Côté (texels) des matières du bâti : 2 à 5 mm par texel.
+pub const BATI_PX: usize = 512;
+
+/// Empile des images carrées de même taille en un tableau de textures répétées (mipmaps ; BC1 si `srgb`).
+fn empiler(n: usize, couches: &[&[u8]], srgb: bool) -> Image {
+    let images: Vec<Image> = couches
+        .iter()
+        .map(|c| image_depuis_rgba(n, n, c, srgb))
+        .collect();
+    let mut tableau = images[0].clone();
+    tableau.texture_descriptor.size.depth_or_array_layers = images.len() as u32;
+    tableau.data = Some(
+        images
+            .into_iter()
+            .flat_map(|i| i.data.unwrap_or_default())
+            .collect(),
+    );
+    tableau.data_order = TextureDataOrder::LayerMajor;
+    tableau.texture_view_descriptor = Some(TextureViewDescriptor {
+        dimension: Some(TextureViewDimension::D2Array),
+        ..default()
+    });
+    tableau
 }
 
-/// Gain du détail de luminosité qui ramène l'écart-type relatif effectif à `target` (borné de 0,5 à 3) : une texture très
-/// contrastée n'a pas besoin de gain, une texture presque unie (enduit : 4 %) en demande beaucoup.
-pub fn detail_gain(rel_std: f32, target: f32) -> f32 {
-    if rel_std.is_finite() && rel_std > 1e-4 {
-        (target / rel_std).clamp(0.5, 3.0)
-    } else {
-        1.0
-    }
+/// Fabrique les matières du bâti : tableau des couleurs et tableau des reliefs.
+pub fn fabriquer(images: &mut Assets<Image>) -> (Handle<Image>, Handle<Image>) {
+    let matieres = fg_sim::fg_zone::matieres::du_bati(BATI_PX);
+    let couches = |f: fn(&fg_sim::fg_zone::matieres::Matiere) -> &[u8], srgb| {
+        let c: Vec<&[u8]> = matieres.iter().map(f).collect();
+        empiler(BATI_PX, &c, srgb)
+    };
+    (
+        images.add(couches(|m| &m.couleur, true)),
+        images.add(couches(|m| &m.relief, false)),
+    )
 }
 
 impl RoofTiles {
-    pub fn new(strength: f32) -> Self {
-        Self {
-            tune: Vec4::new(strength.clamp(0.0, 2.0), FADE_START_M, FADE_END_M, 0.0),
-            origin: Vec4::ZERO,
-            means: Vec4::new(0.525, 0.0269, 0.515, 0.5),
-            gains: Vec4::new(3.0, 1.0, 0.0, 0.0),
-            wall: None,
-            wall_normal: None,
-            wall_rough: None,
-            roof: None,
-            roof_normal: None,
-            roof_rough: None,
-        }
-    }
-
-    /// Ajoute les textures libres de mur et de toit avec la force `strength` du détail (0 à 2).
-    pub fn with_textures(
-        mut self,
-        wall: Option<TextureSet>,
-        roof: Option<TextureSet>,
-        strength: f32,
+    pub fn new(
+        relief: f32,
+        fenetres: bool,
+        (matieres, reliefs): (Handle<Image>, Handle<Image>),
     ) -> Self {
-        self.origin.z = f32::from(u8::from(wall.is_some()));
-        self.origin.w = f32::from(u8::from(roof.is_some()));
-        if let Some(w) = wall {
-            self.means.x = w.color_mean;
-            self.means.z = w.rough_mean;
-            // Cible : 12 % de variation de luminosité sur les murs.
-            self.gains.x = detail_gain(w.color_rel_std, 0.12);
-            (self.wall, self.wall_normal, self.wall_rough) =
-                (Some(w.color), Some(w.normal), Some(w.rough));
+        Self {
+            tune: Vec4::new(
+                relief.clamp(0.0, 2.0),
+                FADE_START_M,
+                FADE_END_M,
+                f32::from(u8::from(fenetres)),
+            ),
+            origin: Vec4::ZERO,
+            matieres,
+            reliefs,
         }
-        if let Some(r) = roof {
-            self.means.y = r.color_mean;
-            self.means.w = r.rough_mean;
-            // Cible : 20 % sur les toits.
-            self.gains.y = detail_gain(r.color_rel_std, 0.20);
-            (self.roof, self.roof_normal, self.roof_rough) =
-                (Some(r.color), Some(r.normal), Some(r.rough));
-        }
-        self.tune.w = strength.clamp(0.0, 2.0);
-        self
     }
 }
 
@@ -173,17 +146,9 @@ pub static NO_BC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// Charge une image JPG ou PNG de `path` (relatif au dossier de travail) comme texture répétée avec mipmaps et anisotropie ;
 /// `None` si le fichier est absent ou illisible (le détail correspondant est alors simplement omis).
 pub fn load_tiling_image(path: &str, srgb: bool) -> Option<Image> {
-    load_tiling_image_stats(path, srgb).map(|(i, _, _)| i)
-}
-
-/// Comme [`load_tiling_image`], et renvoie la **moyenne** et l'**écart-type relatif** de la luminosité linéaire (couleurs, `srgb`)
-/// ou du canal rouge (cartes linéaires : rugosité), mesurés sur l'image décodée.
-pub fn load_tiling_image_stats(path: &str, srgb: bool) -> Option<(Image, f32, f32)> {
     let rgba = image::open(path).ok()?.to_rgba8();
-    let (mean, rel_std) = luminance_stats(rgba.as_raw(), srgb);
     let (w, h) = (rgba.width() as usize, rgba.height() as usize);
-    let image = image_depuis_rgba(w, h, rgba.as_raw(), srgb);
-    Some((image, mean, rel_std))
+    Some(image_depuis_rgba(w, h, rgba.as_raw(), srgb))
 }
 
 /// Texture répétée à partir de pixels RGBA 8 bits : mipmaps, anisotropie, et BC1 pour les couleurs carrées en puissance de deux.
@@ -239,37 +204,6 @@ pub fn image_depuis_rgba(w: usize, h: usize, rgba: &[u8], srgb: bool) -> Image {
     image
 }
 
-/// Moyenne et écart-type relatif de la luminosité linéaire d'une image RGBA 8 bits sRGB (`srgb`), ou du canal rouge tel quel
-/// pour une carte linéaire. Image vide : (0, 0).
-pub fn luminance_stats(rgba: &[u8], srgb: bool) -> (f32, f32) {
-    let g = if srgb { 2.2 } else { 1.0 };
-    let (mut sum, mut sum2, mut n) = (0.0f64, 0.0f64, 0u64);
-    for px in rgba.as_chunks::<4>().0 {
-        let v = if srgb {
-            let lin = |c: u8| (f64::from(c) / 255.0).powf(g);
-            0.2126 * lin(px[0]) + 0.7152 * lin(px[1]) + 0.0722 * lin(px[2])
-        } else {
-            f64::from(px[0]) / 255.0
-        };
-        sum += v;
-        sum2 += v * v;
-        n += 1;
-    }
-    if n == 0 {
-        return (0.0, 0.0);
-    }
-    let mean = sum / n as f64;
-    let var = (sum2 / n as f64 - mean * mean).max(0.0);
-    (
-        mean as f32,
-        if mean > 1e-9 {
-            (var.sqrt() / mean) as f32
-        } else {
-            0.0
-        },
-    )
-}
-
 impl MaterialExtension for RoofTiles {
     fn fragment_shader() -> ShaderRef {
         "embedded://fg_rendu/toits_tuiles.wesl".into()
@@ -293,7 +227,6 @@ pub fn update_origin(origin: Res<RenderOrigin>, mut materials: ResMut<Assets<Bui
     let ids: Vec<_> = materials.ids().collect();
     for id in ids {
         if let Some(mut m) = materials.get_mut(id) {
-            // Seuls x et y suivent l'origine : z et w sont les drapeaux de présence des textures.
             m.extension.origin.x = v.x;
             m.extension.origin.y = v.y;
         }
@@ -317,58 +250,13 @@ mod tests {
 
     use super::*;
 
-    /// Constantes du shader.
-    const ROW_H: f32 = 0.34;
-    const TILE_W: f32 = 0.26;
-
-    /// Miroir Rust des coordonnées de tuile du shader : `p` position locale (est, nord), `n` normale (x est, y haut, z = −nord
-    /// en repère de rendu, donc `(n.x, -n.z)` en local). Renvoie (u, v) : v compte les rangées le long du pan, u les tuiles
-    /// (décalées d'une demi-tuile à chaque rangée).
-    fn tile_coords(p: Vec2, n: Vec3) -> (f32, f32) {
-        let down = (Vec2::new(n.x, -n.z) + Vec2::new(1.0e-6, 0.0)).normalize();
-        let side = Vec2::new(-down.y, down.x);
-        let v = p.dot(down) / n.y.max(0.3) / ROW_H;
-        let u = p.dot(side) / TILE_W + 0.5 * v.floor();
-        (u, v)
-    }
-
-    fn pente(deg: f32, vers: Vec2) -> Vec3 {
-        // Normale d'un pan incliné de `deg` degrés dont la descente part vers `vers` (local, est/nord) : composante horizontale
-        // sin(deg) vers `vers`, verticale cos(deg) ; en repère de rendu z = −nord.
-        let a = deg.to_radians();
-        let h = vers.normalize() * a.sin();
-        Vec3::new(h.x, a.cos(), -h.y)
-    }
-
     #[test]
-    fn une_rangee_de_tuiles_fait_la_longueur_visible_mesuree_le_long_du_pan() {
-        for deg in [20.0f32, 30.0, 40.0] {
-            let n = pente(deg, Vec2::new(0.3, -1.0));
-            let down = Vec2::new(n.x, -n.z).normalize();
-            // Distance horizontale correspondant à une rangée de 0,34 m MESURÉE LE LONG DU PAN : 0,34 × cos(inclinaison).
-            let h = ROW_H * deg.to_radians().cos();
-            let (_, v0) = tile_coords(Vec2::new(10.0, 20.0), n);
-            let (_, v1) = tile_coords(Vec2::new(10.0, 20.0) + down * h, n);
-            assert!((v1 - v0 - 1.0).abs() < 1e-3, "{deg}° : {}", v1 - v0);
-        }
-    }
-
-    #[test]
-    fn les_tuiles_ont_la_largeur_voulue_et_les_joints_sont_decales_d_une_demi_tuile() {
-        let n = pente(30.0, Vec2::new(0.0, -1.0)); // descente vers le sud
-        let down = Vec2::new(n.x, -n.z).normalize();
-        let side = Vec2::new(-down.y, down.x);
-        let p0 = Vec2::new(5.0, 7.0);
-        // Même rangée : une tuile plus loin sur le côté = u + 1.
-        let (u0, v0) = tile_coords(p0, n);
-        let (u1, v1) = tile_coords(p0 + side * TILE_W, n);
-        assert!((u1 - u0 - 1.0).abs() < 1e-3 && (v1 - v0).abs() < 1e-3);
-        // Rangée suivante (une rangée plus bas dans la pente), même abscisse latérale : le joint est décalé d'une demi-tuile.
-        let h = ROW_H * 30f32.to_radians().cos();
-        let (ua, va) = tile_coords(p0, n);
-        let (ub, vb) = tile_coords(p0 + down * h, n);
-        assert!((vb - va - 1.0).abs() < 1e-3);
-        assert!((ub - ua - 0.5).abs() < 1e-3, "décalage {}", ub - ua);
+    fn les_couches_s_empilent_avec_leurs_mipmaps() {
+        let (a, b) = (vec![10u8; 8 * 8 * 4], vec![200u8; 8 * 8 * 4]);
+        let t = empiler(8, &[&a, &b], false);
+        assert_eq!(t.texture_descriptor.size.depth_or_array_layers, 2);
+        // 8, 4, 2 et 1 texels de côté, pour chacune des deux couches.
+        assert_eq!(t.data.map(|d| d.len()), Some(2 * (64 + 16 + 4 + 1) * 4));
     }
 
     #[test]
@@ -403,70 +291,16 @@ mod tests {
     }
 
     #[test]
-    fn un_fichier_absent_ne_donne_pas_de_texture_et_les_textures_se_branchent() {
-        assert!(load_tiling_image("assets/textures/facades/inexistant.jpg", true).is_none());
-        let t = RoofTiles::new(1.0).with_textures(None, None, 9.0);
-        assert_eq!(t.tune.w, 2.0);
-        assert!(
-            t.wall.is_none()
-                && t.roof.is_none()
-                && t.wall_normal.is_none()
-                && t.roof_rough.is_none()
-        );
-        // Les drapeaux disent quelles textures existent (une texture absente est du blanc pour Bevy : à ne pas utiliser).
-        assert_eq!((t.origin.z, t.origin.w), (0.0, 0.0));
-        let set = || TextureSet {
-            color: Handle::default(),
-            normal: Handle::default(),
-            rough: Handle::default(),
-            color_mean: 0.3,
-            color_rel_std: 0.1,
-            rough_mean: 0.6,
-        };
-        let only_wall = RoofTiles::new(1.0).with_textures(Some(set()), None, 1.0);
-        assert_eq!((only_wall.origin.z, only_wall.origin.w), (1.0, 0.0));
-        let both = RoofTiles::new(1.0).with_textures(Some(set()), Some(set()), 1.0);
-        assert!(
-            both.wall_normal.is_some()
-                && both.roof_rough.is_some()
-                && only_wall.roof_normal.is_none()
-        );
-        assert_eq!((both.origin.z, both.origin.w), (1.0, 1.0));
+    fn un_fichier_absent_ne_donne_pas_de_texture() {
+        assert!(load_tiling_image("assets/textures/inexistant.jpg", true).is_none());
     }
 
     #[test]
-    fn les_statistiques_de_luminosite_et_le_gain_sont_corrects() {
-        // Image unie : écart nul ; moyenne linéaire d'un gris sRGB 128 = (128/255)^2,2 ≈ 0,2195.
-        let unie: Vec<u8> = (0..64).flat_map(|_| [128u8, 128, 128, 255]).collect();
-        let (m, s) = luminance_stats(&unie, true);
-        assert!((m - 0.2195).abs() < 2e-3 && s < 1e-4, "{m} {s}");
-        // Noir et blanc en alternance (linéaire) : moyenne 0,5, écart-type relatif 1.
-        let nb: Vec<u8> = (0..64)
-            .flat_map(|i| {
-                if i % 2 == 0 {
-                    [0u8, 0, 0, 255]
-                } else {
-                    [255, 255, 255, 255]
-                }
-            })
-            .collect();
-        let (m, s) = luminance_stats(&nb, false);
-        assert!((m - 0.5).abs() < 1e-3 && (s - 1.0).abs() < 1e-2, "{m} {s}");
-        assert_eq!(luminance_stats(&[], true), (0.0, 0.0));
-        // Gain : texture presque unie → gain fort mais borné à 3 ; très contrastée → gain borné à 0,5 ; valeurs folles → 1.
-        assert_eq!(detail_gain(0.038, 0.12), 3.0);
-        assert!((detail_gain(0.138, 0.20) - 1.449).abs() < 1e-2);
-        assert_eq!(detail_gain(0.9, 0.12), 0.5);
-        assert_eq!(detail_gain(f32::NAN, 0.12), 1.0);
-        assert_eq!(detail_gain(0.0, 0.12), 1.0);
-    }
-
-    #[test]
-    fn les_reglages_sont_bornes() {
-        let t = RoofTiles::new(9.0);
-        assert_eq!(t.tune.x, 2.0);
-        assert_eq!(RoofTiles::new(-1.0).tune.x, 0.0);
+    fn le_relief_est_borne_et_les_fenetres_se_coupent() {
         const { assert!(FADE_START_M < FADE_END_M) };
-        assert_eq!(RoofTiles::new(DEFAULT_STRENGTH).tune.x, 1.0);
+        let h = || (Handle::default(), Handle::default());
+        let t = RoofTiles::new(5.0, false, h());
+        assert_eq!((t.tune.x, t.tune.w), (2.0, 0.0));
+        assert_eq!(RoofTiles::new(DEFAULT_STRENGTH, true, h()).tune.w, 1.0);
     }
 }

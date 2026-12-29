@@ -618,6 +618,9 @@ fn eclair(clouds: &[Cloud], t: f64, sol: impl Fn(f64, f64) -> f64) -> Option<(DV
         })
 }
 
+/// Déplacement de la caméra (m) qu'aucun vol ne fait entre deux panoramas : au-delà, c'est un saut.
+const SAUT_M: f64 = 800.0;
+
 #[allow(clippy::too_many_arguments)]
 pub fn update(
     ciel: Option<ResMut<CielVol>>,
@@ -650,9 +653,12 @@ pub fn update(
     );
     let termine = fait.numero.load(Ordering::Relaxed);
     // Un saut (changement de vue lointaine, repositionnement) : on repart d'un panorama complet.
-    if ciel.bande.is_some() && ciel.points[ciel.affiche].distance(ici) > 3_000.0 {
+    if ciel.bande.is_some() && ciel.points[ciel.affiche].distance(ici) > SAUT_M {
         ciel.bande = None;
         ciel.attendu = 0;
+        // L'ancien panorama date d'ailleurs : le mélanger dessinerait des nuages fantômes.
+        let ancien = ciel.ancien;
+        ciel.points[ancien] = DVec3::ZERO;
     }
     travail.tache = None;
     let mut part = 1.0;

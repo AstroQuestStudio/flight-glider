@@ -8,7 +8,9 @@
 //! l'espacement des cellules (1,5 zi) sont des **hypothèses** de ce premier jet, à caler sur des traces IGC (Q4).
 
 use ciel::{Ciel, Colonne, Genre, Sondage, vent};
-use fg_base::{DVec3, Ground, hash_cell, splitmix64, unit};
+use std::sync::Arc;
+
+use fg_base::{DVec3, Ground, SURFACE_MAX, Surface, hash_cell, splitmix64, unit};
 
 pub mod ciel;
 pub mod climate;
@@ -235,6 +237,8 @@ pub struct Atmosphere {
     orage: Option<Colonne>,
     /// Indice de tornade du jour.
     pub stp: f64,
+    /// Nature du sol, si elle est connue : elle favorise ou étouffe les thermiques à leur naissance.
+    pub surface: Option<Arc<dyn Surface>>,
 }
 
 /// Profil vertical d'Allen (2006) normalisé à 1 au maximum : (s)^(1/3) · (1 − 1,1 s) / 0,4576, s = z/zi.
@@ -283,6 +287,7 @@ impl Atmosphere {
             colonnes,
             orage,
             stp,
+            surface: None,
         }
     }
 
@@ -385,7 +390,14 @@ impl Atmosphere {
             for cx in cx0..=cx1 {
                 for slot in slot_now - slots_back..=slot_now {
                     let h = hash_cell(self.seed, cx, cy, slot);
-                    if unit(h) > c.trigger {
+                    let tire = unit(h);
+                    // Sans occupation du sol, le facteur vaut 1 : tirage et force inchangés.
+                    let plafond = if self.surface.is_some() {
+                        SURFACE_MAX
+                    } else {
+                        1.0
+                    };
+                    if tire > c.trigger * plafond {
                         continue;
                     }
                     let h2 = splitmix64(h);
@@ -412,6 +424,10 @@ impl Atmosphere {
                     if px < xmin || px > xmax || py < ymin || py > ymax {
                         continue;
                     }
+                    let source = self.surface.as_ref().map_or(1.0, |s| s.chauffe(ox, oy));
+                    if tire > c.trigger * source {
+                        continue;
+                    }
                     let a = age / life;
                     f(&Thermal {
                         id: h,
@@ -419,7 +435,9 @@ impl Atmosphere {
                         y: py,
                         age,
                         life,
-                        strength: c.wstar * (0.7 + 0.8 * unit(splitmix64(h5))),
+                        strength: c.wstar
+                            * (0.7 + 0.8 * unit(splitmix64(h5)))
+                            * (0.5 + 0.5 * source),
                         envelope: 4.0 * a * (1.0 - a),
                     });
                 }
@@ -662,6 +680,36 @@ mod tests {
         }
         let sous_le_vent = atm.air(DVec3::new(1_000.0, 0.0, -200.0 + 80.0), 0.0, &Dos);
         assert!(sous_le_vent.slope_w < -0.5);
+    }
+
+    #[test]
+    fn l_eau_eteint_les_thermiques_et_le_village_les_nourrit() {
+        #[derive(Debug)]
+        struct Uniforme(f64);
+        impl Surface for Uniforme {
+            fn chauffe(&self, _: f64, _: f64) -> f64 {
+                self.0
+            }
+        }
+        let rect = (-20_000.0, -20_000.0, 20_000.0, 20_000.0);
+        let mut atmo = Atmosphere::new(7, Conditions::belle_journee());
+        let compte = |a: &Atmosphere| {
+            let v = a.thermals_in(rect, 3_000.0);
+            let force = v.iter().map(|t| t.strength).sum::<f64>() / v.len().max(1) as f64;
+            (v.len(), force)
+        };
+        let sans = compte(&atmo);
+        atmo.surface = Some(Arc::new(Uniforme(1.0)));
+        assert_eq!(compte(&atmo), sans, "un champ ordinaire ne change rien");
+        atmo.surface = Some(Arc::new(Uniforme(0.1)));
+        let eau = compte(&atmo);
+        atmo.surface = Some(Arc::new(Uniforme(1.3)));
+        let village = compte(&atmo);
+        assert!(eau.0 * 4 < sans.0 && eau.1 < sans.1, "{eau:?} {sans:?}");
+        assert!(
+            village.0 > sans.0 && village.1 > sans.1,
+            "{village:?} {sans:?}"
+        );
     }
 
     #[test]

@@ -14,6 +14,7 @@ use bevy::{
         taa::TemporalAntiAliasing,
     },
     core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass},
+    pbr::ContactShadows,
     prelude::*,
     render::camera::{MipBias, TemporalJitter},
 };
@@ -362,6 +363,7 @@ pub fn apply_settings(
     let shadows_on = !args.no_shadows && matches!(settings.quality, Quality::High | Quality::Ultra);
     for mut sun in &mut suns {
         sun.shadow_maps_enabled = shadows_on;
+        sun.contact_shadows_enabled = shadows_on;
     }
     let shadow_size = if matches!(settings.quality, Quality::High | Quality::Ultra) {
         2048
@@ -379,11 +381,18 @@ pub fn apply_settings(
     }
     // Caméra principale et vues supplémentaires (multi-projecteurs) : mêmes réglages d'anticrénelage.
     for e in &cam {
-        apply_to_camera(&mut commands, e, &settings);
+        apply_to_camera(&mut commands, e, &settings, shadows_on);
     }
 }
 
-fn apply_to_camera(commands: &mut Commands, e: Entity, settings: &GfxSettings) {
+/// Ombres de contact (au pied des objets, à l'écran) : assez longues pour un train ou un bas de mur.
+const CONTACT: ContactShadows = ContactShadows {
+    linear_steps: 16,
+    thickness: 0.25,
+    length: 0.6,
+};
+
+fn apply_to_camera(commands: &mut Commands, e: Entity, settings: &GfxSettings, ombres: bool) {
     let mut cam = commands.entity(e);
     // On retire tout l'anticrénelage (et les composants que TAA impose : prépasses, gigue, biais de mip), puis on remet le
     // mode choisi : un prépasse inutile coûterait cher sur une carte intégrée.
@@ -396,6 +405,7 @@ fn apply_to_camera(commands: &mut Commands, e: Entity, settings: &GfxSettings) {
         MipBias,
         DepthPrepass,
         MotionVectorPrepass,
+        ContactShadows,
     )>();
     match settings.aa {
         AaMode::Off => {
@@ -426,6 +436,10 @@ fn apply_to_camera(commands: &mut Commands, e: Entity, settings: &GfxSettings) {
         AaMode::Taa => {
             cam.insert((Msaa::Off, TemporalAntiAliasing::default(), MipBias(-0.5)));
         }
+    }
+    // Le composant entraîne la prépasse de profondeur, où les herbes et les arbres n'entrent pas.
+    if ombres {
+        cam.insert(CONTACT);
     }
     if settings.sharpen {
         cam.insert(ContrastAdaptiveSharpening {

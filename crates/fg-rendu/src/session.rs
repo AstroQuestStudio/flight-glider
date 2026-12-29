@@ -19,6 +19,7 @@ pub struct Prepared {
     clock: Clock,
     bati: bati_view::BatiData,
     trees: foret_view::TreesData,
+    reperes: fg_sim::fg_zone::reperes::Reperes,
     water: eau_view::WaterData,
     terrain: TerrainSeed,
     trainer: Option<fg_sim::training::TowTrainer>,
@@ -384,6 +385,14 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
                 }
             }
         });
+    // Repères (haies, murs, éoliennes, antennes, clochers, lignes) : dossiers voisins de `data/mnt`, facultatifs.
+    let reperes = args
+        .lancement
+        .lyon
+        .as_ref()
+        .and_then(|dir| std::path::Path::new(dir).parent())
+        .map(fg_sim::fg_zone::reperes::charger)
+        .unwrap_or_default();
     progress(0.58, "Forêts et végétation");
     // Canopée mesurée (hauteur des arbres) : `data/mnh-5m`, lue à la demande ; `--sans-canopee` la coupe.
     let canopy = load_canopy(&args, origin_l93);
@@ -489,6 +498,17 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             }
         }
     });
+    // Occupation du sol (forêts, eau, bâti de la BD TOPO) : les thermiques naissent mieux sur un village que sur un
+    // étang. Sans ces données, rien ne change.
+    if bati.is_some() || trees.is_some() || water.is_some() {
+        clock.sim.atmo.surface = Some(Arc::new(fg_sim::fg_zone::occupation::Occupation::new(
+            6_400.0,
+            trees.as_ref().map_or(&[], |t| &t.forests[..]),
+            water.as_ref().map_or(&[], |w| &w.ponds[..]),
+            water.as_ref().map_or(&[], |w| &w.rivers[..]),
+            bati.as_ref().map_or(&[], |b| &b.buildings[..]),
+        )));
+    }
     progress(0.88, "Ombres du paysage");
     let seed = sc.seed;
     let hud_visible = !args.no_hud;
@@ -603,13 +623,20 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         .map(|(id, _, _)| id.clone())
         .or_else(|| args.lancement.lyon.clone())
         .unwrap_or_else(|| "defaut".to_string());
+    let haies = if args.no_trees {
+        Vec::new()
+    } else {
+        reperes.haies.clone()
+    };
     Prepared {
         args,
         clock,
         bati: bati
             .unwrap_or_else(|| bati_view::BatiData::new(Vec::new(), bati_view::DEFAULT_RADIUS)),
         trees: trees
-            .unwrap_or_else(|| foret_view::TreesData::new(Vec::new(), foret_view::DEFAULT_RADIUS)),
+            .unwrap_or_else(|| foret_view::TreesData::new(Vec::new(), foret_view::DEFAULT_RADIUS))
+            .avec_haies(haies),
+        reperes,
         water: water.unwrap_or_else(|| {
             eau_view::WaterData::new(Vec::new(), Vec::new(), eau_view::DEFAULT_RADIUS)
         }),
@@ -678,6 +705,7 @@ impl Prepared {
         world.insert_resource(hud::HudState::new(self.hud_visible));
         world.insert_resource(scene::CamMode::default());
         world.insert_resource(self.bati);
+        world.insert_resource(reperes_view::ReperesData(self.reperes));
         world.insert_resource(TowTraining(self.trainer));
         world.insert_resource(self.lan);
         world.insert_resource(self.gfx_settings);
@@ -753,6 +781,7 @@ pub fn teardown(world: &mut World) {
     world.remove_resource::<TerrainSeed>();
     world.remove_resource::<terrain::Terrain>();
     world.remove_resource::<bati_view::BatiData>();
+    world.remove_resource::<reperes_view::ReperesData>();
     world.remove_resource::<foret_view::TreesData>();
     world.remove_resource::<eau_view::WaterData>();
     world.remove_resource::<chargement::FlightIntro>();

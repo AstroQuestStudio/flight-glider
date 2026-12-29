@@ -7,6 +7,7 @@ import bevy_pbr::render::{
     mesh_view_bindings::{view, lights, globals},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
+    pbr_types::STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK,
 };
 
 struct Foret {
@@ -50,10 +51,21 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
 
     let tag = mesh_functions::get_tag(vertex_no_morph.instance_index);
     let teinte = vec3<f32>(f32(tag & 255u), f32((tag >> 8u) & 255u), f32((tag >> 16u) & 255u)) / 127.5;
-    // Même ombre de sous-bois que l'imposteur.
-    let ombre = mix(0.45, 1.1, smoothstep(0.0, 0.9, vertex.position.y));
-    // Albédo d'un feuillage réel : plus sombre et plus froid que la carte de couleur.
-    out.color = vec4<f32>(vertex.color.rgb * teinte * ombre * vec3<f32>(0.60, 0.68, 0.74), 1.0);
+@if(VERTEX_TANGENTS)
+    out.world_tangent = mesh_functions::mesh_tangent_local_to_world(
+        world_from_local,
+        vertex.tangent,
+        vertex_no_morph.instance_index,
+    );
+
+    // Albédo d'un feuillage réel : plus sombre et plus froid que la carte de couleur. Le bois (alpha nul) garde la
+    // couleur de son écorce : il ne prend que la clarté de l'arbre, et un sous-bois bien moins marqué.
+    let feuille = vertex.color.a > 0.5;
+    let clarte = vec3<f32>(clamp(dot(teinte, vec3<f32>(0.3333)), 0.85, 1.2));
+    let albedo = select(clarte, teinte * vec3<f32>(0.60, 0.68, 0.74), feuille);
+    // Même ombre de sous-bois que l'imposteur pour le feuillage.
+    let ombre = mix(select(0.85, 0.45, feuille), 1.1, smoothstep(0.0, 0.9, vertex.position.y));
+    out.color = vec4<f32>(vertex.color.rgb * albedo * ombre, 1.0);
 
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = vertex_no_morph.instance_index;
@@ -84,7 +96,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
     }
 
-    if lights.n_directional_lights > 0u {
+    // Lumière traversant le feuillage à contre-jour (pas le bois : seul le matériau du feuillage est double face).
+    if lights.n_directional_lights > 0u && p.material.alpha_cutoff > 0.0 && (p.material.flags & STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK) != 0u {
         let soleil = lights.directional_lights[0].direction_to_light;
         let contre = pow(clamp(dot(-p.V, soleil), 0.0, 1.0), 3.0);
         let envers = clamp(0.5 - 0.5 * dot(p.N, soleil), 0.0, 1.0);

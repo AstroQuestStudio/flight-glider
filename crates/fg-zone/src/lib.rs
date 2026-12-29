@@ -5,13 +5,16 @@
 
 use fg_base::{Ground, hash_cell, smoothstep, unit};
 
+pub mod arbres;
 pub mod bati;
 mod ctxcodec;
 pub mod eau;
 pub mod herbe;
 pub mod matieres;
 pub mod monde;
+pub mod occupation;
 pub mod real;
+pub mod reperes;
 pub mod shadow;
 pub mod sols;
 pub mod tile;

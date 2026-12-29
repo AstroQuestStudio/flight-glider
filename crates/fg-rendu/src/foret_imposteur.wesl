@@ -37,11 +37,13 @@ fn ombre_nuages(monde: vec3<f32>, reglage: vec4<f32>) -> f32 {
 
 const VUES: f32 = 8.0;
 const RAYON: f32 = 0.64;
+// Cases de l'atlas (colonnes, rangées) : une par essence et variante (`fg_zone::arbres`).
+const CASES: vec2<f32> = vec2<f32>(4.0, 6.0);
 
 struct Sommet {
     @builtin(instance_index) instance: u32,
     @location(0) pied: vec3<f32>,
-    // x : hauteur, y : largeur, z : cap, w : essence + 16 × coin.
+    // x : hauteur, y : largeur, z : cap, w : case (essence + 8 × variante) + 32 × coin.
     @location(1) arbre: vec4<f32>,
     @location(2) teinte: vec4<f32>,
 }
@@ -55,7 +57,7 @@ struct Sortie {
     @location(3) @interpolate(flat) vues01: vec4<f32>,
     @location(4) @interpolate(flat) vue2: vec2<f32>,
     @location(5) @interpolate(flat) poids: vec3<f32>,
-    // x : cap, y : essence, z : distance à la caméra, w : drapeaux du maillage.
+    // x : cap, y : case de l'atlas, z : distance à la caméra, w : drapeaux du maillage.
     @location(6) @interpolate(flat) infos: vec4<f32>,
     @location(7) @interpolate(flat) teinte: vec3<f32>,
     // Hauteur dans l'arbre (0 pied, 1 cime), pour l'ombre du sous-bois.
@@ -85,8 +87,8 @@ fn uv_vue(l: vec3<f32>, cadre: vec2<f32>) -> vec2<f32> {
 @vertex
 fn vertex(s: Sommet) -> Sortie {
     var out: Sortie;
-    let coin = floor(s.arbre.w / 16.0);
-    let essence = s.arbre.w - 16.0 * coin;
+    let coin = floor(s.arbre.w / 32.0);
+    let cas = s.arbre.w - 32.0 * coin;
     let cx = select(-1.0, 1.0, coin == 1.0 || coin == 2.0);
     let cy = select(-1.0, 1.0, coin >= 2.0);
     let h = s.arbre.x;
@@ -135,7 +137,7 @@ fn vertex(s: Sommet) -> Sortie {
     out.vues01 = vec4<f32>(c0, c1);
     out.vue2 = c2;
     out.poids = poids;
-    out.infos = vec4<f32>(cap, essence, length(view.world_position.xyz - pied), f32(mesh[s.instance].flags));
+    out.infos = vec4<f32>(cap, cas, length(view.world_position.xyz - pied), f32(mesh[s.instance].flags));
     out.teinte = s.teinte.rgb * 2.0;
     out.niveau = 0.5 + local.y;
     out.monde = vec4<f32>(monde, 1.0);
@@ -156,10 +158,10 @@ struct Vue {
     normale: vec2<f32>,
 }
 
-fn lire(uv: vec2<f32>, cadre: vec2<f32>, essence: f32, dx: vec2<f32>, dy: vec2<f32>) -> Vue {
-    let tuile = vec2<f32>(essence % 4.0, floor(essence / 4.0));
+fn lire(uv: vec2<f32>, cadre: vec2<f32>, cas: f32, dx: vec2<f32>, dy: vec2<f32>) -> Vue {
+    let tuile = vec2<f32>(cas % CASES.x, floor(cas / CASES.x));
     let dedans = all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0));
-    let a = (tuile + (cadre + clamp(uv, vec2<f32>(0.008), vec2<f32>(0.992))) / VUES) / vec2<f32>(4.0, 2.0);
+    let a = (tuile + (cadre + clamp(uv, vec2<f32>(0.008), vec2<f32>(0.992))) / VUES) / CASES;
     var v: Vue;
     v.couleur = textureSampleGrad(couleur_tex, foret_smp, a, dx, dy);
     v.normale = textureSampleGrad(normale_tex, foret_smp, a, dx, dy).rg;
@@ -169,9 +171,9 @@ fn lire(uv: vec2<f32>, cadre: vec2<f32>, essence: f32, dx: vec2<f32>, dy: vec2<f
 
 @fragment
 fn fragment(in: Sortie) -> @location(0) vec4<f32> {
-    let essence = round(in.infos.y);
+    let cas = round(in.infos.y);
     // Dérivées prises sur la première vue (continue sur tout le carré) : pas de couture de mipmap.
-    let echelle = vec2<f32>(1.0 / (VUES * 4.0), 1.0 / (VUES * 2.0));
+    let echelle = 1.0 / (VUES * CASES);
     let dx = dpdx(in.uv01.xy) * echelle;
     let dy = dpdy(in.uv01.xy) * echelle;
 
@@ -196,21 +198,21 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
     var rgb = vec3<f32>(0.0);
     var nxz = vec2<f32>(0.0);
     if w.x > 0.01 {
-        let v = lire(in.uv01.xy, in.vues01.xy, essence, dx, dy);
+        let v = lire(in.uv01.xy, in.vues01.xy, cas, dx, dy);
         let k = w.x * v.couleur.a;
         a += k;
         rgb += v.couleur.rgb * k;
         nxz += v.normale * k;
     }
     if w.y > 0.01 {
-        let v = lire(in.uv01.zw, in.vues01.zw, essence, dx, dy);
+        let v = lire(in.uv01.zw, in.vues01.zw, cas, dx, dy);
         let k = w.y * v.couleur.a;
         a += k;
         rgb += v.couleur.rgb * k;
         nxz += v.normale * k;
     }
     if w.z > 0.01 {
-        let v = lire(in.uv2, in.vue2, essence, dx, dy);
+        let v = lire(in.uv2, in.vue2, cas, dx, dy);
         let k = w.z * v.couleur.a;
         a += k;
         rgb += v.couleur.rgb * k;

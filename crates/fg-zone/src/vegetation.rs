@@ -415,24 +415,24 @@ fn class_width(class: &str) -> Option<f64> {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Un objet GeoJSON à convertir : identifiant déjà attribué, propriétés, géométrie non nulle.
-struct Feat<'a> {
-    id: String,
-    props: Option<&'a Value>,
-    geom: &'a Value,
-    origin: (f64, f64),
+pub(crate) struct Feat<'a> {
+    pub(crate) id: String,
+    pub(crate) props: Option<&'a Value>,
+    pub(crate) geom: &'a Value,
+    pub(crate) origin: (f64, f64),
 }
 
 impl Feat<'_> {
-    fn text(&self, key: &str) -> Option<&str> {
+    pub(crate) fn text(&self, key: &str) -> Option<&str> {
         self.props?.get(key)?.as_str()
     }
 
-    fn nature(&self) -> String {
+    pub(crate) fn nature(&self) -> String {
         self.text("nature").unwrap_or_default().to_string()
     }
 
     /// Identifiant du k-ième morceau d'un objet multiple.
-    fn part_id(&self, k: usize) -> String {
+    pub(crate) fn part_id(&self, k: usize) -> String {
         if k == 0 {
             self.id.clone()
         } else {
@@ -498,7 +498,7 @@ fn read_line(v: &Value, origin: (f64, f64)) -> Option<Vec<[f64; 2]>> {
 }
 
 /// Lignes d'une géométrie `LineString` ou `MultiLineString` (invalides comptées dans `info.invalid`).
-fn read_lines(f: &Feat, info: &mut SolInfo) -> Vec<Vec<[f64; 2]>> {
+pub(crate) fn read_lines(f: &Feat, info: &mut SolInfo) -> Vec<Vec<[f64; 2]>> {
     let coords = f.geom.get("coordinates");
     let lines: Vec<&Value> = match f.geom.get("type").and_then(Value::as_str) {
         Some("LineString") => coords.into_iter().collect(),
@@ -526,7 +526,7 @@ fn read_lines(f: &Feat, info: &mut SolInfo) -> Vec<Vec<[f64; 2]>> {
 
 /// Charge un dossier : lit chaque fichier, dédoublonne par `cleabs`, confie chaque objet non dédoublonné à `convert`
 /// (qui ajoute ses objets à la sortie et met `info` à jour), puis calcule l'étendue avec `bounds`.
-fn load_layer<T>(
+pub(crate) fn load_layer<T>(
     dir: &Path,
     mut convert: impl FnMut(&Feat, &mut Vec<T>, &mut SolInfo),
     bounds: impl Fn(&T) -> Option<(f64, f64, f64, f64)>,

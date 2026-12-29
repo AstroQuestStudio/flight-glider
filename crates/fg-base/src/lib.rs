@@ -16,6 +16,16 @@ pub const SIM_HZ: f64 = 240.0;
 /// Durée d'un pas fixe (s).
 pub const DT: f64 = 1.0 / SIM_HZ;
 
+/// Ce que la nature du sol change à l'échauffement de l'air : la source des thermiques.
+pub trait Surface: Send + Sync + std::fmt::Debug {
+    /// Facteur au point (x, y) : 1 pour un champ ordinaire, moins sur l'eau, plus sur un village. Entre 0 et
+    /// [`SURFACE_MAX`].
+    fn chauffe(&self, x: f64, y: f64) -> f64;
+}
+
+/// Plus grand facteur qu'une [`Surface`] peut donner.
+pub const SURFACE_MAX: f64 = 1.4;
+
 /// Le sol vu par le cœur. Une seule pyramide d'altitudes sert collision, pente et affichage (ADR 0003).
 pub trait Ground: Send + Sync {
     /// Altitude du sol (m) au point (x, y).

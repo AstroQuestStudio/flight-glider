@@ -144,6 +144,14 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **Forêts** avec sept espèces d'arbres générées par script, **nuages volumétriques par défaut** ([forêts](#forêts-en-3d), [nuages](#nuages-volumétriques-par-défaut-06122026)).
 - **Reste à faire** (honnêtement) : réaffectation des touches et axes de joystick ([recherche](docs/recherche/25-axes-joystick-palonnier-bevy.md)), matériau commun du sol (≈ −1,8 ms), vrille et remorqueur 6 ddl (données manquantes), LAN sur deux machines, écoute des sons de vario ; voir [`TODO.md`](TODO.md).
 
+## Arbres, façades et repères faits par le code (29/12/2026)
+
+- **Arbres** : 8 essences, 3 variantes chacune, écorce par espèce, feuillage et vues lointaines calculés au lancement (`fg_zone::arbres`). Plus aucun modèle ni image d'arbre dans le dépôt.
+- **Façades** : brique, pierre, enduit, béton, tuiles et ardoises fabriqués par le jeu avec leur relief ; fenêtres en creux, appuis et volets dessinés par le shader.
+- **Repères de la BD TOPO** (IGN) : haies plantées arbre par arbre, murs, clochers, éoliennes qui tournent face au vent, antennes, pylônes et lignes électriques, croix, châteaux d'eau. Positions et hauteurs de l'IGN quand elles existent ; formes et teintes inventées.
+- **Ombres de contact** au pied des objets en qualité élevée et ultra (Bevy `ContactShadows`) ; les arbres et les herbes n'en projettent pas.
+- Limites : formes des arbres et des ouvrages NON VÉRIFIÉES contre des photos ; la hauteur IGN d'une éolienne est lue comme sa hauteur en bout de pale (hypothèse).
+
 ## Monde entier, avions et son (28/12/2026)
 
 - **Voler hors de France** : globe, 34 848 pistes (OurAirports), relief « Terrain Tiles » et imagerie Sentinel-2 cloudless 2016 (EOX, CC BY 4.0), avec teintes de repli sans réseau. Le soleil suit la latitude et la longitude du terrain.

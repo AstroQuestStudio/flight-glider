@@ -1,4 +1,4 @@
-//! Textures de la forêt : chargées, réduites (mipmaps qui gardent la densité du feuillage) et compressées pour la carte
+//! Textures de la forêt : réduites (mipmaps qui gardent la densité du feuillage) et compressées pour la carte
 //! graphique (BC3 pour la couleur et la transparence, BC5 pour les normales : quatre fois moins de mémoire qu'en RGBA8).
 
 use bevy::{
@@ -16,18 +16,17 @@ pub struct Rgba {
     pub px: Vec<u8>,
 }
 
-impl Rgba {
-    pub fn lire(chemin: &std::path::Path) -> Result<Self, String> {
-        let im = image::open(chemin)
-            .map_err(|e| format!("{} : {e}", chemin.display()))?
-            .to_rgba8();
-        Ok(Self {
-            largeur: im.width() as usize,
-            hauteur: im.height() as usize,
-            px: im.into_raw(),
-        })
+impl From<fg_sim::fg_zone::arbres::Image> for Rgba {
+    fn from(im: fg_sim::fg_zone::arbres::Image) -> Self {
+        Self {
+            largeur: im.largeur,
+            hauteur: im.hauteur,
+            px: im.px,
+        }
     }
+}
 
+impl Rgba {
     /// Demi-taille, couleurs pondérées par la transparence (les bords ne noircissent ni ne pâlissent).
     fn moitie(&self) -> Self {
         let (l, h) = (self.largeur / 2, self.hauteur / 2);

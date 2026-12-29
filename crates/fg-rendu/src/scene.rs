@@ -1125,21 +1125,42 @@ pub fn update_mirror(
     *t = Transform::from_translation(eye).looking_at(glider + Vec3::Y * 0.5, Vec3::Y);
 }
 
-/// Mode capture : attend que le terrain soit construit, enregistre une image, quitte.
+/// Fichier de la vue `k` d'une série : le chemin demandé pour la première, puis `nom_1.png`, `nom_2.png`…
+fn fichier_de_vue(chemin: &str, k: usize) -> String {
+    if k == 0 {
+        return chemin.to_owned();
+    }
+    match chemin.rsplit_once('.') {
+        Some((nom, ext)) => format!("{nom}_{k}.{ext}"),
+        None => format!("{chemin}_{k}"),
+    }
+}
+
+/// Mode capture : attend que le terrain soit construit, enregistre une image (ou la série `--capture-vues`), quitte.
 pub fn capture(
     mut commands: Commands,
-    args: Res<Args>,
+    mut args: ResMut<Args>,
     terrain: Option<Res<Terrain>>,
     mut frames: Local<u32>,
     mut ready_frames: Local<u32>,
     mut ready_since: Local<Option<f64>>,
     mut delay_since: Local<Option<f64>>,
+    mut vue: Local<usize>,
+    mut debut_vue: Local<f64>,
     time: Res<Time>,
     mut state: Local<u8>,
     cam: Query<&Transform, With<MainCamera>>,
     glider: Query<(&Transform, &Visibility, &InheritedVisibility), With<GliderRoot>>,
+    foret: Option<Res<crate::foret_view::ForetEnFabrication>>,
 ) {
     let Some(path) = &args.capture else { return };
+    let path = fichier_de_vue(path, *vue);
+    // Après la première vue, pipelines et textures sont prêts : il ne reste qu'à laisser le terrain et le TAA suivre.
+    let (images_min, attente_min, delai) = if *vue == 0 {
+        (60, 3.0, args.capture_delay)
+    } else {
+        (12, 1.0, args.capture_delay.min(2.0))
+    };
     let Some(terrain) = terrain else { return };
     *frames += 1;
     match *state {
@@ -1148,7 +1169,7 @@ pub fn capture(
             // des images vides (le maillage n'était pas encore extrait vers le rendu).
             // Les pipelines de rendu se compilent de façon asynchrone et prennent parfois plus d'une seconde sur une carte
             // intégrée : on exige aussi 3 s de temps réel, pas seulement des images, sinon la photo est un ciel vide.
-            if terrain.pending() == 0 && terrain.ready() > 0 {
+            if terrain.pending() == 0 && terrain.ready() > 0 && foret.is_none() {
                 *ready_frames += 1;
                 ready_since.get_or_insert(time.elapsed_secs_f64());
             } else {
@@ -1160,11 +1181,10 @@ pub fn capture(
                 .unwrap_or(0.0);
             // Le délai supplémentaire court depuis la PREMIÈRE fois que la condition de base est remplie : le terrain continue de
             // se construire en vol et remettrait sinon le compte à zéro.
-            if *ready_frames >= 60 && waited >= 3.0 {
+            if *ready_frames >= images_min && waited >= attente_min {
                 delay_since.get_or_insert(time.elapsed_secs_f64());
             }
-            let delayed =
-                delay_since.is_some_and(|t| time.elapsed_secs_f64() - t >= args.capture_delay);
+            let delayed = delay_since.is_some_and(|t| time.elapsed_secs_f64() - t >= delai);
             if delayed {
                 if std::env::var("FG_DIAG").is_ok()
                     && let (Ok(c), Ok((g, vis, inh))) = (cam.single(), glider.single())
@@ -1184,8 +1204,8 @@ pub fn capture(
                     .observe(save_to_disk(path.clone()));
                 *state = 1;
                 *frames = 0;
-            } else if time.elapsed_secs_f64() > 120.0 + args.capture_delay {
-                // Limite en temps réel (120 s) et non en images : sur une machine lente ou bridée, des milliers d'images
+            } else if time.elapsed_secs_f64() - *debut_vue > 600.0 + args.capture_delay {
+                // Limite en temps réel (10 min par vue) et non en images : sur une machine lente ou bridée, des milliers d'images
                 // passent sans que les textures de 2048 px soient prêtes.
                 eprintln!(
                     "capture : terrain jamais prêt ({} en attente)",
@@ -1196,7 +1216,7 @@ pub fn capture(
         }
         _ => {
             if *frames > 30
-                && std::fs::metadata(path)
+                && std::fs::metadata(&path)
                     .map(|m| m.len() > 0)
                     .unwrap_or(false)
             {
@@ -1204,7 +1224,17 @@ pub fn capture(
                     "capture enregistrée : {path} ({} morceaux de terrain)",
                     terrain.ready()
                 );
-                std::process::exit(0);
+                let Some(suivante) = args.capture_views.get(*vue).copied() else {
+                    std::process::exit(0);
+                };
+                args.fixed_cam = Some(suivante);
+                *vue += 1;
+                *state = 0;
+                *frames = 0;
+                *ready_frames = 0;
+                *ready_since = None;
+                *delay_since = None;
+                *debut_vue = time.elapsed_secs_f64();
             } else if *frames > 600 {
                 eprintln!("capture : fichier jamais écrit");
                 std::process::exit(3);

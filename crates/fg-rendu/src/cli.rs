@@ -108,6 +108,9 @@ pub struct Args {
     /// `--cam-fixe x y agl az el` : caméra immobile au point (x, y) du repère local, `agl` m au-dessus du sol, regard `az`
     /// degrés (sens horaire depuis le nord) et `el` degrés au-dessus de l'horizon (captures rapprochées).
     pub fixed_cam: Option<[f64; 5]>,
+    /// `--capture-vues "x,y,agl,az,el;…"` : avec `--capture`, autres vues fixes photographiées dans le même lancement
+    /// (`vue_1.png`, `vue_2.png`…), sans recharger le jeu.
+    pub capture_views: Vec<[f64; 5]>,
     /// `--sans-tuiles` : toits en pente sans motif de tuiles.
     pub no_tiles: bool,
     /// `--sans-textures-libres` : pas de détail d'enduit sur les murs ni d'ardoise sur les toits (textures CC0 d'ambientCG).
@@ -231,6 +234,7 @@ impl Default for Args {
             no_water: false,
             water_simple: false,
             fixed_cam: None,
+            capture_views: Vec::new(),
             no_tiles: false,
             no_free_textures: false,
             no_fine_relief: false,
@@ -288,6 +292,24 @@ impl Args {
             profil.tug_6dof = true;
         }
     }
+}
+
+/// Vues « x,y,agl,az,el » séparées par des points-virgules ; les vues mal écrites sont écartées avec un message.
+fn vues(texte: &str) -> Vec<[f64; 5]> {
+    texte
+        .split(';')
+        .filter(|v| !v.trim().is_empty())
+        .filter_map(|v| {
+            let n: Option<Vec<f64>> = v.split(',').map(|x| x.trim().parse().ok()).collect();
+            let vue = n
+                .and_then(|n| <[f64; 5]>::try_from(n).ok())
+                .filter(|v| v.iter().all(|x| x.is_finite()));
+            if vue.is_none() {
+                eprintln!("--capture-vues : « {v} » n'est pas « x,y,agl,az,el »");
+            }
+            vue
+        })
+        .collect()
 }
 
 pub fn parse_args() -> Args {
@@ -349,6 +371,9 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
                 } else {
                     eprintln!("--cam-fixe attend cinq nombres : x y agl az el");
                 }
+            }
+            "--capture-vues" => {
+                a.capture_views = it.next().map(|s| vues(&s)).unwrap_or_default();
             }
             "--sans-tuiles" => a.no_tiles = true,
             "--sans-textures-libres" => a.no_free_textures = true,
@@ -541,6 +566,18 @@ mod tests {
 
     fn parse(options: &[&str]) -> Args {
         parse_args_from(options.iter().copied().map(String::from).collect())
+    }
+
+    #[test]
+    fn les_vues_en_serie_sont_lues_et_les_fautives_ecartees() {
+        let a = parse(&[
+            "--capture-vues",
+            "1,2,3,4,5; -1.5,0,300,90,-10;1,2,3;a,b,c,d,e",
+        ]);
+        assert_eq!(
+            a.capture_views,
+            vec![[1.0, 2.0, 3.0, 4.0, 5.0], [-1.5, 0.0, 300.0, 90.0, -10.0]]
+        );
     }
 
     #[test]

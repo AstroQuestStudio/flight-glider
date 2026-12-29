@@ -395,6 +395,7 @@ pub fn install_site(
     }
     photo_fine(&base, lat, lon, cancel);
     sols_fins(&base, lat, lon, cancel);
+    reperes(&base, lat, lon, cancel);
     let (origins, jobs) = site_plan(&base, lat, lon);
     if ready(&base)
         && origins
@@ -576,6 +577,57 @@ fn sols_fins(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
     }
 }
 
+/// Découpage d'une tuile de 6,4 km par couche de repères : les haies sont trop nombreuses pour une seule réponse.
+fn parts_de_couche(couche: &str) -> i32 {
+    if couche.ends_with(":haie") { 3 } else { 1 }
+}
+
+/// Haies, murs, éoliennes, antennes, pylônes et lignes électriques de la BD TOPO autour du terrain (les quatre tuiles
+/// centrales). Facultatif, hors du manifeste : un terrain déjà en cache les reçoit au lancement suivant.
+fn reperes(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
+    if !crate::monde_stream::couvert_par_ign(lat, lon) {
+        return;
+    }
+    let (ox, oy) = wgs84_to_lambert93(lat, lon);
+    let (ox, oy) = (ox.round(), oy.round());
+    for (nom, couche, champs) in fg_sim::fg_zone::reperes::COUCHES {
+        let dir = base.join(nom);
+        let parts = parts_de_couche(couche);
+        let cote = ETENDUE_M / f64::from(parts);
+        for j in -parts..parts {
+            for i in -parts..parts {
+                let dest = dir.join(format!("{i}_{j}.geojson"));
+                if dest.exists() {
+                    continue;
+                }
+                let (x0, y0) = (ox + f64::from(i) * cote, oy + f64::from(j) * cote);
+                let job = Job {
+                    url: format!(
+                        "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES={couche}&SRSNAME=EPSG:2154&outputFormat=application/json&count=5000&sortBy=cleabs&PROPERTYNAME={champs}&BBOX={x0:.0},{y0:.0},{:.0},{:.0},EPSG:2154",
+                        x0 + cote,
+                        y0 + cote,
+                    ),
+                    dest,
+                    min_bytes: 32,
+                    exact_bytes: None,
+                };
+                let ecrit = fs::create_dir_all(&dir)
+                    .and_then(|()| {
+                        fs::write(
+                            dir.join("origine.txt"),
+                            format!("origine_x={ox:.0}\norigine_y={oy:.0}\n"),
+                        )
+                    })
+                    .and_then(|()| download(&job, cancel, |_| {}));
+                if let Err(e) = ecrit {
+                    eprintln!("repères indisponibles ({nom}) : {e}");
+                    return;
+                }
+            }
+        }
+    }
+}
+
 /// Interface historique du lancement direct. Le menu valide le terrain avant de préparer le vol.
 pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)) -> PathBuf {
     let mnt = cache_dir(ident).join("mnt");
@@ -583,6 +635,7 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
         let cancel = AtomicBool::new(false);
         photo_fine(&cache_dir(ident), lat, lon, &cancel);
         sols_fins(&cache_dir(ident), lat, lon, &cancel);
+        reperes(&cache_dir(ident), lat, lon, &cancel);
     } else {
         progress(0.03, &format!("Téléchargement du terrain {ident}…"));
         if let Err(e) = install_site(

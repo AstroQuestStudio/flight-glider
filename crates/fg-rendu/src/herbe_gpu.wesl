@@ -4,6 +4,7 @@
 // processeur, et rien à charger en se déplaçant.
 import bevy_pbr::render::{
     forward_io::FragmentOutput,
+    mesh_functions,
     view_transformations::position_world_to_clip,
     mesh_view_bindings::{view, lights},
     mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT,
@@ -96,7 +97,17 @@ fn vertex(s: Sommet) -> Brin {
     let ecart = herbe.anneau.x;
     let tour = herbe.grille.x * ecart;
     let oeil = vec2<f32>(view.world_position.x + herbe.origine.x, herbe.origine.y - view.world_position.z);
-    let g = s.position.xz * ecart;
+    var cellule = s.position.xz;
+    // Gabarit partagé. Un MeshTag est propre à l'entité, même si le moteur réordonne les instances.
+    if s.position.z < 0.0 {
+        let n = u32(herbe.grille.x);
+        let rang = mesh_functions::get_tag(s.instance) + u32(s.position.x);
+        if rang >= n * n {
+            return cache();
+        }
+        cellule = vec2<f32>(f32(rang % n), f32(rang / n));
+    }
+    let g = cellule * ecart;
     let replie = g + floor((oeil - g) / tour + vec2<f32>(0.5)) * tour;
     let id = vec2<i32>(round(replie / ecart));
     let sel = u32(ecart * 1000.0);

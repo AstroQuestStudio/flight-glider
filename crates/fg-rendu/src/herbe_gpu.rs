@@ -5,7 +5,7 @@
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::NotShadowCaster;
-use bevy::mesh::{Indices, MeshVertexBufferLayoutRef};
+use bevy::mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef};
 use bevy::pbr::{
     ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
     MaterialPlugin,
@@ -113,6 +113,8 @@ pub struct HerbeProche {
     densite: f64,
     /// Point du repère local autour duquel la carte des altitudes est prise.
     centre: (f64, f64),
+    // Reçu une fois par installation effectivement rendue visible pour le banc A/B.
+    diagnostic: Option<(bool, u32, u32)>,
 }
 
 impl HerbeProche {
@@ -153,6 +155,30 @@ fn grille(n: u32) -> Mesh {
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_indices(Indices::U32(indices))
+}
+
+/// Un seul gabarit pour les trois anneaux. Le MeshTag donne le premier brin du bloc.
+/// Le dernier bloc de chaque anneau peut déborder, le shader écarte sa fin.
+const BRINS_PAR_BLOC: u32 = 4096;
+const _: () = assert!(BRINS_PAR_BLOC * 5 <= u16::MAX as u32 + 1);
+
+fn grille_bloc() -> Mesh {
+    let mut positions = Vec::with_capacity(BRINS_PAR_BLOC as usize * 5);
+    let mut indices = Vec::with_capacity(BRINS_PAR_BLOC as usize * 9);
+    for local in 0..BRINS_PAR_BLOC {
+        let base = (local * 5) as u16;
+        for k in 0..5 {
+            // Le z négatif distingue le gabarit des grilles complètes, même au bloc 0.
+            positions.push([local as f32, k as f32, -1.0]);
+        }
+        indices.extend([0, 1, 2, 1, 3, 2, 2, 3, 4].map(|k| base + k));
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_indices(Indices::U16(indices))
 }
 
 /// Distance (m) à laquelle la caméra s'éloigne du centre avant que la carte des altitudes soit reprise.
@@ -211,6 +237,7 @@ pub fn poser(
         commands.entity(e).despawn();
     }
     herbe.materiaux.clear();
+    herbe.diagnostic = None;
     herbe.densite = voulue;
     let Some(fine) = fine.filter(|_| voulue > 0.0) else {
         return;
@@ -221,6 +248,12 @@ pub fn poser(
         crate::terrain::hauteur_maillage(&*ground, x, y)
     }));
     let serre = (DENSITE_REF / voulue as f32).sqrt().clamp(0.7, 2.5);
+    let mode = std::env::var("FG_HERBE_BLOCS").ok();
+    // Gabarit partagé par défaut ; `FG_HERBE_BLOCS=0` revient aux trois grilles complètes, pour comparer.
+    let blocs = mode.as_deref() != Some("0");
+    let gabarit = blocs.then(|| meshes.add(grille_bloc()));
+    let mut candidats = 0;
+    let mut entites = 0;
     for [ecart, dedans, dehors, largeur] in ANNEAUX {
         let ecart = ecart * serre;
         let n = cote_grille(ecart, dehors);
@@ -259,15 +292,27 @@ pub fn poser(
                 parcelles: champs.as_ref().map(|c| c.image.clone()),
             },
         });
-        commands.spawn((
-            Mesh3d(meshes.add(grille(n))),
-            MeshMaterial3d(material.clone()),
-            Transform::default(),
-            NoFrustumCulling,
-            NotShadowCaster,
-            Anneau,
-        ));
+        let mesh = gabarit.clone().unwrap_or_else(|| meshes.add(grille(n)));
+        let pas = if blocs { BRINS_PAR_BLOC } else { n * n };
+        candidats += n * n;
+        for debut in (0..n * n).step_by(pas as usize) {
+            let mut entite = commands.spawn((
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(material.clone()),
+                Transform::default(),
+                NoFrustumCulling,
+                NotShadowCaster,
+                Anneau,
+            ));
+            if blocs {
+                entite.insert(MeshTag::new(debut));
+            }
+            entites += 1;
+        }
         herbe.materiaux.push(material);
+    }
+    if mode.is_some() {
+        herbe.diagnostic = Some((blocs, candidats, entites));
     }
 }
 
@@ -315,6 +360,11 @@ pub fn suivre(
         })));
     }
     let centre = herbe.centre;
+    if let Some((blocs, candidats, entites)) = herbe.diagnostic {
+        herbe.diagnostic = None;
+        let mode = u8::from(blocs);
+        eprintln!("FG_HERBE_VISIBLE mode={mode} candidats={candidats} entites={entites}");
+    }
     let souffle = crate::herbe_view::souffle(&clock, origin.0);
     let ombre = ombres.uniforme(origin.0, clock.sim.atmo.cond.wind, clock.cur.time);
     let (piste, piste_dim) = bande.map_or((Vec4::ZERO, Vec4::ZERO), |b| b.uniformes(origin.0));
@@ -362,6 +412,41 @@ mod tests {
         let m = grille(4);
         assert_eq!(m.count_vertices(), 16 * 5);
         assert_eq!(m.indices().map(Indices::len), Some(16 * 9));
+    }
+
+    #[test]
+    fn gabarit_partage_avec_la_meme_topologie() {
+        let m = grille_bloc();
+        assert_eq!(m.count_vertices(), BRINS_PAR_BLOC as usize * 5);
+        let Some(Indices::U16(indices)) = m.indices() else {
+            panic!("indices 16 bits attendus");
+        };
+        assert_eq!(indices.len(), BRINS_PAR_BLOC as usize * 9);
+        for (i, triangle) in indices.chunks_exact(9).enumerate() {
+            let base = (i * 5) as u16;
+            assert_eq!(triangle, [0, 1, 2, 1, 3, 2, 2, 3, 4].map(|k| base + k));
+        }
+    }
+
+    #[test]
+    fn les_blocs_reconstituent_les_grilles_dans_le_meme_ordre() {
+        for serre in [0.7, 1.0, 2.5] {
+            for [ecart, _, rayon, _] in ANNEAUX {
+                let n = cote_grille(ecart * serre, rayon);
+                let mut attendu = (0..n).flat_map(|j| (0..n).map(move |i| (i, j)));
+                for debut in (0..n * n).step_by(BRINS_PAR_BLOC as usize) {
+                    for local in 0..BRINS_PAR_BLOC {
+                        let id = debut + local;
+                        if id < n * n {
+                            assert_eq!(attendu.next(), Some((id % n, id / n)));
+                        } else {
+                            assert!(attendu.next().is_none());
+                        }
+                    }
+                }
+                assert!(attendu.next().is_none());
+            }
+        }
     }
 
     #[test]

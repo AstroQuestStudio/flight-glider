@@ -4,7 +4,7 @@ import bevy_pbr::render::{
     mesh_functions,
     forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
     view_transformations::position_world_to_clip,
-    mesh_view_bindings::{view, lights},
+    mesh_view_bindings::{view, lights, globals},
     pbr_fragment::pbr_input_from_standard_material,
     pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
 };
@@ -62,7 +62,10 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
 }
 
 fn trame(p: vec2<f32>) -> f32 {
-    return fract(52.9829189 * fract(dot(floor(p), vec2<f32>(0.06711056, 0.00583715))));
+    // Avec l'anticrénelage temporel (biais de mip négatif), la trame glisse à chaque image et se fond en transparence
+    // lisse ; sans lui, elle reste fixe pour ne pas scintiller.
+    let glisse = select(0.0, f32(globals.frame_count % 16u) * 5.588238, view.mip_bias < 0.0);
+    return fract(52.9829189 * fract(dot(floor(p) + glisse, vec2<f32>(0.06711056, 0.00583715))));
 }
 
 @fragment

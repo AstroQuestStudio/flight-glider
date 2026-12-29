@@ -81,13 +81,21 @@ def rameau_feuillu(d, rng, forme, vert):
         fin = (cx + math.cos(a) * r, cy + math.sin(a) * r)
         d.line([(cx, t * 0.9), (cx, cy), fin], fill=bois, width=SUR * 4, joint="curve")
         bouts.append((fin, a))
-    taille = {"chene": 0.135, "hetre": 0.12, "peuplier": 0.11, "erable": 0.13, "buisson": 0.085}[forme]
-    n = {"chene": 150, "hetre": 185, "peuplier": 190, "erable": 140, "buisson": 320}[forme]
+        # Ramilles latérales : la grappe reste ajourée, le bois se devine entre les feuilles.
+        for u in (0.35, 0.6, 0.85):
+            px, py = cx + (fin[0] - cx) * u, cy + (fin[1] - cy) * u
+            b = a + rng.choice((-1, 1)) * rng.uniform(0.6, 1.2)
+            bout = (px + math.cos(b) * t * 0.09, py + math.sin(b) * t * 0.09)
+            d.line([(px, py), bout], fill=bois, width=SUR * 2)
+    taille = {"chene": 0.078, "hetre": 0.068, "peuplier": 0.062, "erable": 0.074, "buisson": 0.052}[forme]
+    n = {"chene": 380, "hetre": 470, "peuplier": 480, "erable": 350, "buisson": 750}[forme]
     for i in range(n):
         (fx, fy), a = bouts[i % len(bouts)]
         u = rng.random()
-        x = cx + (fx - cx) * u + rng.gauss(0, t * 0.07)
-        y = cy + (fy - cy) * u + rng.gauss(0, t * 0.07)
+        # Vers le bout des brindilles surtout, en petits paquets : des trous restent entre eux.
+        u = u ** 0.6
+        x = cx + (fx - cx) * u + rng.gauss(0, t * 0.045)
+        y = cy + (fy - cy) * u + rng.gauss(0, t * 0.045)
         if math.hypot(x - cx, y - cy) > t * 0.39:
             continue
         ang = a + rng.uniform(-1.3, 1.3)

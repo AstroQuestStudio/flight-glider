@@ -109,11 +109,14 @@ def feuillu(essence: str, fin: bool) -> Toile:
     t = Toile()
     bois = (*ECORCE[essence], 1.0)
     # Bosses du houppier : la silhouette n'est jamais une boule.
+    # Des grosses et des petites, certaines détachées : contour déchiqueté, trouées de ciel.
     lobes = []
-    for _ in range(11):
+    for k in range(17):
         d = au_hasard(rng)
-        lobes.append((Vector((d.x * rx * 0.62, d.y * rx * 0.62, cz + d.z * rz * 0.66)), rng.uniform(0.42, 0.62)))
-    lobes.append((centre.copy(), 0.66))
+        loin = 0.62 if k < 11 else 0.92
+        rayon = rng.uniform(0.34, 0.54) if k < 11 else rng.uniform(0.16, 0.28)
+        lobes.append((Vector((d.x * rx * loin, d.y * rx * loin, cz + d.z * rz * (loin + 0.04))), rayon))
+    lobes.append((centre.copy(), 0.56))
     if r > 0:
         tube(t, Vector((0, 0, 0)), Vector((0, 0, cz * 0.75)), r * 1.5, r * 0.75, 7 if fin else 5, bois)
         tube(t, Vector((0, 0, cz * 0.75)), Vector((0, 0, cz + rz * 0.5)), r * 0.75, r * 0.15, 5, bois)
@@ -122,11 +125,11 @@ def feuillu(essence: str, fin: bool) -> Toile:
                 continue
             depart = Vector((0, 0, max(bas * 0.8, c.z - rng.uniform(0.12, 0.24))))
             tube(t, depart, c, r * 0.45, r * 0.08, 4, bois)
-    n, taille = (2600, 0.105) if fin else (330, 0.215)
+    n, taille = (3600, 0.082) if fin else (390, 0.19)
     if essence == "buisson":
-        n, taille = (1400, 0.15) if fin else (130, 0.30)
+        n, taille = (1900, 0.12) if fin else (160, 0.26)
     if essence == "peuplier":
-        n, taille = (2000, 0.085) if fin else (260, 0.17)
+        n, taille = (2600, 0.068) if fin else (320, 0.145)
     for i in range(n):
         lc, lr = lobes[i % len(lobes)]
         d = au_hasard(rng)

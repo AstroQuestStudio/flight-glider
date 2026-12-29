@@ -201,7 +201,7 @@ fn vertex(s: Sommet) -> Brin {
     if n.z > 0.93 {
         couleur = mix(couleur, vec3<f32>(1.35, 1.05, 0.55) * dot(couleur, vec3<f32>(0.3, 0.6, 0.1)), 0.7);
     }
-    if fleur && sommet >= 2u {
+    if fleur && sommet == 4u {
         couleur = vec3<f32>(0.62, 0.62, 0.52);
     }
 

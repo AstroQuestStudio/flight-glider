@@ -448,8 +448,8 @@
       "status": "approved",
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-026",
-      "size_bytes": 223300,
-      "sha256": "7fcd6074c0be0e722049542db0436efe15824b971d9dc296165b73ada04c0438"
+      "size_bytes": 219521,
+      "sha256": "b37bf036c0a78eb6e1c5d4bebb0f3dabaa9041cb67a4a4998a0af7e7972aa5bf"
     },
     {
       "path": "assets/menu/affiches/couchant/0_ciel.webp",
@@ -1417,8 +1417,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-083",
-      "size_bytes": 27808,
-      "sha256": "26dbd43fc6321cb6edd4b2204f964749f988560533356d3265dee301a132bdec"
+      "size_bytes": 33928,
+      "sha256": "48d3cfc3fd36c75731a257b96892a8274ebf2916ef182832657496c8673ca4a9"
     },
     {
       "path": "assets/models/foret/chene.glb",
@@ -1434,8 +1434,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-084",
-      "size_bytes": 73236,
-      "sha256": "1faf41922c9e74950f8903a615b7e3a134e15bbb269ca19adf6ce4405f64e586"
+      "size_bytes": 86776,
+      "sha256": "f477e520dcc858d8b79bb1625606f9505dc71faee9d329d8508f729de9762ff5"
     },
     {
       "path": "assets/models/foret/epicea.glb",
@@ -1468,8 +1468,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-086",
-      "size_bytes": 73244,
-      "sha256": "6478b66da64eca5f5723d9e98871fcbdd876543efdeea0a9d0ee8fd2bd61961e"
+      "size_bytes": 86776,
+      "sha256": "ca9f6bb9044932d8d0e974f330ae4c3be0b48a763cbc631d17e073c28f7085a4"
     },
     {
       "path": "assets/models/foret/hetre.glb",
@@ -1485,8 +1485,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-087",
-      "size_bytes": 73240,
-      "sha256": "9afdc82d97eb696370e580b58108ce6677cc530227e25252f59382d5935c5bec"
+      "size_bytes": 86780,
+      "sha256": "60330b85a0b71fa02a4e9bdd17469e69e3f6e08880f853c518780857562b4e72"
     },
     {
       "path": "assets/models/foret/peuplier.glb",
@@ -1502,8 +1502,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-088",
-      "size_bytes": 58964,
-      "sha256": "739103b585217e4b390c8d329bf914be71b3eb1b91c5ef3e5a8e1262e5629cbc"
+      "size_bytes": 72508,
+      "sha256": "36bd48645a7a29e9efc42dfd368e5385736674f33775a1c39e7d55aa819840ee"
     },
     {
       "path": "assets/models/foret/pin_sylvestre.glb",
@@ -2199,8 +2199,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-129",
-      "size_bytes": 1514055,
-      "sha256": "d241865355fdffa61db4bd6da11781055e6a39fc9ee3f5f3abecb83c5b4aa9ac"
+      "size_bytes": 1579249,
+      "sha256": "d122f197faea2369e0a18746341178acc60d69bdfff7fdc1791e60bb6cee16d3"
     },
     {
       "path": "assets/textures/foret/imposteurs_couleur.png",
@@ -2216,8 +2216,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-130",
-      "size_bytes": 6715069,
-      "sha256": "d14204fef1db580c522dd499c60a15a428545ddef08b74e7f452a1e699487246"
+      "size_bytes": 6290372,
+      "sha256": "712c7841421383f4c8a1ee01f1a73991db9721ab64d17e1a88906a3426bf84eb"
     },
     {
       "path": "assets/textures/foret/imposteurs_normale.png",
@@ -2233,8 +2233,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-131",
-      "size_bytes": 5919332,
-      "sha256": "1aae2ab4054412cd9e5a2890fea72c590aef49741e714a54a29e97cbf10d2e32"
+      "size_bytes": 5897561,
+      "sha256": "72bc4aaf232d3d5140a306057fb7096b827967bb8bcc2e690c350c3a32936489"
     },
     {
       "path": "assets/textures/gen/champ_ble_sillons.jpg",

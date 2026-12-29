@@ -1,4 +1,4 @@
-"""Corbas au sol, comparaison A/B appariée de deux grilles ou de deux API.
+"""Corbas au sol, comparaison A/B appariée des grilles, API ou shaders de forêt.
 
 Lancer depuis la racine. Le dossier de résultats doit être neuf. Un passage de
 chauffe de chaque variante précède les paires AB et BA. Aucun score GPU simulé.
@@ -44,6 +44,8 @@ def verifier(d, log, nom, api, blocs, res, secondes):
         raise ValueError("Métriques absentes ou invalides")
     if not f["p50_ms"] <= f["p95_ms"] <= f["p99_ms"]:
         raise ValueError("Centiles incohérents")
+    if "forêt indisponible" in log.lower():
+        raise ValueError("Atlas de forêt manquant")
     if re.search(r"shader.*(?:failed|error)|validation error|failed to (?:compile|process).*shader",
                  log, re.I):
         raise ValueError("Erreur graphique dans le journal")
@@ -78,19 +80,29 @@ def resume(mesures):
 
 def comparer(args):
     exe = Path(args.exe).resolve(strict=True)
+    if (args.test == "foret") != bool(args.exe_b):
+        raise ValueError("--exe-b requis uniquement pour le test forêt")
+    executables = {"A": exe, "B": Path(args.exe_b).resolve(strict=True) if args.exe_b else exe}
     if not Path("data/mnt").is_dir():
         raise ValueError("Lancer à la racine avec les données IGN et la photo fine de Corbas")
     res = list(map(int, args.res.split("x")))
     configs = ({"A": (args.backend, 0), "B": (args.backend, 1)} if args.test == "herbe"
                else {"A": ("vulkan", None), "B": ("dx12", None)})
+    if args.test == "foret":
+        configs = {v: (args.backend, None) for v in "AB"}
     if args.test == "api" and args.backend != "auto":
         raise ValueError("Le test API sélectionne Vulkan puis DX12 lui-même")
     dossier = Path(args.sortie).resolve()
     dossier.mkdir(parents=True, exist_ok=False)
-    with exe.open("rb") as binaire:
-        h = hashlib.sha256()
-        for bloc in iter(lambda: binaire.read(1024 * 1024), b""):
-            h.update(bloc)
+    empreintes = {}
+    for v, fichier in executables.items():
+        with fichier.open("rb") as binaire:
+            h = hashlib.sha256()
+            for bloc in iter(lambda: binaire.read(1024 * 1024), b""):
+                h.update(bloc)
+        empreintes[v] = h.hexdigest()
+    if args.test == "foret" and empreintes["A"] == empreintes["B"]:
+        raise ValueError("Deux exécutables identiques pour le test forêt")
     passes = []
     scene = None
     adaptateurs = {}
@@ -105,11 +117,14 @@ def comparer(args):
             env["WGPU_BACKEND"] = api
         if blocs is not None:
             env["FG_HERBE_BLOCS"] = str(blocs)
-        cmd = [str(exe), "--lyon", "data/mnt", "--remorque", "--sol",
+        cmd = [str(executables[v]), "--lyon", "data/mnt", "--remorque", "--sol",
                "--planeur", "ask21", "--view", "cockpit", "--qualite", "moyen",
                "--herbe", "105", "--densite-herbe", "30", "--res", args.res,
                "--graine", str(GRAINE), "--bench", str(args.secondes), "--attendre-terrain",
                "--bench-chaud", "--bench-nom", nom, "--bench-out", str(cible)]
+        if args.test == "foret":
+            cmd.extend(["--rayon-arbres", str(args.rayon), "--rayon-detail-arbres", "0",
+                        "--cam-fixe", *map(str, args.cam_fixe)])
         if args.profil:
             cmd.append("--profil")
         print(f"{nom} {api} blocs={blocs}", flush=True)
@@ -127,11 +142,11 @@ def comparer(args):
             raise ValueError("Adaptateur, API ou pilote instable")
         if len(adaptateurs) == 2:
             a, b = adaptateurs["A"], adaptateurs["B"]
-            if a["name"] != b["name"] or (args.test == "herbe" and a != b):
+            if a["name"] != b["name"] or (args.test != "api" and a != b):
                 raise ValueError("Comparaison de cartes ou de configurations différentes")
         if not chauffe:
             passes.append((v, d))
-    resultat = {"exe_sha256": h.hexdigest(), "options": vars(args), "variantes": configs,
+    resultat = {"exe_sha256": empreintes, "options": vars(args), "variantes": configs,
                 "gpu": adaptateurs, "scene": scene, "gains_positifs_si_B_meilleur": resume(passes)}
     contenu = json.dumps(resultat, ensure_ascii=False, indent=2, allow_nan=False)
     (dossier / "bilan.json").write_text(contenu + "\n", encoding="utf-8")
@@ -141,8 +156,12 @@ def comparer(args):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--exe", default="target/release/fg-rendu.exe")
+    p.add_argument("--exe-b", help="Binaire candidat avec le shader modifié, pour --test foret")
+    p.add_argument("--rayon", choices=(1000, 1800), type=int, default=1800)
+    p.add_argument("--cam-fixe", type=float, nargs=5, default=[0, 0, 150, 135, -12],
+                   help="Caméra du test forêt, x y agl az el")
     p.add_argument("--sortie", required=True)
-    p.add_argument("--test", choices=("herbe", "api"), default="herbe")
+    p.add_argument("--test", choices=("herbe", "api", "foret"), default="herbe")
     p.add_argument("--backend", choices=("auto", "vulkan", "dx12"), default="auto")
     p.add_argument("--res", choices=("1280x720", "1920x1080", "2560x1440"), default="1280x720")
     p.add_argument("--secondes", type=int, default=12)

@@ -25,7 +25,13 @@ use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
 
 /// Côté d'une cellule (m) et rayon d'affichage autour de la caméra (m).
 const CELL: f64 = 400.0;
-pub const DEFAULT_RADIUS: f64 = 4_500.0;
+pub const DEFAULT_RADIUS: f64 = 12_000.0;
+/// Au loin, les cellules sont groupées par carrés de `GROUPE × GROUPE` (1,6 km) : peu d'objets à dessiner, et les villages
+/// se voient comme en vrai. Un groupe est détaillé en cellules quand son bord est à moins de [`PROCHE_M`].
+const GROUPE: i64 = 4;
+const PROCHE_M: f64 = 2_000.0;
+/// Emprise (m²) en dessous de laquelle un bâtiment n'est plus dessiné au loin (abris, garages : sous le pixel).
+const LOIN_MIN_AIRE: f64 = 45.0;
 /// Rayon (m) du palier de détail proche, mesuré au centre de la cellule, et marge d'hystérésis (m) contre les bascules répétées.
 pub const DETAIL_RADIUS: f64 = 600.0;
 const DETAIL_HYSTERESIS: f64 = 120.0;
@@ -51,8 +57,8 @@ pub fn pick_lod(d: f64, current: Option<u8>, detail_radius: f64) -> u8 {
     };
     u8::from(d >= limit)
 }
-/// Nombre maximal de cellules fabriquées par image (le reste attend l'image suivante).
-const BUILD_PER_FRAME: usize = 1;
+/// Temps (ms) accordé par image à la fabrication des mailles (une au moins ; le reste attend l'image suivante).
+const BUDGET_MS: u128 = 5;
 /// Enfoncement dans le sol (m) : le relief de 25 m et le maillage du terrain ne coïncident pas exactement.
 const EMBED: f64 = 3.0;
 
@@ -86,7 +92,79 @@ impl BatiData {
 pub struct BatiView {
     material: Handle<BuildingMaterial>,
     /// Cellules créées : entité et palier de détail (0 = proche détaillé, 1 = simple).
-    live: HashMap<(i64, i64), (Entity, u8)>,
+    live: HashMap<Cle, (Entity, u8)>,
+}
+
+/// Une maille affichée : une cellule de 400 m (proche) ou un groupe de cellules (lointain).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Cle {
+    Cellule((i64, i64)),
+    Groupe((i64, i64)),
+}
+
+impl Cle {
+    fn cote(self) -> f64 {
+        match self {
+            Cle::Cellule(_) => CELL,
+            Cle::Groupe(_) => CELL * GROUPE as f64,
+        }
+    }
+
+    fn centre(self) -> [f64; 2] {
+        let (Cle::Cellule(c) | Cle::Groupe(c)) = self;
+        let k = self.cote();
+        [(c.0 as f64 + 0.5) * k, (c.1 as f64 + 0.5) * k]
+    }
+
+    /// Le groupe qui contient cette maille.
+    fn groupe(self) -> (i64, i64) {
+        match self {
+            Cle::Cellule(c) => (c.0.div_euclid(GROUPE), c.1.div_euclid(GROUPE)),
+            Cle::Groupe(g) => g,
+        }
+    }
+}
+
+/// Les mailles à afficher depuis `(x, y)`, la plus proche d'abord : des cellules autour, des groupes au-delà. `deja` dit si
+/// un groupe est actuellement détaillé (hystérésis), `occupee` si une cellule a des bâtiments.
+fn mailles(
+    x: f64,
+    y: f64,
+    rayon: f64,
+    occupee: impl Fn((i64, i64)) -> bool,
+    deja: impl Fn((i64, i64)) -> bool,
+) -> Vec<(Cle, f64)> {
+    let k = CELL * GROUPE as f64;
+    let reach = (rayon / k).ceil() as i64 + 1;
+    let (g0x, g0y) = ((x / k).floor() as i64, (y / k).floor() as i64);
+    let mut out = Vec::new();
+    for gj in g0y - reach..=g0y + reach {
+        for gi in g0x - reach..=g0x + reach {
+            let groupe = Cle::Groupe((gi, gj));
+            let d = rect_distance(x, y, groupe.centre(), k);
+            if d > rayon {
+                continue;
+            }
+            let cellules = (0..GROUPE * GROUPE)
+                .map(|n| (gi * GROUPE + n % GROUPE, gj * GROUPE + n / GROUPE))
+                .filter(|&c| occupee(c));
+            let limite = if deja((gi, gj)) {
+                PROCHE_M + DETAIL_HYSTERESIS
+            } else {
+                PROCHE_M - DETAIL_HYSTERESIS
+            };
+            if d < limite {
+                out.extend(cellules.map(|c| {
+                    let cle = Cle::Cellule(c);
+                    (cle, rect_distance(x, y, cle.centre(), CELL))
+                }));
+            } else if cellules.count() > 0 {
+                out.push((groupe, d));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.1.total_cmp(&b.1));
+    out
 }
 
 impl BatiView {
@@ -97,7 +175,7 @@ impl BatiView {
 }
 
 #[derive(Component)]
-pub struct BatiCell(pub (i64, i64));
+pub struct BatiCell(pub Cle);
 
 /// Couleur de chaque toit sur la photo aérienne, et la liste de bâtiments pour laquelle elle a été relevée.
 #[derive(Default)]
@@ -135,10 +213,6 @@ pub fn setup(
         material,
         live: HashMap::new(),
     });
-}
-
-fn cell_center(c: (i64, i64)) -> [f64; 2] {
-    [(c.0 as f64 + 0.5) * CELL, (c.1 as f64 + 0.5) * CELL]
 }
 
 /// Murs enduits (crème, blanc cassé, ocre, rose pâle, gris clair, jaune pâle, beige ; teintes d'essai NON VÉRIFIÉES).
@@ -324,12 +398,23 @@ fn face_color(
 fn build_cell(
     data: &BatiData,
     ground: &dyn Ground,
-    c: (i64, i64),
+    cle: Cle,
     lod: u8,
     toits: &[Option<[u8; 3]>],
 ) -> Option<Cellule> {
-    let ids = data.cells.get(&c)?;
-    let center = cell_center(c);
+    let ids: Vec<usize> = match cle {
+        Cle::Cellule(c) => data.cells.get(&c)?.clone(),
+        Cle::Groupe((gi, gj)) => (0..GROUPE * GROUPE)
+            .filter_map(|n| {
+                data.cells
+                    .get(&(gi * GROUPE + n % GROUPE, gj * GROUPE + n / GROUPE))
+            })
+            .flatten()
+            .copied()
+            .filter(|&i| signed_area(&data.buildings[i].footprint).abs() >= LOIN_MIN_AIRE)
+            .collect(),
+    };
+    let center = cle.centre();
     let mut colors: Vec<[f32; 4]> = Vec::new();
     let mut fiches: Vec<[f32; 2]> = Vec::new();
     let meshes: Vec<BuildingMesh> = ids
@@ -455,27 +540,31 @@ pub fn update(
         }
     }
     let (cx, cy) = (cam.pos.x, cam.pos.y);
-    let radius = data.radius;
-    let reach = (radius / CELL).ceil() as i64 + 1;
-    let (c0x, c0y) = ((cx / CELL).floor() as i64, (cy / CELL).floor() as i64);
-    let mut wanted: Vec<((i64, i64), f64)> = Vec::new();
-    for j in c0y - reach..=c0y + reach {
-        for i in c0x - reach..=c0x + reach {
-            let [mx, my] = cell_center((i, j));
-            let d = ((mx - cx).powi(2) + (my - cy).powi(2)).sqrt();
-            if d < radius + CELL && data.cells.contains_key(&(i, j)) {
-                wanted.push(((i, j), d));
-            }
-        }
-    }
-    wanted.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let wanted_set: HashSet<(i64, i64)> = wanted.iter().map(|w| w.0).collect();
-
-    // Retirer ce qui est trop loin.
-    let far: Vec<(i64, i64)> = view
+    let detailles: HashSet<(i64, i64)> = view
         .live
         .keys()
-        .filter(|k| !wanted_set.contains(k))
+        .filter(|k| matches!(k, Cle::Cellule(_)))
+        .map(|k| k.groupe())
+        .collect();
+    let wanted = mailles(
+        cx,
+        cy,
+        data.radius,
+        |c| data.cells.contains_key(&c),
+        |g| detailles.contains(&g),
+    );
+    let wanted_set: HashSet<Cle> = wanted.iter().map(|w| w.0).collect();
+
+    // Retirer ce qui n'est plus voulu, mais jamais avant que son remplacement soit là (pas de trou).
+    let incomplets: HashSet<(i64, i64)> = wanted
+        .iter()
+        .filter(|(w, _)| !view.live.contains_key(w))
+        .map(|(w, _)| w.groupe())
+        .collect();
+    let far: Vec<Cle> = view
+        .live
+        .keys()
+        .filter(|k| !wanted_set.contains(k) && !incomplets.contains(&k.groupe()))
         .copied()
         .collect();
     for k in far {
@@ -484,41 +573,48 @@ pub fn update(
         }
     }
     // Fabriquer les plus proches d'abord.
+    let depart = std::time::Instant::now();
     let mut built = 0;
-    for (c, _) in &wanted {
-        if built >= BUILD_PER_FRAME {
+    for (cle, _) in &wanted {
+        if built > 0 && depart.elapsed().as_millis() >= BUDGET_MS {
             break;
         }
-        let current = view.live.get(c).map(|x| x.1);
-        let d = rect_distance(cx, cy, cell_center(*c), CELL);
-        let lod = pick_lod(d, current, data.detail_radius);
+        let current = view.live.get(cle).map(|x| x.1);
+        let d = rect_distance(cx, cy, cle.centre(), cle.cote());
+        let lod = match cle {
+            Cle::Cellule(_) => pick_lod(d, current, data.detail_radius),
+            Cle::Groupe(_) => 1,
+        };
         if current == Some(lod) {
             continue;
         }
         built += 1;
         // Changement de palier : l'ancien maillage disparaît quand le nouveau est prêt (jamais de trou).
-        let Some(cellule) = build_cell(&data, ts.ground.as_ref(), *c, lod, &toits.couleurs) else {
-            continue;
-        };
-        if let Some((old, _)) = view.live.remove(c) {
+        let cellule = build_cell(&data, ts.ground.as_ref(), *cle, lod, &toits.couleurs);
+        if let Some((old, _)) = view.live.remove(cle) {
             commands.entity(old).despawn();
         }
-        let [mx, my] = cell_center(*c);
+        let [mx, my] = cle.centre();
         let mut ec = commands.spawn((
-            Mesh3d(meshes.add(to_bevy(cellule))),
-            MeshMaterial3d(view.material.clone()),
             Transform::from_translation(to_render(DVec3::new(mx, my, 0.0), origin.0)),
-            BatiCell(*c),
+            BatiCell(*cle),
         ));
+        // Une maille sans rien à montrer est retenue quand même, pour ne pas la refaire à chaque image.
+        if let Some(cellule) = cellule {
+            ec.insert((
+                Mesh3d(meshes.add(to_bevy(cellule))),
+                MeshMaterial3d(view.material.clone()),
+            ));
+        }
         if d > 1_200.0 {
             ec.insert(bevy::light::NotShadowCaster);
         }
         let e = ec.id();
-        view.live.insert(*c, (e, lod));
+        view.live.insert(*cle, (e, lod));
     }
     // Replacer (l'origine de rendu bouge quand le planeur s'éloigne de 6 km).
     for (tag, mut t) in &mut q {
-        let [mx, my] = cell_center(tag.0);
+        let [mx, my] = tag.0.centre();
         t.translation = to_render(DVec3::new(mx, my, 0.0), origin.0);
     }
 }
@@ -588,6 +684,34 @@ mod tests {
         assert_eq!(f[0], [4.0, 2.0 + 48.0 + 256.0 + 1024.0]);
         // Le toit n'a pas de travées.
         assert_eq!(f.last().map(|x| x[0]), Some(0.0));
+    }
+
+    #[test]
+    fn autour_des_cellules_au_loin_des_groupes_sans_recouvrement() {
+        let m = mailles(800.0, 800.0, 12_000.0, |_| true, |_| false);
+        // La plus proche est la cellule sous la caméra.
+        assert_eq!(m[0].1, 0.0);
+        assert!(matches!(m[0].0, Cle::Cellule(_)));
+        // Chaque groupe est soit entier, soit découpé en ses 16 cellules.
+        let mut par_groupe: HashMap<(i64, i64), (usize, usize)> = HashMap::new();
+        for (cle, _) in &m {
+            let e = par_groupe.entry(cle.groupe()).or_default();
+            match cle {
+                Cle::Cellule(_) => e.0 += 1,
+                Cle::Groupe(_) => e.1 += 1,
+            }
+        }
+        assert!(par_groupe.values().all(|&e| e == (16, 0) || e == (0, 1)));
+        // Peu d'objets à dessiner sur 12 km, même si tout est bâti.
+        assert!(m.len() < 600, "{}", m.len());
+        // L'hystérésis : un groupe déjà détaillé le reste un peu plus loin.
+        let cellules = |deja: bool| {
+            mailles(800.0, 800.0, 12_000.0, |_| true, move |_| deja)
+                .iter()
+                .filter(|(c, _)| matches!(c, Cle::Cellule(_)))
+                .count()
+        };
+        assert!(cellules(true) >= cellules(false));
     }
 
     #[test]

@@ -15,5 +15,5 @@ fn tous_les_shaders_s_analysent() {
         }
         lus += 1;
     }
-    assert!(lus > 10, "{lus} shaders seulement");
+    assert!(lus >= 10, "{lus} shaders seulement");
 }

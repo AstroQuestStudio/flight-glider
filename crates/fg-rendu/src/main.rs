@@ -66,7 +66,6 @@ mod session;
 #[cfg(test)]
 mod shaders_test;
 mod sky;
-mod sky_dome;
 mod telechargement;
 mod terrain;
 mod toits_tuiles;
@@ -396,7 +395,6 @@ fn main() {
     .add_plugins(radio_audio::plugin)
     .add_plugins(ciel_vol::plugin)
     .add_plugins(couches::plugin)
-    .add_plugins(sky_dome::plugin)
     .add_plugins(ground_detail::plugin)
     .add_plugins(eau_surface::plugin)
     .add_plugins(toits_tuiles::plugin)
@@ -508,13 +506,7 @@ fn flight_plugin(app: &mut App) {
             )
                 .chain(),
             scene::update_mirror,
-            (
-                sky::update_sun,
-                sky::update,
-                ciel_vol::update,
-                tornade_view::update,
-            )
-                .chain(),
+            (sky::update_sun, ciel_vol::update, tornade_view::update).chain(),
             tow_view::update,
             power_view::update,
             (vario_audio::update, radio_audio::update).chain(),

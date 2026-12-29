@@ -1,7 +1,6 @@
 //! Scène : lumière, ciel, caméra, planeur de substitution, entrées, capture d'écran.
 
 use bevy::{
-    camera::Exposure,
     light::light_consts::lux,
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
@@ -18,7 +17,6 @@ use crate::{
 
 /// Couleur du ciel d'essai (en attendant l'atmosphère de Bevy ou la nôtre).
 pub const SKY: Color = Color::srgb(0.42, 0.62, 0.90);
-pub const HAZE: Color = Color::srgb(0.66, 0.78, 0.92);
 
 #[derive(Component)]
 pub struct GliderRoot;
@@ -229,26 +227,11 @@ pub fn setup(
                 far: 420_000.0,
                 ..default()
             }),
-            crate::env_lighting::make_generated_env(
-                &mut images,
-                Vec3::new(-0.35, 0.75, 0.55).normalize(),
-                false,
-                850.0,
-            ),
             Msaa::Off,
-            Exposure { ev100: 11.0 },
             bevy::core_pipeline::tonemapping::Tonemapping::AgX,
             bevy::post_process::bloom::Bloom {
                 intensity: 0.06,
                 ..bevy::post_process::bloom::Bloom::NATURAL
-            },
-            DistanceFog {
-                color: HAZE,
-                // Brume exponentielle au carré : le proche reste net, et l'horizon (au-delà de la zone photographiée,
-                // 50 à 100 km) se fond dans la couleur du ciel au lieu de montrer le terrain de repli. Visibilité de 70 km
-                // (distance où le contraste tombe à 5 %), valeur de réglage.
-                falloff: FogFalloff::from_visibility_squared(70_000.0),
-                ..default()
             },
             Transform::default(),
             MainCamera,
@@ -256,23 +239,7 @@ pub fn setup(
             IsDefaultUiCamera,
         ))
         .id();
-    // ESSAI (FG_ATMO) : atmosphère physique du moteur à la place du dôme peint et de la brume d'une seule couleur.
-    if std::env::var("FG_ATMO").is_ok() {
-        commands
-            .entity(camera)
-            .remove::<(DistanceFog, EnvironmentMapLight)>()
-            .insert((
-                bevy::pbr::AtmosphereSettings::default(),
-                bevy::light::AtmosphereEnvironmentMapLight::default(),
-                Exposure { ev100: 13.6 },
-            ));
-        commands.queue(|world: &mut World| {
-            let milieu = world
-                .resource_mut::<Assets<bevy::light::atmosphere::ScatteringMedium>>()
-                .add(bevy::light::atmosphere::ScatteringMedium::earth(256, 256));
-            world.spawn(bevy::light::Atmosphere::earth(milieu));
-        });
-    }
+    crate::sky::habiller(&mut commands.entity(camera));
     // Passe de profondeur préalable (option `--prepass`) : chaque pixel n'est coloré qu'une fois, mais elle retraite tous
     // les sommets. Mesure 22/11 : −1,4 ms de fragments, +1,7 ms de sommets sur l'iGPU : bilan négatif, désactivée.
     if args.prepass {
@@ -308,31 +275,28 @@ pub fn setup(
         Visibility::Hidden,
         MirrorUi,
     ));
-    commands.spawn((
-        Camera3d::default(),
-        Camera {
-            order: -1,
-            is_active: false,
-            ..default()
-        },
-        bevy::camera::RenderTarget::from(mirror_image),
-        Projection::Perspective(PerspectiveProjection {
-            // Champ serré : le planeur est à 60-70 m, il doit se lire dans une petite fenêtre.
-            fov: 14f32.to_radians(),
-            near: 0.4,
-            far: 420_000.0,
-            ..default()
-        }),
-        Msaa::Off,
-        Exposure { ev100: 11.0 },
-        DistanceFog {
-            color: HAZE,
-            falloff: FogFalloff::from_visibility_squared(70_000.0),
-            ..default()
-        },
-        Transform::default(),
-        MirrorCamera,
-    ));
+    let retroviseur = commands
+        .spawn((
+            Camera3d::default(),
+            Camera {
+                order: -1,
+                is_active: false,
+                ..default()
+            },
+            bevy::camera::RenderTarget::from(mirror_image),
+            Projection::Perspective(PerspectiveProjection {
+                // Champ serré : le planeur est à 60-70 m, il doit se lire dans une petite fenêtre.
+                fov: 14f32.to_radians(),
+                near: 0.4,
+                far: 420_000.0,
+                ..default()
+            }),
+            Msaa::Off,
+            Transform::default(),
+            MirrorCamera,
+        ))
+        .id();
+    crate::sky::habiller(&mut commands.entity(retroviseur));
 
     spawn_glider(
         &mut commands,

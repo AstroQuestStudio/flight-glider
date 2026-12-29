@@ -217,7 +217,8 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
         discard;
     }
     // Les arbres voisins masquent le ciel en bas des houppiers.
-    let albedo = rgb / a * in.teinte * mix(0.5, 1.08, smoothstep(0.05, 0.85, in.niveau));
+    // Même ombre de sous-bois et même albédo que les arbres proches.
+    let albedo = rgb / a * in.teinte * mix(0.45, 1.1, smoothstep(0.0, 0.9, in.niveau)) * vec3<f32>(0.60, 0.68, 0.74);
     let c = nxz / a * 2.0 - 1.0;
     let n_arbre = vec3<f32>(c.x, sqrt(max(0.0, 1.0 - dot(c, c))), c.y);
     let n = normalize(tourner(n_arbre, in.infos.x));

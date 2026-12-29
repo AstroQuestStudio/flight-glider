@@ -17,6 +17,8 @@ struct Vue {
     eclair: vec4<f32>,
     // xyz : décalage qui fixe le grain fin au monde (vent et origine de rendu compris) ; w : inutilisé.
     ancre: vec4<f32>,
+    // rgb : éclairement du soleil, teinté par son élévation.
+    soleil: vec4<f32>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> vue: Vue;
@@ -91,11 +93,10 @@ fn fragment(in: VertexOutput) -> Sortie {
     }
     let part = parts.rgb / alpha;
     var vers_soleil = vec3<f32>(0.3, 0.8, 0.4);
-    var e = vec3<f32>(100000.0);
     if lights.n_directional_lights > 0u {
         vers_soleil = lights.directional_lights[0].direction_to_light;
-        e = lights.directional_lights[0].color.rgb;
     }
+    let e = vue.soleil.rgb;
     let clarte = dot(e, vec3<f32>(0.2126, 0.7152, 0.0722));
     // Soleil diffusé, ciel bleuté par-dessus, sol brun-vert par-dessous.
     var couleur = e * part.x * 0.42;
@@ -116,5 +117,7 @@ fn fragment(in: VertexOutput) -> Sortie {
     p.world_position = vec4<f32>(lieu, 1.0);
     let c = main_pass_post_lighting_processing(p, vec4<f32>(couleur, 1.0));
     let clip = position_world_to_clip(lieu);
-    return Sortie(vec4<f32>(c.rgb * alpha, alpha), clamp(clip.z / clip.w, 0.0, 1.0));
+    // Perspective aérienne : au loin le nuage se fond dans le ciel qui est derrière lui, dans sa direction.
+    let voile = exp(-pow(t / 55000.0, 1.5));
+    return Sortie(vec4<f32>(c.rgb * alpha, alpha) * voile, clamp(clip.z / clip.w, 0.0, 1.0));
 }

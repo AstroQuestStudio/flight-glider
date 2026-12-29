@@ -661,11 +661,6 @@ impl Prepared {
             world.insert_resource(d);
         }
         world.insert_resource(ClearColor(scene::SKY));
-        world.insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.75, 0.85, 1.0),
-            brightness: 350.0,
-            ..default()
-        });
         let adaptive_budget = self
             .args
             .adaptive_fps

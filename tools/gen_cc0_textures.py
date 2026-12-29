@@ -51,20 +51,6 @@ def generate_textures() -> None:
     n = 512
     yy, xx = np.mgrid[0:n, 0:n] / float(n)
 
-    # 1. Cirrus wisps
-    f1 = periodic_fbm(n, 5, 101, aniso_x=0.35, aniso_y=1.6)
-    f2 = periodic_fbm(n, 4, 102, aniso_x=0.5, aniso_y=2.2)
-    wisp = np.clip((f1 * 0.65 + f2 * 0.35 - 0.38) * 2.1, 0.0, 1.0)
-    sky = np.stack(
-        [
-            0.38 + 0.60 * wisp,
-            0.54 + 0.44 * wisp,
-            0.78 + 0.21 * wisp,
-        ],
-        axis=-1,
-    )
-    to_rgb_uint8(sky).save(TEX_DIR / "cirrus_clouds.jpg", quality=92)
-
     # 2. Piste asphalte + marquages
     grain = periodic_fbm(n, 6, 201)
     speck = periodic_fbm(n, 3, 202, aniso_x=4.0, aniso_y=4.0)

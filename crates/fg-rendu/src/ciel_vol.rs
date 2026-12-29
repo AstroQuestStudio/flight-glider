@@ -97,6 +97,7 @@ pub struct Vue {
     nouveau: Vec4,
     eclair: Vec4,
     ancre: Vec4,
+    soleil: Vec4,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -738,6 +739,7 @@ pub fn update(
         ancien: to_render(ciel.points[ancien], origin.0).extend(part),
         nouveau: to_render(ciel.points[ciel.affiche], origin.0).extend(0.0),
         eclair: lueur,
+        soleil: crate::sky::teinte_soleil(soleil.elevation_deg).extend(0.0),
         ancre: Vec4::new(
             repli(origin.0.x - vent.0 * t),
             0.0,

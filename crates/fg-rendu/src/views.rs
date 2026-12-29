@@ -17,11 +17,7 @@
 //! cela) ; le décalage de lentille (projection hors axe) et la correction géométrique d'un écran courbe ne sont pas faits.
 //! Chaque vue supplémentaire rend la scène une fois de plus : prévu pour une carte dédiée.
 
-use bevy::{
-    camera::{Exposure, Viewport},
-    prelude::*,
-    window::PrimaryWindow,
-};
+use bevy::{camera::Viewport, prelude::*, window::PrimaryWindow};
 
 use crate::scene::MainCamera;
 
@@ -163,27 +159,24 @@ pub fn spawn_views(mut commands: Commands, views: Res<Views>) {
             "vue {} : « {} » lacet {}°, champ {}°, zone x {} l {}",
             i, v.name, v.yaw_deg, v.fov_h_deg, v.x, v.w
         );
-        commands.spawn((
-            Camera3d::default(),
-            Camera {
-                order: i as isize,
-                ..default()
-            },
-            Projection::Perspective(PerspectiveProjection {
-                near: 0.4,
-                far: 420_000.0,
-                ..default()
-            }),
-            Msaa::Off,
-            Exposure { ev100: 11.0 },
-            DistanceFog {
-                color: crate::scene::HAZE,
-                falloff: FogFalloff::from_visibility_squared(70_000.0),
-                ..default()
-            },
-            Transform::default(),
-            ViewCamera(i),
-        ));
+        let vue = commands
+            .spawn((
+                Camera3d::default(),
+                Camera {
+                    order: i as isize,
+                    ..default()
+                },
+                Projection::Perspective(PerspectiveProjection {
+                    near: 0.4,
+                    far: 420_000.0,
+                    ..default()
+                }),
+                Msaa::Off,
+                Transform::default(),
+                ViewCamera(i),
+            ))
+            .id();
+        crate::sky::habiller(&mut commands.entity(vue));
     }
 }
 

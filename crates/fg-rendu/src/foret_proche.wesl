@@ -51,8 +51,9 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
     let tag = mesh_functions::get_tag(vertex_no_morph.instance_index);
     let teinte = vec3<f32>(f32(tag & 255u), f32((tag >> 8u) & 255u), f32((tag >> 16u) & 255u)) / 127.5;
     // Même ombre de sous-bois que l'imposteur.
-    let ombre = mix(0.5, 1.08, smoothstep(0.05, 0.85, vertex.position.y));
-    out.color = vec4<f32>(vertex.color.rgb * teinte * ombre, 1.0);
+    let ombre = mix(0.45, 1.1, smoothstep(0.0, 0.9, vertex.position.y));
+    // Albédo d'un feuillage réel : plus sombre et plus froid que la carte de couleur.
+    out.color = vec4<f32>(vertex.color.rgb * teinte * ombre * vec3<f32>(0.60, 0.68, 0.74), 1.0);
 
 @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     out.instance_index = vertex_no_morph.instance_index;

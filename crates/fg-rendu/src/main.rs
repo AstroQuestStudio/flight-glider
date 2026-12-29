@@ -590,12 +590,17 @@ fn flight_plugin(app: &mut App) {
     );
 }
 
-/// Précharge en tâche de fond les tuiles IGN 5 m & ortho autour du planeur en vol cross-country.
-fn inflight_stream_tick(clock: Res<Clock>, mut ctx: ResMut<session::StreamContext>) {
+/// Précharge en tâche de fond les tuiles IGN (relief 5 m, photos, occupation) autour de ce que l'on voit : la caméra, qui
+/// suit le planeur sauf en vue extérieure.
+fn inflight_stream_tick(
+    clock: Res<Clock>,
+    cam: Res<CameraSim>,
+    mut ctx: ResMut<session::StreamContext>,
+) {
     let (Some(dir), Some(orig)) = (ctx.mnt_dir.clone(), ctx.origin_l93) else {
         return;
     };
-    let pos = clock.cur.pos;
+    let pos = cam.pos;
     let vel = clock.cur.vel;
     let tile = (
         (pos.x / 1280.0).floor() as i32,

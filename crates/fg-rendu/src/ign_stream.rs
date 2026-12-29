@@ -878,6 +878,8 @@ fn scheduler() -> &'static StreamScheduler {
                             };
                             if let Err(e) = download(&file, &j.cancel, |_| {}) {
                                 eprintln!("Streaming IGN {} : {e}", j.dest.display());
+                            } else if est_fine(&j.dest) {
+                                TUILES_FINES.fetch_add(1, Ordering::Relaxed);
                             }
                         }
                         if let Ok(mut set) = s.in_flight.lock() {
@@ -894,6 +896,30 @@ fn scheduler() -> &'static StreamScheduler {
         }
         sched
     })
+}
+
+/// Monte à chaque photo fine ou carte d'occupation arrivée en vol : la fenêtre nette sous la caméra se recompose.
+pub static TUILES_FINES: AtomicUsize = AtomicUsize::new(0);
+
+fn est_fine(dest: &Path) -> bool {
+    dest.parent()
+        .and_then(Path::file_name)
+        .is_some_and(|d| d == "ortho-detail" || d == crate::occupation::DOSSIER)
+}
+
+/// Carrés de 1 280 m dont il faut la photo fine et l'occupation du sol : les neuf autour du planeur (il peut spiraler sur
+/// place) et celui qu'il vise.
+fn cellules_fines(pos: (f64, f64), vise: (f64, f64)) -> Vec<(i32, i32)> {
+    let case = |v: f64| (v / ETENDUE_5M).floor() as i32;
+    let (cx, cy) = (case(pos.0), case(pos.1));
+    let mut out: Vec<(i32, i32)> = (-1..=1)
+        .flat_map(|j| (-1..=1).map(move |i| (cx + i, cy + j)))
+        .collect();
+    let devant = (case(vise.0), case(vise.1));
+    if !out.contains(&devant) {
+        out.push(devant);
+    }
+    out
 }
 
 /// Score de priorité (plus grand = téléchargé en premier) : favorise la trajectoire avant du planeur.
@@ -964,44 +990,41 @@ pub fn prefetch_ahead(
                     exact_bytes: Some(BIL_BYTES),
                 });
             }
-            let cosia = base.join(crate::occupation::DOSSIER);
-            let sol = cosia.join(format!("{ix}_{iy}.png"));
-            if cosia.is_dir() && ix == cx5 && iy == cy5 && !sol.is_file() {
-                let (tx_m, ty_m) = (
-                    (ix as f64 + 0.5) * ETENDUE_5M,
-                    (iy as f64 + 0.5) * ETENDUE_5M,
-                );
-                new_jobs.push(StreamJob {
-                    priority: tile_priority(dx_m, dy_m, vx, vy, tx_m, ty_m) + 200,
-                    cancel: Arc::clone(&cancel),
-                    url: url_occupation(ox + ix as f64 * ETENDUE_5M, oy + iy as f64 * ETENDUE_5M),
-                    dest: sol,
-                    min_bytes: 256,
-                    exact_bytes: None,
-                });
-            }
-            if ortho_detail_dir.is_dir() && ix == cx5 && iy == cy5 {
-                let det = ortho_detail_dir.join(format!("{ix}_{iy}.jpg"));
-                if !det.is_file() {
-                    let x0 = ox + ix as f64 * ETENDUE_5M;
-                    let y0 = oy + iy as f64 * ETENDUE_5M;
-                    let tx_m = (ix as f64 + 0.5) * ETENDUE_5M;
-                    let ty_m = (iy as f64 + 0.5) * ETENDUE_5M;
-                    let url = format!(
-                        "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX={x0:.1},{y0:.1},{:.1},{:.1}&WIDTH=2560&HEIGHT=2560&FORMAT=image/jpeg",
-                        x0 + ETENDUE_5M,
-                        y0 + ETENDUE_5M,
-                    );
-                    new_jobs.push(StreamJob {
-                        priority: tile_priority(dx_m, dy_m, vx, vy, tx_m, ty_m) + 250,
-                        cancel: Arc::clone(&cancel),
-                        url,
-                        dest: det,
-                        min_bytes: 4096,
-                        exact_bytes: None,
-                    });
-                }
-            }
+        }
+    }
+    let cosia = base.join(crate::occupation::DOSSIER);
+    for (ix, iy) in cellules_fines((dx_m, dy_m), (look_x, look_y)) {
+        let x0 = ox + ix as f64 * ETENDUE_5M;
+        let y0 = oy + iy as f64 * ETENDUE_5M;
+        let tx_m = (ix as f64 + 0.5) * ETENDUE_5M;
+        let ty_m = (iy as f64 + 0.5) * ETENDUE_5M;
+        let priorite = tile_priority(dx_m, dy_m, vx, vy, tx_m, ty_m);
+        let sol = cosia.join(format!("{ix}_{iy}.png"));
+        if cosia.is_dir() && !sol.is_file() {
+            new_jobs.push(StreamJob {
+                priority: priorite + 200,
+                cancel: Arc::clone(&cancel),
+                url: url_occupation(x0, y0),
+                dest: sol,
+                min_bytes: 256,
+                exact_bytes: None,
+            });
+        }
+        let det = ortho_detail_dir.join(format!("{ix}_{iy}.jpg"));
+        if ortho_detail_dir.is_dir() && !det.is_file() {
+            let url = format!(
+                "https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=ORTHOIMAGERY.ORTHOPHOTOS&STYLES=&CRS=EPSG:2154&BBOX={x0:.1},{y0:.1},{:.1},{:.1}&WIDTH=2560&HEIGHT=2560&FORMAT=image/jpeg",
+                x0 + ETENDUE_5M,
+                y0 + ETENDUE_5M,
+            );
+            new_jobs.push(StreamJob {
+                priority: priorite + 250,
+                cancel: Arc::clone(&cancel),
+                url,
+                dest: det,
+                min_bytes: 4096,
+                exact_bytes: None,
+            });
         }
     }
     let dest = ortho_dir.join(format!("{cx25}_{cy25}.jpg"));
@@ -1191,6 +1214,16 @@ pub fn start_region_pack(sites: Vec<(String, f64, f64)>, progress: Arc<RegionPac
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_photo_fine_entoure_le_planeur_et_le_point_vise() {
+        let c = cellules_fines((-4_565.0, -3_570.0), (-4_565.0, -1_070.0));
+        assert_eq!(c.len(), 10);
+        assert!(c.contains(&(-4, -3)) && c.contains(&(-5, -4)) && c.contains(&(-4, -1)));
+        assert_eq!(cellules_fines((10.0, 10.0), (10.0, 10.0)).len(), 9);
+        assert!(est_fine(Path::new("/x/ortho-detail/1_2.jpg")));
+        assert!(!est_fine(Path::new("/x/ortho/1_2.jpg")));
+    }
 
     #[test]
     fn un_fichier_repris_est_reinscrit_au_manifeste() {

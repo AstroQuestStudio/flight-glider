@@ -524,6 +524,8 @@ pub struct FenetreProche {
     posee: Option<((f64, f64), Handle<Image>, Handle<Image>)>,
     /// Centre demandé en dernier, couvert ou non.
     demande: Option<(f64, f64)>,
+    /// Nombre de tuiles arrivées en vol quand la fenêtre a été demandée.
+    arrivees: usize,
     tache: Option<bevy::tasks::Task<((f64, f64), Option<(Image, Image)>)>>,
     photos: Option<std::sync::Weak<crate::ortho::Ortho>>,
 }
@@ -597,8 +599,13 @@ pub fn update_proche(
     let agl = cam.pos.z - terrain.ground.height(cam.pos.x, cam.pos.y);
     let pas = |v: f64| (v / PROCHE_PAS_M).round() * PROCHE_PAS_M;
     let voulu = (pas(cam.pos.x), pas(cam.pos.y));
-    if agl < PROCHE_AGL_M && etat.tache.is_none() && etat.demande != Some(voulu) {
+    let arrivees = crate::ign_stream::TUILES_FINES.load(std::sync::atomic::Ordering::Relaxed);
+    if agl < PROCHE_AGL_M
+        && etat.tache.is_none()
+        && (etat.demande != Some(voulu) || etat.arrivees != arrivees)
+    {
         etat.demande = Some(voulu);
+        etat.arrivees = arrivees;
         let photos = Arc::clone(photos);
         etat.tache = Some(
             bevy::tasks::AsyncComputeTaskPool::get()

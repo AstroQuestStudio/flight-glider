@@ -153,18 +153,25 @@ fn trame(p: vec2<f32>) -> f32 {
 
 struct Vue {
     couleur: vec4<f32>,
-    normale: vec2<f32>,
+    atlas: vec2<f32>,
 }
 
 fn lire(uv: vec2<f32>, cadre: vec2<f32>, essence: f32, dx: vec2<f32>, dy: vec2<f32>) -> Vue {
     let tuile = vec2<f32>(essence % 4.0, floor(essence / 4.0));
     let dedans = all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0));
+    if !dedans {
+        return Vue(vec4<f32>(0.0), vec2<f32>(0.0));
+    }
     let a = (tuile + (cadre + clamp(uv, vec2<f32>(0.008), vec2<f32>(0.992))) / VUES) / vec2<f32>(4.0, 2.0);
-    var v: Vue;
-    v.couleur = textureSampleGrad(couleur_tex, foret_smp, a, dx, dy);
-    v.normale = textureSampleGrad(normale_tex, foret_smp, a, dx, dy).rg;
-    v.couleur.a *= select(0.0, 1.0, dedans);
-    return v;
+    return Vue(textureSampleGrad(couleur_tex, foret_smp, a, dx, dy), a);
+}
+
+// xy dans l'atlas, z = poids × alpha. Garder les gradients calculés avant les branches.
+fn normale_ponderee(v: vec3<f32>, dx: vec2<f32>, dy: vec2<f32>) -> vec2<f32> {
+    if v.z <= 0.0 {
+        return vec2<f32>(0.0);
+    }
+    return textureSampleGrad(normale_tex, foret_smp, v.xy, dx, dy).rg * v.z;
 }
 
 @fragment
@@ -194,31 +201,37 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
     }
     var a = 0.0;
     var rgb = vec3<f32>(0.0);
-    var nxz = vec2<f32>(0.0);
+    var vue0 = vec3<f32>(0.0);
+    var vue1 = vec3<f32>(0.0);
+    var vue2 = vec3<f32>(0.0);
     if w.x > 0.01 {
         let v = lire(in.uv01.xy, in.vues01.xy, essence, dx, dy);
         let k = w.x * v.couleur.a;
         a += k;
         rgb += v.couleur.rgb * k;
-        nxz += v.normale * k;
+        vue0 = vec3<f32>(v.atlas, k);
     }
     if w.y > 0.01 {
         let v = lire(in.uv01.zw, in.vues01.zw, essence, dx, dy);
         let k = w.y * v.couleur.a;
         a += k;
         rgb += v.couleur.rgb * k;
-        nxz += v.normale * k;
+        vue1 = vec3<f32>(v.atlas, k);
     }
     if w.z > 0.01 {
         let v = lire(in.uv2, in.vue2, essence, dx, dy);
         let k = w.z * v.couleur.a;
         a += k;
         rgb += v.couleur.rgb * k;
-        nxz += v.normale * k;
+        vue2 = vec3<f32>(v.atlas, k);
     }
     if a < 0.42 {
         discard;
     }
+    // Seules les vues qui contribuent à un fragment conservé ont besoin de leur normale.
+    let nxz = normale_ponderee(vue0, dx, dy)
+        + normale_ponderee(vue1, dx, dy)
+        + normale_ponderee(vue2, dx, dy);
     // Les arbres voisins masquent le ciel en bas des houppiers.
     // Même ombre de sous-bois et même albédo que les arbres proches.
     let albedo = rgb / a * in.teinte * mix(0.45, 1.1, smoothstep(0.0, 0.9, in.niveau)) * vec3<f32>(0.60, 0.68, 0.74);

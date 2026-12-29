@@ -97,6 +97,13 @@ impl BatiView {
 #[derive(Component)]
 pub struct BatiCell(pub (i64, i64));
 
+/// Couleur de chaque toit sur la photo aérienne, et la liste de bâtiments pour laquelle elle a été relevée.
+#[derive(Default)]
+pub struct Toits {
+    pour: usize,
+    couleurs: Vec<Option<[u8; 3]>>,
+}
+
 pub fn setup(
     mut commands: Commands,
     mut materials: ResMut<Assets<BuildingMaterial>>,
@@ -199,14 +206,30 @@ const FLAT_ROOFS: [[f32; 3]; 8] = [
     [0.300, 0.300, 0.310],
 ];
 
+/// Albédo d'un toit d'après sa couleur sur la photo (sRGB) : la teinte est gardée, un peu ravivée contre le voile de la
+/// photo, et la clarté bornée à celles des couvertures (ardoise sombre à bac clair). Réglages jugés à l'œil.
+fn couleur_de_toit(photo: [u8; 3]) -> [f32; 3] {
+    let lin = photo.map(|v| (f32::from(v) / 255.0).powf(2.2));
+    let lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+    let k = lum.clamp(0.035, 0.30) / lum.max(1.0e-4);
+    let gris = lum * k;
+    lin.map(|v| (gris + (v * k - gris) * 1.25).max(0.01))
+}
+
 /// Couleur d'un sommet selon la pente de sa face (`ny` = composante verticale de la normale) : murs enduits (une teinte par
 /// bâtiment), pans de toit en tuiles (terre cuite, brun ou ardoise selon le bâtiment), toit plat gris.
-fn face_color(ny: f32, x: f64, y: f64, mur: u8) -> [f32; 4] {
+fn face_color(ny: f32, x: f64, y: f64, mur: u8, photo: Option<[u8; 3]>) -> [f32; 4] {
     const TILES: [[f32; 3]; 3] = [[0.36, 0.12, 0.06], [0.24, 0.13, 0.08], [0.10, 0.12, 0.16]];
     let cell = ((x * 0.5).floor() as i64, (y * 0.5).floor() as i64);
     // ± 6 % de luminosité par bâtiment.
     let bright = |h: u64| 0.94 + 0.12 * fg_sim::fg_base::unit(h >> 8) as f32;
-    if ny > 0.99 {
+    if ny > 0.3
+        && let Some(p) = photo
+    {
+        // Le toit a la couleur qu'on lui voit d'en haut sur la photo aérienne.
+        let c = couleur_de_toit(p);
+        [c[0], c[1], c[2], 1.0]
+    } else if ny > 0.99 {
         // Toit plat (immeubles, entrepôts, maisons modernes).
         let h = fg_sim::fg_base::hash_cell(37, cell.0, cell.1, 0);
         let c = FLAT_ROOFS[(h % FLAT_ROOFS.len() as u64) as usize];
@@ -238,6 +261,7 @@ fn build_cell(
     ground: &dyn Ground,
     c: (i64, i64),
     lod: u8,
+    toits: &[Option<[u8; 3]>],
 ) -> Option<(BuildingMesh, Vec<[f32; 4]>)> {
     let ids = data.cells.get(&c)?;
     let center = cell_center(c);
@@ -270,7 +294,7 @@ fn build_cell(
                     ROLE_BRICK => [0.95, 0.90, 0.88, code_matiere(BRIQUE)],
                     ROLE_DOOR => [0.28, 0.19, 0.12, 1.0],
                     ROLE_GLASS => [0.14, 0.19, 0.27, 1.0],
-                    _ => face_color(n[1], cx, cy, matiere),
+                    _ => face_color(n[1], cx, cy, matiere, toits.get(i).copied().flatten()),
                 };
                 // Occlusion ambiante de contact au pied des murs (0 GPU cost, ancre le bâti au sol).
                 if n[1].abs() < 0.5 {
@@ -311,10 +335,27 @@ pub fn update(
     cam: Res<CameraSim>,
     origin: Res<RenderOrigin>,
     mut q: Query<(&BatiCell, &mut Transform)>,
+    terrain: Option<Res<crate::terrain::Terrain>>,
+    mut toits: Local<Toits>,
 ) {
     let _prof = crate::prof::scope("bati_view::update");
     if data.cells.is_empty() {
         return;
+    }
+    // Les couleurs des toits, relevées une fois par terrain : les cellules déjà faites sans elles sont à refaire.
+    if let Some(photos) = terrain.as_ref().and_then(|t| t.photos())
+        && toits.pour != Arc::as_ptr(&data.buildings) as usize
+    {
+        let centres: Vec<[f64; 2]> = data
+            .buildings
+            .iter()
+            .map(|b| centroid(&b.footprint))
+            .collect();
+        toits.pour = Arc::as_ptr(&data.buildings) as usize;
+        toits.couleurs = photos.couleurs_detail(&centres);
+        for (_, (e, _)) in view.live.drain() {
+            commands.entity(e).despawn();
+        }
     }
     let (cx, cy) = (cam.pos.x, cam.pos.y);
     let radius = data.radius;
@@ -359,7 +400,8 @@ pub fn update(
         }
         built += 1;
         // Changement de palier : l'ancien maillage disparaît quand le nouveau est prêt (jamais de trou).
-        let Some((m, colors)) = build_cell(&data, ts.ground.as_ref(), *c, lod) else {
+        let Some((m, colors)) = build_cell(&data, ts.ground.as_ref(), *c, lod, &toits.couleurs)
+        else {
             continue;
         };
         if let Some((old, _)) = view.live.remove(c) {

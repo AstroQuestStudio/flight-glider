@@ -506,7 +506,15 @@ pub fn extrude_with_roof(
     center: [f64; 2],
     kind: RoofKind,
 ) -> BuildingMesh {
-    roof_mesh(b, ground_h, center, kind, 0.0)
+    if gable_rise(b).is_some() {
+        return roof_mesh(b, ground_h, center, kind, 0.0);
+    }
+    match toits_a_ailes(b) {
+        Some(t) => mesh_a_ailes(b, &t, ground_h, center, 0.0),
+        None => {
+            mesh_en_biais(b, ground_h, center).unwrap_or_else(|| extrude_at(b, ground_h, center))
+        }
+    }
 }
 
 /// Murs et toit en pente avec un débord de `overhang` mètres (la pente est conservée : l'égout descend d'autant).
@@ -529,7 +537,30 @@ fn roof_mesh(
         ground: b.ground,
     };
     let mut mesh = extrude_core(&eave, ground_h, center, false);
-    let (eave_alt, top_alt) = (ground_h + b.height - rise, ground_h + b.height);
+    let hip = kind == RoofKind::Hip;
+    pans(
+        &mut mesh,
+        &r,
+        center,
+        ground_h + b.height,
+        rise,
+        overhang,
+        [hip, hip],
+    );
+    mesh
+}
+
+/// Toit d'un rectangle : deux pans le long de l'axe long, et à chaque bout un pignon vertical ou une croupe (`hip`), avec
+/// un débord de `overhang` mètres (la pente est conservée : l'égout descend d'autant). `top_alt` : altitude du faîtage.
+fn pans(
+    mesh: &mut BuildingMesh,
+    r: &OrientedRect,
+    center: [f64; 2],
+    top_alt: f64,
+    rise: f64,
+    overhang: f64,
+    hip: [bool; 2],
+) {
     let v = [-r.u[1], r.u[0]];
     // Point du rectangle : a le long de l'axe long, bb sur la perpendiculaire (depuis le centre), puis repère de rendu.
     let pt = |a: f64, bb: f64, alt: f64| -> [f32; 3] {
@@ -541,10 +572,9 @@ fn roof_mesh(
             (-(y - center[1])) as f32,
         ]
     };
-    let (hl0, hs0) = (r.half_long, r.half_short);
     let ov = overhang.max(0.0);
-    let (hl, hs) = (hl0 + ov, hs0 + ov);
-    let eave_alt = eave_alt - ov * rise / hs0;
+    let (hl, hs) = (r.half_long + ov, r.half_short + ov);
+    let eave_alt = top_alt - rise - ov * rise / r.half_short;
     let (ur, vr) = (
         [r.u[0] as f32, 0.0, -r.u[1] as f32],
         [v[0] as f32, 0.0, -v[1] as f32],
@@ -555,32 +585,361 @@ fn roof_mesh(
         pt(hl, hs, eave_alt),
         pt(-hl, hs, eave_alt),
     );
-    match kind {
-        RoofKind::Gable => {
-            let (r1, r2) = (pt(-hl, 0.0, top_alt), pt(hl, 0.0, top_alt));
-            // Deux pans (normale vers le haut, du côté de leur égout) et deux pignons (normale le long de l'axe long).
-            push_face(&mut mesh, &[a, b2, r2, r1], [-vr[0], 1.0, -vr[2]]);
-            push_face(&mut mesh, &[c, d, r1, r2], [vr[0], 1.0, vr[2]]);
-            push_face(&mut mesh, &[d, a, r1], [-ur[0], 0.0, -ur[2]]);
-            push_face(&mut mesh, &[b2, c, r2], [ur[0], 0.0, ur[2]]);
+    // Une croupe raccourcit le faîtage de la demi-largeur : les pans ont tous la même pente.
+    let mut lo = if hip[0] { -hl + hs } else { -hl };
+    let mut hi = if hip[1] { hl - hs } else { hl };
+    if hi - lo < 0.1 {
+        (lo, hi) = ((lo + hi) * 0.5, (lo + hi) * 0.5);
+    }
+    let (r1, r2) = (pt(lo, 0.0, top_alt), pt(hi, 0.0, top_alt));
+    let sud = [-vr[0], 1.0, -vr[2]];
+    let nord = [vr[0], 1.0, vr[2]];
+    if hi - lo < 0.1 {
+        push_face(mesh, &[a, b2, r1], sud);
+        push_face(mesh, &[c, d, r1], nord);
+    } else {
+        push_face(mesh, &[a, b2, r2, r1], sud);
+        push_face(mesh, &[c, d, r1, r2], nord);
+    }
+    // Bouts : pan de croupe (vers le haut) ou pignon vertical.
+    let monte = |croupe: bool| if croupe { 1.0 } else { 0.0 };
+    push_face(mesh, &[d, a, r1], [-ur[0], monte(hip[0]), -ur[2]]);
+    push_face(mesh, &[b2, c, r2], [ur[0], monte(hip[1]), ur[2]]);
+}
+
+/// Aire (m²) maximale d'une emprise à plusieurs ailes qui reçoit des toits en pente (fermes, longères, églises).
+pub const AILES_MAX_AREA: f64 = 1_500.0;
+/// Hauteur maximale (m) d'un bâtiment à ailes et toits en pente (une nef d'église).
+pub const AILES_MAX_HEIGHT: f64 = 15.0;
+
+/// Une aile : rectangle aligné sur les axes du bâtiment, en `(a, b)` : le long de la plus longue arête et en travers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Aile {
+    a: [f64; 2],
+    b: [f64; 2],
+}
+
+/// Toits d'une emprise à angles droits (L, T, U, décrochements) que le rectangle simple ne couvre pas.
+struct Toits {
+    /// Axe des `a`, en repère local.
+    u: [f64; 2],
+    /// Les ailes, la plus grande d'abord. Elles se recouvrent : leur réunion forme les noues.
+    ailes: Vec<Aile>,
+    /// Montée (m) par mètre en travers, commune à toutes les ailes, pour que les pans se rejoignent.
+    pente: f64,
+    /// Hauteur (m) du plus haut faîtage au-dessus de l'égout.
+    montee: f64,
+}
+
+impl Toits {
+    /// Le rectangle orienté d'une aile (axe long en premier).
+    fn rectangle(&self, w: &Aile) -> OrientedRect {
+        let v = [-self.u[1], self.u[0]];
+        let (ma, mb) = ((w.a[0] + w.a[1]) * 0.5, (w.b[0] + w.b[1]) * 0.5);
+        let (la, lb) = (w.a[1] - w.a[0], w.b[1] - w.b[0]);
+        let centre = [ma * self.u[0] + mb * v[0], ma * self.u[1] + mb * v[1]];
+        let (u, long, court) = if la >= lb {
+            (self.u, la, lb)
+        } else {
+            (v, lb, la)
+        };
+        OrientedRect {
+            centre,
+            u,
+            half_long: long * 0.5,
+            half_short: court * 0.5,
+            fill: 1.0,
         }
-        RoofKind::Hip => {
-            // Faîtage raccourci de la demi-largeur à chaque bout : les quatre pans ont la même pente. Presque carré : pyramide.
-            let inset = hl - hs;
-            if inset < 0.1 {
-                let apex = pt(0.0, 0.0, top_alt);
-                push_face(&mut mesh, &[a, b2, apex], [-vr[0], 1.0, -vr[2]]);
-                push_face(&mut mesh, &[c, d, apex], [vr[0], 1.0, vr[2]]);
-                push_face(&mut mesh, &[d, a, apex], [-ur[0], 1.0, -ur[2]]);
-                push_face(&mut mesh, &[b2, c, apex], [ur[0], 1.0, ur[2]]);
-            } else {
-                let (r1, r2) = (pt(-inset, 0.0, top_alt), pt(inset, 0.0, top_alt));
-                push_face(&mut mesh, &[a, b2, r2, r1], [-vr[0], 1.0, -vr[2]]);
-                push_face(&mut mesh, &[c, d, r1, r2], [vr[0], 1.0, vr[2]]);
-                push_face(&mut mesh, &[d, a, r1], [-ur[0], 1.0, -ur[2]]);
-                push_face(&mut mesh, &[b2, c, r2], [ur[0], 1.0, ur[2]]);
+    }
+
+    /// Croupe ou pignon à chaque bout de l'aile `i` : un pignon seulement là où aucune autre aile ne s'appuie, et si le
+    /// bâtiment est à pignons.
+    fn bouts(&self, i: usize, pignons: bool) -> [bool; 2] {
+        let w = &self.ailes[i];
+        let en_a = w.a[1] - w.a[0] >= w.b[1] - w.b[0];
+        [0, 1].map(|bout| {
+            let touchee = self.ailes.iter().enumerate().any(|(j, o)| {
+                let (long, court, o_long, o_court) = if en_a {
+                    (w.a, w.b, o.a, o.b)
+                } else {
+                    (w.b, w.a, o.b, o.a)
+                };
+                let x = long[bout];
+                j != i
+                    && o_long[0] < x + 0.3
+                    && o_long[1] > x - 0.3
+                    && o_court[0] < court[1] - 0.1
+                    && o_court[1] > court[0] + 0.1
+            });
+            touchee || !pignons
+        })
+    }
+}
+
+/// Le point est-il dans l'anneau ? (parité des arêtes croisées).
+fn dans_anneau(ring: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let mut dedans = false;
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        if (a[1] > p[1]) != (b[1] > p[1])
+            && p[0] < a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+        {
+            dedans = !dedans;
+        }
+    }
+    dedans
+}
+
+/// Rectangles maximaux qui couvrent une emprise (déjà en repère `(a, b)`) à angles droits, le plus grand d'abord ; `None`
+/// si un mur d'au moins 2 m est en biais ou si l'emprise est trop découpée.
+fn ailes(local: &[[f64; 2]]) -> Option<Vec<Aile>> {
+    /// Sinus de l'écart toléré à l'angle droit (environ 14°).
+    const BIAIS: f64 = 0.25;
+    /// Deux décrochements plus proches que cela (m) sont le même mur.
+    const CRAN: f64 = 1.2;
+    const CRANS_MAX: usize = 16;
+    for i in 0..local.len() {
+        let (p, q) = (local[i], local[(i + 1) % local.len()]);
+        let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+        let len = dx.hypot(dy);
+        if len > 2.0 && dx.abs().min(dy.abs()) > BIAIS * len {
+            return None;
+        }
+    }
+    let crans = |axe: usize| {
+        let mut v: Vec<f64> = local.iter().map(|p| p[axe]).collect();
+        v.sort_by(f64::total_cmp);
+        let mut groupes: Vec<(f64, f64, f64)> = Vec::new(); // début, somme, nombre
+        for x in v {
+            match groupes.last_mut() {
+                Some(g) if x - g.0 < CRAN => {
+                    g.1 += x;
+                    g.2 += 1.0;
+                }
+                _ => groupes.push((x, x, 1.0)),
             }
         }
+        groupes.iter().map(|g| g.1 / g.2).collect::<Vec<f64>>()
+    };
+    let (ca, cb) = (crans(0), crans(1));
+    if !(2..=CRANS_MAX).contains(&ca.len()) || !(2..=CRANS_MAX).contains(&cb.len()) {
+        return None;
+    }
+    let (nx, ny) = (ca.len() - 1, cb.len() - 1);
+    let plein: Vec<bool> = (0..nx * ny)
+        .map(|k| {
+            let (i, j) = (k % nx, k / nx);
+            dans_anneau(
+                local,
+                [(ca[i] + ca[i + 1]) * 0.5, (cb[j] + cb[j + 1]) * 0.5],
+            )
+        })
+        .collect();
+    let colonne = |i: usize, j0: usize, j1: usize| (j0..=j1).all(|j| plein[j * nx + i]);
+    let mut rects: Vec<(f64, [usize; 4])> = Vec::new();
+    for i0 in 0..nx {
+        for i1 in i0..nx {
+            let mut j = 0;
+            while j < ny {
+                let ligne = |j: usize| (i0..=i1).all(|i| plein[j * nx + i]);
+                if !ligne(j) {
+                    j += 1;
+                    continue;
+                }
+                let j0 = j;
+                while j + 1 < ny && ligne(j + 1) {
+                    j += 1;
+                }
+                // Maximal : ni élargissable à gauche, ni à droite.
+                if !(i0 > 0 && colonne(i0 - 1, j0, j) || i1 + 1 < nx && colonne(i1 + 1, j0, j)) {
+                    let aire = (ca[i1 + 1] - ca[i0]) * (cb[j + 1] - cb[j0]);
+                    rects.push((aire, [i0, i1, j0, j]));
+                }
+                j += 1;
+            }
+        }
+    }
+    rects.sort_by(|x, y| y.0.total_cmp(&x.0));
+    let mut couvert = vec![false; nx * ny];
+    let mut out = Vec::new();
+    for (_, [i0, i1, j0, j1]) in rects {
+        let mut utile = false;
+        for j in j0..=j1 {
+            for i in i0..=i1 {
+                utile |= !couvert[j * nx + i];
+                couvert[j * nx + i] = true;
+            }
+        }
+        if utile {
+            out.push(Aile {
+                a: [ca[i0], ca[i1 + 1]],
+                b: [cb[j0], cb[j1 + 1]],
+            });
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Toits à plusieurs ailes d'un bâtiment que [`gable_rise`] laisse plat, sinon `None`.
+fn toits_a_ailes(b: &Building) -> Option<Toits> {
+    let area = signed_area(&b.footprint).abs();
+    if !(GABLE_MIN_AREA..=AILES_MAX_AREA).contains(&area)
+        || !(3.0..=AILES_MAX_HEIGHT).contains(&b.height)
+    {
+        return None;
+    }
+    let u = oriented_rect(&b.footprint)?.u;
+    let local: Vec<[f64; 2]> = b
+        .footprint
+        .iter()
+        .map(|p| [p[0] * u[0] + p[1] * u[1], p[1] * u[0] - p[0] * u[1]])
+        .collect();
+    // Une seule aile : c'est un rectangle, jugé par [`gable_rise`] (un immeuble rectangulaire garde son toit plat).
+    let ailes = ailes(&local).filter(|a| a.len() >= 2)?;
+    let demi = |w: &Aile| (w.a[1] - w.a[0]).min(w.b[1] - w.b[0]) * 0.5;
+    let large = ailes.iter().map(demi).fold(0.0, f64::max);
+    if large < 1.5 {
+        return None;
+    }
+    // Même pente pour toutes : 35° au plus, moins si le faîtage montait de plus de 5 m ou de la moitié de la hauteur.
+    let pente = (2.0 * GABLE_RISE_RATIO)
+        .min(5.0 / large)
+        .min(0.5 * b.height / large);
+    Some(Toits {
+        u,
+        montee: pente * large,
+        pente,
+        ailes,
+    })
+}
+
+/// Aire (m²) maximale d'un quadrilatère en biais qui reçoit deux pans.
+pub const BIAIS_MAX_AREA: f64 = 600.0;
+
+/// Les quatre coins d'une emprise convexe à quatre côtés (sommets alignés et arêtes minuscules ignorés), sens direct.
+fn quadrilatere(ring: &[[f64; 2]]) -> Option<[[f64; 2]; 4]> {
+    let mut r: Vec<[f64; 2]> = ring.to_vec();
+    if signed_area(&r) < 0.0 {
+        r.reverse();
+    }
+    let tour = |a: [f64; 2], b: [f64; 2], c: [f64; 2]| {
+        let (u, v) = ([b[0] - a[0], b[1] - a[1]], [c[0] - b[0], c[1] - b[1]]);
+        (u[0] * v[1] - u[1] * v[0]).atan2(u[0] * v[0] + u[1] * v[1])
+    };
+    // On retire un à un les sommets qui ne tournent presque pas (moins de 12°).
+    while r.len() > 4 {
+        let n = r.len();
+        let (i, t) = (0..n)
+            .map(|i| (i, tour(r[(i + n - 1) % n], r[i], r[(i + 1) % n]).abs()))
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        if t > 0.21 {
+            return None;
+        }
+        r.remove(i);
+    }
+    let convexe = r.len() == 4 && (0..4).all(|i| tour(r[i], r[(i + 1) % 4], r[(i + 2) % 4]) > 0.3);
+    convexe.then(|| [r[0], r[1], r[2], r[3]])
+}
+
+/// Deux pans sur un quadrilatère en biais : le faîtage joint les milieux des deux côtés les plus courts, qui portent les
+/// pignons. `None` si le bâtiment ne s'y prête pas.
+fn mesh_en_biais(b: &Building, ground_h: f64, center: [f64; 2]) -> Option<BuildingMesh> {
+    let area = signed_area(&b.footprint).abs();
+    if !(GABLE_MIN_AREA..=BIAIS_MAX_AREA).contains(&area)
+        || !(3.0..=GABLE_MAX_HEIGHT).contains(&b.height)
+    {
+        return None;
+    }
+    // Un rectangle est jugé par [`gable_rise`] : ici, seulement les emprises vraiment en biais.
+    if oriented_rect(&b.footprint)?.fill >= GABLE_MIN_FILL {
+        return None;
+    }
+    let mut q = quadrilatere(&b.footprint)?;
+    let long = |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]).hypot(b[1] - a[1]);
+    // Les pignons sur les côtés 1-2 et 3-0 : les plus courts.
+    if long(q[1], q[2]) + long(q[3], q[0]) > long(q[0], q[1]) + long(q[2], q[3]) {
+        q.rotate_left(1);
+    }
+    let largeur = (long(q[1], q[2]) + long(q[3], q[0])) * 0.5;
+    if largeur < 3.0 {
+        return None;
+    }
+    let rise = (GABLE_RISE_RATIO * largeur)
+        .clamp(0.8, 3.5)
+        .min(0.5 * b.height);
+    let eave = Building {
+        footprint: b.footprint.clone(),
+        height: b.height - rise,
+        ground: b.ground,
+    };
+    let mut mesh = extrude_core(&eave, ground_h, center, true);
+    let (egout, faite) = (ground_h + eave.height, ground_h + b.height);
+    let pt = |p: [f64; 2], alt: f64| -> [f32; 3] {
+        [
+            (p[0] - center[0]) as f32,
+            alt as f32,
+            (-(p[1] - center[1])) as f32,
+        ]
+    };
+    let milieu = |a: [f64; 2], b: [f64; 2]| [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+    let (m1, m2) = (milieu(q[1], q[2]), milieu(q[3], q[0]));
+    // L'extérieur d'un côté du sens direct est à sa droite ; en repère de rendu, z = −nord.
+    let dehors = |a: [f64; 2], b: [f64; 2], monte: f32| {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = dx.hypot(dy).max(1e-9);
+        [(dy / l) as f32, monte, (dx / l) as f32]
+    };
+    for (a, b, pres_de_a, pres_de_b) in [(q[0], q[1], m2, m1), (q[2], q[3], m1, m2)] {
+        push_face(
+            &mut mesh,
+            &[
+                pt(a, egout),
+                pt(b, egout),
+                pt(pres_de_b, faite),
+                pt(pres_de_a, faite),
+            ],
+            dehors(a, b, 1.0),
+        );
+    }
+    for (a, b, m) in [(q[1], q[2], m1), (q[3], q[0], m2)] {
+        push_face(
+            &mut mesh,
+            &[pt(a, egout), pt(b, egout), pt(m, faite)],
+            dehors(a, b, 0.0),
+        );
+    }
+    Some(mesh)
+}
+
+/// Murs jusqu'à l'égout puis les toits des ailes.
+fn mesh_a_ailes(
+    b: &Building,
+    t: &Toits,
+    ground_h: f64,
+    center: [f64; 2],
+    overhang: f64,
+) -> BuildingMesh {
+    let eave = Building {
+        footprint: b.footprint.clone(),
+        height: b.height - t.montee,
+        ground: b.ground,
+    };
+    // Le plafond plat à l'égout bouche tout jour entre les ailes ; il est caché sous elles.
+    let mut mesh = extrude_core(&eave, ground_h, center, true);
+    let pignons = roof_kind(b) == RoofKind::Gable;
+    let egout = ground_h + eave.height;
+    for (i, w) in t.ailes.iter().enumerate() {
+        let r = t.rectangle(w);
+        let rise = t.pente * r.half_short;
+        pans(
+            &mut mesh,
+            &r,
+            center,
+            egout + rise,
+            rise,
+            overhang,
+            t.bouts(i, pignons),
+        );
     }
     mesh
 }
@@ -725,7 +1084,28 @@ pub fn extrude_detailed_at(
     center: [f64; 2],
     floor_alt: f64,
 ) -> BuildingMesh {
-    let (Some(rise), Some(r)) = (gable_rise(b), oriented_rect(&b.footprint)) else {
+    // La maison simple, ou la plus grande aile d'une maison à plusieurs ailes, porte cheminée et porte.
+    let simple = gable_rise(b).zip(oriented_rect(&b.footprint));
+    let (mut mesh, r, rise, kind, top_alt, lucarne) = if let Some((rise, r)) = simple {
+        let kind = roof_kind(b);
+        let mesh = roof_mesh(b, ground_h, center, kind, DETAIL_OVERHANG);
+        (mesh, r, rise, kind, ground_h + b.height, true)
+    } else if let Some(t) = toits_a_ailes(b) {
+        let mesh = mesh_a_ailes(b, &t, ground_h, center, DETAIL_OVERHANG);
+        let r = t.rectangle(&t.ailes[0]);
+        let rise = t.pente * r.half_short;
+        let [bas, haut] = t.bouts(0, roof_kind(b) == RoofKind::Gable);
+        let kind = if bas || haut {
+            RoofKind::Hip
+        } else {
+            RoofKind::Gable
+        };
+        let top = ground_h + b.height - t.montee + rise;
+        (mesh, r, rise, kind, top, false)
+    } else if let Some(mut mesh) = mesh_en_biais(b, ground_h, center) {
+        mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
+        return mesh;
+    } else {
         // Pas de toit en pente : un immeuble rectangulaire reçoit des balcons, le reste reste identique à `extrude_at`.
         let mut mesh = extrude_at(b, ground_h, center);
         if let Some(r) = oriented_rect(&b.footprint) {
@@ -733,10 +1113,7 @@ pub fn extrude_detailed_at(
         }
         return mesh;
     };
-    let kind = roof_kind(b);
-    let mut mesh = roof_mesh(b, ground_h, center, kind, DETAIL_OVERHANG);
     mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
-    let top_alt = ground_h + b.height;
     let v = [-r.u[1], r.u[0]];
     let pt = |a: f64, bb: f64, alt: f64| -> [f32; 3] {
         let x = r.centre[0] + a * r.u[0] + bb * v[0];
@@ -805,7 +1182,11 @@ pub fn extrude_detailed_at(
         RoofKind::Gable => r.half_long,
         RoofKind::Hip => (r.half_long - r.half_short).max(0.0),
     };
-    if (h >> 12) % 100 < DORMER_SHARE_PERCENT && r.half_long * 2.0 >= 8.0 && ridge_half >= 2.0 {
+    if lucarne
+        && (h >> 12) % 100 < DORMER_SHARE_PERCENT
+        && r.half_long * 2.0 >= 8.0
+        && ridge_half >= 2.0
+    {
         let k = rise / r.half_short; // pente du pan (m d'altitude par m de distance au faîtage)
         let slope_alt = |bb: f64| top_alt - bb.abs() * k;
         let a0 = ridge_half * 0.4 * if (h >> 20) & 1 == 0 { 1.0 } else { -1.0 };
@@ -1140,6 +1521,54 @@ pub fn load_dir(dir: &Path) -> Result<(Vec<Building>, BatiInfo), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn maison_en_l() -> Building {
+        Building {
+            footprint: vec![
+                [0.0, 0.0],
+                [14.0, 0.0],
+                [14.0, 6.0],
+                [6.0, 6.0],
+                [6.0, 12.0],
+                [0.0, 12.0],
+            ],
+            height: 7.0,
+            ground: 0.0,
+        }
+    }
+
+    #[test]
+    fn une_maison_en_l_a_deux_ailes_et_un_toit_en_pente() {
+        let b = maison_en_l();
+        assert!(gable_rise(&b).is_none());
+        let t = toits_a_ailes(&b).expect("toits");
+        assert_eq!(t.ailes.len(), 2);
+        // Le toit monte jusqu'à la hauteur du bâtiment, et aucun sommet ne la dépasse.
+        let m = extrude_roofed_at(&b, 0.0, [0.0, 0.0]);
+        let haut = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+        assert!((haut - 7.0).abs() < 1e-4, "{haut}");
+        // Des pans inclinés existent.
+        assert!(m.normals.iter().any(|n| n[1] > 0.3 && n[1] < 0.99));
+        let d = extrude_detailed_at(&b, 0.0, [0.0, 0.0], 0.0);
+        assert_eq!(d.positions.len(), d.roles.len());
+        assert!(d.roles.contains(&ROLE_DOOR));
+    }
+
+    #[test]
+    fn un_quadrilatere_en_biais_recoit_deux_pans() {
+        let b = Building {
+            footprint: vec![[0.0, 0.0], [14.0, 0.0], [10.0, 7.0], [0.0, 7.0]],
+            height: 7.0,
+            ground: 0.0,
+        };
+        assert!(gable_rise(&b).is_none() && toits_a_ailes(&b).is_none());
+        let m = extrude_roofed_at(&b, 0.0, [0.0, 0.0]);
+        let haut = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+        assert!((haut - 7.0).abs() < 1e-4, "{haut}");
+        assert!(m.normals.iter().any(|n| n[1] > 0.3 && n[1] < 0.99));
+        // Un triangle garde son toit plat.
+        assert!(quadrilatere(&[[0.0, 0.0], [14.0, 0.0], [8.0, 9.0]]).is_none());
+    }
 
     fn temp_dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("fg-zone-bati-{name}-{}", std::process::id()));

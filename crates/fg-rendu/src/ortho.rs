@@ -266,6 +266,39 @@ impl Ortho {
         n
     }
 
+    /// Couleur (sRGB) de la photo de détail en chaque point, `None` hors d'elle : la médiane de cinq relevés à 1,5 m, qui
+    /// écarte une cheminée, une ombre ou un bout de jardin. Chaque tuile n'est décodée qu'une fois.
+    pub fn couleurs_detail(&self, points: &[[f64; 2]]) -> Vec<Option<[u8; 3]>> {
+        let mut out = vec![None; points.len()];
+        let Some(d) = self.detail.as_deref() else {
+            return out;
+        };
+        let tuile = |p: [f64; 2]| {
+            (
+                (p[0] / d.span).floor() as i64,
+                (p[1] / d.span).floor() as i64,
+            )
+        };
+        let mut ordre: Vec<usize> = (0..points.len()).collect();
+        ordre.sort_by_key(|&i| tuile(points[i]));
+        let mut courante: Option<((i64, i64), Option<Arc<Tile>>)> = None;
+        for i in ordre {
+            let [x, y] = points[i];
+            let cle = tuile(points[i]);
+            if courante.as_ref().is_none_or(|c| c.0 != cle) {
+                courante = Some((cle, d.tile(cle, 0)));
+            }
+            let Some((_, Some(t))) = &courante else {
+                continue;
+            };
+            let mut releves = [(0.0, 0.0), (1.5, 0.0), (-1.5, 0.0), (0.0, 1.5), (0.0, -1.5)]
+                .map(|(dx, dy)| sample_tile(t, d.span, cle.0, cle.1, x + dx, y + dy));
+            releves.sort_by(|a, b| (a[0] + a[1] + a[2]).total_cmp(&(b[0] + b[1] + b[2])));
+            out[i] = Some(releves[2].map(|v| v.round() as u8));
+        }
+        out
+    }
+
     /// Distance (m) du point `(x, y)` à la plus proche tuile **absente** parmi les huit voisines de sa tuile (`f64::MAX` s'il
     /// n'y en a pas) : c'est la distance au bord de la couverture, au plus près des tuiles manquantes.
     fn edge_distance(&self, x: f64, y: f64) -> f64 {

@@ -125,9 +125,9 @@ pub fn grass_cell(
                 wind,
             ]
         };
-        m.colors.push(col(0.75, 0.0));
-        m.colors.push(col(0.75, 0.0));
-        m.colors.push(col(1.3, 1.0));
+        m.colors.push(col(0.7, 0.0));
+        m.colors.push(col(0.7, 0.0));
+        m.colors.push(col(1.18, 1.0));
         // Face visible vue d'en haut ou de côté : sens trigonométrique (est, nord) du pied vers la pointe.
         m.indices.extend([base, base + 1, base + 2]);
     }

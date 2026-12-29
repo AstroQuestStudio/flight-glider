@@ -154,6 +154,48 @@ fn grid_n(level: u8) -> usize {
     }
 }
 
+/// Rayon (m) autour de l'origine (le terrain de départ) où le niveau 0 est maillé deux fois plus fin (16 m) : au sol, les
+/// roues, les brins d'herbe et les hangars se posent sur le relief exact, et un maillage de 32 m s'en écarte.
+const PRES_DU_TERRAIN_M: f64 = 1_000.0;
+
+/// Mailles par côté du morceau `key`.
+fn grid_de(key: ChunkKey) -> usize {
+    let (x0, y0) = key.min();
+    let s = key.size();
+    let dx = 0f64.clamp(x0, x0 + s);
+    let dy = 0f64.clamp(y0, y0 + s);
+    if key.level == 0 && dx.hypot(dy) < PRES_DU_TERRAIN_M {
+        (grid_n(0) * 2).min(256)
+    } else {
+        grid_n(key.level)
+    }
+}
+
+/// Altitude de la surface **affichée** (triangles du niveau 0) en `(x, y)` : ce qui doit toucher le sol à l'écran se pose
+/// dessus, et non sur le relief exact.
+pub fn hauteur_maillage(ground: &dyn Ground, x: f64, y: f64) -> f64 {
+    let key = ChunkKey {
+        level: 0,
+        ix: (x / BASE).floor() as i64,
+        iy: (y / BASE).floor() as i64,
+    };
+    let cell = key.size() / grid_de(key) as f64;
+    let (x0, y0) = key.min();
+    let (u, v) = ((x - x0) / cell, (y - y0) / cell);
+    let (i, j) = (u.floor(), v.floor());
+    let (tx, ty) = (u - i, v - j);
+    let h = |di: f64, dj: f64| ground.height(x0 + (i + di) * cell, y0 + (j + dj) * cell);
+    let (b, c) = (h(1.0, 0.0), h(0.0, 1.0));
+    // Même découpe que `build_chunk` : la diagonale va du sommet est au sommet nord.
+    if tx + ty <= 1.0 {
+        let a = h(0.0, 0.0);
+        a + (b - a) * tx + (c - a) * ty
+    } else {
+        let d = h(1.0, 1.0);
+        d + (c - d) * (1.0 - tx) + (b - d) * (1.0 - ty)
+    }
+}
+
 /// Côté (pixels) de la texture d'un morceau selon son niveau de détail.
 fn texture_side(level: u8) -> usize {
     match level {
@@ -286,7 +328,7 @@ pub fn build_chunk(
     let _prof = crate::prof::scope("terrain::build_chunk (tâches de fond)");
     // Finesse du maillage selon le niveau : les morceaux lointains couvrent peu de pixels par maille, inutile de les
     // mailler aussi finement (le GPU intégré est limité par le nombre de triangles).
-    let gn = grid_n(key.level);
+    let gn = grid_de(key);
     let s = key.size();
     let cell = s / gn as f64;
     let (x0, y0) = key.min();
@@ -979,6 +1021,47 @@ mod tests {
         assert!(super::ARRAY_SIDES.contains(&128) && super::ARRAY_SIDES.contains(&2048));
         assert_eq!(super::layers_for_side(2048), 8);
         const { assert!(super::ARRAY_LAYERS * super::MAX_ARRAYS >= 1_000) };
+    }
+
+    #[test]
+    fn la_surface_affichee_suit_les_triangles_du_maillage() {
+        struct Bosse;
+        impl Ground for Bosse {
+            fn height(&self, x: f64, y: f64) -> f64 {
+                x * y / 1000.0
+            }
+        }
+        // Loin du terrain : maille de 32 m, sommets exacts, et plan entre eux.
+        let (x, y) = (10_240.0, 20_480.0);
+        assert!((super::hauteur_maillage(&Bosse, x, y) - x * y / 1000.0).abs() < 1e-6);
+        let milieu = super::hauteur_maillage(&Bosse, x + 16.0, y + 16.0);
+        let diagonale = 0.5 * (Bosse.height(x + 32.0, y) + Bosse.height(x, y + 32.0));
+        assert!((milieu - diagonale).abs() < 1e-6);
+        // Près du terrain, la maille est de 16 m.
+        assert_eq!(
+            super::grid_de(ChunkKey {
+                level: 0,
+                ix: -1,
+                iy: 0
+            }),
+            128
+        );
+        assert_eq!(
+            super::grid_de(ChunkKey {
+                level: 0,
+                ix: 3,
+                iy: 0
+            }),
+            64
+        );
+        assert_eq!(
+            super::grid_de(ChunkKey {
+                level: 2,
+                ix: 0,
+                iy: 0
+            }),
+            40
+        );
     }
 
     #[test]

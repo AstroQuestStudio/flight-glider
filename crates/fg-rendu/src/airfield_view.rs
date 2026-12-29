@@ -193,11 +193,7 @@ pub fn emprises(ident: &str, site: (f64, f64)) -> Vec<Emprise> {
     const MARGE_M: f64 = 1.0;
     let pistes: Vec<Emprise> = parse_runways(ident)
         .iter()
-        .map(|r| Emprise {
-            a: crate::monde_stream::local_site(site, r.le_lat, r.le_lon),
-            b: crate::monde_stream::local_site(site, r.he_lat, r.he_lon),
-            demi_largeur: 0.5 * r.width_m.clamp(18.0, 120.0) + MARGE_M,
-        })
+        .map(|r| emprise(r, site, MARGE_M))
         .collect();
     if pistes.is_empty() {
         return vec![Emprise {
@@ -207,6 +203,23 @@ pub fn emprises(ident: &str, site: (f64, f64)) -> Vec<Emprise> {
         }];
     }
     pistes
+}
+
+fn emprise(r: &RunwaySpec, site: (f64, f64), marge: f64) -> Emprise {
+    Emprise {
+        a: crate::monde_stream::local_site(site, r.le_lat, r.le_lon),
+        b: crate::monde_stream::local_site(site, r.he_lat, r.he_lon),
+        demi_largeur: 0.5 * r.width_m.clamp(18.0, 120.0) + marge,
+    }
+}
+
+/// Les seules pistes revêtues : rien n'y pousse. Une piste en herbe garde ses brins, tondus.
+pub fn emprises_revetues(ident: &str, site: (f64, f64)) -> Vec<Emprise> {
+    parse_runways(ident)
+        .iter()
+        .filter(|r| r.paved)
+        .map(|r| emprise(r, site, 1.0))
+        .collect()
 }
 
 #[cfg(test)]

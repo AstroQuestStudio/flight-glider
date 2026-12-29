@@ -200,7 +200,8 @@ pub fn setup(
         DirectionalLight {
             illuminance: lux::AMBIENT_DAYLIGHT * 1.2,
             shadow_maps_enabled: false,
-            soft_shadow_size: Some(2.0),
+            // Pas d'ombres adoucies (PCSS) : sans accumulation temporelle, elles mouchettent les tôles.
+            soft_shadow_size: None,
             shadow_depth_bias: 0.025,
             shadow_normal_bias: 1.15,
             color: Color::srgb(1.0, 0.96, 0.88),

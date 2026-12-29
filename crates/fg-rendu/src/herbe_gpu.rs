@@ -17,8 +17,9 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 
-use crate::ground_detail::{BandeTondue, PhotoFine, SolsRevetus};
+use crate::ground_detail::{BandeTondue, Champs, PARCELLES_COTE_M, PhotoFine, SolsRevetus};
 use crate::{CameraSim, RenderOrigin, TerrainSeed};
+use fg_sim::fg_zone::parcelles::CULTURES;
 
 /// Écart entre brins (m), rayons intérieur et extérieur, largeur d'un brin (m), par anneau. Valeurs d'habillage.
 const ANNEAUX: [[f32; 4]; 3] = [
@@ -44,6 +45,10 @@ pub struct Reglage {
     ombre: Vec4,
     piste: Vec4,
     piste_dim: Vec4,
+    /// x : 1 / côté de la carte des champs (m), y : 1 si elle est là.
+    parc: Vec4,
+    cultures: [Vec4; CULTURES],
+    plantes: [Vec4; CULTURES],
 }
 
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
@@ -59,6 +64,8 @@ pub struct HerbeGpu {
     altitudes: Handle<Image>,
     #[texture(105)]
     ombre: Handle<Image>,
+    #[texture(106)]
+    parcelles: Option<Handle<Image>>,
 }
 
 impl MaterialExtension for HerbeGpu {
@@ -104,6 +111,8 @@ pub struct Anneau;
 pub struct HerbeProche {
     materiaux: Vec<Handle<HerbeGpuMaterial>>,
     densite: f64,
+    /// Point du repère local autour duquel la carte des altitudes est prise.
+    centre: (f64, f64),
 }
 
 impl HerbeProche {
@@ -146,14 +155,18 @@ fn grille(n: u32) -> Mesh {
     .with_inserted_indices(Indices::U32(indices))
 }
 
-/// Altitudes du terrain affiché aux sommets de ses mailles de 16 m autour du site (colonne vers l'est, ligne vers le nord).
-fn carte_altitudes(hauteur: impl Fn(f64, f64) -> f64) -> Image {
+/// Distance (m) à laquelle la caméra s'éloigne du centre avant que la carte des altitudes soit reprise.
+const RECENTRE_M: f64 = 128.0;
+
+/// Altitudes du terrain affiché aux sommets de ses mailles de 16 m autour de `centre`, pris sur ces mailles (colonne vers
+/// l'est, ligne vers le nord).
+fn carte_altitudes(centre: (f64, f64), hauteur: impl Fn(f64, f64) -> f64) -> Image {
     let n = 2 * DEMI_MAILLES + 1;
     let mut data = Vec::with_capacity(n * n * 4);
     for j in 0..n {
         for i in 0..n {
             let v = |k: usize| (k as f64 - DEMI_MAILLES as f64) * MAILLE_M;
-            data.extend((hauteur(v(i), v(j)) as f32).to_le_bytes());
+            data.extend((hauteur(centre.0 + v(i), centre.1 + v(j)) as f32).to_le_bytes());
         }
     }
     Image::new(
@@ -180,6 +193,7 @@ pub fn poser(
     ts: Res<TerrainSeed>,
     fine: Option<Res<PhotoFine>>,
     sols: Option<Res<SolsRevetus>>,
+    champs: Option<Res<Champs>>,
     anneaux: Query<Entity, With<Anneau>>,
 ) {
     let voulue = if fine.is_some() && data.radius > 0.0 {
@@ -188,7 +202,8 @@ pub fn poser(
         0.0
     };
     let neuve = fine.as_ref().is_some_and(|f| f.is_changed())
-        || sols.as_ref().is_some_and(|s| s.is_changed());
+        || sols.as_ref().is_some_and(|s| s.is_changed())
+        || champs.as_ref().is_some_and(|c| c.is_changed());
     if !neuve && herbe.densite == voulue {
         return;
     }
@@ -201,7 +216,8 @@ pub fn poser(
         return;
     };
     let ground = ts.ground.clone();
-    let altitudes = images.add(carte_altitudes(|x, y| {
+    herbe.centre = (0.0, 0.0);
+    let altitudes = images.add(carte_altitudes(herbe.centre, |x, y| {
         crate::terrain::hauteur_maillage(&*ground, x, y)
     }));
     let serre = (DENSITE_REF / voulue as f32).sqrt().clamp(0.7, 2.5);
@@ -222,12 +238,25 @@ pub fn poser(
                         f32::from(u8::from(sols.is_some())),
                         DEMI_MAILLES as f32,
                     ),
+                    parc: Vec4::new(
+                        (1.0 / PARCELLES_COTE_M) as f32,
+                        f32::from(u8::from(champs.is_some())),
+                        0.0,
+                        0.0,
+                    ),
+                    cultures: champs
+                        .as_ref()
+                        .map_or([Vec4::ZERO; CULTURES], |c| c.cultures),
+                    plantes: champs
+                        .as_ref()
+                        .map_or([Vec4::ZERO; CULTURES], |c| c.plantes),
                     ..default()
                 },
                 photo: fine.handle().clone(),
                 sols: sols.as_ref().map(|s| s.distances().clone()),
                 altitudes: altitudes.clone(),
                 ombre: crate::ombres::CARTE,
+                parcelles: champs.as_ref().map(|c| c.image.clone()),
             },
         });
         commands.spawn((
@@ -244,7 +273,9 @@ pub fn poser(
 
 /// Reporte à chaque image ce qui change : origine, vent, souffle, ombres des nuages, bande tondue.
 pub fn suivre(
-    herbe: Res<HerbeProche>,
+    mut herbe: ResMut<HerbeProche>,
+    mut images: ResMut<Assets<Image>>,
+    champs: Option<Res<Champs>>,
     time: Res<Time>,
     clock: Res<crate::Clock>,
     origin: Res<RenderOrigin>,
@@ -261,7 +292,10 @@ pub fn suivre(
     }
     // Trop haut ou trop loin du terrain : rien à dessiner.
     let (x, y) = (cam.pos.x, cam.pos.y);
-    let voit = herbe.couvre(x, y) && cam.pos.z - ts.ground.height(x, y) < 90.0;
+    // Les cultures poussent partout où la carte des champs va ; l'herbe, sur la photo fine du terrain.
+    let demi = PARCELLES_COTE_M * 0.5 - 200.0;
+    let cultures = champs.is_some() && x.abs() < demi && y.abs() < demi;
+    let voit = (herbe.couvre(x, y) || cultures) && cam.pos.z - ts.ground.height(x, y) < 90.0;
     for mut v in &mut anneaux {
         v.set_if_neq(if voit {
             Visibility::Inherited
@@ -272,13 +306,30 @@ pub fn suivre(
     if !voit {
         return;
     }
+    let mut altitudes = None;
+    if (x - herbe.centre.0).abs().max((y - herbe.centre.1).abs()) > RECENTRE_M {
+        let cale = |v: f64| (v / MAILLE_M).round() * MAILLE_M;
+        herbe.centre = (cale(x), cale(y));
+        altitudes = Some(images.add(carte_altitudes(herbe.centre, |x, y| {
+            crate::terrain::hauteur_maillage(&*ts.ground, x, y)
+        })));
+    }
+    let centre = herbe.centre;
     let souffle = crate::herbe_view::souffle(&clock, origin.0);
     let ombre = ombres.uniforme(origin.0, clock.sim.atmo.cond.wind, clock.cur.time);
     let (piste, piste_dim) = bande.map_or((Vec4::ZERO, Vec4::ZERO), |b| b.uniformes(origin.0));
     for h in &herbe.materiaux {
         if let Some(mut m) = materials.get_mut(h) {
+            if let Some(a) = altitudes.as_ref() {
+                m.extension.altitudes = a.clone();
+            }
             let r = &mut m.extension.reglage;
-            r.origine = Vec4::new(origin.0.x as f32, origin.0.y as f32, 0.0, 0.0);
+            r.origine = Vec4::new(
+                origin.0.x as f32,
+                origin.0.y as f32,
+                centre.0 as f32,
+                centre.1 as f32,
+            );
             r.vent = Vec4::new(time.elapsed_secs_wrapped(), data.wind, 0.0, 0.0);
             r.souffle = souffle;
             r.ombre = ombre;
@@ -315,7 +366,7 @@ mod tests {
 
     #[test]
     fn la_carte_des_altitudes_est_rangee_d_ouest_en_est_puis_du_sud_au_nord() {
-        let img = carte_altitudes(|x, y| x + 1000.0 * y);
+        let img = carte_altitudes((0.0, 0.0), |x, y| x + 1000.0 * y);
         let n = 2 * DEMI_MAILLES + 1;
         let lire = |i: usize, j: usize| {
             let k = (j * n + i) * 4;

@@ -3,6 +3,7 @@
 //! classe de sol ; le détail est multiplicatif, s'efface avec la distance et s'éteint octave par octave quand il serait
 //! plus fin qu'un pixel. `--sans-micro` le coupe. C'est aussi le point d'entrée des futurs packs de textures PBR.
 
+use fg_sim::fg_zone::parcelles;
 use std::sync::Arc;
 
 use bevy::{
@@ -124,6 +125,14 @@ pub struct GroundDetail {
     /// x : 1 si les cartes des revêtements sont là (même emprise que la photo fine).
     #[uniform(100)]
     pub revet: Vec4,
+    /// Carte des champs : xy décalage en repère de rendu (x, z), z : 1 / côté, w : 1 si elle est là.
+    #[uniform(100)]
+    pub parc: Vec4,
+    /// Par famille de culture ([`parcelles::Culture`]) : couleur du mois (linéaire) et motif.
+    #[uniform(100)]
+    pub cultures: [Vec4; parcelles::CULTURES],
+    #[texture(119)]
+    pub parcelles: Option<Handle<Image>>,
     /// Distances signées aux bords des revêtements (voir `fg_zone::sols`).
     #[texture(115)]
     pub sols: Option<Handle<Image>>,
@@ -188,6 +197,9 @@ impl GroundDetail {
             fin: Vec4::ZERO,
             fine: None,
             revet: Vec4::ZERO,
+            parc: Vec4::ZERO,
+            cultures: [Vec4::ZERO; parcelles::CULTURES],
+            parcelles: None,
             sols: None,
             teintes: None,
         }
@@ -479,6 +491,94 @@ pub fn update_fine(
             m.extension.revet = revet;
             m.extension.sols = distances.clone();
             m.extension.teintes = teintes.clone();
+        }
+    }
+}
+
+/// Côté (m) et cases de la carte des champs : 4 m par case sur 16 km autour du terrain (64 Mo, une seule carte).
+pub const PARCELLES_COTE_M: f64 = 16_384.0;
+const PARCELLES_PX: usize = 4_096;
+
+/// Les champs du terrain en service : la carte sur la carte graphique, les cultures du mois, et la carte en mémoire pour
+/// ce qui pousse ou chauffe dessus.
+#[derive(Resource, Clone)]
+pub struct Champs {
+    pub image: Handle<Image>,
+    pub cultures: [Vec4; parcelles::CULTURES],
+    /// Par famille : hauteur (m), largeur des brins, écart entre rangs (m) de la plante debout.
+    pub plantes: [Vec4; parcelles::CULTURES],
+    pub carte: Arc<parcelles::CarteParcelles>,
+}
+
+/// Les cartes des champs, calculées en tâche de fond : la fine pour la carte graphique, la grossière (16 m) gardée en
+/// mémoire.
+pub struct CartesChamps {
+    fine: parcelles::CarteParcelles,
+    pub grossiere: parcelles::CarteParcelles,
+    pub nombre: usize,
+}
+
+/// `None` sans parcelle.
+pub fn cuire_champs(liste: &[parcelles::Parcelle]) -> Option<CartesChamps> {
+    if liste.is_empty() {
+        return None;
+    }
+    Some(CartesChamps {
+        fine: parcelles::CarteParcelles::new(liste, PARCELLES_COTE_M, PARCELLES_PX),
+        grossiere: parcelles::CarteParcelles::new(liste, PARCELLES_COTE_M, PARCELLES_PX / 4),
+        nombre: liste.len(),
+    })
+}
+
+/// Envoie la carte à la carte graphique avec l'apparence des cultures au mois `mois`.
+pub fn installer_champs(cartes: CartesChamps, mois: u32, images: &mut Assets<Image>) -> Champs {
+    let cultures = std::array::from_fn(|k| {
+        let (c, motif) = parcelles::apparence(parcelles::Culture::de_code(k as u8), mois);
+        Vec4::new(c[0], c[1], c[2], f32::from(motif as u8))
+    });
+    let plantes = std::array::from_fn(|k| {
+        let [h, largeur, rang] = parcelles::plante(parcelles::Culture::de_code(k as u8), mois);
+        Vec4::new(h, largeur, rang, 0.0)
+    });
+    let image = images.add(texture_plate(
+        cartes.fine.n,
+        cartes.fine.donnees,
+        TextureFormat::Rgba8Unorm,
+    ));
+    Champs {
+        image,
+        cultures,
+        plantes,
+        carte: Arc::new(cartes.grossiere),
+    }
+}
+
+/// Reporte la carte des champs sur les matériaux du sol qui ne l'ont pas encore.
+pub fn update_champs(
+    champs: Option<Res<Champs>>,
+    origin: Res<RenderOrigin>,
+    mut materials: ResMut<Assets<GroundMaterial>>,
+) {
+    let Some(champs) = champs else { return };
+    let parc = Vec4::new(
+        -origin.0.x as f32,
+        origin.0.y as f32,
+        (1.0 / PARCELLES_COTE_M) as f32,
+        1.0,
+    );
+    let ids: Vec<_> = materials
+        .iter()
+        .filter(|(_, m)| {
+            let e = &m.extension;
+            e.parc != parc || e.parcelles.as_ref() != Some(&champs.image)
+        })
+        .map(|(id, _)| id)
+        .collect();
+    for id in ids {
+        if let Some(mut m) = materials.get_mut(id) {
+            m.extension.parc = parc;
+            m.extension.cultures = champs.cultures;
+            m.extension.parcelles = Some(champs.image.clone());
         }
     }
 }

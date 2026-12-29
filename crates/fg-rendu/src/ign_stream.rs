@@ -396,6 +396,7 @@ pub fn install_site(
     photo_fine(&base, lat, lon, cancel);
     sols_fins(&base, lat, lon, cancel);
     reperes(&base, lat, lon, cancel);
+    parcelles(&base, lat, lon, cancel);
     let (origins, jobs) = site_plan(&base, lat, lon);
     if ready(&base)
         && origins
@@ -578,6 +579,48 @@ fn sols_fins(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
 }
 
 /// Découpage d'une tuile de 6,4 km par couche de repères : les haies sont trop nombreuses pour une seule réponse.
+/// Champs du registre parcellaire graphique sur 12,8 km : culture et contour de chaque parcelle, par carreaux de
+/// 3,2 km (moins de 5 000 parcelles chacun). Facultatifs, hors manifeste.
+fn parcelles(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
+    if !crate::monde_stream::couvert_par_ign(lat, lon) {
+        return;
+    }
+    let (ox, oy) = wgs84_to_lambert93(lat, lon);
+    let (ox, oy) = (ox.round(), oy.round());
+    let dir = base.join("parcelles");
+    for j in -2..2 {
+        for i in -2..2 {
+            let dest = dir.join(format!("{i}_{j}.geojson"));
+            if dest.exists() {
+                continue;
+            }
+            let (x0, y0) = (ox + f64::from(i) * 3_200.0, oy + f64::from(j) * 3_200.0);
+            let job = Job {
+                url: format!(
+                    "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=RPG.LATEST:parcelles_graphiques&SRSNAME=EPSG:2154&outputFormat=application/json&count=5000&PROPERTYNAME=code_cultu,code_group,geom&BBOX={x0:.0},{y0:.0},{:.0},{:.0},EPSG:2154",
+                    x0 + 3_200.0,
+                    y0 + 3_200.0,
+                ),
+                dest,
+                min_bytes: 32,
+                exact_bytes: None,
+            };
+            let ecrit = fs::create_dir_all(&dir)
+                .and_then(|()| {
+                    fs::write(
+                        dir.join("origine.txt"),
+                        format!("origine_x={ox:.0}\norigine_y={oy:.0}\n"),
+                    )
+                })
+                .and_then(|()| download(&job, cancel, |_| {}));
+            if let Err(e) = ecrit {
+                eprintln!("champs indisponibles : {e}");
+                return;
+            }
+        }
+    }
+}
+
 fn parts_de_couche(couche: &str) -> i32 {
     if couche.ends_with(":haie") { 3 } else { 1 }
 }
@@ -636,6 +679,7 @@ pub fn ensure_site(ident: &str, lat: f64, lon: f64, progress: &dyn Fn(f32, &str)
         photo_fine(&cache_dir(ident), lat, lon, &cancel);
         sols_fins(&cache_dir(ident), lat, lon, &cancel);
         reperes(&cache_dir(ident), lat, lon, &cancel);
+        parcelles(&cache_dir(ident), lat, lon, &cancel);
     } else {
         progress(0.03, &format!("Téléchargement du terrain {ident}…"));
         if let Err(e) = install_site(

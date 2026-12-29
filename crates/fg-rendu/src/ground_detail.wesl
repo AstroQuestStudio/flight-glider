@@ -38,6 +38,10 @@ struct Detail {
     fin: vec4<f32>,
     // x : 1 si les cartes des revêtements sont présentes.
     revet: vec4<f32>,
+    // Carte des champs : xy décalage en repère de rendu (x, z), z : 1 / côté, w : 1 si elle est là.
+    parc: vec4<f32>,
+    // Par famille de culture : couleur du mois (linéaire) et motif (w).
+    cultures: array<vec4<f32>, 12>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
 
@@ -67,6 +71,8 @@ struct Detail {
 @group(constants::MATERIAL_BIND_GROUP) @binding(116) var teinte_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(117) var gravel_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(118) var gravel_nrm: texture_2d<f32>;
+// Champs (registre parcellaire) : rouge culture, vert sens du travail, bleu hasard de la parcelle, alpha bordure.
+@group(constants::MATERIAL_BIND_GROUP) @binding(119) var parc_tex: texture_2d<f32>;
 const RELIEF_TEX_K: f32 = 0.9;
 // Largeur au sol d'une tuile (m), celle de `Genre::cote_m`.
 const GRASS_TEX_M: f32 = 1.5;
@@ -115,6 +121,56 @@ fn fbm(p: vec2<f32>, f0: f32, octaves: i32, fw: f32) -> f32 {
         amp *= 0.5;
     }
     return sum / norm;
+}
+
+// Rangs de période `periode` (m) : effacés quand elle approche deux pixels.
+fn rangs(s: f32, periode: f32, fw: f32) -> f32 {
+    return clamp(1.0 - 2.0 * fw / periode, 0.0, 1.0) * cos(6.2831853 * s / periode);
+}
+
+// Un champ vu de dessus : couleur de sa culture au mois du vol, rangs dans le sens du travail, traces du pulvérisateur,
+// bordure en herbe. `p` en mètres (est, nord), `bord_m` distance à la limite de la parcelle.
+fn champ(culture: vec4<f32>, p: vec2<f32>, fw: f32, angle: f32, hasard: f32, bord_m: f32) -> vec3<f32> {
+    let terre = vec3<f32>(0.115, 0.078, 0.048);
+    let motif = i32(culture.w + 0.5);
+    let dir = vec2<f32>(cos(angle), sin(angle));
+    let le_long = dot(p, dir);
+    let travers = dot(p, vec2<f32>(-dir.y, dir.x));
+    // Inégalités du sol : grandes taches et plus petites, propres à chaque champ.
+    let taches = (vnoise(p * 0.021 + hasard * 37.0) - 0.5) + 0.5 * (vnoise(p * 0.09) - 0.5);
+    var c = culture.rgb * (1.0 + 0.34 * taches + 0.20 * (hasard - 0.5));
+    let grain = (vnoise(p * 2.3) - 0.5) * clamp(1.0 - fw * 3.0, 0.0, 1.0);
+    if motif == 0 {
+        c *= 1.0 + 0.28 * rangs(travers, 0.7, fw) + 0.10 * rangs(travers, 3.5, fw) + 0.35 * grain;
+    } else if motif == 1 {
+        c = mix(terre * (1.0 + 0.3 * taches), c, clamp(0.55 + 0.55 * rangs(travers, 0.75, fw), 0.0, 1.0));
+    } else if motif == 2 {
+        c *= 1.0 + 0.18 * rangs(travers, 0.75, fw) + 0.30 * grain;
+    } else if motif == 3 {
+        c = mix(vec3<f32>(0.075, 0.130, 0.030), c, clamp(0.86 + 0.6 * grain + 0.25 * taches, 0.0, 1.0));
+    } else if motif == 4 {
+        // Épis : grain allongé dans le sens du semis, et les ondes que le vent y laisse.
+        let epis = (vnoise(vec2<f32>(le_long * 0.8, travers * 5.0)) - 0.5) * clamp(1.0 - fw * 5.0, 0.0, 1.0);
+        c *= 1.0 + 0.28 * epis + 0.14 * (vnoise(p * 0.15) - 0.5);
+    } else if motif == 5 {
+        // Chaumes en rangs serrés et andains de paille tous les 7 m.
+        c *= 1.0 + 0.22 * rangs(travers, 0.45, fw) + 0.30 * grain;
+        let andain = 1.0 - smoothstep(0.5, 0.8 + fw, abs(fract(travers / 7.0) - 0.5) * 7.0);
+        c = mix(c, c * 1.4, mix(0.2, andain, clamp(1.0 - fw / 3.5, 0.0, 1.0)) * 0.7);
+    } else {
+        c *= 1.0 + 0.24 * (vnoise(p * 0.6) - 0.5) * clamp(1.0 - fw, 0.0, 1.0) + 0.3 * grain;
+    }
+    // Deux traces de roues dans les cultures sur pied, tous les 24 ou 36 m selon le champ.
+    if motif >= 1 && motif <= 4 {
+        let voie = select(24.0, 36.0, hasard > 0.5);
+        let u = fract(travers / voie + hasard * 7.0) * voie;
+        let d = abs(abs(u - 0.5 * voie) - 0.9);
+        let trace = (1.0 - smoothstep(0.22, 0.32 + fw, d)) * clamp(1.6 - fw, 0.0, 1.0);
+        c = mix(c, terre * 1.1, trace * 0.5);
+    }
+    let lisiere = 1.0 - smoothstep(2.0, 3.6, bord_m + (vnoise(p * 0.4) - 0.5) * 1.4);
+    let herbe = vec3<f32>(0.080, 0.105, 0.034) * (1.0 + 0.4 * (vnoise(p * 0.7) - 0.5));
+    return mix(c, herbe, lisiere);
 }
 
 // Couverture d'un revêtement de distance signée `s` (m), bord adouci sur un pixel.
@@ -344,6 +400,43 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let pas_blanc = 1.0 - smoothstep(0.35, 0.50, min(rgb.r, min(rgb.g, rgb.b)));
         rgb = mix(rgb, rgb * vec3<f32>(0.86, 1.07, 0.70), 0.7 * tondu * pas_blanc) * (1.0 + 0.055 * tondu * net * bande);
     }
+    // Champs : la culture réelle de chaque parcelle remplace la teinte voilée de la photo, dont on garde la lumière.
+    var champ_part = 0.0;
+    var champ_nu = 0.0;
+    let uv_p = (world.xz - detail.parc.xy) * detail.parc.z + vec2<f32>(0.5);
+    if detail.parc.w > 0.0 && all(uv_p > vec2<f32>(0.0)) && all(uv_p < vec2<f32>(1.0)) {
+        let taille = vec2<f32>(textureDimensions(parc_tex));
+        // Quatre cases voisines, pondérées : le bord entre champ et non-champ ne fait pas d'escalier.
+        let case_f = uv_p * taille - vec2<f32>(0.5);
+        let coin = vec2<i32>(floor(case_f));
+        let t = case_f - floor(case_f);
+        var couvert = 0.0;
+        var meilleur = 0.0;
+        var texel = vec4<f32>(0.0);
+        for (var k = 0; k < 4; k = k + 1) {
+            let o = vec2<i32>(k & 1, k >> 1);
+            let voisin = textureLoad(parc_tex, clamp(coin + o, vec2<i32>(0), vec2<i32>(taille) - 1), 0);
+            let poids = select(1.0 - t.x, t.x, o.x == 1) * select(1.0 - t.y, t.y, o.y == 1);
+            if voisin.r > 0.5 / 255.0 {
+                couvert += poids;
+                if poids >= meilleur {
+                    meilleur = poids;
+                    texel = voisin;
+                }
+            }
+        }
+        let famille = i32(round(texel.r * 255.0));
+        if famille > 0 {
+            let bord_m = textureSampleLevel(parc_tex, tex_smp, uv_p, 0.0).a * 16.0;
+            let culture = detail.cultures[min(famille, 11)];
+            let fw_c = max(length(vec2<f32>(length(dpx), length(dpy))) * 0.5, 1.0e-4);
+            let sol = champ(culture, p_t, fw_c, texel.g * 255.0 / 256.0 * 3.1415927, texel.b, bord_m);
+            let lumiere_photo = clamp(dot(rgb, lum_w) / 0.11, 0.45, 1.5);
+            champ_part = (1.0 - tondu) * (1.0 - plateforme) * smoothstep(0.2, 0.8, couvert);
+            rgb = mix(rgb, sol * (0.72 + 0.28 * lumiere_photo), 0.86 * champ_part);
+            champ_nu = f32(culture.w < 0.5 || abs(culture.w - 5.0) < 0.5);
+        }
+    }
     if detail.tune.x > 0.0 && fade > 0.0 {
         // Repère local (est, nord) : indépendant de l'origine flottante du rendu.
         let p = vec2<f32>(world.x + detail.origin.x, -world.z + detail.origin.y);
@@ -355,8 +448,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let mn = min(rgb.r, min(rgb.g, rgb.b));
         let sat = (mx - mn) / max(mx, 1.0e-4);
         let green = rgb.g - 0.5 * (rgb.r + rgb.b);
-        let w_green = mix(smoothstep(0.0, 0.04 * max(lum * 4.0, 0.2), green), 1.0, tondu);
-        let w_grey = (1.0 - smoothstep(0.05, 0.16, sat)) * (1.0 - tondu);
+        // Dans un champ, la classe (herbe ou terre nue) vient de la culture et non de la couleur.
+        let w_green = mix(mix(smoothstep(0.0, 0.04 * max(lum * 4.0, 0.2), green), 1.0, tondu), 1.0 - champ_nu, champ_part);
+        let w_grey = (1.0 - smoothstep(0.05, 0.16, sat)) * (1.0 - tondu) * (1.0 - champ_part);
         let w_bare = (1.0 - w_green) * (1.0 - w_grey);
         let w_dark = 1.0 - smoothstep(0.015, 0.06, lum);
 
@@ -372,7 +466,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let ang = hash12(cell) * 3.14159;
             let dir = vec2<f32>(cos(ang), sin(ang));
             let rows_on = step(0.45, hash12(cell + vec2<f32>(17.0, 3.0)));
-            let rows_w = clamp(1.0 - fw * 2.5, 0.0, 1.0);
+            let rows_w = clamp(1.0 - fw * 2.5, 0.0, 1.0) * (1.0 - champ_part);
             let rows = sin(dot(p, dir) * 8.37758) * rows_on * rows_w * (1.0 - plateforme);
             m += w_green * (0.20 * blades + 0.14 * swell + 0.07 * rows);
         }

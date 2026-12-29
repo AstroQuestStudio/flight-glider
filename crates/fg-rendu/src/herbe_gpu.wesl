@@ -30,6 +30,12 @@ struct Herbe {
     piste: vec4<f32>,
     // x : demi-longueur, y : demi-largeur, w : marge de la plateforme (m) ; y = 0 sans bande.
     piste_dim: vec4<f32>,
+    // x : 1 / côté de la carte des champs (m), y : 1 si elle est là.
+    parc: vec4<f32>,
+    // Par famille de culture : couleur du mois (linéaire) et motif (w).
+    cultures: array<vec4<f32>, 12>,
+    // Plante debout : x hauteur (m), y largeur des brins, z écart entre rangs (m).
+    plantes: array<vec4<f32>, 12>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> herbe: Herbe;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var photo_tex: texture_2d<f32>;
@@ -37,6 +43,7 @@ struct Herbe {
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var sols_tex: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(104) var altitudes: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(105) var ombre_tex: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(106) var parc_tex: texture_2d<f32>;
 
 struct Sommet {
     @builtin(instance_index) instance: u32,
@@ -59,9 +66,9 @@ fn hache(p: vec2<i32>, sel: u32) -> vec4<f32> {
     return vec4<f32>(h >> vec4<u32>(8u)) / 16777216.0;
 }
 
-// Altitude de la surface affichée : triangles de 16 m, découpés comme le maillage du terrain.
+// Altitude de la surface affichée : triangles de 16 m, découpés comme le maillage du terrain, autour de `origine.zw`.
 fn altitude(local: vec2<f32>) -> f32 {
-    let u = local / 16.0 + vec2<f32>(herbe.grille.w);
+    let u = (local - herbe.origine.zw) / 16.0 + vec2<f32>(herbe.grille.w);
     let i = floor(u);
     let t = u - i;
     let max_i = i32(textureDimensions(altitudes).x) - 1;
@@ -94,7 +101,38 @@ fn vertex(s: Sommet) -> Brin {
     let id = vec2<i32>(round(replie / ecart));
     let sel = u32(ecart * 1000.0);
     let h1 = hache(id, sel);
-    let pied = replie + (h1.xy - 0.5) * ecart * 1.3;
+    var pied = replie + (h1.xy - 0.5) * ecart * 1.3;
+    // Champ cultivé : la famille de la parcelle au pied (sa lisière reste en herbe).
+    var famille = 0;
+    var plante = vec4<f32>(0.0);
+    var motif = 0.0;
+    var teinte = vec3<f32>(0.0);
+    if herbe.parc.y > 0.5 {
+        let uv_p = vec2<f32>(pied.x * herbe.parc.x + 0.5, 0.5 - pied.y * herbe.parc.x);
+        if all(uv_p > vec2<f32>(0.0)) && all(uv_p < vec2<f32>(1.0)) {
+            let texel = textureLoad(parc_tex, vec2<i32>(uv_p * vec2<f32>(textureDimensions(parc_tex))), 0);
+            let f = min(i32(round(texel.r * 255.0)), 11);
+            if f > 0 && texel.a * 16.0 > 2.8 {
+                famille = f;
+                plante = herbe.plantes[f];
+                teinte = herbe.cultures[f].rgb;
+                motif = herbe.cultures[f].w;
+                // Rangs (maïs, tournesol, betteraves, chaumes) : le pied se range sur sa ligne.
+                let angle = texel.g * 255.0 / 256.0 * 3.1415927;
+                let perp = vec2<f32>(-sin(angle), cos(angle));
+                let travers_champ = dot(pied, perp);
+                if plante.z > 0.0 {
+                    pied += perp * (round(travers_champ / plante.z) * plante.z - travers_champ) * 0.82;
+                }
+                // Traces du pulvérisateur, les mêmes qu'au sol.
+                let voie = select(24.0, 36.0, texel.b > 0.5);
+                let u = fract(dot(pied, perp) / voie + texel.b * 7.0) * voie;
+                if motif >= 0.5 && motif < 4.5 && abs(abs(u - 0.5 * voie) - 0.9) < 0.27 {
+                    return cache();
+                }
+            }
+        }
+    }
     let d = distance(pied, oeil);
 
     // Chaque brin a son propre seuil : les anneaux se fondent l'un dans l'autre sans bord visible.
@@ -112,10 +150,12 @@ fn vertex(s: Sommet) -> Brin {
         return cache();
     }
     let uv = vec2<f32>(pied.x / herbe.grille.y + 0.5, 0.5 - pied.y / herbe.grille.y);
-    if any(uv < vec2<f32>(0.002)) || any(uv > vec2<f32>(0.998)) {
+    // Hors de la photo fine, seules les cultures poussent ici (l'herbe vient alors du processeur).
+    let dans_photo = all(uv > vec2<f32>(0.002)) && all(uv < vec2<f32>(0.998));
+    if !dans_photo && famille == 0 {
         return cache();
     }
-    if herbe.grille.z > 0.5 {
+    if dans_photo && herbe.grille.z > 0.5 {
         // Même règle que `CarteSols::nu` : bitume, gravier, ornières des chemins et sentiers restent nus.
         let v = (textureSampleLevel(sols_tex, lisse, uv, 0.0) * 255.0 - 128.0) / 16.0;
         if v.x > -0.1 || v.y > -0.1 || abs((1.5 - v.z) - 0.75) < 0.35 || v.w > 0.0 {
@@ -130,7 +170,8 @@ fn vertex(s: Sommet) -> Brin {
     let part = smoothstep(3.0, 11.0, vert) * smoothstep(-9.0, -1.0, c.g - c.r) * smoothstep(30.0, 45.0, lum)
         * (1.0 - smoothstep(180.0, 200.0, lum));
     let h2 = hache(id, sel + 1u);
-    if h2.x >= part {
+    // Dans un champ, c'est la culture qui décide, pas la couleur de la photo.
+    if famille == 0 && h2.x >= part {
         return cache();
     }
 
@@ -151,11 +192,27 @@ fn vertex(s: Sommet) -> Brin {
         hauteur *= 1.15;
     }
     var largeur = herbe.anneau.w * (0.7 + 0.6 * h2.z);
-    let fleur = h2.w > 0.997 && herbe.anneau.y == 0.0;
+    var fleur = h2.w > 0.997 && herbe.anneau.y == 0.0;
+    let cultive = famille > 0 && tondu < 0.5;
+    if cultive {
+        // Sol nu, ou semis clairsemé.
+        if plante.x <= 0.0 {
+            return cache();
+        }
+        let vagues = hache(vec2<i32>(floor(pied / 6.0)), 91u).x;
+        hauteur = plante.x * (0.86 + 0.28 * h2.y) * (0.9 + 0.2 * vagues);
+        if herbe.anneau.y > 0.0 {
+            hauteur *= 1.04;
+        }
+        largeur *= plante.y;
+        fleur = false;
+    }
+    // Épis et fleurs : la tige est fine et s'élargit près de la tête.
+    let tete = cultive && motif > 2.5 && motif < 4.5;
 
     let cap = h1.w * 6.2831853;
     let travers = vec2<f32>(cos(cap), sin(cap));
-    let penche = (hache(id, sel + 2u).xy - 0.5) * 1.1 * hauteur;
+    let penche = (hache(id, sel + 2u).xy - 0.5) * select(1.1, 0.45, cultive) * hauteur;
     let sommet = u32(s.position.y + 0.5);
     var t = 0.0;
     var demi = 0.5 * largeur;
@@ -165,6 +222,14 @@ fn vertex(s: Sommet) -> Brin {
     } else if sommet == 4u {
         t = 1.0;
         demi = 0.0;
+    }
+    if tete {
+        if sommet < 2u {
+            demi = 0.2 * largeur;
+        } else if sommet < 4u {
+            t = 0.8;
+            demi = 0.75 * largeur;
+        }
     }
     var cote = -1.0;
     if sommet == 1u || sommet == 3u {
@@ -203,6 +268,14 @@ fn vertex(s: Sommet) -> Brin {
     }
     if fleur && sommet == 4u {
         couleur = vec3<f32>(0.62, 0.62, 0.52);
+    }
+    if cultive {
+        couleur = teinte * mix(0.50, 1.35, t * t) * (0.82 + 0.36 * n.x);
+        couleur *= mix(vec3<f32>(0.90, 1.05, 0.92), vec3<f32>(1.10, 1.0, 0.88), n.y);
+        // En fleur : tiges vertes, seules les têtes portent la couleur.
+        if motif > 2.5 && motif < 3.5 && t < 0.7 {
+            couleur = vec3<f32>(0.060, 0.115, 0.028) * (0.6 + t);
+        }
     }
 
     var out: Brin;

@@ -20,6 +20,7 @@ pub struct Prepared {
     bati: bati_view::BatiData,
     trees: foret_view::TreesData,
     reperes: fg_sim::fg_zone::reperes::Reperes,
+    champs: Option<crate::ground_detail::CartesChamps>,
     water: eau_view::WaterData,
     terrain: TerrainSeed,
     trainer: Option<fg_sim::training::TowTrainer>,
@@ -393,6 +394,14 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         .and_then(|dir| std::path::Path::new(dir).parent())
         .map(fg_sim::fg_zone::reperes::charger)
         .unwrap_or_default();
+    // Champs du registre parcellaire : dossier `data/parcelles`, facultatif lui aussi.
+    let parcelles = args
+        .lancement
+        .lyon
+        .as_ref()
+        .and_then(|dir| std::path::Path::new(dir).parent())
+        .map(|base| fg_sim::fg_zone::parcelles::charger(&base.join("parcelles")))
+        .unwrap_or_default();
     progress(0.58, "Forêts et végétation");
     // Canopée mesurée (hauteur des arbres) : `data/mnh-5m`, lue à la demande ; `--sans-canopee` la coupe.
     let canopy = load_canopy(&args, origin_l93);
@@ -498,16 +507,22 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             }
         }
     });
+    let champs = crate::ground_detail::cuire_champs(&parcelles);
     // Occupation du sol (forêts, eau, bâti de la BD TOPO) : les thermiques naissent mieux sur un village que sur un
     // étang. Sans ces données, rien ne change.
-    if bati.is_some() || trees.is_some() || water.is_some() {
-        clock.sim.atmo.surface = Some(Arc::new(fg_sim::fg_zone::occupation::Occupation::new(
+    if bati.is_some() || trees.is_some() || water.is_some() || champs.is_some() {
+        let mut occupation = fg_sim::fg_zone::occupation::Occupation::new(
             6_400.0,
             trees.as_ref().map_or(&[], |t| &t.forests[..]),
             water.as_ref().map_or(&[], |w| &w.ponds[..]),
             water.as_ref().map_or(&[], |w| &w.rivers[..]),
             bati.as_ref().map_or(&[], |b| &b.buildings[..]),
-        )));
+        );
+        if let Some(c) = champs.as_ref() {
+            occupation = occupation
+                .avec_cultures(&c.grossiere, args.lancement.month.unwrap_or(7).clamp(1, 12));
+        }
+        clock.sim.atmo.surface = Some(Arc::new(occupation));
     }
     progress(0.88, "Ombres du paysage");
     let seed = sc.seed;
@@ -637,6 +652,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             .unwrap_or_else(|| foret_view::TreesData::new(Vec::new(), foret_view::DEFAULT_RADIUS))
             .avec_haies(haies),
         reperes,
+        champs,
         water: water.unwrap_or_else(|| {
             eau_view::WaterData::new(Vec::new(), Vec::new(), eau_view::DEFAULT_RADIUS)
         }),
@@ -698,6 +714,7 @@ impl Prepared {
             .map_or_else(gfx::AdaptiveBudget::default, gfx::AdaptiveBudget::enabled);
         world.insert_resource(self.clock);
         world.insert_resource(bilan::FlightStats::default());
+        let mois = self.args.lancement.month.unwrap_or(7).clamp(1, 12);
         world.insert_resource(self.args);
         world.insert_resource(RenderOrigin::default());
         world.insert_resource(CameraSim::default());
@@ -706,6 +723,15 @@ impl Prepared {
         world.insert_resource(scene::CamMode::default());
         world.insert_resource(self.bati);
         world.insert_resource(reperes_view::ReperesData(self.reperes));
+        if let Some(cartes) = self.champs {
+            eprintln!("champs : {} parcelles, mois {mois}", cartes.nombre);
+            let champs = crate::ground_detail::installer_champs(
+                cartes,
+                mois,
+                &mut world.resource_mut::<Assets<Image>>(),
+            );
+            world.insert_resource(champs);
+        }
         world.insert_resource(TowTraining(self.trainer));
         world.insert_resource(self.lan);
         world.insert_resource(self.gfx_settings);
@@ -782,6 +808,7 @@ pub fn teardown(world: &mut World) {
     world.remove_resource::<terrain::Terrain>();
     world.remove_resource::<bati_view::BatiData>();
     world.remove_resource::<reperes_view::ReperesData>();
+    world.remove_resource::<crate::ground_detail::Champs>();
     world.remove_resource::<foret_view::TreesData>();
     world.remove_resource::<eau_view::WaterData>();
     world.remove_resource::<chargement::FlightIntro>();

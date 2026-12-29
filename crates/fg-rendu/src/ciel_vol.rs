@@ -619,7 +619,7 @@ fn eclair(clouds: &[Cloud], t: f64, sol: impl Fn(f64, f64) -> f64) -> Option<(DV
 }
 
 /// Déplacement de la caméra (m) qu'aucun vol ne fait entre deux panoramas : au-delà, c'est un saut.
-const SAUT_M: f64 = 800.0;
+const SAUT_M: f64 = 250.0;
 
 #[allow(clippy::too_many_arguments)]
 pub fn update(

@@ -239,6 +239,7 @@ pub fn update(
     mut meshes: ResMut<Assets<Mesh>>,
     sols: Option<Res<crate::ground_detail::SolsRevetus>>,
     proche: Res<crate::herbe_gpu::HerbeProche>,
+    champs: Option<Res<crate::ground_detail::Champs>>,
     ts: Res<TerrainSeed>,
     cam: Res<CameraSim>,
     origin: Res<RenderOrigin>,
@@ -320,6 +321,7 @@ pub fn update(
         let (ground, ortho) = (ts.ground.clone(), ortho.clone());
         let (pistes, revetues) = (view.pistes.clone(), view.revetues.clone());
         let sols = sols.as_ref().map(|s| s.carte.clone());
+        let champs = champs.as_ref().map(|c| c.carte.clone());
         let task = pool.spawn(async move {
             let mut herbe = grass_cell(
                 cell,
@@ -329,6 +331,14 @@ pub fn update(
                 &|x, y| {
                     if revetues.iter().any(|e| e.contient(x, y))
                         || sols.as_ref().is_some_and(|s| s.nu(x, y))
+                        // Pas d'herbe verte au milieu d'un champ cultivé.
+                        || champs.as_ref().is_some_and(|c| {
+                            use fg_sim::fg_zone::parcelles::Culture;
+                            !matches!(
+                                c.culture_en(x, y),
+                                Culture::Aucune | Culture::Prairie | Culture::Jachere
+                            )
+                        })
                     {
                         None
                     } else {

@@ -152,6 +152,14 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **Ombres de contact** au pied des objets en qualité élevée et ultra (Bevy `ContactShadows`) ; les arbres et les herbes n'en projettent pas.
 - Limites : formes des arbres et des ouvrages NON VÉRIFIÉES contre des photos ; la hauteur IGN d'une éolienne est lue comme sa hauteur en bout de pale (hypothèse).
 
+## Champs réels et cultures debout (29/12/2026)
+
+- **Registre parcellaire graphique** (IGN et ASP, Licence Ouverte Etalab 2.0) : contour et culture de chaque parcelle sur 12,8 km, téléchargés avec le terrain (`data/parcelles`). France seulement.
+- **Sol** : chaque champ prend la couleur et la texture de sa culture au mois du vol (`--mois`) : labours en sillons, blés, colza jaune en avril et mai, lin bleu en juin, maïs, chaumes et andains, traces du pulvérisateur, lisières en herbe.
+- **Plantes en relief** près du terrain : épis, tiges en fleur, maïs et tournesols en rangs, à la hauteur de la saison ; l'herbe verte ne pousse plus au milieu des cultures.
+- **Vol** : chaumes et labours nourrissent les ascendances, cultures vertes et prés les affaiblissent.
+- Limites : calendrier, teintes, hauteurs et effet sur les thermiques écrits de mémoire pour le nord de la France, NON VÉRIFIÉS ; la culture est celle de la dernière déclaration publiée, pas forcément celle de l'année volée.
+
 ## Monde entier, avions et son (28/12/2026)
 
 - **Voler hors de France** : globe, 34 848 pistes (OurAirports), relief « Terrain Tiles » et imagerie Sentinel-2 cloudless 2016 (EOX, CC BY 4.0), avec teintes de repli sans réseau. Le soleil suit la latitude et la longitude du terrain.

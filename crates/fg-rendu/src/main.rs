@@ -496,6 +496,7 @@ fn flight_plugin(app: &mut App) {
                 ground_detail::update_origin,
                 ground_detail::update_bande,
                 ground_detail::update_fine,
+                ground_detail::update_champs,
                 ground_detail::update_sun,
                 ombres::cuire,
                 ground_detail::update_cloud_shadows,

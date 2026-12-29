@@ -444,7 +444,7 @@ impl Feat<'_> {
 /// Polygones d'une géométrie `Polygon` ou `MultiPolygon` : liste d'anneaux par polygone (extérieur d'abord). Les
 /// polygones dont l'extérieur est invalide comptent dans `info.invalid`, les trous invalides dans
 /// `info.holes_dropped`.
-fn read_polygons(f: &Feat, info: &mut SolInfo) -> Vec<Vec<Vec<[f64; 2]>>> {
+pub(crate) fn read_polygons(f: &Feat, info: &mut SolInfo) -> Vec<Vec<Vec<[f64; 2]>>> {
     let coords = f.geom.get("coordinates");
     let polygons: Vec<&Value> = match f.geom.get("type").and_then(Value::as_str) {
         Some("Polygon") => coords.into_iter().collect(),

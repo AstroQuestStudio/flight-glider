@@ -13,6 +13,7 @@ pub mod herbe;
 pub mod matieres;
 pub mod monde;
 pub mod occupation;
+pub mod parcelles;
 pub mod real;
 pub mod reperes;
 pub mod shadow;

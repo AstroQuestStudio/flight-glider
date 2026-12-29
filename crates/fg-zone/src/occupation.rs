@@ -7,6 +7,7 @@
 use fg_base::{SURFACE_MAX, Surface};
 
 use crate::bati::{Building, centroid, signed_area};
+use crate::parcelles::{CarteParcelles, ecart_thermique};
 use crate::vegetation::{Forest, River, WaterBody, forest_grid, water_grid};
 
 /// Côté d'une case (m).
@@ -104,6 +105,28 @@ impl Occupation {
             n,
             facteurs,
         }
+    }
+}
+
+impl Occupation {
+    /// Ajoute l'effet des champs au mois `mois` : chaumes et labours chauffent, cultures vertes et prés moins.
+    pub fn avec_cultures(mut self, carte: &CarteParcelles, mois: u32) -> Self {
+        for j in 0..self.n {
+            for i in 0..self.n {
+                let mut somme = 0.0;
+                for a in 0..SONDES {
+                    for b in 0..SONDES {
+                        let x = -self.demi + (i as f64 + (a as f64 + 0.5) / SONDES as f64) * PAS;
+                        let y = -self.demi + (j as f64 + (b as f64 + 0.5) / SONDES as f64) * PAS;
+                        somme += ecart_thermique(carte.culture_en(x, y), mois);
+                    }
+                }
+                let c = &mut self.facteurs[j * self.n + i];
+                let avec = f64::from(*c) + somme / (SONDES * SONDES) as f64;
+                *c = avec.clamp(0.1, SURFACE_MAX) as f32;
+            }
+        }
+        self
     }
 }
 

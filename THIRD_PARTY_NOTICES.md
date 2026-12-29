@@ -31,6 +31,7 @@ Ce fichier rassemble automatiquement les attributions et licences des ressources
 - Copyright 2017 The Barlow Project Authors (`assets/fonts/OFL-Barlow.txt`).
 
 ### 4. Données géographiques et aéronautiques
+- **Registre parcellaire graphique (IGN et ASP)** : Licence Ouverte Etalab 2.0, téléchargé à l'exécution (couche `RPG.LATEST:parcelles_graphiques`), aucune donnée redistribuée dans le dépôt.
 - **IGN (Géoplateforme / Admin Express 2018)** : Licence Ouverte Etalab 2.0 (`Etalab-2.0`), incluant `gregoiredavid/france-geojson` (`5d34ee6d`).
 - **OurAirports** (`aerodromes.csv`, `aerodromes_monde.csv`, `pistes_fr.csv`, `pistes_monde.csv`) : Domaine public (`CC0-1.0` / PD).
 - **OpenStreetMap** (`assets/aerodromes/`) : © les contributeurs d'OpenStreetMap, Open Database License (`ODbL-1.0`), https://www.openstreetmap.org/copyright. Les fiches d'aérodrome sont elles-mêmes publiées sous ODbL.

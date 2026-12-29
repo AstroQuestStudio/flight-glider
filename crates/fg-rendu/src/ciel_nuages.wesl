@@ -84,7 +84,7 @@ fn densite(q0: vec3<f32>, detail: bool, lod: f32) -> f32 {
     }
     let n = textureSampleLevel(bruit, smp_bruit, w * (1.0 / 1000.0), lod);
     // La surface est là où la forme météo et les bourgeons dépassent ensemble le seuil : bords francs, chou-fleur.
-    var d = clamp((forme * 1.15 + (n.r - 0.62) * 1.5 - 0.42) * 2.6, 0.0, 1.0);
+    var d = clamp((forme * 1.15 + (n.r - 0.62) * 1.5 - 0.34) * 2.6, 0.0, 1.0);
     if d <= 0.0 {
         return 0.0;
     }

@@ -5,6 +5,9 @@
 import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
 import bevy_pbr::render::pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing};
+import bevy_pbr::render::mesh_view_bindings::lights;
+import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT;
+import bevy_pbr::render::shadows::fetch_directional_shadow;
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_BASE_COLOR_TEXTURE_BIT;
 import bevy_pbr::render::mesh_view_bindings::view;
@@ -315,20 +318,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Ombres portées des nuages, là où le soleil les place.
     rgb = rgb * ombre_nuages(world.xyz, detail.cloud);
 
-    // Perspective aérienne (Rayleigh + brume de vallée + lueur Mie face au soleil).
-    let valley_mist = exp(-max(world.y, 0.0) * 0.0011) * smoothstep(3500.0, 26000.0, dist) * 0.16;
-    let aerial = smoothstep(8000.0, 52000.0, dist) * 0.28 + valley_mist;
-    let to_pt = normalize(world - view.world_position);
-    let sl = length(detail.sun.xy);
-    var sun_glare = 0.0;
-    if sl > 1.0e-4 {
-        let sin_h = clamp(1.0 - sl, 0.0, 1.0);
-        let sun_w = normalize(vec3<f32>(detail.sun.xy.x, sin_h * sl, -detail.sun.xy.y));
-        sun_glare = pow(max(dot(to_pt, sun_w), 0.0), 5.0) * 0.45;
-    }
-    let haze_col = mix(vec3<f32>(0.44, 0.60, 0.84), vec3<f32>(0.92, 0.80, 0.64), sun_glare);
-    rgb = mix(rgb, haze_col, clamp(aerial, 0.0, 0.62));
-
     pbr_input.material.base_color = vec4<f32>(rgb, pbr_input.material.base_color.a);
     var out: FragmentOutput;
     // Sol cuit (par défaut) : sans éclairage par pixel ; avec `--sol-pbr`, éclairage complet.
@@ -336,6 +325,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         out.color = apply_pbr_lighting(pbr_input);
     } else {
         out.color = pbr_input.material.base_color;
+        // Le sol est cuit, mais les hangars, les arbres et le planeur doivent y poser leur ombre : on lit la carte d'ombres
+        // du soleil, sans le reste de l'éclairage.
+        if lights.n_directional_lights > 0u
+            && (lights.directional_lights[0].flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
+            let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z,
+                view.view_from_world[3].z), in.world_position);
+            let au_soleil = fetch_directional_shadow(0u, in.world_position, in.world_normal, view_z, in.position.xy);
+            // Une ombre reste éclairée par le ciel : plus sombre et plus bleue, jamais noire.
+            out.color = vec4<f32>(out.color.rgb * mix(vec3<f32>(0.50, 0.56, 0.68), vec3<f32>(1.0), au_soleil), out.color.a);
+        }
     }
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
     return out;

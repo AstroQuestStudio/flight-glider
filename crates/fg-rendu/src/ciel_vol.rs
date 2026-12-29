@@ -336,7 +336,7 @@ fn dessiner(
             for t in &c.tranches {
                 let ex = dx - (t.dx - cisaillement.0 * t.h);
                 let ey = dy - (t.dy - cisaillement.1 * t.h);
-                let r = (t.rayon * 1.25).max(90.0);
+                let r = (t.rayon * 1.5).max(120.0);
                 let v = ((r - ex.hypot(ey)) / (0.65 * r)).clamp(0.0, 1.0);
                 couverture = couverture.max(v);
                 hauteur = hauteur.max(t.h * (v * 2.5).min(1.0));

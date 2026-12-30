@@ -42,6 +42,8 @@ use crate::{Clock, RenderOrigin, scene::MainCamera, to_render};
 /// Côté de la carte météo (texels) et du carré qu'elle couvre (m). La carte se répète au-delà : l'horizon reste nuageux.
 const CARTE: usize = 1024;
 const COTE_M: f64 = 60_000.0;
+/// Côté (cases) de la grille d'occupation : le rayon traverse d'un coup les cases sans nuage, sans risquer d'en enjamber.
+const GRILLE: usize = 128;
 /// Distance au-delà de laquelle on ne lance plus de rayon (m).
 const PORTEE_M: f32 = 80_000.0;
 /// Échelles d'altitude des canaux de la carte (m), comme dans le shader.
@@ -81,6 +83,7 @@ pub struct Travail {
     tache: Option<Tache>,
     carte_a: Handle<Image>,
     carte_b: Handle<Image>,
+    grille: Handle<Image>,
     bruit: Handle<Image>,
 }
 
@@ -280,6 +283,8 @@ fn cuire_bruit() -> Vec<u8> {
 struct Carte {
     a: Vec<u8>,
     b: Vec<u8>,
+    /// Un octet par case : non nul s'il y a un nuage, de la pluie ou une enclume dans la case ou tout près.
+    grille: Vec<u8>,
     bas: f64,
     haut: f64,
 }
@@ -386,12 +391,55 @@ fn dessiner(
     if bas > haut {
         (bas, haut) = (0.0, 0.0);
     }
+    // Le cisaillement fait lire la carte un peu plus loin en hauteur : la grille est élargie d'autant.
+    let portee = cisaillement.0.hypot(cisaillement.1) * (haut - bas);
+    let grille = occupation(&a, &b, portee);
     Carte {
         a,
         b,
+        grille,
         bas,
         haut: haut + 100.0,
     }
+}
+
+/// Grille d'occupation de la carte, élargie de `portee` mètres (une case au moins).
+fn occupation(a: &[u8], b: &[u8], portee: f64) -> Vec<u8> {
+    let pas = CARTE / GRILLE;
+    let case_m = COTE_M / GRILLE as f64;
+    let bord = ((portee / case_m).ceil() as usize).clamp(1, 8);
+    let mut brute = vec![0u8; GRILLE * GRILLE];
+    for (i, (ta, tb)) in a
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<4>().0)
+        .enumerate()
+    {
+        if ta[0] | tb[0] | tb[1] != 0 {
+            brute[(i / CARTE / pas) * GRILLE + (i % CARTE) / pas] = 255;
+        }
+    }
+    // Élargissement séparable, en repliant sur les bords comme la carte.
+    let etendre = |src: &[u8], saut: usize| {
+        (0..GRILLE * GRILLE)
+            .map(|k| {
+                let (ligne, col) = (k / GRILLE, k % GRILLE);
+                (0..=2 * bord)
+                    .map(|d| {
+                        let d = (d + GRILLE - bord) % GRILLE;
+                        if saut == 1 {
+                            src[ligne * GRILLE + (col + d) % GRILLE]
+                        } else {
+                            src[(ligne + d) % GRILLE * GRILLE + col]
+                        }
+                    })
+                    .max()
+                    .unwrap_or(0)
+            })
+            .collect::<Vec<u8>>()
+    };
+    etendre(&etendre(&brute, 1), GRILLE)
 }
 
 fn image_2d(cote: UVec2, format: TextureFormat, octets: Vec<u8>) -> Image {
@@ -468,6 +516,11 @@ pub fn setup(
     carte.sampler = repetee();
     let carte_a = images.add(carte.clone());
     let carte_b = images.add(carte);
+    let grille = images.add(image_2d(
+        UVec2::splat(GRILLE as u32),
+        TextureFormat::R8Unorm,
+        vec![0; GRILLE * GRILLE],
+    ));
 
     let donnees = cuire_bruit();
     let mut bruit = Image::default();
@@ -513,6 +566,7 @@ pub fn setup(
         tache: None,
         carte_a,
         carte_b,
+        grille,
         bruit,
     });
     commands.insert_resource(CielVol {
@@ -567,7 +621,11 @@ fn preparer(
     let k = if sh > 0.0 { 1.0 / sh } else { 0.0 };
     let cis = (sx * k, sy * k);
     let carte = dessiner(&clouds, centre, cis, |x, y| clock.sim.ground.height(x, y));
-    for (h, octets) in [(&travail.carte_a, carte.a), (&travail.carte_b, carte.b)] {
+    for (h, octets) in [
+        (&travail.carte_a, carte.a),
+        (&travail.carte_b, carte.b),
+        (&travail.grille, carte.grille),
+    ] {
         if let Some(mut im) = images.get_mut(h) {
             im.data = Some(octets);
         }
@@ -789,6 +847,7 @@ fn init(
                 texture_3d(TextureSampleType::Float { filterable: true }),
                 sampler(SamplerBindingType::Filtering),
                 texture_storage_2d(TextureFormat::R32Float, StorageTextureAccess::WriteOnly),
+                texture_2d(TextureSampleType::Float { filterable: true }),
             ),
         ),
     );
@@ -839,11 +898,12 @@ fn lier(
     let Some(tache) = &travail.tache else {
         return;
     };
-    let (Some(couleur), Some(distance), Some(a), Some(b), Some(bruit)) = (
+    let (Some(couleur), Some(distance), Some(a), Some(b), Some(grille), Some(bruit)) = (
         images.get(&tache.couleur),
         images.get(&tache.distance),
         images.get(&travail.carte_a),
         images.get(&travail.carte_b),
+        images.get(&travail.grille),
         images.get(&travail.bruit),
     ) else {
         return;
@@ -862,6 +922,7 @@ fn lier(
             &bruit.texture_view,
             &bruit.sampler,
             &distance.texture_view,
+            &grille.texture_view,
         )),
     );
     liens.0 = Some((tache.numero, groupe));
@@ -922,6 +983,21 @@ pub fn plugin(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_grille_couvre_chaque_nuage_et_ses_abords() {
+        let mut a = vec![0u8; CARTE * CARTE * 4];
+        let b = a.clone();
+        assert!(occupation(&a, &b, 0.0).iter().all(|&v| v == 0));
+        // Un texel nuageux dans le coin : sa case et ses voisines, repli compris.
+        a[0] = 1;
+        let g = occupation(&a, &b, 0.0);
+        assert_eq!(g.iter().filter(|&&v| v != 0).count(), 9);
+        assert!(g[0] != 0 && g[GRILLE * GRILLE - 1] != 0 && g[2] == 0);
+        // Un fort cisaillement élargit d'autant.
+        let large = occupation(&a, &b, 1_000.0);
+        assert_eq!(large.iter().filter(|&&v| v != 0).count(), 49);
+    }
     use fg_sim::fg_atmo::{TRANCHES, Tranche, ciel::Genre};
 
     fn nuage(x: f64, y: f64) -> Cloud {

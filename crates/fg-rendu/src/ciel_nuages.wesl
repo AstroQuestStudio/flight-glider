@@ -29,6 +29,8 @@ struct Params {
 @group(0) @binding(5) var bruit: texture_3d<f32>;
 @group(0) @binding(6) var smp_bruit: sampler;
 @group(0) @binding(7) var sortie_distance: texture_storage_2d<r32float, write>;
+// Une case par carré de 469 m : y a-t-il là, ou tout près, un nuage, de la pluie ou une enclume ?
+@group(0) @binding(8) var grille: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
 const COURBE_ELEVATION: f32 = 0.7;
@@ -36,6 +38,7 @@ const COURBE_ELEVATION: f32 = 0.7;
 const SIGMA: f32 = 0.045;
 const ALT_BASE_MAX: f32 = 8000.0;
 const ALT_SOMMET_MAX: f32 = 16000.0;
+const GRILLE: i32 = 128;
 
 fn hg(c: f32, g: f32) -> f32 {
     let g2 = g * g;
@@ -171,6 +174,27 @@ struct Rayon {
     distance: f32,
 }
 
+// Si le point du rayon à la distance `t` est dans une case vide de la grille, la distance à laquelle le rayon en sort ;
+// sinon un nombre négatif. Parcours exact, case après case : aucun nuage ne peut être enjambé.
+fn sortie_du_vide(o: vec3<f32>, dir: vec3<f32>, t: f32) -> f32 {
+    let echelle = p.carte.x * f32(GRILLE);
+    let u0 = o.xz * echelle + 0.5 * f32(GRILLE);
+    let du = dir.xz * echelle;
+    let c = floor(u0 + du * t);
+    let i = ((vec2<i32>(c) % GRILLE) + GRILLE) % GRILLE;
+    if textureLoad(grille, i, 0).r > 0.0 {
+        return -1.0;
+    }
+    var bord = vec2<f32>(1.0e9);
+    if abs(du.x) > 1.0e-7 {
+        bord.x = (c.x + select(0.0, 1.0, du.x > 0.0) - u0.x) / du.x;
+    }
+    if abs(du.y) > 1.0e-7 {
+        bord.y = (c.y + select(0.0, 1.0, du.y > 0.0) - u0.y) / du.y;
+    }
+    return max(min(bord.x, bord.y), t) + 2.0;
+}
+
 fn marcher(o: vec3<f32>, dir: vec3<f32>, alea: f32) -> Rayon {
     // Là où il n'y a rien, la distance reste celle du milieu de la couche, pour que les bords se déplacent juste.
     let milieu = (mix(p.carte.y, p.carte.z, 0.25) - o.y) / (select(-1.0, 1.0, dir.y >= 0.0) * max(abs(dir.y), 0.02));
@@ -185,23 +209,35 @@ fn marcher(o: vec3<f32>, dir: vec3<f32>, alea: f32) -> Rayon {
         return r;
     }
     let cos_t = dot(dir, p.soleil.xyz);
-    // Croissance des pas avec la distance, proportionnée au budget : le rayon atteint toujours le bout de sa course.
-    let croissance = 1.4 / f32(p.reglage.x);
+    // Croissance des pas avec la distance, proportionnée au budget, qui ne compte que les pas dans les cases occupées.
+    let croissance = 1.1 / f32(p.reglage.x);
     var t = t0 + max(35.0, t0 * croissance) * alea;
     var trans = 1.0;
     var somme_t = 0.0;
     var somme_w = 0.0;
     var dedans = false;
     var saut = 0.0;
-    for (var i = 0u; i < p.reglage.x; i += 1u) {
-        if t >= t1 || trans < 0.012 {
+    var pleins = 0u;
+    // Au plus une case vide tous les 469 m sur la portée : 180 tours suffisent en plus du budget.
+    for (var i = 0u; i < p.reglage.x + 180u; i += 1u) {
+        if t >= t1 || trans < 0.012 || pleins >= p.reglage.x {
             break;
         }
+        if !dedans {
+            let dehors = sortie_du_vide(o, dir, t);
+            if dehors > 0.0 {
+                // Décalage propre au texel, pour que le bord des cases ne se voie pas.
+                t = dehors + max(35.0, dehors * croissance) * alea * 0.5;
+                saut = 0.0;
+                continue;
+            }
+        }
+        pleins += 1u;
         // Pas fin près de la caméra, plus long au loin, où un texel du panorama couvre des dizaines de mètres.
         let fin = max(35.0, t * croissance);
         let q = o + dir * t;
         // Le bruit est lu d'autant plus flou que les pas sont longs : sans cela, le lointain fourmille.
-        let lod = clamp(log2(fin / 45.0), 0.0, 3.0);
+        let lod = clamp(log2(fin / 45.0), 0.0, 2.2);
         let d = densite(q, t < 25000.0, lod);
         let v = voiles(q);
         if d > 0.001 {
@@ -231,10 +267,10 @@ fn marcher(o: vec3<f32>, dir: vec3<f32>, alea: f32) -> Rayon {
             somme_w += trans * a;
             trans *= 1.0 - a;
         }
-        // Dans le vide on allonge le pas, et davantage là où la carte ne porte aucun nuage.
+        // Entre deux nuages d'une case occupée on allonge un peu le pas, jamais au-delà de la taille d'un petit cumulus.
         saut = fin;
         if !dedans {
-            saut = fin * select(1.8, 4.0, colonne(q).couverture <= 0.002 && v.x + v.y <= 0.0001);
+            saut = min(fin * 1.6, max(fin, 260.0));
         }
         t += saut;
     }

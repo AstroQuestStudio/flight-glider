@@ -473,7 +473,14 @@ impl Atmosphere {
             // qui rassemblent plusieurs thermiques et font redescendre l'air autour d'elles.
             let epaisseur =
                 ((sommet - col.base()) * (0.4 + 0.6 * th.envelope)).clamp(60.0, 3_000.0);
-            let large = 1.6 * th.envelope.sqrt();
+            // Dans un champ de cumulus il y a beaucoup de petits nuages et quelques gros (Neggers et al., « Size statistics
+            // of cumulus cloud populations in large-eddy simulations », J. Atmos. Sci., 2003). Le tirage vient de
+            // l'identité du thermique ; les bornes sont réglées à l'œil.
+            let u =
+                ((th.id.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) as f64) / ((1u64 << 24) as f64);
+            let taille = 0.55 + 1.35 * u * u * u;
+            let epaisseur = (epaisseur * taille.powf(0.6)).clamp(60.0, 3_000.0);
+            let large = 1.6 * th.envelope.sqrt() * taille;
             let rayon = col.a(col.base() + 0.4 * epaisseur).rayon * large;
             let mut n = Cloud::depuis(
                 th.id,

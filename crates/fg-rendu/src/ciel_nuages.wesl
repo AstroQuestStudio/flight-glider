@@ -87,7 +87,9 @@ fn densite(q0: vec3<f32>, detail: bool, lod: f32) -> f32 {
     }
     let n = textureSampleLevel(bruit, smp_bruit, w * (1.0 / 1000.0), lod);
     // La surface est là où la forme météo et les bourgeons dépassent ensemble le seuil : bords francs, chou-fleur.
-    var d = clamp((forme * 1.15 + (n.r - 0.62) * 1.5 - 0.34) * 2.6, 0.0, 1.0);
+    // Près de la base les bourgeons s'effacent : le dessous est plat, au niveau de condensation.
+    let relief = mix(0.35, 1.5, smoothstep(0.02, 0.3, h));
+    var d = clamp((forme * 1.15 + (n.r - 0.62) * relief - 0.34) * 2.6, 0.0, 1.0);
     if d <= 0.0 {
         return 0.0;
     }
@@ -95,7 +97,8 @@ fn densite(q0: vec3<f32>, detail: bool, lod: f32) -> f32 {
         let f = textureSampleLevel(bruit, smp_bruit, w * (1.0 / 260.0), lod);
         let fin = f.g * 0.625 + f.b * 0.25 + f.a * 0.125;
         // Effiloché sous la base, bourgeonnant vers le haut.
-        let ronge = mix(fin, 1.0 - fin, clamp(h * 4.0, 0.0, 1.0)) * (0.35 + 0.45 * (1.0 - col.vie));
+        let ronge = mix(fin, 1.0 - fin, clamp(h * 4.0, 0.0, 1.0)) * (0.35 + 0.45 * (1.0 - col.vie))
+            * mix(0.45, 1.0, smoothstep(0.02, 0.25, h));
         d = clamp((d - ronge) / max(1.0 - ronge, 0.05), 0.0, 1.0);
     }
     return d * smoothstep(0.0, 0.35, h + 0.3) * (0.35 + 0.65 * col.vie);
@@ -163,7 +166,7 @@ fn lumiere(q: vec3<f32>, d: f32, cos_t: f32, lod: f32) -> vec3<f32> {
     let lourd = smoothstep(500.0, 4000.0, col.sommet - col.base);
     let ombre = mix(1.0 - 0.6 * lourd, 1.0, h);
     // La base reçoit moins de soleil que ne le dit la marche courte : toute l'eau du nuage est au-dessus d'elle.
-    let coiffe = mix(0.45, 1.0, smoothstep(0.0, 0.5, h));
+    let coiffe = mix(0.26, 1.0, smoothstep(0.0, 0.55, h));
     return vec3<f32>(l * poudre * coiffe, sqrt(h) * ombre, (1.0 - sqrt(h)) * ombre);
 }
 

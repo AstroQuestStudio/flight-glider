@@ -199,8 +199,10 @@ pub fn hauteur_maillage(ground: &dyn Ground, x: f64, y: f64) -> f64 {
 /// Côté (pixels) de la texture d'un morceau selon son niveau de détail.
 fn texture_side(level: u8) -> usize {
     match level {
-        0 => 512,
-        1 => 256,
+        // Jusqu'à 27 km, 4 à 16 m par pixel : vus d'un planeur, les lointains restent nets. En BC1, un morceau de 512
+        // pixels pèse 170 ko.
+        0..=2 => 512,
+        3 => 256,
         _ => 128,
     }
 }

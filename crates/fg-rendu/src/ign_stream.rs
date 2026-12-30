@@ -740,8 +740,15 @@ fn parcelles(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
     }
 }
 
+/// Tuiles par demi-côté : une requête ne rend pas plus de 5 000 objets.
 fn parts_de_couche(couche: &str) -> i32 {
-    if couche.ends_with(":haie") { 3 } else { 1 }
+    if couche.ends_with(":haie") {
+        3
+    } else if couche.ends_with(":parcelle") {
+        4
+    } else {
+        1
+    }
 }
 
 /// Haies, murs, éoliennes, antennes, pylônes et lignes électriques de la BD TOPO autour du terrain (les quatre tuiles
@@ -752,7 +759,12 @@ fn reperes(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
     }
     let (ox, oy) = wgs84_to_lambert93(lat, lon);
     let (ox, oy) = (ox.round(), oy.round());
-    for (nom, couche, champs) in fg_sim::fg_zone::reperes::COUCHES {
+    use fg_sim::fg_zone::cadastre;
+    let jardins = (cadastre::DOSSIER, cadastre::COUCHE, cadastre::CHAMPS);
+    for (nom, couche, champs) in fg_sim::fg_zone::reperes::COUCHES
+        .into_iter()
+        .chain([jardins])
+    {
         let dir = base.join(nom);
         let parts = parts_de_couche(couche);
         let cote = ETENDUE_M / f64::from(parts);
@@ -763,9 +775,11 @@ fn reperes(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
                     continue;
                 }
                 let (x0, y0) = (ox + f64::from(i) * cote, oy + f64::from(j) * cote);
+                // La pagination demande un ordre : l'identifiant de l'objet.
+                let tri = champs.split(',').next().unwrap_or("cleabs");
                 let job = Job {
                     url: format!(
-                        "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES={couche}&SRSNAME=EPSG:2154&outputFormat=application/json&count=5000&sortBy=cleabs&PROPERTYNAME={champs}&BBOX={x0:.0},{y0:.0},{:.0},{:.0},EPSG:2154",
+                        "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES={couche}&SRSNAME=EPSG:2154&outputFormat=application/json&count=5000&sortBy={tri}&PROPERTYNAME={champs}&BBOX={x0:.0},{y0:.0},{:.0},{:.0},EPSG:2154",
                         x0 + cote,
                         y0 + cote,
                     ),

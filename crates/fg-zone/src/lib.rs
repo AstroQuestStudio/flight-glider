@@ -7,6 +7,7 @@ use fg_base::{Ground, hash_cell, smoothstep, unit};
 
 pub mod arbres;
 pub mod bati;
+pub mod cadastre;
 mod ctxcodec;
 pub mod eau;
 pub mod fiche;

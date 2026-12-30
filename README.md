@@ -149,6 +149,8 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **Arbres** : 8 essences, 3 variantes chacune, écorce par espèce, feuillage et vues lointaines calculés au lancement (`fg_zone::arbres`). Plus aucun modèle ni image d'arbre dans le dépôt.
 - **Façades** : brique, pierre, enduit, béton, tuiles et ardoises fabriqués par le jeu avec leur relief ; fenêtres en creux, appuis et volets dessinés par le shader.
 - **Repères de la BD TOPO** (IGN) : haies plantées arbre par arbre, murs, clochers, éoliennes qui tournent face au vent, antennes, pylônes et lignes électriques, croix, châteaux d'eau. Positions et hauteurs de l'IGN quand elles existent ; formes et teintes inventées.
+- **Jardins (30/12)** : les limites de parcelles bâties viennent du cadastre (PARCELLAIRE EXPRESS, IGN, Licence Ouverte). La clôture (haie taillée, muret, grillage, rien), le portail et les arbustes sont tirés au sort : de l'habillage, pas un relevé. Murets et grillages ne sont construits qu'à moins de 1,5 km de la caméra (686 Mio alloués au lieu de 802 quand tout le secteur était construit d'un coup).
+- **Cumulus en paquets (30/12)** : le déclenchement des thermiques suit un bruit de 7 km porté par le vent, d'où des groupes de nuages et des trouées bleues ; les ascendances suivent les mêmes (taille réglée à l'œil, NON VÉRIFIÉE).
 - **Ombres de contact** au pied des objets en qualité élevée et ultra (Bevy `ContactShadows`) ; les arbres et les herbes n'en projettent pas.
 - Limites : formes des arbres et des ouvrages NON VÉRIFIÉES contre des photos ; la hauteur IGN d'une éolienne est lue comme sa hauteur en bout de pale (hypothèse).
 

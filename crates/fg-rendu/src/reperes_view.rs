@@ -27,6 +27,11 @@ pub struct Rotor {
 
 /// Côté (m) des cellules qui regroupent les murs en un seul maillage.
 const CELLULE: f64 = 500.0;
+/// Les clôtures de jardin, fines, ne sont construites qu'autour de la caméra : rayon (m), marge avant de les retirer, et
+/// côté de leurs cellules.
+const JARDINS_M: f64 = 1_500.0;
+const JARDINS_MARGE_M: f64 = 250.0;
+const JARDINS_CELLULE: f64 = 250.0;
 
 const BETON_CLAIR: [f32; 4] = [0.62, 0.62, 0.60, 1.0];
 const BLANC: [f32; 4] = [0.78, 0.80, 0.80, 1.0];
@@ -37,6 +42,9 @@ const BRIQUE_ROUGE: [f32; 4] = [0.30, 0.09, 0.05, 1.0];
 const PIERRE_GRISE: [f32; 4] = [0.30, 0.28, 0.25, 1.0];
 /// Teinte des murs de pierre ; l'alpha désigne la matière « pierre » du shader des façades.
 const MUR_PIERRE: [f32; 4] = [0.85, 0.80, 0.70, 1.0 - 2.0 / 8.0];
+
+/// Murets de jardin : la même pierre, patinée.
+const MUR_JARDIN: [f32; 4] = [0.60, 0.55, 0.46, 1.0 - 2.0 / 8.0];
 
 /// Accumule des faces dans un seul maillage.
 #[derive(Default)]
@@ -160,7 +168,13 @@ fn murs(at: &mut Atelier, liste: &[&Mur], centre: [f64; 2], sol: &dyn Ground) {
         Vec3::new((x - centre[0]) as f32, z as f32, -(y - centre[1]) as f32)
     };
     for mur in liste {
+        if mur.genre == GenreMur::Grillage {
+            continue;
+        }
         let (haut, demi) = match mur.genre {
+            GenreMur::Muret => (1.1, 0.13),
+            // Traité à part (`grillages`).
+            GenreMur::Grillage => (0.0, 0.0),
             GenreMur::Mur => (2.0, 0.18),
             GenreMur::Soutenement => (1.6, 0.35),
             GenreMur::Ruine => (1.4, 0.3),
@@ -168,7 +182,13 @@ fn murs(at: &mut Atelier, liste: &[&Mur], centre: [f64; 2], sol: &dyn Ground) {
         for s in mur.ligne.windows(2) {
             let (a, b) = (s[0], s[1]);
             let long = (b[0] - a[0]).hypot(b[1] - a[1]);
-            let n = (long / 2.0).ceil().max(1.0) as usize;
+            // Le sol sous un muret de jardin se suit à 3 m près, un mur d'ouvrage à 2 m.
+            let pas = if mur.genre == GenreMur::Muret {
+                3.0
+            } else {
+                2.0
+            };
+            let n = (long / pas).ceil().max(1.0) as usize;
             let travers = [
                 -(b[1] - a[1]) / long.max(1e-6) * demi,
                 (b[0] - a[0]) / long.max(1e-6) * demi,
@@ -190,11 +210,69 @@ fn murs(at: &mut Atelier, liste: &[&Mur], centre: [f64; 2], sol: &dyn Ground) {
             };
             for k in 0..n {
                 let ((b0, h0), (b1, h1)) = (coupe(k), coupe(k + 1));
-                at.volume(
-                    [b0[0], b1[0], b1[1], b0[1]],
-                    [h0[0], h1[0], h1[1], h0[1]],
-                    MUR_PIERRE,
-                );
+                // Deux flancs et le dessus ; les bouts seulement aux extrémités, rien sous terre.
+                let teinte = if mur.genre == GenreMur::Muret {
+                    MUR_JARDIN
+                } else {
+                    MUR_PIERRE
+                };
+                at.face([b0[0], b1[0], h1[0], h0[0]], teinte);
+                at.face([b1[1], b0[1], h0[1], h1[1]], teinte);
+                at.face([h0[0], h1[0], h1[1], h0[1]], teinte);
+                if k + 1 == n {
+                    at.face([b1[0], b1[1], h1[1], h1[0]], teinte);
+                }
+                if k == 0 {
+                    at.face([b0[1], b0[0], h0[0], h0[1]], teinte);
+                }
+            }
+        }
+    }
+}
+
+/// Grillages : un poteau tous les 4 m et deux fils, d'un vert gris. Seuls les flancs sont faits (seize sommets par poteau
+/// et par portée) : à plus de quelques mètres, on n'en voit que le trait.
+fn grillages(at: &mut Atelier, liste: &[&Mur], centre: [f64; 2], sol: &dyn Ground) {
+    const TEINTE: [f32; 4] = [0.12, 0.16, 0.13, 1.0];
+    let pose = |x: f64, y: f64| {
+        let z = crate::terrain::hauteur_maillage(sol, x, y);
+        Vec3::new((x - centre[0]) as f32, z as f32, -(y - centre[1]) as f32)
+    };
+    for mur in liste.iter().filter(|m| m.genre == GenreMur::Grillage) {
+        for s in mur.ligne.windows(2) {
+            let (a, b) = (s[0], s[1]);
+            let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / 4.0).ceil().max(1.0) as usize;
+            let poteau = |k: usize| {
+                let t = k as f64 / n as f64;
+                pose(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            };
+            for k in 0..=n {
+                let p = poteau(k);
+                let coin = |i: usize| {
+                    let (x, z) = [(-1.0, 1.0), (1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)][i % 4];
+                    p + Vec3::new(x * 0.035, 0.0, z * 0.035)
+                };
+                for i in 0..4 {
+                    let (bas, haut) = (Vec3::Y * -0.2, Vec3::Y * 1.3);
+                    at.face(
+                        [
+                            coin(i) + bas,
+                            coin(i + 1) + bas,
+                            coin(i + 1) + haut,
+                            coin(i) + haut,
+                        ],
+                        TEINTE,
+                    );
+                }
+            }
+            for k in 0..n {
+                let (p, q) = (poteau(k), poteau(k + 1));
+                // Fils : des rubans de 2,5 cm vus des deux côtés.
+                for h in [0.6, 1.2] {
+                    let (bas, haut) = (Vec3::Y * h, Vec3::Y * (h + 0.025));
+                    at.face([p + bas, q + bas, q + haut, p + haut], TEINTE);
+                    at.face([q + bas, p + bas, p + haut, q + haut], TEINTE);
+                }
             }
         }
     }
@@ -580,12 +658,23 @@ pub fn setup(
     };
 
     let mut cellules: HashMap<(i64, i64), Vec<&Mur>> = HashMap::new();
+    // Les clôtures de jardin vont à part : construites au passage de la caméra (`clotures_autour`).
+    let mut jardins: HashMap<(i64, i64), Vec<Mur>> = HashMap::new();
     for m in &r.murs {
-        let c = |v: f64| (v / CELLULE).floor() as i64;
-        cellules
-            .entry((c(m.ligne[0][0]), c(m.ligne[0][1])))
-            .or_default()
-            .push(m);
+        let case = |cote: f64| {
+            (
+                (m.ligne[0][0] / cote).floor() as i64,
+                (m.ligne[0][1] / cote).floor() as i64,
+            )
+        };
+        if matches!(m.genre, GenreMur::Muret | GenreMur::Grillage) {
+            jardins
+                .entry(case(JARDINS_CELLULE))
+                .or_default()
+                .push(m.clone());
+        } else {
+            cellules.entry(case(CELLULE)).or_default().push(m);
+        }
     }
     for (c, liste) in cellules {
         let centre = [(c.0 as f64 + 0.5) * CELLULE, (c.1 as f64 + 0.5) * CELLULE];
@@ -657,12 +746,98 @@ pub fn setup(
         ));
     }
     eprintln!(
-        "repères : {} haies, {} murs, {} constructions, {} lignes électriques — source : IGN, BD TOPO",
+        "repères : {} haies, {} murs, {} constructions, {} lignes électriques — source : IGN, BD TOPO et cadastre",
         r.haies.len(),
         r.murs.len(),
         r.points.len(),
         r.lignes.len()
     );
+    commands.insert_resource(Clotures {
+        a_poser: jardins,
+        posees: HashMap::new(),
+        pierre,
+        lisse,
+    });
+}
+
+/// Les clôtures de jardin : par cellule, ce qu'il y a à construire et les entités en place.
+#[derive(Resource)]
+pub struct Clotures {
+    a_poser: HashMap<(i64, i64), Vec<Mur>>,
+    posees: HashMap<(i64, i64), Vec<Entity>>,
+    pierre: Handle<crate::toits_tuiles::BuildingMaterial>,
+    lisse: Handle<StandardMaterial>,
+}
+
+/// Construit la cellule de clôtures la plus proche qui manque (une par image), et retire celles qui sont loin.
+pub fn clotures_autour(
+    mut commands: Commands,
+    clotures: Option<ResMut<Clotures>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    cam: Res<crate::CameraSim>,
+    ts: Option<Res<TerrainSeed>>,
+    origin: Res<RenderOrigin>,
+) {
+    let (Some(mut clotures), Some(ts)) = (clotures, ts) else {
+        return;
+    };
+    let sol = ts.ground.as_ref();
+    let haut = cam.pos.z - sol.height(cam.pos.x, cam.pos.y);
+    let centre = |c: (i64, i64)| {
+        [
+            (c.0 as f64 + 0.5) * JARDINS_CELLULE,
+            (c.1 as f64 + 0.5) * JARDINS_CELLULE,
+        ]
+    };
+    let distance = |c: (i64, i64)| {
+        let [x, y] = centre(c);
+        (x - cam.pos.x).hypot(y - cam.pos.y).hypot(haut)
+    };
+    let loin: Vec<_> = clotures
+        .posees
+        .keys()
+        .copied()
+        .filter(|&c| distance(c) > JARDINS_M + JARDINS_MARGE_M)
+        .collect();
+    for c in loin {
+        for e in clotures.posees.remove(&c).unwrap_or_default() {
+            commands.entity(e).try_despawn();
+        }
+    }
+    let Some(c) = clotures
+        .a_poser
+        .keys()
+        .copied()
+        .filter(|c| !clotures.posees.contains_key(c) && distance(*c) < JARDINS_M)
+        .min_by(|&a, &b| distance(a).total_cmp(&distance(b)))
+    else {
+        return;
+    };
+    let [x, y] = centre(c);
+    let liste: Vec<&Mur> = clotures.a_poser[&c].iter().collect();
+    let (mut pierres, mut fils) = (Atelier::default(), Atelier::default());
+    murs(&mut pierres, &liste, [x, y], sol);
+    grillages(&mut fils, &liste, [x, y], sol);
+    let local_pos = DVec3::new(x, y, 0.0);
+    let socle = || {
+        (
+            Transform::from_translation(to_render(local_pos, origin.0)),
+            Visibility::default(),
+            AirfieldProp { local_pos },
+        )
+    };
+    let mut entites = Vec::new();
+    if !pierres.vide() {
+        let maille = Mesh3d(meshes.add(pierres.maillage()));
+        let matiere = MeshMaterial3d(clotures.pierre.clone());
+        entites.push(commands.spawn((maille, matiere, socle())).id());
+    }
+    if !fils.vide() {
+        let maille = Mesh3d(meshes.add(fils.maillage()));
+        let matiere = MeshMaterial3d(clotures.lisse.clone());
+        entites.push(commands.spawn((maille, matiere, socle())).id());
+    }
+    clotures.posees.insert(c, entites);
 }
 
 /// Fait tourner les rotors (sens horaire vu du vent).

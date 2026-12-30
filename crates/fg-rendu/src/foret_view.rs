@@ -407,14 +407,16 @@ fn semer_haies(c: (i64, i64), garde: f64, compense: f32, s: &Sources, arbres: &m
             .sum();
         let (a, b) = (haie.ligne[k], haie.ligne[k + 1]);
         let long = (b[0] - a[0]).hypot(b[1] - a[1]);
-        let premier = (debut / PAS_HAIE).ceil() as i64;
-        let dernier = ((debut + long) / PAS_HAIE).floor() as i64;
+        // Une haie taillée (jardin) est plus serrée qu'une haie de champ.
+        let pas = if haie.hauteur < 2.0 { 1.0 } else { PAS_HAIE };
+        let premier = (debut / pas).ceil() as i64;
+        let dernier = ((debut + long) / pas).floor() as i64;
         for n in premier..=dernier {
             let (hi, ni) = (h as i64, n);
             if tirage(60, hi, ni) >= garde {
                 continue;
             }
-            let t = (n as f64 * PAS_HAIE - debut) / long.max(1e-6);
+            let t = (n as f64 * pas - debut) / long.max(1e-6);
             let travers = (tirage(61, hi, ni) - 0.5) * haie.largeur * 0.5;
             let x = a[0] + (b[0] - a[0]) * t - (b[1] - a[1]) / long.max(1e-6) * travers;
             let y = a[1] + (b[1] - a[1]) * t + (b[0] - a[0]) / long.max(1e-6) * travers;

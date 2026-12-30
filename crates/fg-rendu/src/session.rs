@@ -397,13 +397,29 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             }
         });
     // Repères (haies, murs, éoliennes, antennes, clochers, lignes) : dossiers voisins de `data/mnt`, facultatifs.
-    let reperes = args
+    let mut reperes = args
         .lancement
         .lyon
         .as_ref()
         .and_then(|dir| std::path::Path::new(dir).parent())
         .map(fg_sim::fg_zone::reperes::charger)
         .unwrap_or_default();
+    // Jardins autour des maisons : limites réelles du cadastre (`data/cadastre`), closes par des murets, des grillages ou des
+    // haies, avec leurs arbustes.
+    let jardins = args
+        .lancement
+        .lyon
+        .as_ref()
+        .and_then(|dir| std::path::Path::new(dir).parent())
+        .zip(bati.as_ref())
+        .map(|(base, b)| {
+            use fg_sim::fg_zone::cadastre;
+            let parcelles = cadastre::charger(&base.join(cadastre::DOSSIER));
+            let emprises: Vec<&[[f64; 2]]> = b.buildings.iter().map(|x| &x.footprint[..]).collect();
+            cadastre::jardins(&parcelles, &emprises)
+        })
+        .unwrap_or_default();
+    ajouter_jardins(&mut reperes, jardins);
     // Champs du registre parcellaire : dossier `data/parcelles`, facultatif lui aussi.
     let parcelles = args
         .lancement
@@ -818,6 +834,7 @@ pub fn teardown(world: &mut World) {
     world.remove_resource::<terrain::Terrain>();
     world.remove_resource::<bati_view::BatiData>();
     world.remove_resource::<reperes_view::ReperesData>();
+    world.remove_resource::<reperes_view::Clotures>();
     world.remove_resource::<crate::ground_detail::Champs>();
     world.remove_resource::<foret_view::TreesData>();
     world.remove_resource::<eau_view::WaterData>();
@@ -886,5 +903,43 @@ pub fn stamp(label: &'static str) -> impl FnMut() {
                 crate::memoire::residente_mo()
             );
         }
+    }
+}
+
+/// Range les jardins avec les repères : murets et grillages avec les murs, haies et arbustes avec les haies plantées.
+fn ajouter_jardins(
+    reperes: &mut fg_sim::fg_zone::reperes::Reperes,
+    jardins: fg_sim::fg_zone::cadastre::Jardins,
+) {
+    use fg_sim::fg_zone::cadastre::GenreCloture;
+    use fg_sim::fg_zone::reperes::{GenreMur, Haie, Mur};
+    let mut planter = |ligne: Vec<[f64; 2]>, hauteur: f64, largeur: f64| {
+        reperes.haies.push(Haie {
+            id: format!("jardin#{}", reperes.haies.len()),
+            ligne,
+            hauteur,
+            largeur,
+        });
+    };
+    for a in &jardins.arbustes {
+        planter(
+            vec![[a.x, a.y], [a.x + 0.9, a.y]],
+            a.hauteur,
+            0.8 * a.hauteur,
+        );
+    }
+    for c in &jardins.clotures {
+        let genre = match c.genre {
+            GenreCloture::Haie => {
+                planter(vec![c.a, c.b], 1.5, 1.6);
+                continue;
+            }
+            GenreCloture::Muret => GenreMur::Muret,
+            GenreCloture::Grillage => GenreMur::Grillage,
+        };
+        reperes.murs.push(Mur {
+            genre,
+            ligne: vec![c.a, c.b],
+        });
     }
 }

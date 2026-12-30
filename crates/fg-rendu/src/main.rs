@@ -549,7 +549,7 @@ fn flight_plugin(app: &mut App) {
             (
                 bati_view::update,
                 (foret_view::installer, foret_view::update).chain(),
-                reperes_view::tourner,
+                (reperes_view::tourner, reperes_view::clotures_autour),
                 eau_view::update,
                 airfield_view::update,
                 herbe_view::update,

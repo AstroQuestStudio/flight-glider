@@ -24,6 +24,9 @@ pub enum GenreMur {
     Mur,
     Soutenement,
     Ruine,
+    /// Clôtures des jardins, d'après le cadastre (voir `cadastre.rs`).
+    Muret,
+    Grillage,
 }
 
 #[derive(Clone, Debug, PartialEq)]

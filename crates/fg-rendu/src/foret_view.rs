@@ -163,6 +163,9 @@ pub struct Proche {
     pub portee: Vec4,
     #[uniform(100)]
     pub ombre: Vec4,
+    /// xyz : origine du rendu : la phase du vent se calcule sur la place du pied dans le monde.
+    #[uniform(100)]
+    pub origine: Vec4,
     #[texture(112)]
     #[sampler(113)]
     pub carte_ombres: Handle<Image>,
@@ -209,7 +212,7 @@ pub struct Arbre {
     pub essence: u8,
     /// Silhouette parmi les variantes de l'essence.
     pub variante: u8,
-    /// Teinte multiplicative, 128 ≈ 1.
+    /// Teinte multiplicative RVB (128 ≈ 1) ; le quatrième octet est la [`graine`] de rendu.
     pub teinte: [u8; 4],
 }
 
@@ -255,6 +258,16 @@ fn belle_saison(mois: Option<u32>) -> bool {
 
 fn tirage(sel: u64, i: i64, j: i64) -> f64 {
     unit(hash_cell(sel, i, j, 0))
+}
+
+/// Sel réservé à la graine de rendu.
+const SEL_GRAINE: u64 = 71;
+
+/// Octet stable propre à l'arbre, tiré de sa case. Les deux programmes de la forêt en font le point de bascule entre
+/// maillage et imposteur : il voyage dans le quatrième octet de la teinte (instance au loin, `MeshTag` de près), sans
+/// octet de plus. La place du pied dans le repère de rendu, employée auparavant, changeait à chaque recentrage.
+pub fn graine(case: (i64, i64)) -> u8 {
+    (tirage(SEL_GRAINE, case.0, case.1) * 256.0) as u8
 }
 
 /// Bruit lisse en [0, 1] (pour les bosquets quand il n'y a ni données ni photo, et les peuplements d'une même essence).
@@ -407,7 +420,7 @@ fn semer(c: (i64, i64), niveau: u8, s: &Sources) -> Vec<Arbre> {
                 cap: (tirage(49, gi, gj) * std::f64::consts::TAU) as f32,
                 essence,
                 variante: (tirage(50, gi, gj) * VARIANTES as f64) as u8 % VARIANTES as u8,
-                teinte: [code(t.x), code(t.y), code(t.z), 255],
+                teinte: [code(t.x), code(t.y), code(t.z), graine((gi, gj))],
             });
         }
     }
@@ -479,8 +492,9 @@ fn semer_haies(c: (i64, i64), garde: f64, compense: f32, s: &Sources, arbres: &m
             }
             t *= k_teinte * bosquet(x, y);
             let code = |v: f32| (v * 127.5).clamp(0.0, 255.0) as u8;
+            let case = (i64::MIN / 4 + hi, ni);
             arbres.push(Arbre {
-                case: (i64::MIN / 4 + hi, ni),
+                case,
                 x,
                 y,
                 z: s.ground.height(x, y) - ENFONCE,
@@ -489,7 +503,7 @@ fn semer_haies(c: (i64, i64), garde: f64, compense: f32, s: &Sources, arbres: &m
                 cap: (tirage(66, hi, ni) * std::f64::consts::TAU) as f32,
                 essence,
                 variante: (tirage(67, hi, ni) * VARIANTES as f64) as u8 % VARIANTES as u8,
-                teinte: [code(t.x), code(t.y), code(t.z), 255],
+                teinte: [code(t.x), code(t.y), code(t.z), graine(case)],
             });
         }
     }
@@ -698,6 +712,7 @@ pub fn installer(
         vent: Vec4::ZERO,
         portee: Vec4::ZERO,
         ombre: Vec4::ZERO,
+        origine: Vec4::ZERO,
         carte_ombres: crate::ombres::CARTE,
     };
     let mut materiaux = vec![proches.add(ProcheMaterial {
@@ -819,6 +834,7 @@ pub fn update(
             m.extension.vent = vent;
             m.extension.portee = limites;
             m.extension.ombre = ombre;
+            m.extension.origine = o.extend(0.0);
         }
     }
 
@@ -1114,6 +1130,58 @@ mod tests {
         assert_eq!(donnees.len(), foret_gpu::OCTETS_PAR_ARBRE * arbres.len());
         assert!(aabb.max().y > 100.0 && aabb.min().y < 100.0);
         assert!(instances_lointaines((0, 0), &[]).is_none());
+    }
+
+    #[test]
+    fn la_graine_d_un_arbre_suit_sa_case_jusqu_aux_deux_programmes() {
+        let mut s = sources(vec![carre_de_conifères()]);
+        s.haies = Arc::new(Haies::new(vec![Haie {
+            id: "h".into(),
+            ligne: vec![[10.0, 300.0], [400.0, 300.0]],
+            hauteur: 8.0,
+            largeur: 4.0,
+        }]));
+        let arbres = semer((0, 0), 0, &s);
+        let (donnees, _) = instances_lointaines((0, 0), &arbres).unwrap();
+        for (a, i) in arbres
+            .iter()
+            .zip(donnees.as_chunks::<{ foret_gpu::OCTETS_PAR_ARBRE }>().0)
+        {
+            let g = graine(a.case);
+            // Au loin : quatrième octet de la teinte. De près : bits 24 à 31 du `MeshTag`.
+            assert_eq!(i[foret_gpu::OCTETS_PAR_ARBRE - 1], g);
+            assert_eq!(u32::from_le_bytes(a.teinte) >> 24, u32::from(g));
+        }
+        // La graine est la même à tous les paliers et se répartit sur tout l'octet.
+        let loin = semer((0, 0), 2, &s);
+        assert!(loin.iter().all(|a| a.teinte[3] == graine(a.case)));
+        let valeurs: HashSet<u8> = arbres.iter().map(|a| a.teinte[3]).collect();
+        assert!(valeurs.len() > 200, "{}", valeurs.len());
+        let moyenne =
+            arbres.iter().map(|a| f64::from(a.teinte[3])).sum::<f64>() / arbres.len() as f64;
+        assert!((110.0..145.0).contains(&moyenne), "{moyenne}");
+    }
+
+    #[test]
+    fn maillage_et_imposteur_partagent_la_meme_bascule() {
+        let proche = include_str!("foret_proche.wesl");
+        let loin = include_str!("foret_imposteur.wesl");
+        // Le corps d'une fonction, de sa déclaration à l'accolade fermante en début de ligne.
+        let fonction = |source: &str, nom: &str| {
+            let debut = source.find(&format!("fn {nom}(")).expect(nom);
+            let fin = source[debut..].find("\n}").expect(nom);
+            source[debut..debut + fin].to_string()
+        };
+        for nom in ["a_l_imposteur", "trame", "alea_arbre"] {
+            assert_eq!(fonction(proche, nom), fonction(loin, nom), "{nom}");
+        }
+        assert!(
+            proche.contains("const FONDU: f32 = 6.0;") && loin.contains("const FONDU: f32 = 6.0;")
+        );
+        // Aucun tirage sur la place recentrée.
+        for source in [proche, loin] {
+            assert!(!source.contains("43758"));
+        }
     }
 
     #[test]

@@ -15,6 +15,8 @@ struct Foret {
     portee: vec4<f32>,
     // Carte des ombres de nuages : xy centre (x, z), z : 1 / côté, w : force.
     ombre: vec4<f32>,
+    // xyz : origine du rendu, pour retrouver la place du pied dans le monde.
+    origine: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> foret: Foret;
 @group(constants::MATERIAL_BIND_GROUP) @binding(112) var ombre_tex: texture_2d<f32>;
@@ -38,7 +40,8 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
     var monde = mesh_functions::mesh_position_local_to_world(world_from_local, vec4<f32>(vertex.position, 1.0));
     // Balancement : nul au pied, croissant vers la cime.
     let hauteur = length(world_from_local[1].xyz);
-    let pied = world_from_local[3].xyz;
+    // Phase prise sur la place dans le monde : les vagues de vent ne sautent pas quand le repère de rendu se recentre.
+    let pied = world_from_local[3].xyz + foret.origine.xyz;
     let phase = pied.x * 0.11 + pied.z * 0.17;
     let k = 0.0016 * hauteur * vertex.position.y * vertex.position.y;
     monde.x += foret.vent.x * k * sin(foret.vent.z * 1.3 + phase + vertex.position.x * 4.0);
@@ -79,10 +82,10 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
 // programmes, qui sont complémentaires.
 const FONDU: f32 = 6.0;
 
-// Nombre propre à l'arbre, dans [0, 1[, tiré de la place de son pied.
-fn alea_arbre(pied: vec2<f32>) -> f32 {
-    let c = floor(pied * 0.25 + vec2<f32>(0.5));
-    return fract(sin(dot(c, vec2<f32>(12.9898, 4.1414))) * 43758.547);
+// Nombre propre à l'arbre, dans [0, 1[, tiré de sa graine (un octet, voir `foret_view::graine`) : il ne dépend pas du
+// repère de rendu, et les deux programmes obtiennent exactement la même valeur.
+fn alea_arbre(graine: u32) -> f32 {
+    return f32(graine) / 256.0;
 }
 
 // Trame d'écran à gradient entrelacé, qui glisse à chaque image pour que le lissage temporel la fonde.
@@ -92,8 +95,8 @@ fn trame(pixel: vec2<f32>) -> f32 {
 }
 
 // Ce pixel revient-il à l'imposteur ?
-fn a_l_imposteur(dist: f32, pixel: vec2<f32>, pied: vec2<f32>) -> bool {
-    let debut = foret.portee.x - foret.portee.y + alea_arbre(pied) * (foret.portee.y - FONDU);
+fn a_l_imposteur(dist: f32, pixel: vec2<f32>, alea: f32) -> bool {
+    let debut = foret.portee.x - foret.portee.y + alea * (foret.portee.y - FONDU);
     let t = clamp((dist - debut) / FONDU, 0.0, 1.0);
     return t > select(0.5, trame(pixel), view.mip_bias < 0.0);
 }
@@ -108,7 +111,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     {
         let pied = mesh_functions::get_world_from_local(in.instance_index)[3].xyz;
         let dist = length(view.world_position.xyz - pied);
-        if a_l_imposteur(dist, in.position.xy, pied.xz) {
+        let alea = alea_arbre(mesh_functions::get_tag(in.instance_index) >> 24u);
+        if a_l_imposteur(dist, in.position.xy, alea) {
             discard;
         }
     }

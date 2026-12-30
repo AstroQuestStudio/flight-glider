@@ -48,6 +48,7 @@ struct Sommet {
     @location(0) pied: vec3<f32>,
     // Normalisés : hauteur / 100 m, largeur / 8, cap / tour, case (essence + 8 × variante) / 65535.
     @location(1) arbre: vec4<f32>,
+    // Teinte RVB (0,5 = 1) et graine de rendu dans l'alpha.
     @location(2) teinte: vec4<f32>,
 }
 
@@ -60,13 +61,11 @@ struct Sortie {
     @location(3) @interpolate(flat) vues01: vec4<f32>,
     @location(4) @interpolate(flat) vue2: vec2<f32>,
     @location(5) @interpolate(flat) poids: vec3<f32>,
-    // x : cap, y : case de l'atlas, z : distance à la caméra.
+    // x : cap, y : case de l'atlas, z : distance à la caméra, w : nombre propre à l'arbre (fondus).
     @location(6) @interpolate(flat) infos: vec4<f32>,
     @location(7) @interpolate(flat) teinte: vec3<f32>,
     // Hauteur dans l'arbre (0 pied, 1 cime), pour l'ombre du sous-bois.
     @location(8) niveau: f32,
-    // Pied de l'arbre en XZ de rendu, pour le seuil du fondu.
-    @location(9) @interpolate(flat) pied: vec2<f32>,
 }
 
 fn tourner(v: vec3<f32>, a: f32) -> vec3<f32> {
@@ -129,7 +128,8 @@ fn vertex(s: Sommet) -> Sortie {
     let decal = (droite * cx + haut * cy) * r;
     var monde = centre + d * avance + decal * ((dist - avance) / dist);
     // Balancement de la cime.
-    let phase = pied.x * 0.11 + pied.z * 0.17;
+    // `s.pied` n'est pas recentré : la phase ne saute pas au recentrage (voir `foret_proche.wesl`).
+    let phase = s.pied.x * 0.11 + s.pied.z * 0.17;
     let force = 0.0016 * h * max(cy, 0.0);
     monde.x += foret.vent.x * force * sin(foret.vent.z * 1.3 + phase);
     monde.z += foret.vent.y * force * sin(foret.vent.z * 1.1 + phase * 1.3);
@@ -140,10 +140,10 @@ fn vertex(s: Sommet) -> Sortie {
     out.vues01 = vec4<f32>(c0, c1);
     out.vue2 = c2;
     out.poids = poids;
-    out.infos = vec4<f32>(cap, cas, length(view.world_position.xyz - pied), 0.0);
+    let alea = alea_arbre(u32(round(s.teinte.a * 255.0)));
+    out.infos = vec4<f32>(cap, cas, length(view.world_position.xyz - pied), alea);
     out.teinte = s.teinte.rgb * 2.0;
     out.niveau = 0.5 + local.y;
-    out.pied = pied.xz;
     out.monde = vec4<f32>(monde, 1.0);
     out.position = position_world_to_clip(monde);
     return out;
@@ -155,10 +155,10 @@ fn vertex(s: Sommet) -> Sortie {
 // programmes, qui sont complémentaires.
 const FONDU: f32 = 6.0;
 
-// Nombre propre à l'arbre, dans [0, 1[, tiré de la place de son pied.
-fn alea_arbre(pied: vec2<f32>) -> f32 {
-    let c = floor(pied * 0.25 + vec2<f32>(0.5));
-    return fract(sin(dot(c, vec2<f32>(12.9898, 4.1414))) * 43758.547);
+// Nombre propre à l'arbre, dans [0, 1[, tiré de sa graine (un octet, voir `foret_view::graine`) : il ne dépend pas du
+// repère de rendu, et les deux programmes obtiennent exactement la même valeur.
+fn alea_arbre(graine: u32) -> f32 {
+    return f32(graine) / 256.0;
 }
 
 // Trame d'écran à gradient entrelacé, qui glisse à chaque image pour que le lissage temporel la fonde.
@@ -168,8 +168,8 @@ fn trame(pixel: vec2<f32>) -> f32 {
 }
 
 // Ce pixel revient-il à l'imposteur ?
-fn a_l_imposteur(dist: f32, pixel: vec2<f32>, pied: vec2<f32>) -> bool {
-    let debut = foret.portee.x - foret.portee.y + alea_arbre(pied) * (foret.portee.y - FONDU);
+fn a_l_imposteur(dist: f32, pixel: vec2<f32>, alea: f32) -> bool {
+    let debut = foret.portee.x - foret.portee.y + alea * (foret.portee.y - FONDU);
     let t = clamp((dist - debut) / FONDU, 0.0, 1.0);
     return t > select(0.5, trame(pixel), view.mip_bias < 0.0);
 }
@@ -226,10 +226,11 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
 
     let dist = in.infos.z;
     // Complément du maillage proche (`foret_proche.wesl`), puis effacement à la portée maximale.
-    if foret.portee.x > 0.0 && !a_l_imposteur(dist, in.position.xy, in.pied) {
+    let alea = in.infos.w;
+    if foret.portee.x > 0.0 && !a_l_imposteur(dist, in.position.xy, alea) {
         discard;
     }
-    let bruit = select(alea_arbre(in.pied), trame(in.position.xy), view.mip_bias < 0.0);
+    let bruit = select(alea, trame(in.position.xy), view.mip_bias < 0.0);
     if (foret.portee.z - dist) / max(foret.portee.w, 1.0) <= bruit {
         discard;
     }

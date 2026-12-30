@@ -236,6 +236,7 @@ pub fn autopilot_with(s: &crate::Snapshot, reacts: bool) -> fg_vol::Controls {
     }
 }
 
+#[derive(Clone)]
 pub struct Tow {
     pub setup: TowSetup,
     pub tug: TugAi,

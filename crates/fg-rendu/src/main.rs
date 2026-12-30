@@ -70,6 +70,7 @@ mod prof;
 mod radio_audio;
 mod reperes_view;
 mod ressenti;
+mod retour_view;
 mod routes_view;
 mod salon;
 mod scene;
@@ -514,6 +515,7 @@ fn flight_plugin(app: &mut App) {
             lan_play::host_poll,
             (
                 advance_sim.run_if(a_pied::en_vol),
+                retour_view::retour.run_if(a_pied::en_vol),
                 update_instruments,
                 lan_play::client_frame,
             )

@@ -12,6 +12,8 @@ use crate::{Clock, scene::CamMode};
 pub struct HudState {
     pub visible: bool,
     pub help_visible: bool,
+    /// Annonce passagère et l'instant où elle a été faite.
+    pub annonce: Option<(&'static str, std::time::Instant)>,
     fps: f64,
 }
 
@@ -29,6 +31,7 @@ impl Default for HudState {
         Self {
             visible: true,
             help_visible: false,
+            annonce: None,
             fps: 60.0,
         }
     }
@@ -99,7 +102,7 @@ const SOFT: Color = Color::srgb(0.86, 0.91, 0.97);
 const RED: Color = Color::srgb(1.0, 0.36, 0.30);
 
 /// Aide des touches, montrée avec `F1`.
-const HELP: &str = "F1 aide   ·   C caméra   ·   P pause   ·   +/− temps   ·   O ascendances   ·   H masquer   ·   F5/F6/F7 image   ·   Échap menu";
+const HELP: &str = "F1 aide   ·   C caméra   ·   Retour arrière : 10 s plus tôt   ·   P pause   ·   +/− temps   ·   O ascendances   ·   H masquer   ·   F5/F6/F7 image   ·   Échap menu";
 
 fn ombre() -> TextShadow {
     TextShadow {
@@ -558,6 +561,11 @@ pub fn update(
 
     // Fiche d'informations : une ligne par sujet actif.
     let mut lines: Vec<String> = Vec::new();
+    if let Some((texte, quand)) = hud.annonce
+        && quand.elapsed().as_secs_f32() < 3.0
+    {
+        lines.push(texte.to_string());
+    }
     if let Some(tow) = s.tow {
         let rel_key =
             crate::keybinds::key_label(env.keybinds.key(crate::keybinds::BindAction::Release));

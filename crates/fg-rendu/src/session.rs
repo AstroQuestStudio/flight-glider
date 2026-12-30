@@ -755,6 +755,7 @@ impl Prepared {
         let gear_up = f64::from(u8::from(self.clock.cur.agl > 30.0));
         world.insert_resource(self.clock);
         world.insert_resource(bilan::FlightStats::default());
+        world.insert_resource(crate::retour_view::RetourVol::default());
         let mois = self.args.lancement.month.unwrap_or(7).clamp(1, 12);
         world.insert_resource(self.args);
         world.insert_resource(RenderOrigin::default());
@@ -856,6 +857,7 @@ pub fn teardown(world: &mut World) {
     world.remove_resource::<reperes_view::Clotures>();
     world.remove_resource::<crate::routes_view::RoutesData>();
     world.remove_resource::<crate::routes_view::Chaussees>();
+    world.remove_resource::<crate::retour_view::RetourVol>();
     world.remove_resource::<crate::ground_detail::Champs>();
     world.remove_resource::<foret_view::TreesData>();
     world.remove_resource::<eau_view::WaterData>();

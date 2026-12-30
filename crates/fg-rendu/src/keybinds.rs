@@ -83,10 +83,12 @@ pub enum BindAction {
     QuickHelp,
     /// Radio VHF : émettre (PTT). Séparée de la pause (CA-03).
     Radio,
+    /// Revenir une dizaine de secondes en arrière (vol en solo).
+    Rewind,
 }
 
 impl BindAction {
-    pub const ALL: [BindAction; 29] = [
+    pub const ALL: [BindAction; 30] = [
         BindAction::RollLeft,
         BindAction::RollRight,
         BindAction::PitchDown,
@@ -116,6 +118,7 @@ impl BindAction {
         BindAction::VarioMode,
         BindAction::QuickHelp,
         BindAction::Radio,
+        BindAction::Rewind,
     ];
 
     pub fn id(self) -> &'static str {
@@ -149,6 +152,7 @@ impl BindAction {
             Self::VarioMode => "vario_mode",
             Self::QuickHelp => "quick_help",
             Self::Radio => "radio",
+            Self::Rewind => "rewind",
         }
     }
 
@@ -183,6 +187,7 @@ impl BindAction {
             Self::VarioMode => "Son vario : mode vitesse",
             Self::QuickHelp => "Aide rapide commandes",
             Self::Radio => "Radio VHF : émettre (PTT)",
+            Self::Rewind => "Revenir 10 s en arrière",
         }
     }
 }
@@ -261,6 +266,7 @@ impl Keybinds {
         m.insert(BindAction::Pause, KeyCode::KeyP);
         m.insert(BindAction::TimeFaster, KeyCode::Equal);
         m.insert(BindAction::TimeSlower, KeyCode::Minus);
+        m.insert(BindAction::Rewind, KeyCode::Backspace);
         m.insert(BindAction::Restart, KeyCode::KeyR);
         m.insert(BindAction::Hud, KeyCode::KeyH);
         m.insert(BindAction::Thermals, KeyCode::KeyO);

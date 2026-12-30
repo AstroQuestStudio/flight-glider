@@ -18,6 +18,7 @@ use fg_zone::ProcTerrain;
 pub mod difficulty;
 pub mod instructeur;
 pub mod replay;
+pub mod retour;
 pub mod tow;
 pub mod training;
 
@@ -230,6 +231,7 @@ pub struct PowerSnapshot {
     pub alerts: Alerts,
 }
 
+#[derive(Clone)]
 pub struct Sim {
     pub tick: u64,
     /// Point-masse provisoire (utilisé si le modèle est `PointMass`).

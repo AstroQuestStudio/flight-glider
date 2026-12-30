@@ -261,7 +261,7 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
         + normale_ponderee(vue2, dx, dy);
     // Les arbres voisins masquent le ciel en bas des houppiers.
     // Même ombre de sous-bois et même albédo que les arbres proches.
-    let albedo = rgb / a * in.teinte * mix(0.45, 1.1, smoothstep(0.0, 0.9, in.niveau)) * vec3<f32>(0.60, 0.68, 0.74)
+    let albedo = rgb / a * in.teinte * mix(0.45, 1.1, smoothstep(0.0, 0.9, in.niveau)) * vec3<f32>(0.50, 0.57, 0.66)
         * (1.0 + 0.55 * (grain.x + grain.y));
     let c = nxz / a * 2.0 - 1.0;
     let n_arbre = vec3<f32>(c.x, sqrt(max(0.0, 1.0 - dot(c, c))), c.y);

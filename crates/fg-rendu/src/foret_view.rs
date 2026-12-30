@@ -312,6 +312,14 @@ fn bruit(sel: u64, x: f64, y: f64, maille: f64) -> f64 {
     a * (1.0 - fv) + b * fv
 }
 
+/// Les arbres ne sont pas tous du même vert : par bosquets de quelques dizaines de mètres, plus sombres ou plus clairs,
+/// plus olive ou plus bleutés. Multiplie la teinte ; amplitudes jugées à l'œil.
+fn bosquet(x: f64, y: f64) -> Vec3 {
+    let clarte = 0.70 + 0.60 * bruit(53, x, y, 55.0) as f32;
+    let ton = bruit(54, x, y, 90.0) as f32 - 0.5;
+    Vec3::new(1.0 + 0.30 * ton, 1.0, 1.0 - 0.40 * ton) * clarte
+}
+
 fn lineaire(c: f32) -> f32 {
     (c / 255.0).clamp(0.0, 1.0).powf(2.2)
 }
@@ -431,7 +439,7 @@ fn semer(c: (i64, i64), niveau: u8, s: &Sources) -> Vec<Arbre> {
             }
             let k = 0.86 + 0.28 * tirage(46, gi, gj) as f32;
             let chaud = (tirage(47, gi, gj) as f32 - 0.5) * 0.14;
-            t *= k * Vec3::new(1.0 + chaud, 1.0, 1.0 - chaud);
+            t *= k * Vec3::new(1.0 + chaud, 1.0, 1.0 - chaud) * bosquet(x, y);
             let code = |v: f32| (v * 127.5).clamp(0.0, 255.0) as u8;
             arbres.push(Arbre {
                 case: (gi, gj),
@@ -511,7 +519,7 @@ fn semer_haies(c: (i64, i64), garde: f64, compense: f32, s: &Sources, arbres: &m
                     .clamp(Vec3::splat(0.6), Vec3::splat(1.5));
                 t = Vec3::ONE.lerp(rapport, 0.4);
             }
-            t *= k_teinte;
+            t *= k_teinte * bosquet(x, y);
             let code = |v: f32| (v * 127.5).clamp(0.0, 255.0) as u8;
             arbres.push(Arbre {
                 case: (i64::MIN / 4 + hi, ni),

@@ -62,7 +62,7 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
     // couleur de son écorce : il ne prend que la clarté de l'arbre, et un sous-bois bien moins marqué.
     let feuille = vertex.color.a > 0.5;
     let clarte = vec3<f32>(clamp(dot(teinte, vec3<f32>(0.3333)), 0.85, 1.2));
-    let albedo = select(clarte, teinte * vec3<f32>(0.60, 0.68, 0.74), feuille);
+    let albedo = select(clarte, teinte * vec3<f32>(0.50, 0.57, 0.66), feuille);
     // Même ombre de sous-bois que l'imposteur pour le feuillage.
     let ombre = mix(select(0.85, 0.45, feuille), 1.1, smoothstep(0.0, 0.9, vertex.position.y));
     out.color = vec4<f32>(vertex.color.rgb * albedo * ombre, 1.0);

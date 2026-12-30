@@ -45,6 +45,9 @@ use crate::{Clock, RenderOrigin, scene::MainCamera, to_render};
 #[cfg(test)]
 #[path = "ciel_distance.rs"]
 mod distance;
+#[cfg(test)]
+#[path = "ciel_marche.rs"]
+mod marche;
 
 /// Côté de la carte météo (texels) et du carré qu'elle couvre (m). La carte se répète au-delà : l'horizon reste nuageux.
 const CARTE: usize = 1024;
@@ -290,7 +293,7 @@ fn cuire_bruit() -> Vec<u8> {
 struct Carte {
     a: Vec<u8>,
     b: Vec<u8>,
-    /// Un octet par case : non nul s'il y a un nuage, de la pluie ou une enclume dans la case ou tout près.
+    /// Quatre octets par case, pour le rayon : voir [`grille_des_rayons`].
     grille: Vec<u8>,
     bas: f64,
     haut: f64,
@@ -400,7 +403,7 @@ fn dessiner(
     }
     // Le cisaillement fait lire la carte un peu plus loin en hauteur : la grille est élargie d'autant.
     let portee = cisaillement.0.hypot(cisaillement.1) * (haut - bas);
-    let grille = occupation(&a, &b, portee);
+    let grille = grille_des_rayons(&a, &b, portee, cisaillement.0.hypot(cisaillement.1) * haut);
     Carte {
         a,
         b,
@@ -410,9 +413,38 @@ fn dessiner(
     }
 }
 
+/// Élargit une grille répétée de `bord` cases de chaque côté, en gardant `garde` des valeurs voisines.
+fn etendre(src: &[u8], bord: usize, garde: impl Fn(u8, u8) -> u8 + Copy) -> Vec<u8> {
+    let bord = bord.min(GRILLE / 2);
+    let passe = |src: &[u8], en_ligne: bool| {
+        (0..GRILLE * GRILLE)
+            .map(|k| {
+                let (ligne, col) = (k / GRILLE, k % GRILLE);
+                (0..=2 * bord)
+                    .map(|d| {
+                        let d = (d + GRILLE - bord) % GRILLE;
+                        if en_ligne {
+                            src[ligne * GRILLE + (col + d) % GRILLE]
+                        } else {
+                            src[(ligne + d) % GRILLE * GRILLE + col]
+                        }
+                    })
+                    .reduce(garde)
+                    .unwrap_or(0)
+            })
+            .collect::<Vec<u8>>()
+    };
+    passe(&passe(src, true), false)
+}
+
+/// Case de la grille du texel d'indice `i` de la carte.
+fn case_du_texel(i: usize) -> usize {
+    let pas = CARTE / GRILLE;
+    (i / CARTE / pas) * GRILLE + (i % CARTE) / pas
+}
+
 /// Grille d'occupation de la carte, élargie de `portee` mètres (une case au moins).
 fn occupation(a: &[u8], b: &[u8], portee: f64) -> Vec<u8> {
-    let pas = CARTE / GRILLE;
     let case_m = COTE_M / GRILLE as f64;
     let bord = ((portee / case_m).ceil() as usize).clamp(1, 8);
     let mut brute = vec![0u8; GRILLE * GRILLE];
@@ -424,29 +456,78 @@ fn occupation(a: &[u8], b: &[u8], portee: f64) -> Vec<u8> {
         .enumerate()
     {
         if ta[0] | tb[0] | tb[1] != 0 {
-            brute[(i / CARTE / pas) * GRILLE + (i % CARTE) / pas] = 255;
+            brute[case_du_texel(i)] = 255;
         }
     }
     // Élargissement séparable, en repliant sur les bords comme la carte.
-    let etendre = |src: &[u8], saut: usize| {
-        (0..GRILLE * GRILLE)
-            .map(|k| {
-                let (ligne, col) = (k / GRILLE, k % GRILLE);
-                (0..=2 * bord)
-                    .map(|d| {
-                        let d = (d + GRILLE - bord) % GRILLE;
-                        if saut == 1 {
-                            src[ligne * GRILLE + (col + d) % GRILLE]
-                        } else {
-                            src[(ligne + d) % GRILLE * GRILLE + col]
-                        }
-                    })
-                    .max()
-                    .unwrap_or(0)
-            })
-            .collect::<Vec<u8>>()
-    };
-    etendre(&etendre(&brute, 1), GRILLE)
+    etendre(&brute, bord, u8::max)
+}
+
+/// La grille que lit le rayon, quatre octets par case :
+/// r : occupation (la case se traverse d'un coup si elle est vide) ;
+/// g, b : plancher et plafond de la matière des cumulus, en 255ᵉˢ de [`ALT_SOMMET_MAX`] : hors de là la densité est
+/// nulle, le rayon avance sans lire la carte ;
+/// a : pluie ou enclume présentes.
+/// `glissement` : plus grand décalage horizontal (m) que le cisaillement met entre un point et le texel qu'il lit.
+fn grille_des_rayons(a: &[u8], b: &[u8], portee: f64, glissement: f64) -> Vec<u8> {
+    let mut plancher = vec![255u8; GRILLE * GRILLE];
+    let mut plafond = vec![0u8; GRILLE * GRILLE];
+    let mut voiles = vec![0u8; GRILLE * GRILLE];
+    let n = CARTE as isize;
+    for (i, (ta, tb)) in a
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(b.as_chunks::<4>().0)
+        .enumerate()
+    {
+        // La plupart des texels sont vides : un seul test les écarte.
+        if ta[0] | tb[0] | tb[1] == 0 {
+            continue;
+        }
+        if tb[0] | tb[1] != 0 {
+            voiles[case_du_texel(i)] = 255;
+        }
+        if ta[0] == 0 {
+            continue;
+        }
+        // La carte est lue entre quatre texels : la base et la cime vues autour d'un texel couvert mêlent ses voisins.
+        let (x, y) = ((i % CARTE) as isize, (i / CARTE) as isize);
+        let (mut bas, mut haut) = (255u8, 0u8);
+        for dy in -1..=1 {
+            let ligne = ((y + dy).rem_euclid(n) * n) as usize;
+            for dx in -1..=1 {
+                let o = (ligne + (x + dx).rem_euclid(n) as usize) * 4;
+                bas = bas.min(a[o + 1]);
+                haut = haut.max(a[o + 2]);
+            }
+        }
+        let c = case_du_texel(i);
+        plancher[c] = plancher[c].min(bas);
+        plafond[c] = plafond[c].max(haut);
+    }
+    // Une case de plus que le glissement, pour les lectures à cheval sur deux cases.
+    let bord = (glissement / (COTE_M / GRILLE as f64)).ceil() as usize + 1;
+    let plancher = etendre(&plancher, bord, u8::min);
+    let plafond = etendre(&plafond, bord, u8::max);
+    let voiles = etendre(&voiles, 1, u8::max);
+    occupation(a, b, portee)
+        .into_iter()
+        .enumerate()
+        .flat_map(|(c, occupee)| {
+            let (bas, haut) = if plafond[c] == 0 {
+                (255, 0)
+            } else {
+                // La base est écrite en 255ᵉˢ de 8 000 m, la moitié de l'unité de la grille. Un cran de marge de chaque
+                // côté pour les arrondis du filtrage.
+                (
+                    (plancher[c] / 2).saturating_sub(1),
+                    plafond[c].saturating_add(1),
+                )
+            };
+            [occupee, bas, haut, voiles[c]]
+        })
+        .collect()
 }
 
 fn image_2d(cote: UVec2, format: TextureFormat, octets: Vec<u8>) -> Image {
@@ -539,8 +620,8 @@ pub fn setup(
     let carte_b = images.add(carte);
     let grille = images.add(image_2d(
         UVec2::splat(GRILLE as u32),
-        TextureFormat::R8Unorm,
-        vec![0; GRILLE * GRILLE],
+        TextureFormat::Rgba8Unorm,
+        vec![0; GRILLE * GRILLE * 4],
     ));
 
     let donnees = cuire_bruit();
@@ -608,6 +689,19 @@ pub fn setup(
     });
 }
 
+/// Cisaillement moyen du jour, d'après la cime des nuages : décalage vers l'est et le nord par mètre de hauteur.
+fn cisaillement(clouds: &[Cloud]) -> (f64, f64) {
+    let (mut sx, mut sy, mut sh) = (0.0, 0.0, 0.0);
+    for c in clouds {
+        let haut = c.tranches[c.tranches.len() - 1];
+        sx += haut.dx;
+        sy += haut.dy;
+        sh += haut.h;
+    }
+    let k = if sh > 0.0 { 1.0 / sh } else { 0.0 };
+    (sx * k, sy * k)
+}
+
 /// Prépare la météo vue de `point` : cartes et paramètres communs aux bandes d'un même panorama.
 fn preparer(
     ciel: &mut CielVol,
@@ -631,16 +725,7 @@ fn preparer(
     );
     let t = clock.sim.time();
     let clouds = clock.sim.atmo.cumulus_in(rect, t);
-    // Cisaillement moyen du jour, d'après la cime des nuages.
-    let (mut sx, mut sy, mut sh) = (0.0, 0.0, 0.0);
-    for c in &clouds {
-        let haut = c.tranches[c.tranches.len() - 1];
-        sx += haut.dx;
-        sy += haut.dy;
-        sh += haut.h;
-    }
-    let k = if sh > 0.0 { 1.0 / sh } else { 0.0 };
-    let cis = (sx * k, sy * k);
+    let cis = cisaillement(&clouds);
     let carte = dessiner(&clouds, centre, cis, |x, y| clock.sim.ground.height(x, y));
     for (h, octets) in [
         (&travail.carte_a, carte.a),
@@ -1093,6 +1178,36 @@ mod tests {
         let bord = texel(5_000.0 - 320.0, -3_000.0);
         assert!(c.a[bord] > 0 && c.a[bord + 2] < c.a[o + 2]);
         assert!(c.bas < 1_301.0 && c.haut > 2_000.0);
+    }
+
+    #[test]
+    fn la_grille_borne_la_matiere_en_hauteur() {
+        let c = dessiner(
+            &[nuage(5_000.0, -3_000.0)],
+            (0.0, 0.0),
+            (0.0, 0.0),
+            |_, _| 100.0,
+        );
+        let case = |est: f64, nord: f64| {
+            let o = case_du_texel(texel(est, nord) / 4) * 4;
+            let m = |v: u8| f64::from(v) / 255.0 * ALT_SOMMET_MAX;
+            (
+                c.grille[o],
+                m(c.grille[o + 1]),
+                m(c.grille[o + 2]),
+                c.grille[o + 3],
+            )
+        };
+        // Sous le nuage : sa base (1 300 m) et sa cime (2 000 m) sont entre le plancher et le plafond, sans grande marge.
+        let (occupee, plancher, plafond, voiles) = case(5_000.0, -3_000.0);
+        assert_eq!((occupee, voiles), (255, 0));
+        assert!(
+            (1_100.0..1_290.0).contains(&plancher),
+            "plancher {plancher}"
+        );
+        assert!((2_000.0..2_200.0).contains(&plafond), "plafond {plafond}");
+        // Au loin : rien à aucune hauteur.
+        assert_eq!(case(-20_000.0, 10_000.0), (0, ALT_SOMMET_MAX, 0.0, 0));
     }
 
     #[test]

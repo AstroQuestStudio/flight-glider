@@ -31,7 +31,9 @@ struct Params {
 // Distance de ce qui est vu. Compacte : la texture est deux fois moins large que le panorama, deux codes de 16 bits par
 // mot (texel pair dans la moitié basse). Sinon le mot porte les bits d'un f32, à pleine largeur (repli `FG_CIEL_R32F`).
 @group(0) @binding(7) var sortie_distance: texture_storage_2d<r32uint, write>;
-// Une case par carré de 469 m : y a-t-il là, ou tout près, un nuage, de la pluie ou une enclume ?
+// Une case par carré de 469 m, pour là et tout près (`grille_des_rayons`, `ciel_vol.rs`) : r, y a-t-il un nuage, de la
+// pluie ou une enclume ? g et b, plancher et plafond de la matière des cumulus (en parts d'`ALT_SOMMET_MAX`) ; a, pluie
+// ou enclume.
 @group(0) @binding(8) var grille: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
@@ -219,17 +221,20 @@ struct Rayon {
     distance: f32,
 }
 
-// Si le point du rayon à la distance `t` est dans une case vide de la grille, la distance à laquelle le rayon en sort ;
-// sinon un nombre négatif. Parcours exact, case après case : aucun nuage ne peut être enjambé.
-fn sortie_du_vide(o: vec3<f32>, dir: vec3<f32>, t: f32) -> f32 {
+// La case de la grille sous le point du rayon à la distance `t`.
+fn case_a(o: vec3<f32>, dir: vec3<f32>, t: f32) -> vec4<f32> {
+    let echelle = p.carte.x * f32(GRILLE);
+    let c = floor(o.xz * echelle + 0.5 * f32(GRILLE) + dir.xz * echelle * t);
+    return textureLoad(grille, ((vec2<i32>(c) % GRILLE) + GRILLE) % GRILLE, 0);
+}
+
+// La distance à laquelle le rayon sort de la case où il est à la distance `t`. Parcours exact, case après case : aucun
+// nuage ne peut être enjambé.
+fn sortie_de_case(o: vec3<f32>, dir: vec3<f32>, t: f32) -> f32 {
     let echelle = p.carte.x * f32(GRILLE);
     let u0 = o.xz * echelle + 0.5 * f32(GRILLE);
     let du = dir.xz * echelle;
     let c = floor(u0 + du * t);
-    let i = ((vec2<i32>(c) % GRILLE) + GRILLE) % GRILLE;
-    if textureLoad(grille, i, 0).r > 0.0 {
-        return -1.0;
-    }
     var bord = vec2<f32>(1.0e9);
     if abs(du.x) > 1.0e-7 {
         bord.x = (c.x + select(0.0, 1.0, du.x > 0.0) - u0.x) / du.x;
@@ -268,14 +273,13 @@ fn marcher(o: vec3<f32>, dir: vec3<f32>, alea: f32) -> Rayon {
         if t >= t1 || trans < 0.012 || pleins >= p.reglage.x {
             break;
         }
-        if !dedans {
-            let dehors = sortie_du_vide(o, dir, t);
-            if dehors > 0.0 {
-                // Décalage propre au texel, pour que le bord des cases ne se voie pas.
-                t = dehors + max(35.0, dehors * croissance) * alea * 0.5;
-                saut = 0.0;
-                continue;
-            }
+        let ici = case_a(o, dir, t);
+        if !dedans && ici.r <= 0.0 {
+            let dehors = sortie_de_case(o, dir, t);
+            // Décalage propre au texel, pour que le bord des cases ne se voie pas.
+            t = dehors + max(35.0, dehors * croissance) * alea * 0.5;
+            saut = 0.0;
+            continue;
         }
         pleins += 1u;
         // Pas fin près de la caméra, plus long au loin, où un texel du panorama couvre des dizaines de mètres.
@@ -283,8 +287,16 @@ fn marcher(o: vec3<f32>, dir: vec3<f32>, alea: f32) -> Rayon {
         let q = o + dir * t;
         // Le bruit est lu d'autant plus flou que les pas sont longs : sans cela, le lointain fourmille.
         let lod = clamp(log2(fin / 45.0), 0.0, 2.2);
-        let d = densite(q, t < 25000.0, lod);
-        let v = voiles(q);
+        // Sous le plancher ou au-dessus du plafond de la case la densité est nulle, et sans pluie ni enclume les voiles
+        // aussi : le pas est le même, sans lire la carte. L'image ne change pas d'un bit (`ciel_marche.rs`).
+        var d = 0.0;
+        if q.y > ici.g * ALT_SOMMET_MAX && q.y < ici.b * ALT_SOMMET_MAX {
+            d = densite(q, t < 25000.0, lod);
+        }
+        var v = vec2<f32>(0.0);
+        if ici.a > 0.0 {
+            v = voiles(q);
+        }
         if d > 0.001 {
             if !dedans {
                 // Entrée dans un nuage après un grand pas : on recule pour ne pas rater son bord.

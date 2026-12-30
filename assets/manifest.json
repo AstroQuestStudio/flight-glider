@@ -448,8 +448,8 @@
       "status": "approved",
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-026",
-      "size_bytes": 207614,
-      "sha256": "ce24ed3049735eb5b576c86d66d945dede7608fa93d3f2d9aa4f3f4b61b6ac58"
+      "size_bytes": 207616,
+      "sha256": "49486643ae7d7f5d107883522c97d9c86352c5fcea060788331993bfb4bfa10e"
     },
     {
       "path": "assets/menu/affiches/couchant/0_ciel.webp",
@@ -1434,8 +1434,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-084",
-      "size_bytes": 135916,
-      "sha256": "ae634f1f36056b90a83619564a93d20a2baca395bdb0d7bbcc079b2f3f385282"
+      "size_bytes": 144072,
+      "sha256": "e911ae190a117c75070a6c9461ac4e6e90d0bfb54ffe10ee64b2f6b22d96345a"
     },
     {
       "path": "assets/models/planeurs/ash31mi.glb",

@@ -627,7 +627,19 @@ pub fn update(
             },
         }
     }
-    if let Some(guide) = beginner_guidance(s, &clock.sim.atmo, env.fai.as_deref(), &env.keybinds) {
+    let train_rentrant = env
+        .args
+        .lancement
+        .glider_kind()
+        .capacites_simulees()
+        .train_rentrant();
+    if let Some(guide) = beginner_guidance(
+        s,
+        &clock.sim.atmo,
+        env.fai.as_deref(),
+        &env.keybinds,
+        train_rentrant,
+    ) {
         lines.push(guide);
     }
     if let Some(p) = s.power {
@@ -900,6 +912,7 @@ pub fn beginner_guidance(
     atmo: &fg_sim::fg_atmo::Atmosphere,
     fai: Option<&crate::fai_task::FaiTask>,
     keybinds: &crate::keybinds::Keybinds,
+    train_rentrant: bool,
 ) -> Option<String> {
     use crate::keybinds::{BindAction, key_label};
     if s.agl < 1.5 && s.vel.truncate().length() < 8.0 {
@@ -920,7 +933,7 @@ pub fn beginner_guidance(
         );
     }
     let gear_key = key_label(keybinds.key(BindAction::Gear));
-    if s.gear > 0.5 && s.agl > 60.0 {
+    if train_rentrant && s.gear > 0.5 && s.agl > 60.0 {
         return Some(format!(
             "CONSEIL · Rentrez le train d'atterrissage ({gear_key}) pour améliorer votre finesse."
         ));

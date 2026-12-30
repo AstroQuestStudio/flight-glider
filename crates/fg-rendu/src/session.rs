@@ -751,13 +751,18 @@ impl Prepared {
             .args
             .adaptive_fps
             .map_or_else(gfx::AdaptiveBudget::default, gfx::AdaptiveBudget::enabled);
+        // Un vol qui commence en l'air commence train rentré (sans effet sur un train fixe).
+        let gear_up = f64::from(u8::from(self.clock.cur.agl > 30.0));
         world.insert_resource(self.clock);
         world.insert_resource(bilan::FlightStats::default());
         let mois = self.args.lancement.month.unwrap_or(7).clamp(1, 12);
         world.insert_resource(self.args);
         world.insert_resource(RenderOrigin::default());
         world.insert_resource(CameraSim::default());
-        world.insert_resource(Stick::default());
+        world.insert_resource(Stick {
+            gear_up,
+            ..Stick::default()
+        });
         world.insert_resource(hud::HudState::new(self.hud_visible));
         world.insert_resource(scene::CamMode::default());
         world.insert_resource(self.bati);

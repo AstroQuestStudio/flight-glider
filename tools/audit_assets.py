@@ -505,6 +505,7 @@ def render_notices(manifest: dict) -> str:
         "",
         "### 4. Données géographiques et aéronautiques",
         "- **Registre parcellaire graphique (IGN et ASP)** : Licence Ouverte Etalab 2.0, téléchargé à l'exécution (couche `RPG.LATEST:parcelles_graphiques`), aucune donnée redistribuée dans le dépôt.",
+        "- **Parcellaire Express (cadastre, IGN)** : Licence Ouverte Etalab 2.0, « Source : IGN », téléchargé à l'exécution (couche `CADASTRALPARCELS.PARCELLAIRE_EXPRESS:parcelle`), aucune donnée redistribuée dans le dépôt.",
         "- **IGN (Géoplateforme / Admin Express 2018)** : Licence Ouverte Etalab 2.0 (`Etalab-2.0`), incluant `gregoiredavid/france-geojson` (`5d34ee6d`).",
         "- **OurAirports** (`aerodromes.csv`, `aerodromes_monde.csv`, `pistes_fr.csv`, `pistes_monde.csv`) : Domaine public (`CC0-1.0` / PD).",
         "- **OpenStreetMap** (`assets/aerodromes/`) : © les contributeurs d'OpenStreetMap, Open Database License (`ODbL-1.0`), https://www.openstreetmap.org/copyright. Les fiches d'aérodrome sont elles-mêmes publiées sous ODbL.",

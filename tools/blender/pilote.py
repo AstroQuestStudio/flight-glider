@@ -23,11 +23,13 @@ L_THIGH, L_SHIN = 0.44, 0.43
 
 def materiaux():
     return {
-        "shirt": mat("pilot_shirt", (0.16, 0.22, 0.34), rough=0.92),
-        "trousers": mat("pilot_trousers", (0.060, 0.068, 0.085), rough=0.92),
-        "skin": mat("pilot_skin", (0.60, 0.43, 0.34), rough=0.65),
+        # couleurs linéaires : pantalon clair pour que les jambes se détachent du siège dans l'ombre du poste
+        "shirt": mat("pilot_shirt", (0.10, 0.14, 0.23), rough=0.95),
+        "trousers": mat("pilot_trousers", (0.185, 0.160, 0.118), rough=0.95),
+        "skin": mat("pilot_skin", (0.40, 0.22, 0.145), rough=0.55),
         "hair": mat("pilot_hair", (0.07, 0.055, 0.045), rough=0.7),
         "shoes": mat("pilot_shoes", (0.045, 0.045, 0.050), rough=0.6),
+        "watch": mat("pilot_watch", (0.025, 0.027, 0.030), rough=0.25, metal=0.6),
     }
 
 
@@ -113,7 +115,15 @@ def main():
                   extras={"anim": "pivot a l'epaule"})
         bm = new_bm()
         C.limb(bm, el, wr, 0.040, 0.024, segs=12, cap_seg=3, mids=[(0.3, 1.08)])
+        dos = (wr - el).normalized()
+        C.tube_between(bm, wr - dos * 0.052, wr - dos * 0.012, 0.0305, 0.0295, segs=14)   # poignet de chemise
         lo = emit(f"arm_{nom}_lower", bm, M["shirt"], el, parent=up, extras={"anim": "pivot au coude"})
+        if sgn < 0:   # montre au poignet gauche
+            bm = new_bm()
+            C.tube_between(bm, wr - dos * 0.010, wr + dos * 0.008, 0.0262, 0.0262, segs=16)   # bracelet
+            C.sphere(bm, (0.019, 0.019, 0.008), wr - dos * 0.001 + V((0, 0, 0.027)), segs=18, rings=6)   # boîtier
+            C.closed_normals(bm)
+            emit("watch", bm, M["watch"], wr, parent=lo)
         # main refermée sur la poignée : paume derrière, quatre doigts enroulés par devant, pouce par-dessus
         fist = P["fist"][sgn]
         bm = new_bm()

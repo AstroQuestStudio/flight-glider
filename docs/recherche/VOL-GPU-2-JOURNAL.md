@@ -36,6 +36,7 @@ développement n'en a pas.
 | Effacer les ombres de la photo en lisant sa clarté à 16 m | à l'écran, les taches restaient : c'étaient les couronnes d'un verger, pas des ombres |
 | Distances des nuages en `r16uint` | non garanti par wgpu, aucun gain sur deux codes par mot de 32 bits |
 | Arbres : couleur à demi-définition | toucherait la silhouette |
+| Répartiteur commun (budget de temps par image et priorité au terrain) | mesuré au banc : intégrer coûte au plus 4,3 ms par image (1,7 ms sans lui) et le terrain est prêt à 2,8 s près ; rien à gagner |
 
 ## Pas commencé
 

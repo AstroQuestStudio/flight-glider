@@ -96,6 +96,22 @@ impl Modele {
         chercher(&self.noeuds, Transform::IDENTITY, nom)
     }
 
+    /// Axe (repère du modèle) et course en radians d'une pièce à rotation.
+    pub fn rotation(&self, nom: &str) -> Option<(Vec3, f32)> {
+        fn chercher(noeuds: &[Noeud], parent: Transform, nom: &str) -> Option<(Vec3, f32)> {
+            noeuds.iter().find_map(|n| {
+                let t = parent * n.transform;
+                if n.nom == nom {
+                    let m = n.mouvement.as_ref().filter(|m| !m.translation)?;
+                    Some(((t.rotation * m.axe).normalize(), m.course.to_radians()))
+                } else {
+                    chercher(&n.enfants, t, nom)
+                }
+            })
+        }
+        chercher(&self.noeuds, Transform::IDENTITY, nom)
+    }
+
     /// Course complète d'une pièce à translation, dans le repère du modèle.
     pub fn course(&self, nom: &str) -> Option<Vec3> {
         fn chercher(noeuds: &[Noeud], parent: Transform, nom: &str) -> Option<Vec3> {

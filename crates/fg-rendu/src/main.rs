@@ -571,7 +571,7 @@ fn flight_plugin(app: &mut App) {
                 cockpit_view::animate,
                 (
                     cockpit_view::animer_cockpit_fidele,
-                    cockpit_view::bras_aerofreins,
+                    cockpit_view::bras_du_pilote,
                 ),
                 cockpit_view::visibilite_zones,
                 hud::ecarter_de_la_planche,

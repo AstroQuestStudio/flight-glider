@@ -319,7 +319,7 @@ Le même jour, les ombres cuites dans la photo aérienne (bleutées, violettes a
 
 De près (moins de 260 m), la photo à 50 cm n'est qu'une bouillie de taches : le sol est peint de la matière que donne la carte d'occupation (route, terre, herbe), la photo ne gardant que sa lumière. Au pied des maisons, un ruban d'ombre de contact les pose au sol.
 
-Au poste, on voit désormais son propre corps : chemise, pantalon, jambes et mains. La main droite tient le manche ; la gauche repose sur la cuisse et prend la poignée d'aérofreins dès qu'ils sortent, en la suivant. C'est un mannequin générique : sa posture n'est pas ajustée à chaque planeur et la main droite ne suit pas encore le manche.
+Au poste, on voit désormais son propre corps : chemise, pantalon, jambes et mains. La main droite suit le manche ; la gauche repose sur la cuisse, prend la poignée d'aérofreins dès qu'ils sortent et va à la boule de largage quand on la tire. C'est un mannequin générique : sa posture n'est pas ajustée à chaque planeur.
 
 L'exposition des caméras était fixe : à soleil bas, les arbres, le bâti et les nuages (éclairés) viraient au brun noir sur un sol (cuit) resté clair. L'exposition suit maintenant en partie la hauteur du soleil, le sol prend une teinte dorée au soleil rasant, et la ramure d'hiver est plus grise. Réglages à l'image, sans mesure de référence.
 

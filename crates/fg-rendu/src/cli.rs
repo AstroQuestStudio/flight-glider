@@ -104,6 +104,9 @@ pub struct Args {
     pub res: (u32, u32),
     /// `--sans-arbres` : ne charge pas les arbres 3D ; `--rayon-arbres` : rayon d'affichage (m).
     pub no_trees: bool,
+    /// `--normales-arbres-pleines` : normales des imposteurs à la définition de la couleur (ancien atlas, 24 Mio de plus),
+    /// pour comparer.
+    pub full_tree_normals: bool,
     /// `--rayon-detail-arbres m` : rayon du palier de détail proche des arbres (0 = jamais détaillés).
     pub tree_detail_radius: Option<f64>,
     /// `--sans-eau` : pas de surfaces d'eau ; `--rayon-eau m` : rayon d'affichage.
@@ -244,6 +247,7 @@ impl Default for Args {
             adaptive_fps: None,
             no_trees: false,
             tree_detail_radius: None,
+            full_tree_normals: false,
             no_water: false,
             water_simple: false,
             fixed_cam: None,
@@ -376,6 +380,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--cap" => a.lancement.heading_deg = it.next().and_then(|v| v.parse().ok()),
             "--sans-bati" => a.no_buildings = true,
             "--sans-arbres" => a.no_trees = true,
+            "--normales-arbres-pleines" => a.full_tree_normals = true,
             "--rayon-detail-arbres" => {
                 a.tree_detail_radius = it.next().and_then(|v| v.parse().ok())
             }
@@ -691,6 +696,7 @@ mod tests {
             "corbas",
             "--bench-chaud",
             "--attendre-terrain",
+            "--normales-arbres-pleines",
             "--profil",
             "--capture",
             "vue.png",
@@ -701,6 +707,7 @@ mod tests {
         assert_eq!(args.bench_out.as_deref(), Some("banc.json"));
         assert_eq!(args.bench_name.as_deref(), Some("corbas"));
         assert!(args.bench_warm && args.wait_terrain && args.profile);
+        assert!(args.full_tree_normals && !parse(&[]).full_tree_normals);
         assert_eq!(args.capture.as_deref(), Some("vue.png"));
         assert_eq!(args.capture_delay, 2.5);
         assert_eq!(parse(&["--bench", "invalide"]).bench, None);

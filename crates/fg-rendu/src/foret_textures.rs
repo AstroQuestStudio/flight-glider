@@ -135,6 +135,125 @@ impl Rgba {
     }
 }
 
+/// Passages de dilatation des normales vers les texels sans feuillage : deux couvrent le filtrage bilinéaire et les
+/// blocs de bord.
+const DILATATION: usize = 2;
+
+/// Normale de l'atlas (R = x, B = z, la verticale se déduit), en vecteur unitaire.
+fn decoder_normale(r: u8, b: u8) -> [f32; 3] {
+    let (x, z) = (
+        f32::from(r) / 255.0 * 2.0 - 1.0,
+        f32::from(b) / 255.0 * 2.0 - 1.0,
+    );
+    [x, (1.0 - x * x - z * z).max(0.0).sqrt(), z]
+}
+
+/// Écrit une vue de côté `cote` au coin `(x0, y0)` de `niveau` : chaque somme pondérée est renormalisée, puis les
+/// voisines débordent sur les texels vides. La carte graphique filtre les normales sans regarder la couverture : un texel
+/// vide laissé « vers le haut » redresserait le bord des silhouettes.
+fn ecrire_vue(niveau: &mut Rgba, x0: usize, y0: usize, cote: usize, sommes: &[[f32; 4]]) {
+    let mut vue: Vec<Option<[f32; 2]>> = sommes
+        .iter()
+        .map(|s| {
+            let long = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
+            (s[3] > 0.0 && long > 0.0).then(|| [s[0] / long, s[2] / long])
+        })
+        .collect();
+    for _ in 0..DILATATION {
+        if vue.iter().all(Option::is_some) || vue.iter().all(Option::is_none) {
+            break;
+        }
+        let avant = vue.clone();
+        for (k, texel) in vue.iter_mut().enumerate() {
+            if texel.is_some() {
+                continue;
+            }
+            let (x, y) = (k % cote, k / cote);
+            let (mut somme, mut n) = ([0.0f32; 2], 0u32);
+            for j in y.saturating_sub(1)..(y + 2).min(cote) {
+                for i in x.saturating_sub(1)..(x + 2).min(cote) {
+                    if let Some(v) = avant[j * cote + i] {
+                        somme = [somme[0] + v[0], somme[1] + v[1]];
+                        n += 1;
+                    }
+                }
+            }
+            if n > 0 {
+                *texel = Some([somme[0] / n as f32, somme[1] / n as f32]);
+            }
+        }
+    }
+    let code = |v: f32| ((v * 0.5 + 0.5) * 255.0).round().clamp(0.0, 255.0) as u8;
+    for (k, texel) in vue.iter().enumerate() {
+        let [x, z] = texel.unwrap_or([0.0, 0.0]);
+        let o = ((y0 + k / cote) * niveau.largeur + x0 + k % cote) * 4;
+        niveau.px[o..o + 4].copy_from_slice(&[code(x), 128, code(z), 255]);
+    }
+}
+
+/// Chaîne de mipmaps des normales des imposteurs à la **moitié** de la définition de la couleur (la silhouette reste à
+/// pleine définition). `vue` : côté d'une vue dans les deux images reçues. Chaque texel est la moyenne des normales
+/// pondérée par la couverture de la couleur, renormalisée ; chaque vue est traitée seule, aucune ne déborde sur sa voisine.
+/// Les niveaux ont les dimensions des niveaux 1 et suivants de [`Rgba::mipmaps`] : de loin, la carte graphique lit à la
+/// même définition qu'avec l'atlas entier.
+pub fn normales_reduites(couleur: &Rgba, normales: &Rgba, vue: usize) -> Vec<Rgba> {
+    let (colonnes, lignes) = (couleur.largeur / vue, couleur.hauteur / vue);
+    let cotes: Vec<usize> = std::iter::successors(Some(vue / 2), |c| Some(c / 2))
+        .take_while(|&c| c >= 4)
+        .collect();
+    let mut niveaux: Vec<Rgba> = cotes
+        .iter()
+        .map(|&c| Rgba {
+            largeur: colonnes * c,
+            hauteur: lignes * c,
+            px: vec![0; colonnes * c * lignes * c * 4],
+        })
+        .collect();
+    for (cx, cy) in (0..lignes).flat_map(|y| (0..colonnes).map(move |x| (x, y))) {
+        // Sommes (x, y, z pondérés, poids) du premier niveau, lues dans la pleine définition.
+        let petite = vue / 2;
+        let mut sommes = vec![[0.0f32; 4]; petite * petite];
+        for (k, s) in sommes.iter_mut().enumerate() {
+            let (x, y) = (cx * vue + 2 * (k % petite), cy * vue + 2 * (k / petite));
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let o = ((y + dy) * couleur.largeur + x + dx) * 4;
+                let poids = f32::from(couleur.px[o + 3]);
+                if poids == 0.0 {
+                    continue;
+                }
+                let n = decoder_normale(normales.px[o], normales.px[o + 2]);
+                for a in 0..3 {
+                    s[a] += n[a] * poids;
+                }
+                s[3] += poids;
+            }
+        }
+        let mut cote = petite;
+        for niveau in &mut niveaux {
+            if cote * colonnes != niveau.largeur {
+                // Les sommes s'ajoutent quatre à quatre : pas d'arrondi d'un niveau à l'autre.
+                let demi = cote / 2;
+                sommes = (0..demi * demi)
+                    .map(|k| {
+                        let (x, y) = (2 * (k % demi), 2 * (k / demi));
+                        let mut s = [0.0f32; 4];
+                        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                            let v = sommes[(y + dy) * cote + x + dx];
+                            for a in 0..4 {
+                                s[a] += v[a];
+                            }
+                        }
+                        s
+                    })
+                    .collect();
+                cote = demi;
+            }
+            ecrire_vue(niveau, cx * cote, cy * cote, cote, &sommes);
+        }
+    }
+    niveaux
+}
+
 /// Bloc BC4 (un canal, 16 valeurs sur 8 octets) : deux bornes et un indice de 3 bits par texel.
 pub fn bc4_bloc(v: [u8; 16]) -> [u8; 8] {
     let haut = v.iter().copied().max().unwrap_or(0);
@@ -311,6 +430,89 @@ mod tests {
             let part = n.couverture(0, 0, n.largeur, 1.0);
             assert!((0.2..=0.65).contains(&part), "{} px : {part}", n.largeur);
         }
+    }
+
+    /// Deux vues de 16 px côte à côte ; `f(vue, x, y)` rend la couverture et la normale (x, z) du texel.
+    fn deux_vues(f: impl Fn(usize, usize, usize) -> (u8, f32, f32)) -> (Rgba, Rgba) {
+        let image = |px| Rgba {
+            largeur: 32,
+            hauteur: 16,
+            px,
+        };
+        let code = |v: f32| ((v * 0.5 + 0.5) * 255.0).round() as u8;
+        let (mut couleur, mut normales) = (Vec::new(), Vec::new());
+        for y in 0..16 {
+            for x in 0..32 {
+                let (a, nx, nz) = f(x / 16, x % 16, y);
+                couleur.extend_from_slice(&[40, 90, 30, a]);
+                normales.extend_from_slice(&[code(nx), 128, code(nz), 255]);
+            }
+        }
+        (image(couleur), image(normales))
+    }
+
+    fn normale(n: &Rgba, x: usize, y: usize) -> [f32; 3] {
+        let o = (y * n.largeur + x) * 4;
+        decoder_normale(n.px[o], n.px[o + 2])
+    }
+
+    fn proche(a: f32, b: f32) -> bool {
+        (a - b).abs() < 0.01
+    }
+
+    #[test]
+    fn les_normales_reduites_ont_la_moitie_de_la_definition_de_la_couleur() {
+        let (c, n) = deux_vues(|_, _, _| (255, 0.0, 0.0));
+        let entieres = n.mipmaps(16, false);
+        let reduites = normales_reduites(&c, &n, 16);
+        let tailles = |v: &[Rgba]| v.iter().map(|n| (n.largeur, n.hauteur)).collect::<Vec<_>>();
+        // La chaîne entière moins son premier niveau : l'économie est exactement ce niveau.
+        assert_eq!(tailles(&reduites), tailles(&entieres[1..]));
+    }
+
+    #[test]
+    fn les_normales_sont_ponderees_par_la_couverture_puis_renormalisees() {
+        // Vue 0 : une colonne sur deux couverte, penchée ; l'autre vide et « vers le haut ». Vue 1 : couverture pleine,
+        // deux normales penchées l'une vers x, l'autre vers z.
+        let (c, n) = deux_vues(|vue, x, _| match (vue, x % 2) {
+            (0, 0) => (255, 0.6, 0.0),
+            (0, _) => (0, 0.0, 0.0),
+            (_, 0) => (255, 0.8, 0.0),
+            _ => (255, 0.0, 0.8),
+        });
+        for niveau in normales_reduites(&c, &n, 16) {
+            let cote = niveau.largeur / 2;
+            for y in 0..cote {
+                for x in 0..cote {
+                    // Le vide ne redresse pas la normale.
+                    assert!(proche(normale(&niveau, x, y)[0], 0.6));
+                    // (0,4 ; 0,6 ; 0,4) remis à la longueur 1.
+                    let m = normale(&niveau, cote + x, y);
+                    assert!(proche(m[0], 0.485) && proche(m[2], 0.485), "{m:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn les_bords_sont_dilates_sans_melanger_les_vues() {
+        // Vue 0 : un carré central penché vers +x ; vue 1 : entièrement penchée vers −x, elle touche la vue 0.
+        let (c, n) = deux_vues(|vue, x, y| match vue {
+            0 if (6..10).contains(&x) && (6..10).contains(&y) => (255, 0.6, 0.0),
+            0 => (0, 0.0, 0.0),
+            _ => (255, -0.6, 0.0),
+        });
+        let niveaux = normales_reduites(&c, &n, 16);
+        // 8 px par vue : le carré occupe les texels 3 et 4, les deux passes de dilatation vont de 1 à 6.
+        let premier = &niveaux[0];
+        for y in 1..7 {
+            for x in 1..7 {
+                assert!(proche(normale(premier, x, y)[0], 0.6), "{x} {y}");
+                assert!(proche(normale(premier, 8 + x, y)[0], -0.6));
+            }
+        }
+        // Au-delà, le texel reste « vers le haut ».
+        assert!(proche(normale(premier, 0, 0)[0], 0.0));
     }
 
     #[test]

@@ -36,7 +36,7 @@ use fg_sim::fg_zone::vegetation::{Forest, forest_grid};
 use crate::airfield_view::{Emprise, emprises};
 use crate::foret_gpu::{self, Imposteurs, ReglagesForet, Uniformes};
 use crate::foret_preuve::Empreinte;
-use crate::foret_textures::{Rgba, couleurs_moyennes, image_gpu};
+use crate::foret_textures::{Rgba, couleurs_moyennes, image_gpu, normales_reduites};
 use crate::ortho::Ortho;
 use crate::{CameraSim, Clock, RenderOrigin, TerrainSeed, to_render};
 
@@ -636,7 +636,7 @@ struct Plants {
     duree: f32,
 }
 
-fn fabriquer(bc: bool, mois: u32) -> Plants {
+fn fabriquer(bc: bool, mois: u32, normales_pleines: bool) -> Plants {
     let debut = std::time::Instant::now();
     let atlas = arbres::atlas_feuillage_du_mois(mois);
     let (vues, vues_normales) = arbres::atlas_vues(&atlas);
@@ -654,14 +654,18 @@ fn fabriquer(bc: bool, mois: u32) -> Plants {
             (maillage(&plante.feuillage), bois)
         })
         .collect();
+    let vues = Rgba::from(vues);
+    let vues_normales = Rgba::from(vues_normales);
+    let normales = if normales_pleines {
+        vues_normales.mipmaps(arbres::VUE_PX, false)
+    } else {
+        normales_reduites(&vues, &vues_normales, arbres::VUE_PX)
+    };
+    drop(vues_normales);
     Plants {
         moyennes: couleurs_moyennes(&atlas),
-        couleur: image_gpu(&Rgba::from(vues).mipmaps(arbres::VUE_PX, true), false, bc),
-        normales: image_gpu(
-            &Rgba::from(vues_normales).mipmaps(arbres::VUE_PX, false),
-            true,
-            bc,
-        ),
+        couleur: image_gpu(&vues.mipmaps(arbres::VUE_PX, true), false, bc),
+        normales: image_gpu(&normales, true, bc),
         feuillage: image_gpu(&atlas.mipmaps(arbres::CASE, true), false, bc),
         ecorces: (0..ECORCES).map(|g| textures_ecorce(g, bc)).collect(),
         maillages,
@@ -678,9 +682,10 @@ pub fn setup(mut commands: Commands, args: Res<crate::Args>) {
         return;
     }
     let bc = !args.no_bc;
+    let pleines = args.full_tree_normals;
     let mois = args.lancement.month.unwrap_or(7).clamp(1, 12);
     commands.insert_resource(ForetEnFabrication(
-        AsyncComputeTaskPool::get().spawn(async move { fabriquer(bc, mois) }),
+        AsyncComputeTaskPool::get().spawn(async move { fabriquer(bc, mois, pleines) }),
     ));
 }
 
@@ -699,7 +704,13 @@ pub fn installer(
         return;
     };
     commands.remove_resource::<ForetEnFabrication>();
-    println!("forêt fabriquée en {:.1} s", plants.duree);
+    let mio = |im: &Image| im.data.as_ref().map_or(0, Vec::len) as f64 / (1024.0 * 1024.0);
+    println!(
+        "forêt fabriquée en {:.1} s (atlas des vues : couleur {:.1} Mio, normales {:.1} Mio)",
+        plants.duree,
+        mio(&plants.couleur),
+        mio(&plants.normales)
+    );
     let base = StandardMaterial {
         perceptual_roughness: 0.92,
         reflectance: 0.04,

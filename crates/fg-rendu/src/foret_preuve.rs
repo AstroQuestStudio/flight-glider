@@ -8,7 +8,7 @@
 //! graphique : un dessin encodé ne prouve pas qu'il a produit des pixels, l'image se contrôle à part.
 //!
 //! La preuve n'est établie qu'avec `--bench` et `--attendre-terrain`, forêt active. Elle n'est recevable qu'en caméra
-//! fixe (`--cam-fixe … --vue poursuite`) : une population qui change pendant la mesure est comptée comme instable.
+//! fixe (`--cam-fixe … --view chase`) : une population qui change pendant la mesure est comptée comme instable.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;

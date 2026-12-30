@@ -195,7 +195,13 @@ fn hache(p: vec2<f32>) -> vec2<f32> {
 
 struct Vue {
     couleur: vec4<f32>,
+    // Place dans l'atlas des normales, dont la marge de bord dépend de sa définition.
     atlas: vec2<f32>,
+}
+
+// Marge (part d'une vue) gardée au bord : un peu plus d'un texel de l'atlas lu, pour ne pas lire la vue voisine.
+fn marge(largeur: u32) -> f32 {
+    return 1.024 * CASES.x * VUES / f32(largeur);
 }
 
 fn lire(uv: vec2<f32>, cadre: vec2<f32>, cas: f32, dx: vec2<f32>, dy: vec2<f32>) -> Vue {
@@ -204,8 +210,12 @@ fn lire(uv: vec2<f32>, cadre: vec2<f32>, cas: f32, dx: vec2<f32>, dy: vec2<f32>)
     if !dedans {
         return Vue(vec4<f32>(0.0), vec2<f32>(0.0));
     }
-    let a = (tuile + (cadre + clamp(uv, vec2<f32>(0.008), vec2<f32>(0.992))) / VUES) / CASES;
-    return Vue(textureSampleGrad(couleur_tex, foret_smp, a, dx, dy), a);
+    let mc = marge(textureDimensions(couleur_tex).x);
+    let a = (tuile + (cadre + clamp(uv, vec2<f32>(mc), vec2<f32>(1.0 - mc))) / VUES) / CASES;
+    // Les normales peuvent être à une définition plus basse : mêmes coordonnées, marge recalculée.
+    let mn = marge(textureDimensions(normale_tex).x);
+    let an = (tuile + (cadre + clamp(uv, vec2<f32>(mn), vec2<f32>(1.0 - mn))) / VUES) / CASES;
+    return Vue(textureSampleGrad(couleur_tex, foret_smp, a, dx, dy), an);
 }
 
 // xy dans l'atlas, z = poids × alpha. Garder les gradients calculés avant les branches.

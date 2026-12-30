@@ -161,6 +161,19 @@ fn reduce(t: &Tile, lod: u8) -> Tile {
     Tile { rgb, n }
 }
 
+/// Positions des texels CALÉS SUR LES BORDS : le premier et le dernier sont exactement sur l'arête du carré. Deux
+/// morceaux voisins du même niveau lisent alors la même couleur le long de leur arête commune (plus de couture due au
+/// demi-texel de décalage) ; les coordonnées de texture des sommets en tiennent compte (`terrain.rs`). Ligne 0 au nord.
+fn grille_calee(x0: f64, y0: f64, size: f64, n: usize) -> (Vec<f64>, Vec<f64>) {
+    let xs = (0..n)
+        .map(|c| x0 + size * c as f64 / (n - 1) as f64)
+        .collect();
+    let ys = (0..n)
+        .map(|r| y0 + size * (1.0 - r as f64 / (n - 1) as f64))
+        .collect();
+    (xs, ys)
+}
+
 /// Couleur (RGB 0..255) au point local dans la tuile.
 fn sample_tile(t: &Tile, span: f64, ix: i64, iy: i64, x: f64, y: f64) -> [f32; 3] {
     // Position en pixels dans la tuile (centres de pixels), ligne 0 au nord.
@@ -476,8 +489,14 @@ impl Ortho {
         Some(sample_tile(&t, self.span, ix, iy, x, y))
     }
     /// Tuiles de cette couche touchées par le carré de côté `size` (coin sud-ouest `(x0, y0)`), lues au niveau de réduction
-    /// qui convient à des texels de `size / n` mètres.
-    fn local_tiles(&self, x0: f64, y0: f64, size: f64, n: usize) -> HashMap<(i64, i64), Arc<Tile>> {
+    /// qui convient à des texels de `texel_m` mètres.
+    fn local_tiles(
+        &self,
+        x0: f64,
+        y0: f64,
+        size: f64,
+        texel_m: f64,
+    ) -> HashMap<(i64, i64), Arc<Tile>> {
         let (i0, i1) = (
             (x0 / self.span).floor() as i64,
             ((x0 + size) / self.span).floor() as i64,
@@ -489,7 +508,7 @@ impl Ortho {
         let mut local = HashMap::new();
         for j in j0..=j1 {
             for i in i0..=i1 {
-                if let Some(t) = self.tile((i, j), self.lod_for((i, j), size / n as f64)) {
+                if let Some(t) = self.tile((i, j), self.lod_for((i, j), texel_m)) {
                     local.insert((i, j), t);
                 }
             }
@@ -506,6 +525,97 @@ impl Ortho {
         local
             .get(&key)
             .map(|t| sample_tile(t, self.span, key.0, key.1, x, y))
+    }
+
+    /// Niveau 0 **seul** de [`Ortho::chunk_texture`] (mêmes octets), pour qui fabrique ensuite sa propre chaîne de
+    /// mipmaps : la nôtre serait calculée pour être jetée.
+    pub fn chunk_niveau0(
+        &self,
+        x0: f64,
+        y0: f64,
+        size: f64,
+        side: usize,
+        fallback: &dyn Fn(f64, f64) -> [f32; 3],
+    ) -> Vec<u8> {
+        let (xs, ys) = grille_calee(x0, y0, size, side);
+        self.texels(&xs, &ys, (x0, y0, size), size / side as f64, fallback)
+    }
+
+    /// Niveau 0 (RGBA8 sRGB) d'une grille de texels : colonne `c` en `xs[c]`, ligne `r` en `ys[r]` (nord d'abord), tous
+    /// dans le carré `(x0, y0, côté)`. `texel_m` choisit la réduction des photos lues.
+    pub fn texels(
+        &self,
+        xs: &[f64],
+        ys: &[f64],
+        carre: (f64, f64, f64),
+        texel_m: f64,
+        fallback: &dyn Fn(f64, f64) -> [f32; 3],
+    ) -> Vec<u8> {
+        let mut out = Vec::with_capacity(xs.len() * ys.len() * 4);
+        self.remplir(&mut out, carre, (xs, ys), texel_m, fallback, None);
+        out
+    }
+
+    /// Ajoute à `out` les texels de la grille `xs × ys` ; `shade` a un octet par texel.
+    fn remplir(
+        &self,
+        out: &mut Vec<u8>,
+        (x0, y0, size): (f64, f64, f64),
+        (xs, ys): (&[f64], &[f64]),
+        texel_m: f64,
+        fallback: &dyn Fn(f64, f64) -> [f32; 3],
+        shade: Option<&[u8]>,
+    ) {
+        // Les tuiles touchées par le carré, chargées une seule fois par couche (pas de verrou par pixel).
+        let local = self.local_tiles(x0, y0, size, texel_m);
+        let local_detail = self
+            .detail
+            .as_ref()
+            .map(|d| d.local_tiles(x0, y0, size, texel_m));
+        // Fondu au bord de la couche de détail : seulement pour les morceaux qui touchent ce bord (ailleurs, poids 1).
+        let feather = self
+            .detail
+            .as_ref()
+            .is_some_and(|d| !d.covers_all(x0 - FEATHER_M, y0 - FEATHER_M, size + 2.0 * FEATHER_M));
+        for (r, &y) in ys.iter().enumerate() {
+            for (c, &x) in xs.iter().enumerate() {
+                let detailed = match (&self.detail, &local_detail) {
+                    (Some(d), Some(l)) => d.texel(l, x, y),
+                    _ => None,
+                };
+                let base = |this: &Self| match this.texel(&local, x, y) {
+                    Some(c) => c,
+                    None => {
+                        let f = fallback(x, y);
+                        [f[0] * 255.0, f[1] * 255.0, f[2] * 255.0]
+                    }
+                };
+                let rgb = match (detailed, &self.detail) {
+                    (Some(c), Some(d)) if feather => {
+                        let w = d.detail_weight(x, y);
+                        if w >= 1.0 {
+                            c
+                        } else {
+                            let b = base(self);
+                            [
+                                b[0] + (c[0] - b[0]) * w,
+                                b[1] + (c[1] - b[1]) * w,
+                                b[2] + (c[2] - b[2]) * w,
+                            ]
+                        }
+                    }
+                    (Some(c), _) => c,
+                    (None, _) => base(self),
+                };
+                let k = shade.map_or(1.0, |m| f32::from(m[r * xs.len() + c]) / 255.0);
+                out.extend_from_slice(&[
+                    (rgb[0] * k).round().clamp(0.0, 255.0) as u8,
+                    (rgb[1] * k).round().clamp(0.0, 255.0) as u8,
+                    (rgb[2] * k).round().clamp(0.0, 255.0) as u8,
+                    255,
+                ]);
+            }
+        }
     }
 
     /// Texture RGBA8 (sRGB) de `side`² pixels (puissance de deux) d'un carré de côté `size` dont le coin sud-ouest est
@@ -535,59 +645,16 @@ impl Ortho {
     ) -> Vec<u8> {
         let n = side;
         let shade = shade.filter(|m| m.len() == n * n);
-        // Les tuiles touchées par le carré, chargées une seule fois par couche (pas de verrou par pixel).
-        let local = self.local_tiles(x0, y0, size, n);
-        let local_detail = self.detail.as_ref().map(|d| d.local_tiles(x0, y0, size, n));
-        // Fondu au bord de la couche de détail : seulement pour les morceaux qui touchent ce bord (ailleurs, poids 1).
-        let feather = self
-            .detail
-            .as_ref()
-            .is_some_and(|d| !d.covers_all(x0 - FEATHER_M, y0 - FEATHER_M, size + 2.0 * FEATHER_M));
+        let (xs, ys) = grille_calee(x0, y0, size, n);
         let mut out = Vec::with_capacity(n * n * 4 * 4 / 3 + 8);
-        for r in 0..n {
-            // Texels CALÉS SUR LES BORDS : le premier et le dernier texel sont exactement sur l'arête du carré. Deux morceaux
-            // voisins du même niveau lisent alors la même couleur le long de leur arête commune (plus de couture due au
-            // demi-texel de décalage) ; les coordonnées de texture des sommets en tiennent compte (`terrain.rs`).
-            let y = y0 + size * (1.0 - r as f64 / (n - 1) as f64);
-            for c in 0..n {
-                let x = x0 + size * c as f64 / (n - 1) as f64;
-                let detailed = match (&self.detail, &local_detail) {
-                    (Some(d), Some(l)) => d.texel(l, x, y),
-                    _ => None,
-                };
-                let base = |this: &Self| match this.texel(&local, x, y) {
-                    Some(c) => c,
-                    None => {
-                        let f = fallback(x, y);
-                        [f[0] * 255.0, f[1] * 255.0, f[2] * 255.0]
-                    }
-                };
-                let rgb = match (detailed, &self.detail) {
-                    (Some(c), Some(d)) if feather => {
-                        let w = d.detail_weight(x, y);
-                        if w >= 1.0 {
-                            c
-                        } else {
-                            let b = base(self);
-                            [
-                                b[0] + (c[0] - b[0]) * w,
-                                b[1] + (c[1] - b[1]) * w,
-                                b[2] + (c[2] - b[2]) * w,
-                            ]
-                        }
-                    }
-                    (Some(c), _) => c,
-                    (None, _) => base(self),
-                };
-                let k = shade.map_or(1.0, |m| f32::from(m[r * n + c]) / 255.0);
-                out.extend_from_slice(&[
-                    (rgb[0] * k).round().clamp(0.0, 255.0) as u8,
-                    (rgb[1] * k).round().clamp(0.0, 255.0) as u8,
-                    (rgb[2] * k).round().clamp(0.0, 255.0) as u8,
-                    255,
-                ]);
-            }
-        }
+        self.remplir(
+            &mut out,
+            (x0, y0, size),
+            (&xs, &ys),
+            size / n as f64,
+            fallback,
+            shade,
+        );
         // Mipmaps : moyenne 2 × 2 directement à la suite du tampon sans réallocations par niveau.
         let (mut start, mut s) = (0usize, n);
         while s > 1 {
@@ -994,6 +1061,54 @@ mod tests {
         assert_eq!(o.detail_len(), 0);
         let c = o.sample(100.0, 100.0).unwrap();
         assert!(c[0] > 150.0 && c[1] < 50.0);
+    }
+
+    /// Photo de bruit reproductible : toute erreur de position ou d'ordre se voit dans les octets.
+    fn bruit(graine: u32, n: usize) -> Tile {
+        let mut x = graine.wrapping_mul(2_654_435_761) | 1;
+        let rgb = (0..n * n * 3)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                (x >> 24) as u8
+            })
+            .collect();
+        Tile { rgb, n }
+    }
+
+    /// Le niveau 0 seul donne, texture finale comprise (mipmaps et BC1 refaits par `image_depuis_rgba`), les mêmes
+    /// octets que l'ancien chemin qui calculait la chaîne de la photo puis la jetait. Avec et sans données fines, au
+    /// bord de la couverture de détail (fondu) comme hors de toute couverture.
+    #[test]
+    fn le_niveau_zero_seul_donne_les_memes_textures_que_l_ancien_chemin() {
+        let large = || {
+            let mut t = HashMap::new();
+            t.insert((0, 0), bruit(1, 64));
+            Ortho::from_memory(t, 1000.0)
+        };
+        let fines = || {
+            let mut t = HashMap::new();
+            t.insert((0, 0), bruit(2, 128));
+            t.insert((1, 0), bruit(3, 128));
+            Ortho::from_memory(t, 250.0)
+        };
+        let repli = |_: f64, _: f64| [0.35, 0.37, 0.3];
+        let n = 128;
+        for o in [large(), large().with_detail(fines())] {
+            // Cœur du détail, bord du détail (fondu), à cheval sur le vide.
+            for (x0, y0) in [(60.0, 60.0), (440.0, 180.0), (-100.0, -50.0)] {
+                let chaine = o.chunk_texture(x0, y0, 127.5, n, &repli);
+                let niveau0 = o.chunk_niveau0(x0, y0, 127.5, n, &repli);
+                assert_eq!(niveau0.len(), n * n * 4);
+                assert_eq!(niveau0[..], chaine[..n * n * 4]);
+                let ancien =
+                    crate::toits_tuiles::image_depuis_rgba(n, n, &chaine[..n * n * 4], true);
+                let neuf = crate::toits_tuiles::image_depuis_rgba(n, n, &niveau0, true);
+                assert!(ancien.data.is_some() && ancien.data == neuf.data);
+                assert_eq!(ancien.texture_descriptor, neuf.texture_descriptor);
+            }
+        }
     }
 
     #[test]

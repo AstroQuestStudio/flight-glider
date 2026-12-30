@@ -539,13 +539,8 @@ fn composer_fenetre(photos: &crate::ortho::Ortho, centre: (f64, f64)) -> Option<
     let cote = PROCHE_COTE_M * (PROCHE_PX - 1) as f64 / PROCHE_PX as f64;
     let (x0, y0) = (centre.0 - cote * 0.5, centre.1 - cote * 0.5);
     photos.detail_covers(x0, y0, cote).then(|| {
-        let chaine = photos.chunk_texture(x0, y0, cote, PROCHE_PX, &|_, _| [0.35, 0.37, 0.3]);
-        let photo = crate::toits_tuiles::image_depuis_rgba(
-            PROCHE_PX,
-            PROCHE_PX,
-            &chaine[..PROCHE_PX * PROCHE_PX * 4],
-            true,
-        );
+        let niveau0 = photos.chunk_niveau0(x0, y0, cote, PROCHE_PX, &|_, _| [0.35, 0.37, 0.3]);
+        let photo = crate::toits_tuiles::image_depuis_rgba(PROCHE_PX, PROCHE_PX, &niveau0, true);
         let poids = match detail.dossier() {
             Some(d) => crate::occupation::composer(
                 &d.with_file_name(crate::occupation::DOSSIER),

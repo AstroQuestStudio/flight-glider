@@ -720,6 +720,14 @@ pub fn setup(
             f,
             [&park_white, &park_trim, &park_dark, &glass_mat],
         );
+        crate::vie_piste::poser(
+            &mut commands,
+            &mut meshes,
+            &mut materials,
+            &ts,
+            (site_lat, site_lon),
+            f,
+        );
     }
     let decor = fiche.is_none();
     for (g_idx, kind) in parked_kinds.iter().enumerate().filter(|_| decor) {
@@ -1045,6 +1053,8 @@ fn stationner(
             .map(|f| f.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
             .collect()
     });
+    let pneu = meshes.add(crate::vie_piste::lest());
+    let gomme = crate::vie_piste::matieres(materials).peint;
     let mut rang = 0;
     for (place, ac) in fiche.stationnement.iter().zip(modeles) {
         if !place.avion {
@@ -1064,12 +1074,12 @@ fn stationner(
             .filter_map(crate::ui::scene_hangar::y_min)
             .reduce(f32::min)
             .unwrap_or(-0.55);
-        // Un planeur à l'arrêt repose sur une roue et un bout d'aile.
-        let gite = if place.avion {
-            0.0
-        } else {
-            0.055 * if rang % 2 == 0 { 1.0 } else { -1.0 }
-        };
+        // Un planeur à l'arrêt repose sur sa roue et un bout d'aile, lesté d'un pneu.
+        let cote: f32 = if rang % 2 == 0 { -1.0 } else { 1.0 };
+        let saumon = (!place.avion)
+            .then(|| saumon(&ac.corps[0].0, cote))
+            .flatten();
+        let gite = saumon.map_or(0.0, |p| -cote * ((p.y - bas) / p.x.abs()).atan());
         commands
             .spawn((
                 Transform::from_rotation(
@@ -1081,8 +1091,29 @@ fn stationner(
                     local_pos: DVec3::new(x, y, ts.ground.height(x, y) - f64::from(bas)),
                 },
             ))
-            .with_children(|p| garnir_machine(p, ac, meshes, [&a, &b, &c, verre]));
+            .with_children(|p| {
+                if let Some(s) = saumon {
+                    // Posé sur le dessus de l'aile, un peu en retrait du bout.
+                    p.spawn((
+                        Mesh3d(pneu.clone()),
+                        MeshMaterial3d(gomme.clone()),
+                        Transform::from_translation(s + Vec3::new(-cote * 0.35, 0.09, 0.0)),
+                    ));
+                }
+                garnir_machine(p, ac, meshes, [&a, &b, &c, verre]);
+            });
     }
+}
+
+/// Point le plus bas du bout d'aile du côté `cote` (+1 : X positif), en repère du modèle.
+fn saumon(corps: &Mesh, cote: f32) -> Option<Vec3> {
+    let pts = corps.attribute(Mesh::ATTRIBUTE_POSITION)?.as_float3()?;
+    let bout = pts.iter().map(|p| p[0] * cote).fold(0.0f32, f32::max);
+    pts.iter()
+        .filter(|p| p[0] * cote > bout - 0.6)
+        .min_by(|a, b| a[1].total_cmp(&b[1]))
+        .map(|&p| Vec3::from(p))
+        .filter(|p| p.x.abs() > 3.0)
 }
 
 /// Calcule l'orientation de la manche à air (lacet vers où souffle le vent, inclinaison selon la vitesse du vent).

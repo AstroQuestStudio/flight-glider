@@ -67,6 +67,12 @@ pub struct Fiche {
     pub lignes: Vec<(Point, Point, f64)>,
     /// Petites balises rondes des voies de circulation.
     pub balises_rondes: Vec<Point>,
+    /// Remorques à planeur garées : extrémités (attelage en premier).
+    pub remorques: Vec<(Point, Point)>,
+    /// Voitures garées : position et cap de l'avant (degrés).
+    pub voitures: Vec<(Point, f64)>,
+    /// Pompe d'avitaillement : position et cap.
+    pub pompe: Option<(Point, f64)>,
 }
 
 fn point(v: &Value) -> Option<Point> {
@@ -141,6 +147,15 @@ pub fn lire(texte: &str) -> Option<Fiche> {
             .filter_map(|l| Some((point(&l["a"])?, point(&l["b"])?, nombre(l, "largeur")?)))
             .collect(),
         balises_rondes: liste("balises_rondes").iter().filter_map(point).collect(),
+        remorques: liste("remorques")
+            .iter()
+            .filter_map(|r| Some((point(&r["a"])?, point(&r["b"])?)))
+            .collect(),
+        voitures: liste("voitures")
+            .iter()
+            .filter_map(|c| Some((point(&c["p"])?, nombre(c, "cap")?)))
+            .collect(),
+        pompe: (|| Some((point(&v["pompe"]["p"])?, v["pompe"]["cap"].as_f64()?)))(),
     })
 }
 
@@ -789,6 +804,8 @@ mod tests {
         assert_eq!(f.hangars.len(), 8);
         assert_eq!(f.stationnement.len(), 5);
         assert_eq!(f.balises.len(), 25);
+        assert_eq!((f.remorques.len(), f.voitures.len()), (3, 4));
+        assert!(f.pompe.is_some());
         assert!(f.manche_a_air.is_some() && f.radome.is_some());
         let (a, b, largeur) = f.piste.expect("piste");
         let long = crate::monde_stream::local_site(a, b.0, b.1);

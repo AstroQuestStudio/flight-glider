@@ -80,6 +80,7 @@ mod tow_view;
 mod ui;
 mod ui_glass;
 mod vario_audio;
+mod vie_piste;
 mod views;
 mod vortex_view;
 mod window_cfg;
@@ -553,6 +554,7 @@ fn flight_plugin(app: &mut App) {
                 .chain(),
             (
                 crew_view::update,
+                vie_piste::depart,
                 atmo_view::toggle,
                 atmo_view::draw,
                 cockpit_view::head_keys,

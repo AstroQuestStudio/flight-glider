@@ -40,8 +40,8 @@
       "status": "approved",
       "notes": "",
       "asset_id": "AST-002",
-      "size_bytes": 6874,
-      "sha256": "d9e63ddfc55123ce4d71d5d308c8989f30e41a06ca4b79c8af9e0fdd9e4ba0fd"
+      "size_bytes": 7393,
+      "sha256": "62a75ccdfbba59041cd11d7e8bd2cbca9c1b163088c3373c2ea37e43abff89a4"
     },
     {
       "path": "assets/aircraft/ash31/aircraft.toml",
@@ -448,8 +448,8 @@
       "status": "approved",
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-026",
-      "size_bytes": 219521,
-      "sha256": "e7a457d0827bd273172d58766322d8ecaea8a869ac3ac814038db2e5332d7d32"
+      "size_bytes": 207614,
+      "sha256": "178fb228a82a5145348f15b6e909bdcfb4c63bb84eee37b7986d2d4b5852e9d1"
     },
     {
       "path": "assets/menu/affiches/couchant/0_ciel.webp",

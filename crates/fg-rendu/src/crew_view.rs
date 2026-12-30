@@ -1,13 +1,15 @@
 //! Équipage au sol (visuel) : un **coureur d'aile** qui tient le bout d'aile gauche puis court avec le planeur jusqu'à ce
 //! qu'il prenne de la vitesse, et un **signaleur** qui lève le bras tant que le remorqueur n'a pas démarré.
 //!
-//! Figures procédurales (capsules et sphère) : elles matérialisent les rôles, ce ne sont pas des modèles de personnes. Les
-//! gestes (bras levé, geste de la main) sont des animations simples, **à valider avec les procédures du club**.
+//! Silhouettes faites par le code ([`crate::vie_piste`]) : elles matérialisent les rôles, ce ne sont pas des personnes
+//! réelles. Les gestes (bras levé, geste de la main) sont des animations simples, **à valider avec les procédures du
+//! club**.
 //! Affiché seulement pour un départ au sol (le remorqueur démarre à l'arrêt).
 
 use bevy::prelude::*;
 use fg_sim::fg_base::DVec3;
 
+use crate::vie_piste::{self as vie, Tenue};
 use crate::{Clock, RenderOrigin, to_render};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -35,11 +37,11 @@ pub enum CrewJoint {
 }
 
 /// Longueurs des segments du bras (m) : haut du bras + avant-bras.
-const ARM_UPPER_LEN: f32 = 0.30;
-const ARM_FOREARM_LEN: f32 = 0.28;
+const ARM_UPPER_LEN: f32 = vie::BRAS;
+const ARM_FOREARM_LEN: f32 = vie::AVANT_BRAS;
 const SHOULDER_Y: f32 = 1.40;
-const THIGH_LEN: f32 = 0.42;
-const SHIN_LEN: f32 = 0.40;
+const THIGH_LEN: f32 = vie::CUISSE;
+const SHIN_LEN: f32 = vie::TIBIA;
 
 /// Cinématique inverse analytique 2D dans le plan sagittal `(avant, haut)` depuis l'épaule.
 /// Renvoie `(angle_epaule, angle_coude)` en radians pour une rotation autour de `+X` (bras pendant le long de `-Y`).
@@ -106,54 +108,41 @@ pub fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let vest = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.95, 0.45, 0.05),
-        emissive: LinearRgba::rgb(0.20, 0.08, 0.0),
-        perceptual_roughness: 0.78,
-        ..default()
-    });
-    let jacket_blue = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.16, 0.32, 0.62),
-        perceptual_roughness: 0.82,
-        ..default()
-    });
-    let pants = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.12, 0.14, 0.22),
-        perceptual_roughness: 0.9,
-        ..default()
-    });
-    let skin = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.85, 0.68, 0.55),
-        perceptual_roughness: 0.7,
-        ..default()
-    });
-    let torso = meshes.add(Capsule3d::new(0.18, 0.48));
-    let head = meshes.add(Sphere::new(0.115));
-    let thigh_m = meshes.add(Capsule3d::new(0.085, THIGH_LEN - 0.10));
-    let shin_m = meshes.add(Capsule3d::new(0.068, SHIN_LEN - 0.08));
-    let upper_arm_m = meshes.add(Capsule3d::new(0.056, ARM_UPPER_LEN - 0.08));
-    let forearm_m = meshes.add(Capsule3d::new(0.048, ARM_FOREARM_LEN - 0.08));
-
+    let peint = crate::vie_piste::matieres(&mut materials).peint;
+    let gilet = [0.85, 0.22, 0.005];
     let roles = [
-        (0usize, Role::WingRunner, vest.clone()),
-        (1usize, Role::Signaler, vest.clone()),
-        (2usize, Role::HookMarshall, jacket_blue),
+        (0usize, Role::WingRunner, gilet, Some([0.02, 0.05, 0.16])),
+        (1usize, Role::Signaler, gilet, Some([0.75, 0.75, 0.72])),
+        (2usize, Role::HookMarshall, [0.02, 0.08, 0.30], None),
     ];
-    for (idx, role, coat) in roles {
+    for (idx, role, haut, casquette) in roles {
+        let t = Tenue {
+            haut,
+            bas: [0.015, 0.017, 0.03],
+            cheveux: [0.05, 0.027, 0.012],
+            casquette,
+        };
+        let mut maille = |a: crate::vie_piste::Atelier| meshes.add(a.maillage());
+        let torso = maille(vie::torse(t));
+        let head = maille(vie::tete(t));
+        let thigh_m = maille(vie::cuisse(t));
+        let shin_m = maille(vie::tibia(t));
+        let upper_arm_m = maille(vie::bras(t));
+        let forearm_m = maille(vie::avant_bras(t));
         commands
             .spawn((Transform::default(), Visibility::Hidden, Crew { role, idx }))
             .with_children(|p| {
                 // Tronc + tête + bras articulés (épaule -> coude).
                 p.spawn((
                     Mesh3d(torso.clone()),
-                    MeshMaterial3d(coat.clone()),
+                    MeshMaterial3d(peint.clone()),
                     Transform::from_xyz(0.0, 1.15, 0.0),
                     CrewJoint::Torso(idx),
                 ))
                 .with_children(|t| {
                     t.spawn((
                         Mesh3d(head.clone()),
-                        MeshMaterial3d(skin.clone()),
+                        MeshMaterial3d(peint.clone()),
                         Transform::from_xyz(0.0, 0.52, 0.0),
                         CrewJoint::Head(idx),
                     ));
@@ -166,7 +155,7 @@ pub fn setup(
                         .with_children(|ua| {
                             ua.spawn((
                                 Mesh3d(upper_arm_m.clone()),
-                                MeshMaterial3d(coat.clone()),
+                                MeshMaterial3d(peint.clone()),
                                 Transform::from_xyz(0.0, -0.5 * ARM_UPPER_LEN, 0.0),
                             ));
                             ua.spawn((
@@ -177,7 +166,7 @@ pub fn setup(
                             .with_children(|fa| {
                                 fa.spawn((
                                     Mesh3d(forearm_m.clone()),
-                                    MeshMaterial3d(skin.clone()),
+                                    MeshMaterial3d(peint.clone()),
                                     Transform::from_xyz(0.0, -0.5 * ARM_FOREARM_LEN, 0.0),
                                 ));
                             });
@@ -194,7 +183,7 @@ pub fn setup(
                     .with_children(|th| {
                         th.spawn((
                             Mesh3d(thigh_m.clone()),
-                            MeshMaterial3d(pants.clone()),
+                            MeshMaterial3d(peint.clone()),
                             Transform::from_xyz(0.0, -0.5 * THIGH_LEN, 0.0),
                         ));
                         th.spawn((
@@ -205,7 +194,7 @@ pub fn setup(
                         .with_children(|sh| {
                             sh.spawn((
                                 Mesh3d(shin_m.clone()),
-                                MeshMaterial3d(pants.clone()),
+                                MeshMaterial3d(peint.clone()),
                                 Transform::from_xyz(0.0, -0.5 * SHIN_LEN, 0.0),
                             ));
                         });

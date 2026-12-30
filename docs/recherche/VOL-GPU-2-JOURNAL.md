@@ -26,6 +26,8 @@ développement n'en a pas.
 | hors | Routes en tracé BD TOPO avec marquage calculé | rendu logiciel | captures rue, village, vue haute | règles de marquage non vérifiées | dossier `routes-secteur` absent = pas de routes |
 | hors | Moellons sur les maisons anciennes | rendu logiciel | captures rue et village | proportion (2 sur 3) choisie à l'œil | `toits_tuiles.wesl`, variable `rustique` |
 | hors | Pilote lisible, conseil de train réservé aux trains rentrants | rendu logiciel | captures du poste | | |
+| hors | Compression BC1 du sol : couleur choisie par projection, blocs copiés par lignes | test CPU | erreur quadratique 5,492 contre 5,493 sur une image d'essai de 2048² ; 34 → 25 ms (rustc -O, hors du moteur) | non chronométré dans le jeu | commit seul |
+| outil | `tools/hors_carte` : statistiques du pilote AMD (RADV) pour une puce donnée, sans la carte | calcul | 164 étages compilés pour navi23 (RX 6600), rattachés à leur pipeline et à leur effet | statique : une boucle comptée une fois, ni mémoire ni filtrage ; pas des images par seconde | |
 
 ## Écarté
 

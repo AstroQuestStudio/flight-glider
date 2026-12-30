@@ -29,6 +29,7 @@ développement n'en a pas.
 | hors | Compression BC1 du sol : couleur choisie par projection, blocs copiés par lignes | test CPU | erreur quadratique 5,492 contre 5,493 sur une image d'essai de 2048² ; 34 → 25 ms (rustc -O, hors du moteur) | non chronométré dans le jeu | commit seul |
 | outil | `tools/hors_carte` : statistiques du pilote AMD (RADV) pour une puce donnée, sans la carte | calcul | 164 étages compilés pour navi23 (RX 6600), rattachés à leur pipeline et à leur effet | statique : une boucle comptée une fois, ni mémoire ni filtrage ; pas des images par seconde | |
 | hors | Sol : éclairage complet compilé seulement avec `--sol-pbr` ; roche et neige lues seulement où elles servent | `cout_shaders.py`, navi23 | pixels du sol : 14 583 → 10 283 instructions, 375 → 195 lectures mémoire, 128 → 96 VGPR | statique ; non chronométré sur une carte | commit seul |
+| outil | Comptage des pixels par passe (`--profil --bench`, rendu logiciel, village LFAS en 1280×720) | statistiques de pipeline | passe opaque 555 000 pixels, ciel 922 000, prépasse 491 000, TAA et netteté 922 000 ; 1,17 million de sommets en passe opaque | ne pas figer le temps (`--temps-fige` bloque le banc) | |
 
 ## Écarté
 

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::mesh::AttributeQuantization;
+use bevy::mesh::{AttributeQuantization, MeshVertexAttribute, VertexAttributeValues};
 use bevy::prelude::*;
 use bevy::render::mesh::{RenderMesh, RenderMeshBufferInfo};
 use bevy::render::render_asset::RenderAssets;
@@ -200,12 +200,36 @@ fn processeur(images: Res<Assets<Image>>, meshes: Res<Assets<Mesh>>, mut n: Loca
     }
 }
 
-/// Allège un maillage sans rien changer à l'image ni aux shaders : indices sur 16 bits quand le nombre de sommets le
-/// permet (exact), couleurs de sommet en demi-précision (8 octets au lieu de 16, les valeurs au-delà de 1 restent).
+/// Étendue (max − min) des coordonnées de texture, `None` si absentes ou déjà compressées.
+fn etendue(mesh: &Mesh, attribut: MeshVertexAttribute) -> Option<Vec2> {
+    let Some(VertexAttributeValues::Float32x2(uv)) = mesh.attribute(attribut) else {
+        return None;
+    };
+    let (bas, haut) = uv.iter().fold((Vec2::MAX, Vec2::MIN), |(b, h), &v| {
+        (b.min(v.into()), h.max(v.into()))
+    });
+    (!uv.is_empty()).then(|| haut - bas)
+}
+
+/// Allège un maillage sans rien changer à l'image ni aux shaders (Bevy décompresse dans le sien) :
+/// - indices sur 16 bits quand le nombre de sommets le permet (exact) ;
+/// - couleurs en demi-précision (8 octets au lieu de 16, les valeurs au-delà de 1 restent) ;
+/// - normales et tangentes en octaèdre 16 bits (4 octets au lieu de 12 et 16) ;
+/// - coordonnées de texture sur 16 bits (4 octets au lieu de 8) quand l'erreur est invisible : la première si son
+///   étendue tient dans 2 (pas sous 1/30 000), la seconde si elle est la même à tous les sommets (la couche de photo
+///   d'un morceau de terrain). Les façades, qui rangent leurs fiches en entiers dans la seconde, restent en 32 bits.
 fn alleger(mesh: &mut Mesh) {
     mesh.compress_indices();
-    // Sans couleurs, ou déjà converties : rien à faire.
+    // Attribut absent ou déjà converti : rien à faire.
     let _ = mesh.quantize_colors(AttributeQuantization::Float16);
+    let _ = mesh.compress_normals();
+    let _ = mesh.compress_tangents();
+    if etendue(mesh, Mesh::ATTRIBUTE_UV_0).is_some_and(|e| e.max_element() <= 2.0) {
+        let _ = mesh.compress_uv0();
+    }
+    if etendue(mesh, Mesh::ATTRIBUTE_UV_1) == Some(Vec2::ZERO) {
+        let _ = mesh.compress_uv1();
+    }
 }
 
 /// Allège chaque maillage neuf avant qu'il parte vers la carte graphique. Seuls ceux que le processeur ne relit pas
@@ -246,7 +270,7 @@ mod tests {
 
     #[test]
     fn un_maillage_allege_garde_ses_triangles_et_ses_couleurs_au_dela_de_un() {
-        use bevy::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+        use bevy::mesh::{Indices, PrimitiveTopology};
         let mut m = Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
@@ -263,6 +287,38 @@ mod tests {
         // Une seconde passe ne change rien.
         alleger(&mut m);
         assert_eq!(m.count_vertices(), 3);
+    }
+
+    #[test]
+    fn les_coordonnees_ne_sont_compressees_que_si_c_est_invisible() {
+        use bevy::mesh::PrimitiveTopology;
+        let maillage = |uv0: Vec<[f32; 2]>, uv1: Vec<[f32; 2]>| {
+            let mut m = Mesh::new(
+                PrimitiveTopology::TriangleList,
+                RenderAssetUsages::RENDER_WORLD,
+            )
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32; 3]; 3])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 1.0, 0.0]; 3])
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv0)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, uv1);
+            alleger(&mut m);
+            let octets = |a: MeshVertexAttribute| m.attribute(a).map(|v| v.get_bytes().len() / 3);
+            (
+                octets(Mesh::ATTRIBUTE_NORMAL),
+                octets(Mesh::ATTRIBUTE_UV_0),
+                octets(Mesh::ATTRIBUTE_UV_1),
+            )
+        };
+        // Morceau de terrain : photo dans [0, 1], couche constante.
+        let uv = vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
+        assert_eq!(
+            maillage(uv, vec![[7.0, 0.0]; 3]),
+            (Some(4), Some(4), Some(4))
+        );
+        // Façade : travées au-delà de 2 et fiche qui varie.
+        let travees = vec![[0.0, 0.0], [14.0, 0.0], [0.0, 3.0]];
+        let fiches = vec![[14.0, 40_000.0], [14.0, 40_000.0], [3.0, 40_000.0]];
+        assert_eq!(maillage(travees, fiches), (Some(4), Some(8), Some(8)));
     }
 
     #[test]

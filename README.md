@@ -159,6 +159,7 @@ Mesuré sur la scène de Falaise (LFAS) en 640 × 360 avec le rendu logiciel, pa
 - Carte des champs : deux octets par case au lieu de quatre (−32 Mio).
 - Ombre des lampes ponctuelles : réduite, aucune lampe n'en projette (−24 Mio).
 - Maillages : indices sur 16 bits quand c'est exact, couleurs de sommet en demi-précision (`memoire.rs`), −22 Mio (155 → 134 Mio).
+- Ensuite (30/12) : normales, tangentes et, quand l'erreur est invisible, coordonnées de texture sur 16 bits (Bevy les décompresse) : sommets 146 → 116 Mio, total **711 → 672 Mio alloués, 1 088 → 960 Mio réservés**, même vue, 0,06 % de pixels différents de plus de 40 sur 255. Les maillages des planeurs restent en 32 bits : la flexion des ailes les relit.
 - Herbe à gabarit partagé : 27 Mio de géométrie en moins (**calcul**, la mesure de départ l'incluait déjà).
 - Essayé et écarté : BC7 en mode 6 pour les cartes de relief (écart de 18 sur 255, beaucoup trop visible).
 

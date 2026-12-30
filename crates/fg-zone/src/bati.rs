@@ -33,6 +33,9 @@ pub const FLOOR_HEIGHT: f64 = 3.0;
 pub const DEFAULT_HEIGHT: f64 = 6.0;
 /// Largeur d'une travée de façade (m) : une fenêtre par travée. NON VÉRIFIÉ : ordre de grandeur courant.
 pub const BAY_WIDTH: f64 = 3.5;
+/// Longueur (m) sous laquelle un mur ne reçoit pas de fenêtre : décrochements et angles coupés des emprises, où une
+/// travée écrasée ferait une meurtrière. Choix d'habillage.
+const MUR_SANS_FENETRE: f64 = 1.8;
 /// Point de la texture de façade sans fenêtre : les toits et les pignons y sont plaqués (couleur unie).
 pub const PLAIN_UV: [f32; 2] = [0.04, 0.04];
 /// Surface minimale (m²) d'une emprise gardée : en dessous, la géométrie est jugée dégénérée. Tolérance numérique,
@@ -319,8 +322,12 @@ fn extrude_core(b: &Building, ground_h: f64, center: [f64; 2], flat_roof: bool) 
         // Nombre entier de travées par mur (au moins une) : les fenêtres ne sont jamais coupées dans les angles.
         let bays = (len / BAY_WIDTH).round().max(1.0) as f32;
         let storeys = ((top - bottom) / FLOOR_HEIGHT).max(0.0) as f32;
-        mesh.uvs
-            .extend([[0.0, 0.0], [bays, 0.0], [bays, storeys], [0.0, storeys]]);
+        if len < MUR_SANS_FENETRE {
+            mesh.uvs.extend([PLAIN_UV; 4]);
+        } else {
+            mesh.uvs
+                .extend([[0.0, 0.0], [bays, 0.0], [bays, storeys], [0.0, storeys]]);
+        }
         mesh.indices
             .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
     }
@@ -684,6 +691,35 @@ fn retrait_sain(ring: &[[f64; 2]], rentre: &[[f64; 2]]) -> bool {
     meme_sens && sans_croisement && rentre.iter().all(|&p| dans_anneau(ring, p))
 }
 
+/// Contour d'une maison au toit en retrait : sens direct, sans les points doublés ni ceux posés au milieu d'un mur
+/// droit. Une arête très courte s'effondre dès qu'on rentre le contour et arrêterait le toit bien avant le faîte : on la
+/// gomme. Les murs, la porte et le toit suivent **ce** contour : un mur laissé à l'emprise brute percerait le toit.
+fn contour_simplifie(footprint: &[[f64; 2]]) -> Vec<[f64; 2]> {
+    let mut ring = footprint.to_vec();
+    if signed_area(&ring) < 0.0 {
+        ring.reverse();
+    }
+    ring.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.9);
+    if ring.len() > 3 {
+        let (a, z) = (ring[0], ring[ring.len() - 1]);
+        if (a[0] - z[0]).hypot(a[1] - z[1]) < 0.9 {
+            ring.pop();
+        }
+    }
+    let mut i = 0;
+    while ring.len() > 3 && i < ring.len() {
+        let n = ring.len();
+        let (a, p, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+        let longueurs = (p[0] - a[0]).hypot(p[1] - a[1]) * (c[0] - p[0]).hypot(c[1] - p[1]);
+        if cross(a, p, c).abs() < 0.05 * longueurs {
+            ring.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    ring
+}
+
 /// Toit d'une maison au plan quelconque : un pan le long de chaque mur, qui rentre jusqu'à un petit faîte plat. Sans lui
 /// ces maisons restent des boîtes. Pas pour les monuments, hangars et commerces, ni pour un toit relevé plat par l'IGN.
 fn toit_en_retrait(
@@ -713,23 +749,7 @@ fn toit_en_retrait(
     {
         return None;
     }
-    // Sens direct, sans les points doublés ni ceux posés au milieu d'un mur droit.
-    let mut ring = b.footprint.clone();
-    if aire < 0.0 {
-        ring.reverse();
-    }
-    ring.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.4);
-    let mut i = 0;
-    while ring.len() > 3 && i < ring.len() {
-        let n = ring.len();
-        let (a, p, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
-        let longueurs = (p[0] - a[0]).hypot(p[1] - a[1]) * (c[0] - p[0]).hypot(c[1] - p[1]);
-        if cross(a, p, c).abs() < 0.05 * longueurs {
-            ring.remove(i);
-        } else {
-            i += 1;
-        }
-    }
+    let ring = contour_simplifie(&b.footprint);
     if ring.len() < 3 {
         return None;
     }
@@ -740,21 +760,30 @@ fn toit_en_retrait(
         })
         .sum();
     let large = signed_area(&ring).abs() / perimetre;
-    let (d, faite) = [1.0, 0.8, 0.6, 0.45, 0.3].iter().find_map(|k| {
-        let d = k * large;
-        decale(&ring, d)
-            .filter(|r| retrait_sain(&ring, r))
-            .map(|r| (d, r))
-    })?;
+    // Le retrait le plus grand qui laisse un contour simple, trouvé par dichotomie : les pans montent alors jusqu'à une
+    // arête de faîte étroite, et non jusqu'à une terrasse.
+    let rentre = |d: f64| decale(&ring, d).filter(|r| retrait_sain(&ring, r));
+    rentre(0.3 * large)?;
+    let (mut bas_d, mut haut_d) = (0.3 * large, 2.0 * large);
+    for _ in 0..14 {
+        let m = 0.5 * (bas_d + haut_d);
+        if rentre(m).is_some() {
+            bas_d = m;
+        } else {
+            haut_d = m;
+        }
+    }
+    let d = 0.95 * bas_d;
+    let faite = rentre(d)?;
     let rise = b
         .fiche
         .toit
-        .map_or(0.8 * d, f64::from)
+        .map_or(0.9 * d, f64::from)
         .clamp(0.6, 5.0)
         .min(0.45 * b.height);
     let egout_m = b.height - rise;
     let eave = Building {
-        footprint: b.footprint.clone(),
+        footprint: ring.clone(),
         height: egout_m,
         ground: b.ground,
         fiche: b.fiche,
@@ -767,33 +796,93 @@ fn toit_en_retrait(
             (-(p[1] - center[1])) as f32,
         ]
     };
-    let haut = ground_h + egout_m + rise;
+    // Sur une bande étroite et longue (murs non parallèles), le haut sera un petit faîtage, pris sur la montée : le point
+    // haut reste la hauteur donnée.
+    let faitage = oriented_rect(&faite)
+        .filter(|r| r.half_short <= 1.6 && r.half_long >= 1.5 * r.half_short)
+        .map(|r| {
+            let cap = (0.5 * r.half_short).min(0.4).min(0.4 * rise);
+            (r, cap)
+        });
+    let montee = rise - faitage.as_ref().map_or(0.0, |f| f.1);
+    let haut = ground_h + egout_m + montee;
     let debord = decale(&ring, -overhang).unwrap_or_else(|| ring.clone());
-    let bas = ground_h + egout_m - overhang * rise / d;
+    let bas = ground_h + egout_m - overhang * montee / d;
     let n = ring.len();
+    let egout_alt = ground_h + egout_m;
     for i in 0..n {
         let j = (i + 1) % n;
+        // Débord puis pan : la couverture passe exactement par le haut du mur, quelle que soit la pente du pan. D'un seul
+        // tenant du débord au faîte, un faîte resserré la ferait passer dessous et le mur la percerait.
         push_face(
             &mut mesh,
             &[
                 pt(debord[i], bas),
                 pt(debord[j], bas),
+                pt(ring[j], egout_alt),
+                pt(ring[i], egout_alt),
+            ],
+            [0.0, 1.0, 0.0],
+        );
+        push_face(
+            &mut mesh,
+            &[
+                pt(ring[i], egout_alt),
+                pt(ring[j], egout_alt),
+                pt(faite[j], haut),
+            ],
+            [0.0, 1.0, 0.0],
+        );
+        push_face(
+            &mut mesh,
+            &[
+                pt(ring[i], egout_alt),
                 pt(faite[j], haut),
                 pt(faite[i], haut),
             ],
             [0.0, 1.0, 0.0],
         );
     }
-    for t in triangulate(&faite) {
-        push_face(
-            &mut mesh,
-            &[
-                pt(faite[t[0] as usize], haut),
-                pt(faite[t[1] as usize], haut),
-                pt(faite[t[2] as usize], haut),
-            ],
-            [0.0, 1.0, 0.0],
-        );
+    // Le haut : un petit faîtage à deux versants le long de l'axe, ou, sur un plan en L au haut large, un dessus plat.
+    // Les pans restent plans dans les deux cas.
+    match faitage {
+        Some((r, cap)) => {
+            // Le faîtage s'arrête avant les bouts : ils finissent en croupe, pas en petit pignon.
+            let demi = (r.half_long - r.half_short).max(0.0);
+            let sur_axe = |q: [f64; 2]| {
+                let t = (q[0] - r.centre[0]) * r.u[0] + (q[1] - r.centre[1]) * r.u[1];
+                let t = t.clamp(-demi, demi);
+                [r.centre[0] + t * r.u[0], r.centre[1] + t * r.u[1]]
+            };
+            let arete = haut + cap;
+            for i in 0..n {
+                let j = (i + 1) % n;
+                let (pi, pj) = (sur_axe(faite[i]), sur_axe(faite[j]));
+                push_face(
+                    &mut mesh,
+                    &[pt(faite[i], haut), pt(faite[j], haut), pt(pj, arete)],
+                    [0.0, 1.0, 0.0],
+                );
+                push_face(
+                    &mut mesh,
+                    &[pt(faite[i], haut), pt(pj, arete), pt(pi, arete)],
+                    [0.0, 1.0, 0.0],
+                );
+            }
+        }
+        None => {
+            for t in triangulate(&faite) {
+                push_face(
+                    &mut mesh,
+                    &[
+                        pt(faite[t[0] as usize], haut),
+                        pt(faite[t[1] as usize], haut),
+                        pt(faite[t[2] as usize], haut),
+                    ],
+                    [0.0, 1.0, 0.0],
+                );
+            }
+        }
     }
     Some(mesh)
 }
@@ -851,9 +940,10 @@ fn equiper_en_retrait(
     if matches!(style, Style::Annexe) {
         return;
     }
-    let n = b.footprint.len();
+    let contour = contour_simplifie(&b.footprint);
+    let n = contour.len();
     let mur = |i: usize| {
-        let (a, c) = (b.footprint[i], b.footprint[(i + 1) % n]);
+        let (a, c) = (contour[i], contour[(i + 1) % n]);
         (a, c, (c[0] - a[0]).hypot(c[1] - a[1]))
     };
     let Some((a, c, l)) = (0..n).map(mur).max_by(|x, y| x.2.total_cmp(&y.2)) else {
@@ -863,15 +953,14 @@ fn equiper_en_retrait(
         return;
     }
     let u = [(c[0] - a[0]) / l, (c[1] - a[1]) / l];
-    // Normale sortante : à droite de l'arête pour un contour direct, à gauche sinon.
-    let sens = aire.signum();
-    let dehors = [sens * u[1], -sens * u[0]];
+    // Normale sortante : à droite de l'arête (le contour est direct).
+    let dehors = [u[1], -u[0]];
     if h % 100 < CHIMNEY_SHARE_PERCENT {
         // Du milieu du plus long mur vers le centre : sous le pan, la souche le traverse.
         let m = [(a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0];
         let g = centroid(&b.footprint);
         let p = [m[0] + 0.75 * (g[0] - m[0]), m[1] + 0.75 * (g[1] - m[1])];
-        if dans_anneau(&b.footprint, p) {
+        if dans_anneau(&contour, p) {
             let top = ground_h + b.height;
             souche(mesh, p, u, 0.3, [top - 1.6, top + 0.8], center);
         }
@@ -3163,6 +3252,56 @@ mod tests {
                 "à {d:.0} m : centre ({:.1}, {:.1}), long {l:.1} m, haut {h:.1} m, milieu façade sud ({:.1}, {:.1})",
                 c[0], c[1], south[0], south[1]
             );
+        }
+    }
+
+    /// Aire au sol (m²) des triangles de `m` tournés vers le ciel à la verticale : la partie plate d'un toit.
+    fn aire_plate(m: &BuildingMesh) -> f32 {
+        m.indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|t| m.normals[t[0] as usize][1] > 0.999)
+            .map(|t| {
+                let [a, b, c] = [0, 1, 2].map(|k| m.positions[t[k] as usize]);
+                0.5 * ((b[0] - a[0]) * (c[2] - a[2]) - (c[0] - a[0]) * (b[2] - a[2])).abs()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn le_toit_en_retrait_finit_en_arete_et_un_pan_coupe_reste_aveugle() {
+        // Maison réelle près de Falaise (BD TOPO, recalée à l'origine), avec ses arêtes de 22 et 41 cm.
+        let mut b = block(18.0, 8.0, 0.0);
+        b.footprint = vec![
+            [18.4, 6.3],
+            [18.2, 6.4],
+            [11.6, 7.9],
+            [11.2, 8.0],
+            [0.0, 6.1],
+            [1.3, 0.0],
+            [13.3, 1.7],
+            [18.8, 1.2],
+        ];
+        b.height = 10.8;
+        let c = centroid(&b.footprint);
+        let m = toit_en_retrait(&b, 0.0, c, DETAIL_OVERHANG).unwrap();
+        // Une terrasse de 2 m de large ferait plus de 25 m² : ici le haut est un petit faîtage, sans rien de plat.
+        assert!(aire_plate(&m) < 0.5, "{}", aire_plate(&m));
+        // Aucun pan du toit n'est vrillé au point de devenir presque vertical.
+        for n in m.normals.iter().filter(|n| n[1] > 0.05) {
+            assert!(n[1] > 0.45, "pan trop raide : {n:?}");
+        }
+        // Les murs suivent le contour du toit : les arêtes de 22 et 41 cm ont disparu, aucun mur ne perce le toit.
+        let contour = contour_simplifie(&b.footprint);
+        assert_eq!(contour.len(), 6);
+        for (p, n) in m.positions.iter().zip(&m.normals) {
+            if n[1].abs() < 0.1 {
+                let sur_le_contour = contour.iter().any(|q| {
+                    (f64::from(p[0]) - (q[0] - c[0])).hypot(f64::from(p[2]) + (q[1] - c[1])) < 0.01
+                });
+                assert!(sur_le_contour, "mur hors contour : {p:?}");
+            }
         }
     }
 }

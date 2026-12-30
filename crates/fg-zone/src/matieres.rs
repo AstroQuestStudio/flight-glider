@@ -649,64 +649,68 @@ fn pierre(n: usize) -> Matiere {
     t.finir(1.0, 0.35)
 }
 
-/// Pierres de tailles inégales : une grille de 8 × 13 germes tirés au sort (cellules de Voronoï, périodiques), dont les
-/// frontières font les joints.
+/// Moellons en assises : des rangs à peu près horizontaux, de hauteurs inégales, faits de pierres de longueurs inégales,
+/// parfois deux petites l'une sur l'autre ; joints à la chaux. Périodique dans les deux sens.
 fn moellons(n: usize) -> Matiere {
-    const COLONNES: i64 = 8;
-    const RANGS: i64 = 13;
+    const RANGS: usize = 15;
     let cote = Genre::Moellons.cote_m();
-    let (large, haut) = (cote / COLONNES as f32, cote / RANGS as f32);
-    let germe = |i: i64, j: i64| {
-        let (a, b) = (i.rem_euclid(COLONNES), j.rem_euclid(RANGS));
-        // Un rang sur deux décalé, comme on croise les joints en maçonnant.
-        let decale = 0.5 * (b % 2) as f32;
-        [
-            (i as f32 + decale + 0.15 + 0.7 * propre(a, b, 97)) * large,
-            (j as f32 + 0.28 + 0.44 * propre(a, b, 98)) * haut,
-        ]
-    };
+    // Bords des assises : hauteurs tirées au sort puis ramenées au côté de l'image.
+    let hauteurs: Vec<f32> = (0..RANGS)
+        .map(|r| 0.62 + 0.76 * propre(r as i64, 0, 97))
+        .collect();
+    let total: f32 = hauteurs.iter().sum();
+    let mut assises = vec![0.0f32];
+    for h in &hauteurs {
+        assises.push(assises[assises.len() - 1] + h * cote / total);
+    }
+    // Dans chaque assise : de 6 à 9 pierres, et un départ propre à l'assise pour que les joints se croisent.
+    let pierres: Vec<(f32, Vec<f32>)> = (0..RANGS as i64)
+        .map(|r| {
+            let nb = 6 + (propre(r, 1, 98) * 4.0) as i64;
+            let longueurs: Vec<f32> = (0..nb).map(|k| 0.5 + propre(r, k, 99)).collect();
+            let total: f32 = longueurs.iter().sum();
+            let mut x = vec![0.0f32];
+            for l in &longueurs {
+                x.push(x[x.len() - 1] + l * cote / total);
+            }
+            (propre(r, 2, 100) * cote, x)
+        })
+        .collect();
     let texel = n as f32 / cote;
     let t = Toile::fond(n, |u, v| {
-        // Bords des pierres légèrement cassés.
-        let casse = [
-            (fbm(u, v, 22, 3, 99) - 0.5) * 0.035,
-            (fbm(u, v, 22, 3, 100) - 0.5) * 0.035,
-        ];
-        let p = [u * cote + casse[0], v * cote + casse[1]];
-        let j0 = (p[1] / haut).floor() as i64;
-        let mut pres = (f32::MAX, [0.0f32; 2], (0i64, 0i64));
-        for j in j0 - 1..=j0 + 1 {
-            let i0 = (p[0] / large - 0.5 * (j.rem_euclid(RANGS) % 2) as f32).floor() as i64;
-            for i in i0 - 1..=i0 + 1 {
-                let g = germe(i, j);
-                // Plus larges que hautes : la hauteur compte davantage.
-                let d = (p[0] - g[0]).powi(2) + ((p[1] - g[1]) * 1.6).powi(2);
-                if d < pres.0 {
-                    pres = (d, g, (i, j));
-                }
+        // Assises qui ondulent un peu, joints montants pas tout à fait droits.
+        let y = (v * cote + (fbm(u, v, 7, 3, 106) - 0.5) * 0.06).rem_euclid(cote);
+        let r = assises.partition_point(|&a| a <= y).clamp(1, RANGS) - 1;
+        let (mut y0, mut y1) = (assises[r], assises[r + 1]);
+        let (depart, x) = &pierres[r];
+        let penche = (propre(r as i64, 3, 107) - 0.5) * 0.5;
+        let xx = (u * cote - depart
+            + penche * (y - 0.5 * (y0 + y1))
+            + (fbm(u, v, 18, 3, 108) - 0.5) * 0.05)
+            .rem_euclid(cote);
+        let k = x.partition_point(|&a| a <= xx).clamp(1, x.len() - 1) - 1;
+        let (i, mut j) = (k as i64, 2 * r as i64);
+        // Une pierre sur cinq d'une assise haute est faite de deux petites.
+        if y1 - y0 > 0.13 && propre(i, j, 109) > 0.8 {
+            let milieu = y0 + (y1 - y0) * (0.4 + 0.2 * propre(i, j, 110));
+            if y < milieu {
+                y1 = milieu;
+            } else {
+                y0 = milieu;
+                j += 1;
             }
         }
-        let (_, g, (i, j)) = pres;
-        let mut bord = f32::MAX;
-        for dj in -2..=2 {
-            for di in -2..=2 {
-                if (di, dj) == (0, 0) {
-                    continue;
-                }
-                let q = germe(i + di, j + dj);
-                // Distance à la frontière, dans le repère étiré qui a choisi la pierre.
-                let n = [q[0] - g[0], (q[1] - g[1]) * 1.6];
-                let l = n[0].hypot(n[1]).max(1e-6);
-                let m = [
-                    p[0] - 0.5 * (g[0] + q[0]),
-                    (p[1] - 0.5 * (g[1] + q[1])) * 1.6,
-                ];
-                bord = bord.min(-(m[0] * n[0] + m[1] * n[1]) / l);
-            }
-        }
-        let joint = 1.0 - ((bord - 0.007) / 0.008).clamp(0.0, 1.0);
-        let id = propre(i.rem_euclid(COLONNES), j.rem_euclid(RANGS), 101);
-        let autre = propre(i.rem_euclid(COLONNES), j.rem_euclid(RANGS), 102);
+        // Distance au bord de la pierre, coins arrondis.
+        let (dx, dy) = ((xx - x[k]).min(x[k + 1] - xx), (y - y0).min(y1 - y));
+        const ROND: f32 = 0.035;
+        let bord = if dx < ROND && dy < ROND {
+            ROND - (ROND - dx).hypot(ROND - dy)
+        } else {
+            dx.min(dy)
+        } + (fbm(u, v, 40, 2, 111) - 0.5) * 0.012;
+        let joint = 1.0 - ((bord - 0.006) / 0.007).clamp(0.0, 1.0);
+        let id = propre(i, j, 101);
+        let autre = propre(i, j, 102);
         let grain = bruit(u, v, 210, 103);
         let veine = fbm(u, v, 12, 4, 104);
         let base = mixer(srgb(178, 160, 122), srgb(222, 208, 170), id);

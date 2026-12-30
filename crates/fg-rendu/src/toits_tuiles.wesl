@@ -220,7 +220,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         var rug = pbr_input.material.perceptual_roughness;
         var refl = pbr_input.material.reflectance;
         var lueur = vec3<f32>(0.0);
-        let loin = smoothstep(0.12, 0.55, max(fw.x, fw.y));
+        // Les baies sont filtrées par leur surface couverte : elles restent lisibles tant qu'un pixel est plus petit qu'elles.
+        let loin = smoothstep(0.30, 1.00, max(fw.x, fw.y));
         let soleil = select(vec3<f32>(0.0, 1.0, 0.0), lights.directional_lights[0].direction_to_light, lights.n_directional_lights > 0u);
         let st = vec3<f32>(dot(soleil, t3), soleil.y, dot(soleil, n));
         // Déplacement sur la façade, par mètre de profondeur, d'un rayon qui remonte vers le soleil.
@@ -282,6 +283,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
 
         var dessine = false;
+        // Part du mur occupée par les baies (elle assombrit la moyenne vue de loin).
+        var part = 0.0;
         // --------------------------------------------------------------------------------------- portails et garages
         if style == 3u && travees >= 2.0 && cote_porte < 0.45 {
             let demi = min(2.3, 0.4 * long);
@@ -294,6 +297,18 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             col = mix(col, vec3<f32>(0.09, 0.09, 0.09), rail);
             norm = normalize(mix(norm, n, porte));
             rug = mix(rug, 0.45, porte);
+        }
+        // Hauts jours des grands bâtiments maçonnés (ateliers, gymnases, écoles) : sans eux, des murs nus.
+        if style == 3u && code != 5 && egout >= 3.5 && !dessine {
+            let baie = vec2<f32>(fract(q.x / 3.5) * 3.5, q.y);
+            let vitre = couvre(baie, vec2<f32>(0.9, egout - 1.7), vec2<f32>(2.6, egout - 0.7), fw)
+                * couvre(q, vec2<f32>(0.6, 0.0), vec2<f32>(long - 0.6, egout), fw);
+            // De loin, la moyenne du bandeau.
+            let trame = mix(0.45 * couvre(q, vec2<f32>(0.6, egout - 1.7), vec2<f32>(long - 0.6, egout - 0.7), fw), vitre, net(3.5, fw.x));
+            col = mix(col, vec3<f32>(0.07, 0.09, 0.11), trame);
+            part = 0.49 / egout;
+            norm = normalize(mix(norm, n, trame));
+            rug = mix(rug, 0.15, trame);
         }
         // Bande translucide en haut des hangars.
         if style == 3u && code == 5 && etages >= 2.0 {
@@ -324,7 +339,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
         // ----------------------------------------------------------------------------------------------- les baies
         let habitable = in.uv.y >= 1.0 && style != 3u && style != 6u && !dessine;
-        var part = 0.0;
         if habitable {
             var p = vec2<f32>(fract(in.uv.x), fract(in.uv.y)) * TRAVEE;
             let baie = hash12(floor(in.uv) + bati * 61.0);

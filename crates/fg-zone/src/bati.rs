@@ -628,12 +628,274 @@ pub fn extrude_with_roof(
     }
     match toits_a_ailes(b) {
         Some(t) => mesh_a_ailes(b, &t, ground_h, center, 0.0),
-        None => mesh_en_biais(b, ground_h, center).unwrap_or_else(|| {
-            let mut m = extrude_at(b, ground_h, center);
-            creneler(&mut m, b, ground_h, center);
-            m
-        }),
+        None => mesh_en_biais(b, ground_h, center)
+            .or_else(|| toit_en_retrait(b, ground_h, center, 0.0))
+            .unwrap_or_else(|| {
+                let mut m = extrude_at(b, ground_h, center);
+                creneler(&mut m, b, ground_h, center);
+                m
+            }),
     }
+}
+
+/// Contour décalé de `d` mètres vers l'intérieur (vers l'extérieur si `d` est négatif), sommet pour sommet. `ring` est
+/// parcouru dans le sens direct. `None` si un angle est trop aigu pour se décaler.
+fn decale(ring: &[[f64; 2]], d: f64) -> Option<Vec<[f64; 2]>> {
+    let n = ring.len();
+    let normale = |a: [f64; 2], b: [f64; 2]| {
+        let (x, y) = (b[0] - a[0], b[1] - a[1]);
+        let l = x.hypot(y).max(1e-9);
+        [-y / l, x / l]
+    };
+    (0..n)
+        .map(|i| {
+            let (avant, p, apres) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+            let (a, b) = (normale(avant, p), normale(p, apres));
+            let k = 1.0 + a[0] * b[0] + a[1] * b[1];
+            (k > 0.3).then(|| [p[0] + d * (a[0] + b[0]) / k, p[1] + d * (a[1] + b[1]) / k])
+        })
+        .collect()
+}
+
+fn se_croisent(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    cross(a, b, c) * cross(a, b, d) < 0.0 && cross(c, d, a) * cross(c, d, b) < 0.0
+}
+
+/// Le contour rentré reste-t-il une figure simple, dans le même sens que l'original ?
+fn retrait_sain(ring: &[[f64; 2]], rentre: &[[f64; 2]]) -> bool {
+    let n = ring.len();
+    let meme_sens = (0..n).all(|i| {
+        let j = (i + 1) % n;
+        (ring[j][0] - ring[i][0]) * (rentre[j][0] - rentre[i][0])
+            + (ring[j][1] - ring[i][1]) * (rentre[j][1] - rentre[i][1])
+            > 0.0
+    });
+    let sans_croisement = (0..n).all(|i| {
+        (i + 2..n).all(|j| {
+            (i == 0 && j == n - 1)
+                || !se_croisent(
+                    rentre[i],
+                    rentre[(i + 1) % n],
+                    rentre[j],
+                    rentre[(j + 1) % n],
+                )
+        })
+    });
+    meme_sens && sans_croisement && rentre.iter().all(|&p| dans_anneau(ring, p))
+}
+
+/// Toit d'une maison au plan quelconque : un pan le long de chaque mur, qui rentre jusqu'à un petit faîte plat. Sans lui
+/// ces maisons restent des boîtes. Pas pour les monuments, hangars et commerces, ni pour un toit relevé plat par l'IGN.
+fn toit_en_retrait(
+    b: &Building,
+    ground_h: f64,
+    center: [f64; 2],
+    overhang: f64,
+) -> Option<BuildingMesh> {
+    use crate::fiche::Style;
+    let aire = signed_area(&b.footprint);
+    let style = crate::fiche::style(&b.fiche, aire.abs(), house_hash(b));
+    let ecarte = match b.fiche.toit {
+        Some(m) => m < TOIT_PLAT || !(GABLE_MIN_AREA..=MESURE_MAX_AREA).contains(&aire.abs()),
+        None => !(GABLE_MIN_AREA..=BIAIS_MAX_AREA).contains(&aire.abs()),
+    };
+    // Les rectangles sont jugés par [`gable_rise`] : un grand rectangle reste plat à dessein.
+    // Un toit relevé par l'IGN vaut aussi pour les grandes maisons de ville, plus hautes.
+    let haut_max = if b.fiche.toit.is_some() {
+        25.0
+    } else {
+        GABLE_MAX_HEIGHT
+    };
+    if ecarte
+        || matches!(style, Style::Monument | Style::Hangar | Style::Commerce)
+        || !(2.5..=haut_max).contains(&b.height)
+        || oriented_rect(&b.footprint).is_none_or(|r| r.fill >= GABLE_MIN_FILL)
+    {
+        return None;
+    }
+    // Sens direct, sans les points doublés ni ceux posés au milieu d'un mur droit.
+    let mut ring = b.footprint.clone();
+    if aire < 0.0 {
+        ring.reverse();
+    }
+    ring.dedup_by(|a, b| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.4);
+    let mut i = 0;
+    while ring.len() > 3 && i < ring.len() {
+        let n = ring.len();
+        let (a, p, c) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+        let longueurs = (p[0] - a[0]).hypot(p[1] - a[1]) * (c[0] - p[0]).hypot(c[1] - p[1]);
+        if cross(a, p, c).abs() < 0.05 * longueurs {
+            ring.remove(i);
+        } else {
+            i += 1;
+        }
+    }
+    if ring.len() < 3 {
+        return None;
+    }
+    let perimetre: f64 = (0..ring.len())
+        .map(|i| {
+            let (a, c) = (ring[i], ring[(i + 1) % ring.len()]);
+            (c[0] - a[0]).hypot(c[1] - a[1])
+        })
+        .sum();
+    let large = signed_area(&ring).abs() / perimetre;
+    let (d, faite) = [1.0, 0.8, 0.6, 0.45, 0.3].iter().find_map(|k| {
+        let d = k * large;
+        decale(&ring, d)
+            .filter(|r| retrait_sain(&ring, r))
+            .map(|r| (d, r))
+    })?;
+    let rise = b
+        .fiche
+        .toit
+        .map_or(0.8 * d, f64::from)
+        .clamp(0.6, 5.0)
+        .min(0.45 * b.height);
+    let egout_m = b.height - rise;
+    let eave = Building {
+        footprint: b.footprint.clone(),
+        height: egout_m,
+        ground: b.ground,
+        fiche: b.fiche,
+    };
+    let mut mesh = extrude_core(&eave, ground_h, center, false);
+    let pt = |p: [f64; 2], alt: f64| -> [f32; 3] {
+        [
+            (p[0] - center[0]) as f32,
+            alt as f32,
+            (-(p[1] - center[1])) as f32,
+        ]
+    };
+    let haut = ground_h + egout_m + rise;
+    let debord = decale(&ring, -overhang).unwrap_or_else(|| ring.clone());
+    let bas = ground_h + egout_m - overhang * rise / d;
+    let n = ring.len();
+    for i in 0..n {
+        let j = (i + 1) % n;
+        push_face(
+            &mut mesh,
+            &[
+                pt(debord[i], bas),
+                pt(debord[j], bas),
+                pt(faite[j], haut),
+                pt(faite[i], haut),
+            ],
+            [0.0, 1.0, 0.0],
+        );
+    }
+    for t in triangulate(&faite) {
+        push_face(
+            &mut mesh,
+            &[
+                pt(faite[t[0] as usize], haut),
+                pt(faite[t[1] as usize], haut),
+                pt(faite[t[2] as usize], haut),
+            ],
+            [0.0, 1.0, 0.0],
+        );
+    }
+    Some(mesh)
+}
+
+/// Souche de cheminée en brique, carrée de `2 × hw`, centrée sur `c` (plan) et orientée selon `u`, de `bas` à `haut`.
+fn souche(
+    mesh: &mut BuildingMesh,
+    c: [f64; 2],
+    u: [f64; 2],
+    hw: f64,
+    [bas, haut]: [f64; 2],
+    center: [f64; 2],
+) {
+    let v = [-u[1], u[0]];
+    let coin = |a: f64, b: f64, alt: f64| -> [f32; 3] {
+        [
+            (c[0] + a * u[0] + b * v[0] - center[0]) as f32,
+            alt as f32,
+            (-(c[1] + a * u[1] + b * v[1] - center[1])) as f32,
+        ]
+    };
+    let coins = [(-hw, -hw), (hw, -hw), (hw, hw), (-hw, hw)];
+    let dehors = [[-v[0], -v[1]], u, v, [-u[0], -u[1]]];
+    mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
+    for k in 0..4 {
+        let ((a1, b1), (a2, b2)) = (coins[k], coins[(k + 1) % 4]);
+        push_face(
+            mesh,
+            &[
+                coin(a1, b1, bas),
+                coin(a2, b2, bas),
+                coin(a2, b2, haut),
+                coin(a1, b1, haut),
+            ],
+            [dehors[k][0] as f32, 0.0, -dehors[k][1] as f32],
+        );
+    }
+    let dessus: Vec<[f32; 3]> = coins.iter().map(|&(a, b)| coin(a, b, haut)).collect();
+    push_face(mesh, &dessus, [0.0, 1.0, 0.0]);
+    mesh.roles.resize(mesh.positions.len(), ROLE_BRICK);
+}
+
+/// Cheminée et porte d'une maison au toit en retrait : la souche près d'un bout du faîte, la porte sur le plus long mur.
+fn equiper_en_retrait(
+    mesh: &mut BuildingMesh,
+    b: &Building,
+    ground_h: f64,
+    center: [f64; 2],
+    floor_alt: f64,
+) {
+    use crate::fiche::Style;
+    let h = house_hash(b);
+    let aire = signed_area(&b.footprint);
+    let style = crate::fiche::style(&b.fiche, aire.abs(), h);
+    if matches!(style, Style::Annexe) {
+        return;
+    }
+    let n = b.footprint.len();
+    let mur = |i: usize| {
+        let (a, c) = (b.footprint[i], b.footprint[(i + 1) % n]);
+        (a, c, (c[0] - a[0]).hypot(c[1] - a[1]))
+    };
+    let Some((a, c, l)) = (0..n).map(mur).max_by(|x, y| x.2.total_cmp(&y.2)) else {
+        return;
+    };
+    if l < 2.5 {
+        return;
+    }
+    let u = [(c[0] - a[0]) / l, (c[1] - a[1]) / l];
+    // Normale sortante : à droite de l'arête pour un contour direct, à gauche sinon.
+    let sens = aire.signum();
+    let dehors = [sens * u[1], -sens * u[0]];
+    if h % 100 < CHIMNEY_SHARE_PERCENT {
+        // Du milieu du plus long mur vers le centre : sous le pan, la souche le traverse.
+        let m = [(a[0] + c[0]) / 2.0, (a[1] + c[1]) / 2.0];
+        let g = centroid(&b.footprint);
+        let p = [m[0] + 0.75 * (g[0] - m[0]), m[1] + 0.75 * (g[1] - m[1])];
+        if dans_anneau(&b.footprint, p) {
+            let top = ground_h + b.height;
+            souche(mesh, p, u, 0.3, [top - 1.6, top + 0.8], center);
+        }
+    }
+    let au_mur = |t: f64, alt: f64| -> [f32; 3] {
+        [
+            (a[0] + t * u[0] + 0.04 * dehors[0] - center[0]) as f32,
+            alt as f32,
+            (-(a[1] + t * u[1] + 0.04 * dehors[1] - center[1])) as f32,
+        ]
+    };
+    let t = l * if (h >> 9) & 1 == 0 { 0.65 } else { 0.35 };
+    mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
+    push_face(
+        mesh,
+        &[
+            au_mur(t - 0.5, floor_alt),
+            au_mur(t + 0.5, floor_alt),
+            au_mur(t + 0.5, floor_alt + 2.1),
+            au_mur(t - 0.5, floor_alt + 2.1),
+        ],
+        [dehors[0] as f32, 0.0, -dehors[1] as f32],
+    );
+    mesh.roles.resize(mesh.positions.len(), ROLE_DOOR);
 }
 
 /// Murs et toit en pente avec un débord de `overhang` mètres (la pente est conservée : l'égout descend d'autant).
@@ -1257,12 +1519,19 @@ pub fn extrude_detailed_at(
     } else if let Some(mut mesh) = mesh_en_biais(b, ground_h, center) {
         mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
         return mesh;
+    } else if let Some(mut mesh) = toit_en_retrait(b, ground_h, center, DETAIL_OVERHANG) {
+        equiper_en_retrait(&mut mesh, b, ground_h, center, floor_alt);
+        mesh.roles.resize(mesh.positions.len(), ROLE_WALL);
+        return mesh;
     } else {
-        // Pas de toit en pente : un immeuble rectangulaire reçoit des balcons, le reste reste identique à `extrude_at`.
+        // Pas de toit en pente : un immeuble rectangulaire (pas un bâti connu d'avant-guerre) reçoit des balcons, le reste
+        // reste identique à `extrude_at`.
         let mut mesh = extrude_at(b, ground_h, center);
         if b.fiche.nature == crate::fiche::Nature::Chateau {
             creneler(&mut mesh, b, ground_h, center);
-        } else if let Some(r) = oriented_rect(&b.footprint) {
+        } else if let Some(r) =
+            oriented_rect(&b.footprint).filter(|_| !(1..1945).contains(&b.fiche.annee))
+        {
             add_balconies(&mut mesh, b, ground_h, floor_alt, center, &r);
         }
         return mesh;
@@ -1309,42 +1578,15 @@ pub fn extrude_detailed_at(
         } else {
             ridge_half * place
         };
-        let (low, high) = (top_alt - 0.8, top_alt + 1.0);
-        let corners = [(a0 - hw, -hw), (a0 + hw, -hw), (a0 + hw, hw), (a0 - hw, hw)];
-        let start = mesh.positions.len();
-        for k in 0..4 {
-            let ((a1, b1), (a2, b2)) = (corners[k], corners[(k + 1) % 4]);
-            // Normale sortante de la face : ±v si l'arête est à b constant, ±u si elle est à a constant.
-            let out = if (b1 - b2).abs() < 1e-9 {
-                let sg = if b1 > 0.0 { 1.0 } else { -1.0 };
-                [vr[0] * sg, 0.0, vr[2] * sg]
-            } else {
-                let sg = if a1 > a0 { 1.0 } else { -1.0 };
-                [ur[0] * sg, 0.0, ur[2] * sg]
-            };
-            push_face(
-                &mut mesh,
-                &[
-                    pt(a1, b1, low),
-                    pt(a2, b2, low),
-                    pt(a2, b2, high),
-                    pt(a1, b1, high),
-                ],
-                out,
-            );
-        }
-        push_face(
+        let c = [r.centre[0] + a0 * r.u[0], r.centre[1] + a0 * r.u[1]];
+        souche(
             &mut mesh,
-            &[
-                pt(corners[0].0, corners[0].1, high),
-                pt(corners[1].0, corners[1].1, high),
-                pt(corners[2].0, corners[2].1, high),
-                pt(corners[3].0, corners[3].1, high),
-            ],
-            [0.0, 1.0, 0.0],
+            c,
+            r.u,
+            hw,
+            [top_alt - 0.8, top_alt + 1.0],
+            center,
         );
-        mesh.roles.resize(start, ROLE_WALL);
-        mesh.roles.resize(mesh.positions.len(), ROLE_BRICK);
     }
 
     // Gouttières le long des deux égouts et une descente à deux angles opposés.
@@ -1766,6 +2008,36 @@ pub fn load_dir(dir: &Path) -> Result<(Vec<Building>, BatiInfo), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Une maison au plan quelconque n'est plus une boîte : toit à pans, et au niveau détaillé porte et brique.
+    #[test]
+    fn un_plan_irregulier_recoit_un_toit_en_retrait() {
+        let mut b = block(12.0, 9.0, 0.0);
+        b.footprint = vec![
+            [0.0, 0.0],
+            [12.0, 0.0],
+            [12.0, 5.0],
+            [8.0, 9.0],
+            [3.0, 6.5],
+            [0.0, 8.0],
+        ];
+        b.height = 6.0;
+        assert!(gable_rise(&b).is_none() && toits_a_ailes(&b).is_none());
+        let c = centroid(&b.footprint);
+        assert!(mesh_en_biais(&b, 0.0, c).is_none());
+        let m = extrude_roofed_at(&b, 0.0, c);
+        let pentes = m
+            .normals
+            .iter()
+            .filter(|n| n[1] > 0.3 && n[1] < 0.99)
+            .count();
+        assert!(pentes >= 4 * b.footprint.len(), "{pentes}");
+        let haut = m.positions.iter().map(|p| p[1]).fold(f32::MIN, f32::max);
+        assert!((haut - 6.0).abs() < 0.05, "{haut}");
+        let d = extrude_detailed_at(&b, 0.0, c, 0.0);
+        assert_eq!(d.roles.len(), d.positions.len());
+        assert_eq!(d.roles.iter().filter(|r| **r == ROLE_DOOR).count(), 4);
+    }
 
     fn maison_en_l() -> Building {
         Building {

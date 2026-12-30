@@ -86,6 +86,7 @@ mod ui_glass;
 mod vario_audio;
 mod vie_piste;
 mod views;
+mod voitures;
 mod voix;
 mod vortex_view;
 mod window_cfg;

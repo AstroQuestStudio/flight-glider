@@ -928,6 +928,7 @@ fn ajouter_jardins(
             0.8 * a.hauteur,
         );
     }
+    reperes.voitures = jardins.voitures;
     for c in &jardins.clotures {
         let genre = match c.genre {
             GenreCloture::Haie => {

@@ -47,10 +47,19 @@ pub struct Arbuste {
     pub hauteur: f64,
 }
 
+/// Une voiture garée : sa place et son cap (radians depuis l'est, sens trigonométrique).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stationnement {
+    pub x: f64,
+    pub y: f64,
+    pub cap: f64,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Jardins {
     pub clotures: Vec<Cloture>,
     pub arbustes: Vec<Arbuste>,
+    pub voitures: Vec<Stationnement>,
 }
 
 /// Contours extérieurs des parcelles du dossier ; vide s'il est absent ou illisible.
@@ -200,15 +209,35 @@ pub fn jardins(parcelles: &[Vec<[f64; 2]>], batis: &[&[[f64; 2]]]) -> Jardins {
         } else {
             None
         };
+        let longueur = |k: usize| {
+            let (a, b) = (anneau[k], anneau[(k + 1) % anneau.len()]);
+            (b[0] - a[0]).hypot(b[1] - a[1])
+        };
+        // Le portail au milieu du plus long côté.
+        let portail = (0..anneau.len())
+            .max_by(|&a, &b| longueur(a).total_cmp(&longueur(b)))
+            .unwrap_or(0);
+        // Une fois sur deux, une voiture dans l'allée, juste derrière le portail.
+        if tirage(graine, 40) < 0.55 && longueur(portail) > PORTAIL {
+            let (a, b) = (anneau[portail], anneau[(portail + 1) % anneau.len()]);
+            let l = longueur(portail);
+            let n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+            let milieu = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+            // La normale qui entre dans la parcelle.
+            for sens in [1.0, -1.0] {
+                let p = [milieu[0] + sens * 3.6 * n[0], milieu[1] + sens * 3.6 * n[1]];
+                if dans(anneau, p) && !bati.occupe(p, 2.3) {
+                    let avant = if tirage(graine, 41) < 0.7 { 1.0 } else { -1.0 };
+                    out.voitures.push(Stationnement {
+                        x: p[0],
+                        y: p[1],
+                        cap: (avant * sens * n[1]).atan2(avant * sens * n[0]),
+                    });
+                    break;
+                }
+            }
+        }
         if let Some(genre) = genre {
-            let longueur = |k: usize| {
-                let (a, b) = (anneau[k], anneau[(k + 1) % anneau.len()]);
-                (b[0] - a[0]).hypot(b[1] - a[1])
-            };
-            // Le portail au milieu du plus long côté.
-            let portail = (0..anneau.len())
-                .max_by(|&a, &b| longueur(a).total_cmp(&longueur(b)))
-                .unwrap_or(0);
             for k in 0..anneau.len() {
                 let (a, b) = (anneau[k], anneau[(k + 1) % anneau.len()]);
                 // Une limite commune à deux parcelles n'est close qu'une fois.
@@ -306,6 +335,9 @@ mod tests {
             assert!(dans(&parcelles[0], [a.x, a.y]) && !dans(&maison, [a.x, a.y]));
         }
         assert!(j.clotures.iter().all(|c| c.a[0] <= 30.0 && c.b[0] <= 30.0));
+        for v in &j.voitures {
+            assert!(dans(&parcelles[0], [v.x, v.y]) && !dans(&maison, [v.x, v.y]));
+        }
         // Reproductible.
         assert_eq!(jardins(&parcelles, &batis).clotures, j.clotures);
     }

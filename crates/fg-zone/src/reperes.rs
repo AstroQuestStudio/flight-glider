@@ -70,6 +70,8 @@ pub struct Reperes {
     pub murs: Vec<Mur>,
     pub points: Vec<Point>,
     pub lignes: Vec<LigneElectrique>,
+    /// Voitures garées dans les jardins (voir `cadastre.rs`).
+    pub voitures: Vec<crate::cadastre::Stationnement>,
 }
 
 /// Dossiers des cinq couches, à côté de `vegetation/`, avec la couche WFS et les attributs demandés.
@@ -248,6 +250,7 @@ pub fn charger(base: &Path) -> Reperes {
         |l: &LigneElectrique| boite(&l.ligne),
     );
     Reperes {
+        voitures: Vec::new(),
         haies,
         murs,
         points,

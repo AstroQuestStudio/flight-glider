@@ -10,6 +10,7 @@ use bevy::{
 };
 use fg_sim::fg_base::{DVec3, Ground};
 use fg_sim::fg_zone::bati::PLAIN_UV;
+use fg_sim::fg_zone::cadastre::Stationnement;
 use fg_sim::fg_zone::reperes::{GenreMur, GenrePoint, LigneElectrique, Mur, Point, Reperes};
 
 use crate::airfield_view::AirfieldProp;
@@ -752,7 +753,23 @@ pub fn setup(
         r.points.len(),
         r.lignes.len()
     );
+    let mut voitures: HashMap<(i64, i64), Vec<Stationnement>> = HashMap::new();
+    for v in &r.voitures {
+        let case = |x: f64| (x / JARDINS_CELLULE).floor() as i64;
+        let c = (case(v.x), case(v.y));
+        jardins.entry(c).or_default();
+        voitures.entry(c).or_default().push(*v);
+    }
     commands.insert_resource(Clotures {
+        voitures,
+        autos: std::array::from_fn(|k| meshes.add(crate::voitures::maillage(k))),
+        // Une carrosserie brille plus qu'un mât ou qu'un grillage.
+        peinture: materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            perceptual_roughness: 0.28,
+            reflectance: 0.5,
+            ..default()
+        }),
         a_poser: jardins,
         posees: HashMap::new(),
         pierre,
@@ -764,6 +781,10 @@ pub fn setup(
 #[derive(Resource)]
 pub struct Clotures {
     a_poser: HashMap<(i64, i64), Vec<Mur>>,
+    voitures: HashMap<(i64, i64), Vec<Stationnement>>,
+    /// Un maillage de voiture par teinte.
+    autos: [Handle<Mesh>; crate::voitures::TEINTES.len()],
+    peinture: Handle<StandardMaterial>,
     posees: HashMap<(i64, i64), Vec<Entity>>,
     pierre: Handle<crate::toits_tuiles::BuildingMaterial>,
     lisse: Handle<StandardMaterial>,
@@ -836,6 +857,23 @@ pub fn clotures_autour(
         let maille = Mesh3d(meshes.add(fils.maillage()));
         let matiere = MeshMaterial3d(clotures.lisse.clone());
         entites.push(commands.spawn((maille, matiere, socle())).id());
+    }
+    for v in clotures.voitures.get(&c).map_or(&[][..], Vec::as_slice) {
+        // La teinte vient de la place : toujours la même voiture au même endroit.
+        let k = ((v.x * 7.3 + v.y * 13.1).abs() as usize) % clotures.autos.len();
+        let z = crate::terrain::hauteur_maillage(sol, v.x, v.y);
+        let local_pos = DVec3::new(v.x, v.y, z);
+        entites.push(
+            commands
+                .spawn((
+                    Mesh3d(clotures.autos[k].clone()),
+                    MeshMaterial3d(clotures.peinture.clone()),
+                    Transform::from_translation(to_render(local_pos, origin.0))
+                        .with_rotation(Quat::from_rotation_y(v.cap as f32)),
+                    AirfieldProp { local_pos },
+                ))
+                .id(),
+        );
     }
     clotures.posees.insert(c, entites);
 }

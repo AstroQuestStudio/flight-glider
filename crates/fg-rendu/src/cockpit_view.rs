@@ -309,7 +309,8 @@ fn installer_cockpit_fidele(
     };
     let exterieur = crate::ac3d::load_glider_ac(kind);
     let echelle = exterieur.as_ref().map_or(1.0, |m| m.echelle);
-    if let Some(avant) = modele.position("eye_front") {
+    let avant_oeil = modele.position("eye_front");
+    if let Some(avant) = avant_oeil {
         commands.insert_resource(OeilCockpit {
             avant: avant * echelle,
             arriere: modele.position("eye_rear").map(|p| p * echelle),
@@ -330,9 +331,182 @@ fn installer_cockpit_fidele(
             ChildOf(root),
         ))
         .id();
+    let levier = modele.position("airbrake_lever").map(|p| p * echelle);
+    let course = modele.course("airbrake_lever").map(|c| c * echelle);
     crate::glb_scene::faire_naitre(commands, base, modele, meshes, materials, |_| {});
+    if let Some(avant) = avant_oeil {
+        let poignee = levier.zip(course);
+        installer_corps(
+            avant * echelle,
+            poignee,
+            root,
+            commands,
+            meshes,
+            materials,
+            images,
+        );
+    }
     commands.insert_resource(CockpitFidele);
     true
+}
+
+/// Point d'œil dans le repère de `pilote.glb` (nœud `eye`), sur lequel on cale le corps.
+const OEIL_DU_CORPS: Vec3 = Vec3::new(0.0, 0.42, -0.90);
+
+/// Le corps du pilote, vu de son poste : en baissant les yeux, on voit sa chemise, ses bras et ses jambes. La tête et les
+/// cheveux, qui boucheraient la vue, sont retirés. Modèle générique : sa posture n'est pas ajustée à chaque planeur.
+fn installer_corps(
+    oeil: Vec3,
+    poignee: Option<(Vec3, Vec3)>,
+    root: Entity,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+) {
+    let Some(mut corps) = crate::glb_aircraft::read_asset_bytes("assets/models/pilote.glb")
+        .and_then(|octets| crate::glb_scene::lire(&octets, images))
+    else {
+        return;
+    };
+    sans_tete(&mut corps.noeuds);
+    // Le bras gauche suit la poignée d'aérofreins : on le détache pour le plier soi-même.
+    let gauche = detacher(&mut corps.noeuds, "arm_left_upper", Vec3::ZERO);
+    let base = commands
+        .spawn((
+            Transform::from_translation(oeil - OEIL_DU_CORPS),
+            Visibility::Hidden,
+            PilotRoot,
+            ChildOf(root),
+        ))
+        .id();
+    let materiaux = corps.materiaux.clone();
+    crate::glb_scene::faire_naitre(commands, base, corps, meshes, materials, |_| {});
+    let Some((mut haut, parent)) = gauche else {
+        return;
+    };
+    let Some(mut avant_bras) = detacher(&mut haut.enfants, "arm_left_lower", Vec3::ZERO) else {
+        return;
+    };
+    let Some(mut main) = detacher(&mut avant_bras.0.enfants, "hand_left", Vec3::ZERO) else {
+        return;
+    };
+    let epaule = parent + haut.transform.translation;
+    let bras = BrasGauche {
+        epaule,
+        haut: avant_bras.0.transform.translation,
+        bas: main.0.transform.translation,
+        poignee: poignee.map(|(p, course)| (p - (oeil - OEIL_DU_CORPS), course)),
+        avant_bras: Entity::PLACEHOLDER,
+    };
+    let e_haut = commands
+        .spawn((
+            Transform::from_translation(epaule),
+            Visibility::default(),
+            ChildOf(base),
+        ))
+        .id();
+    let e_bas = commands
+        .spawn((
+            Transform::from_translation(bras.haut),
+            Visibility::default(),
+            ChildOf(e_haut),
+        ))
+        .id();
+    commands.entity(e_haut).insert(BrasGauche {
+        avant_bras: e_bas,
+        ..bras
+    });
+    main.0.transform.translation = bras.bas;
+    haut.transform = Transform::IDENTITY;
+    avant_bras.0.transform = Transform::IDENTITY;
+    for (noeud, pere) in [(haut, e_haut), (avant_bras.0, e_bas), (main.0, e_bas)] {
+        let modele = crate::glb_scene::Modele {
+            noeuds: vec![noeud],
+            materiaux: materiaux.clone(),
+        };
+        crate::glb_scene::faire_naitre(commands, pere, modele, meshes, materials, |_| {});
+    }
+}
+
+/// Retire de l'arbre le premier nœud nommé `nom`, avec la position de son parent (les nœuds de `pilote.glb` n'ont pas
+/// de rotation : les positions s'additionnent).
+fn detacher(
+    noeuds: &mut Vec<crate::glb_scene::Noeud>,
+    nom: &str,
+    parent: Vec3,
+) -> Option<(crate::glb_scene::Noeud, Vec3)> {
+    if let Some(i) = noeuds.iter().position(|n| n.nom == nom) {
+        return Some((noeuds.remove(i), parent));
+    }
+    noeuds
+        .iter_mut()
+        .find_map(|n| detacher(&mut n.enfants, nom, parent + n.transform.translation))
+}
+
+/// Main gauche au repos, sur la cuisse, et du poignet au creux de la main (repère de `pilote.glb`).
+const MAIN_SUR_LA_CUISSE: Vec3 = Vec3::new(-0.13, -0.07, -1.27);
+const PRISE_DE_MAIN: Vec3 = Vec3::new(0.008, -0.04, -0.064);
+
+/// Bras gauche du corps : épaule, os du bras et de l'avant-bras au repos, et la poignée d'aérofreins (position à freins
+/// rentrés, course) dans le repère du corps.
+#[derive(Component, Clone, Copy)]
+pub struct BrasGauche {
+    epaule: Vec3,
+    haut: Vec3,
+    bas: Vec3,
+    poignee: Option<(Vec3, Vec3)>,
+    avant_bras: Entity,
+}
+
+/// Rotations du bras et de l'avant-bras (relative au bras) qui amènent le poignet sur `cible`, coude vers le bas et
+/// l'extérieur. Hors de portée, le bras se tend vers la cible.
+fn plier(epaule: Vec3, haut: Vec3, bas: Vec3, cible: Vec3) -> (Quat, Quat) {
+    let (a, b) = (haut.length(), bas.length());
+    let d = cible - epaule;
+    let l = d.length().clamp((a - b).abs() + 0.01, a + b - 0.002);
+    let axe = d.normalize_or(Vec3::NEG_Z);
+    let coude_vers = Vec3::new(-0.45, -1.0, 0.1);
+    let travers = (coude_vers - axe * coude_vers.dot(axe)).normalize_or(Vec3::NEG_X);
+    let cos = ((a * a + l * l - b * b) / (2.0 * a * l)).clamp(-1.0, 1.0);
+    let coude = axe * (a * cos) + travers * (a * (1.0 - cos * cos).sqrt());
+    let q_haut = Quat::from_rotation_arc(haut / a, coude / a);
+    let avant = (axe * l - coude).normalize_or(axe);
+    let q_bas = Quat::from_rotation_arc(bas / b, q_haut.inverse() * avant);
+    (q_haut, q_bas)
+}
+
+/// La main gauche repose sur la cuisse ; dès que les aérofreins sortent, elle prend la poignée et la suit.
+pub fn bras_aerofreins(
+    clock: Res<crate::Clock>,
+    time: Res<Time>,
+    mut prise: Local<f32>,
+    bras: Query<(Entity, &BrasGauche)>,
+    mut tr: Query<&mut Transform>,
+) {
+    let freins = clock.cur.controls.airbrake as f32;
+    let voulue = if freins > 0.02 { 1.0 } else { 0.0 };
+    *prise += (voulue - *prise).clamp(-4.0 * time.delta_secs(), 4.0 * time.delta_secs());
+    for (e, b) in &bras {
+        let tenue = b
+            .poignee
+            .map_or(MAIN_SUR_LA_CUISSE, |(p, course)| p + course * freins);
+        let main = MAIN_SUR_LA_CUISSE.lerp(tenue, *prise);
+        let (q_haut, q_bas) = plier(b.epaule, b.haut, b.bas, main - PRISE_DE_MAIN);
+        if let Ok(mut t) = tr.get_mut(e) {
+            t.rotation = q_haut;
+        }
+        if let Ok(mut t) = tr.get_mut(b.avant_bras) {
+            t.rotation = q_bas;
+        }
+    }
+}
+
+fn sans_tete(noeuds: &mut Vec<crate::glb_scene::Noeud>) {
+    noeuds.retain(|n| n.nom != "head" && n.nom != "hair");
+    for n in noeuds {
+        sans_tete(&mut n.enfants);
+    }
 }
 
 /// Anime les pièces du cockpit fidèle d'après les commandes, les instruments et la verrière.
@@ -1048,7 +1222,7 @@ pub fn update_visibility(
     a_pied: Option<Res<crate::a_pied::APied>>,
     mut root: Query<&mut Visibility, (With<GliderRoot>, Without<CockpitRoot>, Without<PilotRoot>)>,
     mut cockpit: Query<
-        &mut Visibility,
+        (&mut Visibility, Has<PilotRoot>),
         (
             Or<(With<CockpitRoot>, With<PilotRoot>)>,
             Without<GliderRoot>,
@@ -1097,8 +1271,9 @@ pub fn update_visibility(
     }
     let fidele = fidele.is_some();
     let debout = a_pied.is_some_and(|a| a.au_sol());
-    for mut v in &mut cockpit {
-        *v = if in_cockpit || (fidele && debout) {
+    for (mut v, corps) in &mut cockpit {
+        // Le pilote debout n'est plus assis à son poste.
+        *v = if in_cockpit || (fidele && debout && !corps) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -1442,6 +1617,27 @@ pub fn needle_vario_deg(ms: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn le_bras_amene_le_poignet_sur_la_cible_ou_se_tend_vers_elle() {
+        let epaule = Vec3::new(-0.18, 0.23, -0.81);
+        let (haut, bas) = (Vec3::new(-0.11, -0.24, -0.14), Vec3::new(0.03, 0.19, -0.19));
+        let poignet = |c: Vec3| {
+            let (h, b) = plier(epaule, haut, bas, c);
+            epaule + h * (haut + b * bas)
+        };
+        let proche = Vec3::new(-0.14, -0.03, -1.21);
+        assert!(
+            poignet(proche).distance(proche) < 0.005,
+            "{}",
+            poignet(proche)
+        );
+        let loin = Vec3::new(-0.2, 0.0, -2.5);
+        let p = poignet(loin);
+        let tendu = haut.length() + bas.length();
+        assert!((p.distance(epaule) - tendu).abs() < 0.01);
+        assert!((p - epaule).normalize().dot((loin - epaule).normalize()) > 0.999);
+    }
 
     #[test]
     fn le_fil_de_laine_se_colle_devant_le_pilote_sous_ses_yeux() {

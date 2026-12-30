@@ -449,7 +449,7 @@
       "notes": "Registre et manifeste du projet",
       "asset_id": "AST-026",
       "size_bytes": 207614,
-      "sha256": "178fb228a82a5145348f15b6e909bdcfb4c63bb84eee37b7986d2d4b5852e9d1"
+      "sha256": "ce24ed3049735eb5b576c86d66d945dede7608fa93d3f2d9aa4f3f4b61b6ac58"
     },
     {
       "path": "assets/menu/affiches/couchant/0_ciel.webp",
@@ -1428,14 +1428,14 @@
       "date": "2026-12-06",
       "spdx": "LicenseRef-FlightGlider-Code",
       "editable_source": "tools/blender/pilote.py",
-      "modifications": "Généré de façon reproductible sous Blender 5.3",
+      "modifications": "Généré de façon reproductible sous Blender 4.0.2",
       "attribution": "",
       "fidelity": "Prototype générique (à ne pas confondre avec un appareil réel)",
       "status": "approved",
       "notes": "",
       "asset_id": "AST-084",
-      "size_bytes": 114752,
-      "sha256": "535c65233eb62344646ea34e636d75109ef056c4a6e0fea1b9dc127f49a89ae3"
+      "size_bytes": 135916,
+      "sha256": "ae634f1f36056b90a83619564a93d20a2baca395bdb0d7bbcc079b2f3f385282"
     },
     {
       "path": "assets/models/planeurs/ash31mi.glb",

@@ -156,7 +156,8 @@ pub fn setup(
                 position_type: PositionType::Absolute,
                 left: percent(22),
                 right: percent(22),
-                bottom: px(28),
+                // Au-dessus des valeurs de vol (vitesse, vario, altitude), qu'il recouvrait.
+                bottom: px(148),
                 padding: UiRect::axes(px(16), px(8)),
                 border: UiRect::all(px(1)),
                 border_radius: BorderRadius::all(px(8)),

@@ -234,7 +234,7 @@ def classify_asset(rel: str) -> dict:
             date="2026-12-06",
             spdx="LicenseRef-FlightGlider-Code",
             editable_source=script,
-            modifications="Généré de façon reproductible sous Blender 5.3",
+            modifications="Généré de façon reproductible sous Blender " + ("5.3" if "cockpit.glb" in rel else "4.0.2"),
             fidelity="Prototype générique (à ne pas confondre avec un appareil réel)",
             status="approved",
         )

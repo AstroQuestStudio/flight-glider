@@ -325,7 +325,7 @@ pub fn setup(mut commands: Commands) {
             HoverBanner,
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(150),
+                bottom: px(196),
                 left: percent(30),
                 right: percent(30),
                 justify_content: JustifyContent::Center,

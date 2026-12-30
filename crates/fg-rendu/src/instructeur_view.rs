@@ -40,7 +40,7 @@ pub fn setup(mut commands: Commands) {
             Bandeau,
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(196),
+                bottom: px(244),
                 left: percent(24),
                 right: percent(24),
                 justify_content: JustifyContent::Center,

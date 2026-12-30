@@ -1,4 +1,4 @@
-"""Corps de pilote assis (adulte moyen, tenue claire, tête nue stylisée) -> assets/models/pilote.glb
+"""Corps de pilote assis (adulte moyen, chemise bleue et pantalon sombre, tête nue stylisée) -> assets/models/pilote.glb
 
 Lancer :  "C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" --background --python tools/blender/pilote.py
 
@@ -23,11 +23,11 @@ L_THIGH, L_SHIN = 0.44, 0.43
 
 def materiaux():
     return {
-        "shirt": mat("pilot_shirt", (0.74, 0.79, 0.86), rough=0.85),
-        "trousers": mat("pilot_trousers", (0.52, 0.55, 0.60), rough=0.85),
+        "shirt": mat("pilot_shirt", (0.16, 0.22, 0.34), rough=0.92),
+        "trousers": mat("pilot_trousers", (0.060, 0.068, 0.085), rough=0.92),
         "skin": mat("pilot_skin", (0.60, 0.43, 0.34), rough=0.65),
         "hair": mat("pilot_hair", (0.07, 0.055, 0.045), rough=0.7),
-        "shoes": mat("pilot_shoes", (0.70, 0.70, 0.72), rough=0.6),
+        "shoes": mat("pilot_shoes", (0.045, 0.045, 0.050), rough=0.6),
     }
 
 
@@ -114,13 +114,22 @@ def main():
         bm = new_bm()
         C.limb(bm, el, wr, 0.040, 0.024, segs=12, cap_seg=3, mids=[(0.3, 1.08)])
         lo = emit(f"arm_{nom}_lower", bm, M["shirt"], el, parent=up, extras={"anim": "pivot au coude"})
-        # main : poing refermé sur la poignée + pouce
+        # main refermée sur la poignée : paume derrière, quatre doigts enroulés par devant, pouce par-dessus
         fist = P["fist"][sgn]
         bm = new_bm()
-        C.sphere(bm, (0.040, 0.046, 0.050), fist + V((sgn * 0.004, -0.006, 0.0)), segs=14, rings=8)
-        C.limb(bm, wr, fist + V((0, -0.025, 0.012)), 0.030, 0.034, segs=10, cap_seg=2)
-        C.limb(bm, fist + V((-sgn * 0.010, 0.02, 0.025)), fist + V((-sgn * 0.016, 0.040, 0.006)), 0.011, 0.009,
-               segs=8, cap_seg=2)
+        C.sphere(bm, (0.024, 0.030, 0.042), fist + V((sgn * 0.016, -0.014, -0.002)), segs=14, rings=10)
+        C.limb(bm, wr, fist + V((sgn * 0.010, -0.026, 0.004)), 0.028, 0.030, segs=12, cap_seg=2)
+        for k in range(4):
+            dz = 0.028 - 0.019 * k
+            court = 1.0 if k < 3 else 0.85
+            phalanges = [V((sgn * 0.028, -0.006, dz)), V((sgn * 0.022, 0.026 * court, dz - 0.002)),
+                         V((-sgn * 0.004, 0.033 * court, dz - 0.004)), V((-sgn * 0.022 * court, 0.014, dz - 0.005))]
+            for m, (a, b) in enumerate(zip(phalanges, phalanges[1:])):
+                r = 0.0098 - 0.0009 * m
+                C.limb(bm, fist + a, fist + b, r, r - 0.0008, segs=8, cap_seg=2)
+        pouce = [V((sgn * 0.010, -0.022, 0.030)), V((-sgn * 0.010, -0.004, 0.043)), V((-sgn * 0.022, 0.016, 0.036))]
+        for a, b in zip(pouce, pouce[1:]):
+            C.limb(bm, fist + a, fist + b, 0.012, 0.0095, segs=8, cap_seg=2)
         C.closed_normals(bm)
         emit(f"hand_{nom}", bm, M["skin"], wr, parent=lo, extras={"anim": "pivot au poignet"})
 

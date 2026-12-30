@@ -83,9 +83,22 @@ pub fn update(
                 .rigid
                 .as_ref()
                 .map_or(19.0, |r| r.frame.stall_speed(1.0));
+            let (x, y) = (s.pos.x, s.pos.y);
+            let buses = clock
+                .sim
+                .atmo
+                .buses_in((x - 1_200.0, y - 1_200.0, x + 1_200.0, y + 1_200.0), s.time)
+                .into_iter()
+                .min_by(|a, b| {
+                    (a.x - x)
+                        .hypot(a.y - y)
+                        .total_cmp(&(b.x - x).hypot(b.y - y))
+                })
+                .map(|b| DVec3::new(b.x, b.y, 0.0));
             let ctx = Contexte {
                 v_decrochage,
                 terrain: DVec3::ZERO,
+                buses,
             };
             if let Some(p) = etat.coeur.observe(s, &ctx, dt) {
                 if !args.no_voice && args.capture.is_none() {

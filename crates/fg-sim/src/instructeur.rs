@@ -29,6 +29,7 @@ pub enum Sujet {
     VitesseBasse,
     Largage,
     Centrage,
+    Buses,
     Circuit,
     Finale,
 }
@@ -40,6 +41,7 @@ impl Sujet {
             Sujet::Decrochage => 6.0,
             Sujet::VitesseBasse => 9.0,
             Sujet::Centrage => 25.0,
+            Sujet::Buses => 150.0,
             Sujet::Largage | Sujet::Circuit | Sujet::Finale => 180.0,
         }
     }
@@ -62,6 +64,8 @@ pub struct Contexte {
     pub v_decrochage: f64,
     /// Point du terrain où l'on se pose (repère local).
     pub terrain: DVec3,
+    /// Le groupe de buses le plus proche, s'il y en a un en vue (repère local).
+    pub buses: Option<DVec3>,
 }
 
 #[derive(Clone, Copy)]
@@ -98,6 +102,15 @@ pub fn cardinal(est: f64, nord: f64) -> &'static str {
     ];
     let k = (nord.atan2(est) / (PI / 4.0)).round() as i64;
     NOMS[k.rem_euclid(8) as usize]
+}
+
+/// Où regarder pour voir `(est, nord)` quand on suit le cap `cap` (rad, 0 = est, sens trigonométrique).
+pub fn heure(est: f64, nord: f64, cap: f64) -> String {
+    // Les heures tournent dans le sens des aiguilles, les angles en sens inverse.
+    match ((cap - nord.atan2(est)) / (PI / 6.0)).round() as i64 % 12 {
+        0 => "droit devant".into(),
+        h => format!("à {} heures", h.rem_euclid(12)),
+    }
 }
 
 /// « +1,8 m/s », à la française.
@@ -212,6 +225,23 @@ impl Instructeur {
         if self.cumul.abs() >= TAU - 0.05 && self.spirale.len() > 8 {
             return self.centrage();
         }
+        // En transition, des oiseaux qui spiralent valent un variomètre.
+        if let Some(b) = ctx.buses
+            && !self.accroche
+            && s.agl > 150.0
+            && self.cumul.abs() < PI
+        {
+            let (est, nord) = (b.x - s.pos.x, b.y - s.pos.y);
+            if (150.0..1_200.0).contains(&est.hypot(nord)) {
+                return dire(
+                    Sujet::Buses,
+                    format!(
+                        "Des buses spiralent {} : il y a une ascendance.",
+                        heure(est, nord, s.heading)
+                    ),
+                );
+            }
+        }
         None
     }
 
@@ -274,6 +304,7 @@ mod tests {
         Contexte {
             v_decrochage: 18.0,
             terrain: DVec3::ZERO,
+            buses: None,
         }
     }
 
@@ -339,6 +370,24 @@ mod tests {
         let p = i.observe(&s, &ctx(), 10.0).unwrap();
         // 1,3 × 18 m/s = 84,2 km/h, arrondi au-dessus.
         assert!(p.texte.contains("85 km/h"), "{p:?}");
+    }
+
+    #[test]
+    fn les_buses_sont_signalees_a_leur_heure() {
+        let mut i = Instructeur::default();
+        let mut s = vol();
+        s.pos = DVec3::new(5_000.0, 0.0, 800.0);
+        s.heading = 0.0;
+        s.time = 10.0;
+        // Cap à l'est, oiseaux au sud : ils sont à droite.
+        let c = Contexte {
+            buses: Some(DVec3::new(5_000.0, -600.0, 0.0)),
+            ..ctx()
+        };
+        let p = i.observe(&s, &c, 0.1).expect("il parle");
+        assert!(p.texte.contains("à 3 heures"), "{p:?}");
+        assert_eq!(heure(0.0, 1.0, 0.0), "à 9 heures");
+        assert_eq!(heure(1.0, 0.0, 0.0), "droit devant");
     }
 
     #[test]

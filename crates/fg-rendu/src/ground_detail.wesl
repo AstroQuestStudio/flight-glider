@@ -547,8 +547,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         }
         rgb = rgb * (1.0 + detail.tune.x * fade * m_all);
 
-        // Matières : moyenne des écarts de couleur de celles présentes, pondérée par leur classe de sol.
-        if detail.extra.x > 0.0 {
+        // Matières : moyenne des écarts de couleur de celles présentes, pondérée par leur classe de sol. Leurs tuiles font
+        // 1 à 2 m : quand un pixel en couvre une bonne part, elles n'apportent plus de détail visible (captures de loin
+        // avant et après identiques). Elles s'éteignent donc avant, et ne sont plus lues.
+        let pres_matiere = 1.0 - smoothstep(0.12, 0.40, fw);
+        if detail.extra.x > 0.0 && pres_matiere > 0.0 {
             let wg = w_green * detail.extra.y;
             let wb = w_bare * detail.extra.z;
             let wp = w_grey * detail.extra.w;
@@ -572,7 +575,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
                     tn += wp * m_p.nrm;
                 }
                 let poids = step(0.01, wg) * wg + step(0.01, wb) * wb + step(0.01, wp) * wp;
-                let force = detail.extra.x * min(wsum, 1.0);
+                let force = detail.extra.x * min(wsum, 1.0) * pres_matiere;
                 if poids > 0.0 {
                     rgb = rgb * mix(vec3<f32>(1.0), clamp(e / poids, vec3<f32>(0.25), vec3<f32>(2.4)), min(force * 0.85, 1.0));
 

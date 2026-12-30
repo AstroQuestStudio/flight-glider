@@ -315,6 +315,8 @@ Le même jour, les ombres cuites dans la photo aérienne (bleutées, violettes a
 
 ## Soir et hiver (30/12/2026)
 
+**Le plus gros défaut venait d'un bogue de Bevy 0.20.1** : dans l'étalonnage par sections, le fondu entre ombres et tons moyens mélange en réalité avec les hautes lumières. Le jeu réglant un contraste sur les ombres, tout ce qui passait sous une luminosité de 0,1 sautait d'un coup, et les canaux les plus faibles tombaient au noir : plaques à bords durs dans les champs, bois d'hiver roux, ombres bouchées. L'étalonnage ne règle plus que la saturation, ce qui contourne le bogue.
+
 L'exposition des caméras était fixe : à soleil bas, les arbres, le bâti et les nuages (éclairés) viraient au brun noir sur un sol (cuit) resté clair. L'exposition suit maintenant en partie la hauteur du soleil, le sol prend une teinte dorée au soleil rasant, et la ramure d'hiver est plus grise. Réglages à l'image, sans mesure de référence.
 
 ## L'instructeur à bord (30/12/2026)

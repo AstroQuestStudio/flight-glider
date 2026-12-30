@@ -12,7 +12,7 @@ use bevy::{
     },
     pbr::AtmosphereSettings,
     prelude::*,
-    render::view::{ColorGrading, ColorGradingGlobal, ColorGradingSection},
+    render::view::{ColorGrading, ColorGradingGlobal},
 };
 
 use crate::Clock;
@@ -113,24 +113,24 @@ pub fn habiller(camera: &mut EntityCommands) {
         AtmosphereEnvironmentMapLight::default(),
         Exposure { ev100: EXPOSITION },
         // Même rendu des tons pour toutes les vues. Comparé à AgX sur la scène de Falaise (29/12/2026) : ciel plus bleu,
-        // herbe moins grise, sans noirs bouchés ; un soupçon de saturation et de contraste.
+        // herbe moins grise, sans noirs bouchés ; un soupçon de saturation.
         Tonemapping::TonyMcMapface,
-        ColorGrading {
-            global: ColorGradingGlobal {
-                post_saturation: 1.1,
-                ..default()
-            },
-            shadows: ColorGradingSection {
-                contrast: 1.08,
-                ..default()
-            },
-            midtones: ColorGradingSection {
-                contrast: 1.08,
-                ..default()
-            },
+        etalonnage(),
+    ));
+}
+
+/// Étalonnage : saturation seule. **Ne pas régler les sections (ombres, tons moyens, hautes lumières) différemment** :
+/// Bevy 0.20.1 se trompe dans son fondu ombres → tons moyens (`sectional_color_grading` écrit `levels.z` au lieu de
+/// `levels.x`), et tout écart y fait un saut net. Le contraste de 1,08 qui y était posé écrasait aussi au noir les canaux
+/// sous 0,037 (pivot 0,5 en lumière linéaire) : plaques à bords durs dans les champs, bois d'hiver roux, ombres bouchées.
+fn etalonnage() -> ColorGrading {
+    ColorGrading {
+        global: ColorGradingGlobal {
+            post_saturation: 1.1,
             ..default()
         },
-    ));
+        ..default()
+    }
 }
 
 /// Retire le ciel d'une caméra qu'on éteint. Indispensable : Bevy (0.20) réserve les tables du ciel à toute caméra 3D
@@ -214,6 +214,23 @@ mod tests {
         assert!((0.6..0.9).contains(&adaptation(17.0)));
         assert!(adaptation(7.0) > adaptation(17.0));
         assert!(adaptation(-3.0) <= 1.2);
+    }
+
+    #[test]
+    fn les_trois_sections_de_l_etalonnage_restent_identiques() {
+        let e = etalonnage();
+        for s in [&e.midtones, &e.highlights] {
+            assert_eq!(
+                (s.contrast, s.saturation, s.gamma, s.gain, s.lift),
+                (
+                    e.shadows.contrast,
+                    e.shadows.saturation,
+                    e.shadows.gamma,
+                    e.shadows.gain,
+                    e.shadows.lift
+                )
+            );
+        }
     }
 
     #[test]

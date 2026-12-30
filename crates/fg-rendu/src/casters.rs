@@ -23,8 +23,9 @@ const TREE_SEED: u64 = 1_234;
 /// de l'ombre retenue (un soleil rasant allongerait l'ombre sans limite).
 const MAX_CASTER_HEIGHT: f64 = 60.0;
 const MAX_REACH: f64 = 300.0;
-/// Part (sur 4) de l'ombre franche ajoutée à la photo (qui a déjà ses ombres).
-const STRENGTH_QUARTERS: u16 = 3;
+/// Part (sur 4) de l'ombre franche ajoutée à la photo (qui a déjà ses ombres, et reçoit aussi la carte d'ombres du
+/// soleil : à trois quarts, le cumul au soleil rasant donnait du noir).
+const STRENGTH_QUARTERS: u16 = 2;
 
 pub struct Casters {
     pub buildings: Arc<Vec<Building>>,

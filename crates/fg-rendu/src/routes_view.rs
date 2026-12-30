@@ -25,6 +25,10 @@ use crate::{
 const PORTEE_M: f64 = 2_500.0;
 const MARGE_M: f64 = 300.0;
 const CASE_M: f64 = 500.0;
+/// Au premier chargement (ou après un saut), tout ce qui est plus près est construit d'un coup ; le reste suit.
+const PROCHE_M: f64 = 900.0;
+/// Cases construites par image ensuite.
+const PAR_IMAGE: usize = 3;
 /// Espacement des points le long d'une route (m).
 const PAS_M: f64 = 3.0;
 
@@ -127,6 +131,56 @@ fn decouper(routes: &[Route]) -> HashMap<(i64, i64), Vec<Morceau>> {
         }
     }
     cases
+}
+
+/// Cases à construire, les plus proches d'abord (à égalité, par coordonnées) : celles à moins de [`PROCHE_M`] si rien
+/// n'est encore posé de près, sinon [`PAR_IMAGE`] au plus. Seul le voisinage de la caméra est sondé (au plus 121 clés),
+/// quelle que soit la taille du secteur.
+fn a_construire(
+    existe: impl Fn(&(i64, i64)) -> bool,
+    posee: impl Fn(&(i64, i64)) -> bool,
+    cam: [f64; 2],
+    haut: f64,
+) -> Vec<(i64, i64)> {
+    let ici = (
+        (cam[0] / CASE_M).floor() as i64,
+        (cam[1] / CASE_M).floor() as i64,
+    );
+    let rayon = (PORTEE_M / CASE_M).ceil() as i64;
+    let mut manquantes: Vec<(f64, (i64, i64))> = Vec::new();
+    let mut proche_posee = false;
+    for di in -rayon..=rayon {
+        for dj in -rayon..=rayon {
+            let c = (ici.0 + di, ici.1 + dj);
+            if !existe(&c) {
+                continue;
+            }
+            let d = distance(c, cam, haut);
+            if posee(&c) {
+                proche_posee |= d < PROCHE_M;
+            } else if d < PORTEE_M {
+                manquantes.push((d, c));
+            }
+        }
+    }
+    manquantes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let de_pres = manquantes.partition_point(|m| m.0 < PROCHE_M);
+    let budget = if proche_posee {
+        PAR_IMAGE
+    } else {
+        de_pres.max(PAR_IMAGE)
+    };
+    manquantes.into_iter().take(budget).map(|m| m.1).collect()
+}
+
+fn centre(c: (i64, i64)) -> [f64; 2] {
+    [(c.0 as f64 + 0.5) * CASE_M, (c.1 as f64 + 0.5) * CASE_M]
+}
+
+/// Distance (m) de la caméra, à `haut` mètres du sol, au centre d'une case.
+fn distance(c: (i64, i64), cam: [f64; 2], haut: f64) -> f64 {
+    let [x, y] = centre(c);
+    (x - cam[0]).hypot(y - cam[1]).hypot(haut)
 }
 
 /// Accotement ajouté de chaque côté de la chaussée (m).
@@ -256,31 +310,25 @@ pub fn autour(
     };
     let sol = ts.ground.as_ref();
     let haut = cam.pos.z - sol.height(cam.pos.x, cam.pos.y);
-    let centre = |c: (i64, i64)| [(c.0 as f64 + 0.5) * CASE_M, (c.1 as f64 + 0.5) * CASE_M];
-    let distance = |c: (i64, i64)| {
-        let [x, y] = centre(c);
-        (x - cam.pos.x).hypot(y - cam.pos.y).hypot(haut)
-    };
+    let ici = [cam.pos.x, cam.pos.y];
     let loin: Vec<_> = ch
         .posees
         .keys()
         .copied()
-        .filter(|&c| distance(c) > PORTEE_M + MARGE_M)
+        .filter(|&c| distance(c, ici, haut) > PORTEE_M + MARGE_M)
         .collect();
     for c in loin {
         if let Some(e) = ch.posees.remove(&c).flatten() {
             commands.entity(e).try_despawn();
         }
     }
-    let mut manquantes: Vec<_> = ch
-        .a_poser
-        .keys()
-        .copied()
-        .filter(|c| !ch.posees.contains_key(c) && distance(*c) < PORTEE_M)
-        .collect();
-    manquantes.sort_by(|&a, &b| distance(a).total_cmp(&distance(b)));
-    let budget = if ch.posees.is_empty() { usize::MAX } else { 2 };
-    for c in manquantes.into_iter().take(budget) {
+    let manquantes = a_construire(
+        |c| ch.a_poser.contains_key(c),
+        |c| ch.posees.contains_key(c),
+        ici,
+        haut,
+    );
+    for c in manquantes {
         let [x, y] = centre(c);
         let mut ruban = Ruban::default();
         for m in &ch.a_poser[&c] {
@@ -355,5 +403,40 @@ mod tests {
         }
         let largeur = ruban.pos.iter().map(|p| p[2].abs()).fold(0.0, f32::max);
         assert!((largeur - 3.7).abs() < 1e-5);
+    }
+    #[test]
+    fn le_voisinage_sonde_donne_les_memes_cases_que_le_balayage_complet() {
+        // Secteur clairsemé de 40 × 40 cases ; caméra à diverses places et hauteurs.
+        let existe = |c: &(i64, i64)| {
+            c.0.abs() <= 20 && c.1.abs() <= 20 && (c.0 * 31 + c.1 * 17).rem_euclid(3) != 0
+        };
+        for &(x, y, haut) in &[
+            (0.0, 0.0, 10.0),
+            (-4_321.0, 977.0, 600.0),
+            (250.0, -250.0, 2_400.0),
+            (9_900.0, 9_900.0, 0.0),
+            (0.0, 0.0, 2_600.0),
+        ] {
+            let mut tout: Vec<(f64, (i64, i64))> = (-20..=20)
+                .flat_map(|i| (-20..=20).map(move |j| (i, j)))
+                .filter(existe)
+                .map(|c| (distance(c, [x, y], haut), c))
+                .filter(|m| m.0 < PORTEE_M)
+                .collect();
+            tout.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let prises = a_construire(existe, |_| false, [x, y], haut);
+            let voulu: Vec<_> = tout.iter().take(prises.len()).map(|m| m.1).collect();
+            assert_eq!(prises, voulu);
+            assert_eq!(prises.is_empty(), tout.is_empty());
+            // Tout ce qui est proche part dès la première image.
+            assert!(prises.len() >= tout.iter().filter(|m| m.0 < PROCHE_M).count());
+        }
+    }
+
+    #[test]
+    fn une_fois_le_proche_pose_la_construction_est_etalee() {
+        let prises = a_construire(|_| true, |c| *c == (0, 0), [250.0, 250.0], 0.0);
+        assert_eq!(prises.len(), PAR_IMAGE);
+        assert!(!prises.contains(&(0, 0)));
     }
 }

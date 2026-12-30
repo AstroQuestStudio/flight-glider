@@ -1159,11 +1159,14 @@ pub fn interact(
     mut hud: ResMut<crate::hud::HudState>,
     mut lx: Option<ResMut<crate::lx9000::Lx9000Screen>>,
     mut inst: Option<ResMut<crate::Instruments>>,
+    pause: Option<Res<crate::pause::Pause>>,
 ) {
     let Some(hovered) = hovered.as_deref_mut() else {
         return;
     };
-    if !matches!(*mode, CamMode::Cockpit | CamMode::Wool) {
+    // Sous le menu de pause, ni les commandes du poste ni la molette ne doivent réagir.
+    let en_pause = pause.is_some_and(|p| p.ouverte());
+    if en_pause || !matches!(*mode, CamMode::Cockpit | CamMode::Wool) {
         *hovered = HoveredCockpitControl::default();
         wheel.clear();
         return;

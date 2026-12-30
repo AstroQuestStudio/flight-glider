@@ -603,7 +603,7 @@ pub fn setup(
     mut matieres: ResMut<Assets<Composition>>,
     reglages: Option<Res<crate::gfx::GfxSettings>>,
 ) {
-    let (taille, pas) = reglage(reglages.map(|g| g.quality));
+    let (taille, pas) = reglage(reglages.map(|g| g.nuages));
     let couleurs: [Handle<Image>; 3] =
         std::array::from_fn(|_| images.add(panorama(taille, TextureFormat::Rgba16Float)));
     let exacte = std::env::var("FG_CIEL_R32F").is_ok();
@@ -844,6 +844,7 @@ pub fn update(
     cam: Query<&Transform, (With<MainCamera>, Without<Dome>)>,
     mut dome: Query<(&mut Transform, &mut Visibility), With<Dome>>,
     mut orages: Local<(Vec<Cloud>, f64)>,
+    reglages: Option<Res<crate::gfx::GfxSettings>>,
 ) {
     let _prof = crate::prof::scope("ciel_vol::update (nuages)");
     let (Some(mut ciel), Some(mut travail), Ok(cam)) = (ciel, travail, cam.single()) else {
@@ -853,6 +854,10 @@ pub fn update(
         return;
     };
     dome.translation = cam.translation;
+    // Le nombre de pas suit les réglages en vol ; la taille du panorama est fixée à l'entrée en vol.
+    if let Some(g) = reglages.filter(|g| g.is_changed()) {
+        ciel.pas = reglage(Some(g.nuages)).1;
+    }
     if std::env::var("FG_SANS_NUAGES").is_ok() {
         return;
     }

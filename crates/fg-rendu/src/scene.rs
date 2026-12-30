@@ -108,6 +108,18 @@ impl CamMode {
     }
 }
 
+/// Cascades d'ombres du soleil jusqu'à `portee` mètres : serrées près du cockpit, larges au loin.
+pub fn cascades(portee: f32) -> bevy::light::CascadeShadowConfig {
+    bevy::light::CascadeShadowConfigBuilder {
+        num_cascades: 4,
+        minimum_distance: 0.12,
+        first_cascade_far_bound: 14.0,
+        maximum_distance: portee,
+        overlap_proportion: 0.35,
+    }
+    .build()
+}
+
 pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -183,21 +195,12 @@ pub fn setup(
         DirectionalLight {
             illuminance: lux::AMBIENT_DAYLIGHT * 1.2,
             shadow_maps_enabled: false,
-            // Pas d'ombres adoucies (PCSS) : sans accumulation temporelle, elles mouchettent les tôles.
-            soft_shadow_size: None,
             shadow_depth_bias: 0.025,
             shadow_normal_bias: 1.15,
             color: Color::srgb(1.0, 0.96, 0.88),
             ..default()
         },
-        bevy::light::CascadeShadowConfigBuilder {
-            num_cascades: 4,
-            minimum_distance: 0.12,
-            first_cascade_far_bound: 14.0,
-            maximum_distance: 1_100.0,
-            overlap_proportion: 0.35,
-        }
-        .build(),
+        cascades(1_100.0),
         Transform::from_xyz(-0.35, 0.75, 0.55).looking_at(Vec3::ZERO, Vec3::Y),
         crate::sky::SunLight,
     ));

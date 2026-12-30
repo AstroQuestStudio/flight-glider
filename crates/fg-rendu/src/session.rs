@@ -635,6 +635,13 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
     } else if let Some(m) = args.micro {
         gfx_settings.micro = m;
     }
+    // Les options de la ligne de commande priment sur le fichier de réglages.
+    if let Some(d) = args.grass_density {
+        gfx_settings.herbe_densite = d.clamp(0.0, 400.0);
+    }
+    if let Some(r) = args.bati_detail_radius {
+        gfx_settings.batiments_detail = r;
+    }
     let gfx_auto = !std::path::Path::new(gfx::CONFIG_FILE).exists()
         && args.lancement.graphismes.is_none()
         && args.quality.is_none()
@@ -714,6 +721,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         grass: herbe_view::GrassData {
             radius: grass_radius,
             density: grass_density,
+            portee: 1.0,
             wind: grass_wind,
         },
         track_input,

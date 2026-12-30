@@ -39,7 +39,7 @@ const SCENES: [(&str, &str, &str); 17] = [
     (
         "menu/scene_corbas_pro.jpg",
         "Crépuscule sur l'aérodrome",
-        "Atmosphère Rayleigh/Mie, nuages volumétriques et ombres douces PCSS",
+        "Atmosphère Rayleigh/Mie, nuages volumétriques et ombres portées",
     ),
     (
         "menu/scene9.jpg",
@@ -59,7 +59,7 @@ const SCENES: [(&str, &str, &str); 17] = [
     (
         "menu/scene6.jpg",
         "Corbas en remorqué",
-        "Ombres portées PCSS, bâti 3D texturé et arbres détaillés",
+        "Ombres portées, bâti 3D texturé et arbres détaillés",
     ),
     (
         "menu/scene10.jpg",

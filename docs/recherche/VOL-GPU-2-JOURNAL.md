@@ -30,6 +30,7 @@ développement n'en a pas.
 | outil | `tools/hors_carte` : statistiques du pilote AMD (RADV) pour une puce donnée, sans la carte | calcul | 164 étages compilés pour navi23 (RX 6600), rattachés à leur pipeline et à leur effet | statique : une boucle comptée une fois, ni mémoire ni filtrage ; pas des images par seconde | |
 | hors | Sol : éclairage complet compilé seulement avec `--sol-pbr` ; roche et neige lues seulement où elles servent | `cout_shaders.py`, navi23 | pixels du sol : 14 583 → 10 283 instructions, 375 → 195 lectures mémoire, 128 → 96 VGPR | statique ; non chronométré sur une carte | commit seul |
 | outil | Comptage des pixels par passe (`--profil --bench`, rendu logiciel, village LFAS en 1280×720) | statistiques de pipeline | passe opaque 555 000 pixels, ciel 922 000, prépasse 491 000, TAA et netteté 922 000 ; 1,17 million de sommets en passe opaque | ne pas figer le temps (`--temps-fige` bloque le banc) | |
+| hors | Ombres adoucies (PCSS) retirées du moteur ; ombres de contact réservées au préréglage ultra (réglable) | `cout_shaders.py`, navi23 ; captures | façades : 7 417 → 5 941 instructions et 189 → 123 lectures mémoire ; forêt lointaine 4 637 → 3 211 ; 0,11 % des pixels changés au village | statique ; non chronométré sur une carte ; images comparées en rendu logiciel | `ombres-contact=oui` dans les graphismes |
 
 ## Écarté
 

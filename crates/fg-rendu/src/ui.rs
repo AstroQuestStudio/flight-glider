@@ -10,6 +10,7 @@ pub mod affiche;
 pub mod briefing;
 pub mod carte;
 pub mod globe;
+pub mod graphismes;
 pub mod hangar;
 pub mod icones;
 pub mod monde;
@@ -32,7 +33,6 @@ pub struct UiFonts {
     pub regular: Handle<Font>,
     pub medium: Handle<Font>,
     pub semibold: Handle<Font>,
-    pub bold: Handle<Font>,
     /// Étroite, pour les grands titres et les cadrans.
     pub condensed: Handle<Font>,
 }
@@ -80,12 +80,11 @@ pub fn plugin(app: &mut App) {
         regular: assets.load("fonts/Barlow-Regular.ttf"),
         medium: assets.load("fonts/Barlow-Medium.ttf"),
         semibold: assets.load("fonts/Barlow-SemiBold.ttf"),
-        bold: assets.load("fonts/Barlow-Bold.ttf"),
         condensed: assets.load("fonts/BarlowCondensed-SemiBold.ttf"),
     };
     let _ = FONTS.set(fonts.clone());
     app.insert_resource(fonts)
-        .add_systems(Update, ecran_capture)
+        .add_systems(Update, (ecran_capture, graphismes::suivre))
         .add_plugins((
             widgets::plugin,
             affiche::plugin,
@@ -97,7 +96,8 @@ pub fn plugin(app: &mut App) {
 
 /// État partagé que les écrans de la nouvelle interface lisent pour se construire.
 #[derive(SystemParam)]
-pub struct Ecrans<'w> {
+pub struct Ecrans<'w, 's> {
+    pub fenetres: Query<'w, 's, &'static Window, With<bevy::window::PrimaryWindow>>,
     pub prep: Res<'w, shell::Preparation>,
     pub etat_carte: Res<'w, carte::EtatCarte>,
     pub etat_reglages: Res<'w, reglages::EtatReglages>,

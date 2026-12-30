@@ -8,7 +8,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "hors_carte"))
 import cout_shaders  # noqa: E402
 
-JOURNAL = """[couche] debut
+JOURNAL = """[couche] module bb 7
+[couche] debut
 [couche] etage 1 aa vertex
 [couche] etage 16 bb fragment
 Vertex Shader as ESGS:
@@ -31,7 +32,7 @@ class CoutShaders(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
             (d / "modules").mkdir()
-            (d / "modules" / "bb.spv").write_bytes(b"\x00revetements\x00main\x00")
+            (d / "modules" / "7.spv").write_bytes(b"\x00revetements\x00main\x00")
             (d / "run.log").write_text(JOURNAL)
             resume = cout_shaders.resumer(cout_shaders.lire(d))
         pixels = resume["pbr_opaque_mesh_pipeline | sol | pixels"]

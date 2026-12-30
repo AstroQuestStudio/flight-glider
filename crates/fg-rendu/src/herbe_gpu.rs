@@ -111,6 +111,7 @@ pub struct Anneau;
 pub struct HerbeProche {
     materiaux: Vec<Handle<HerbeGpuMaterial>>,
     densite: f64,
+    portee: f32,
     /// Point du repère local autour duquel la carte des altitudes est prise.
     centre: (f64, f64),
     // Reçu une fois par installation effectivement rendue visible pour le banc A/B.
@@ -230,7 +231,7 @@ pub fn poser(
     let neuve = fine.as_ref().is_some_and(|f| f.is_changed())
         || sols.as_ref().is_some_and(|s| s.is_changed())
         || champs.as_ref().is_some_and(|c| c.is_changed());
-    if !neuve && herbe.densite == voulue {
+    if !neuve && herbe.densite == voulue && herbe.portee == data.portee {
         return;
     }
     for e in &anneaux {
@@ -239,6 +240,7 @@ pub fn poser(
     herbe.materiaux.clear();
     herbe.diagnostic = None;
     herbe.densite = voulue;
+    herbe.portee = data.portee;
     let Some(fine) = fine.filter(|_| voulue > 0.0) else {
         return;
     };
@@ -254,8 +256,10 @@ pub fn poser(
     let gabarit = blocs.then(|| meshes.add(grille_bloc()));
     let mut candidats = 0;
     let mut entites = 0;
+    let portee = data.portee.clamp(0.5, 2.0);
     for [ecart, dedans, dehors, largeur] in ANNEAUX {
         let ecart = ecart * serre;
+        let (dedans, dehors) = (dedans * portee, dehors * portee);
         let n = cote_grille(ecart, dehors);
         let material = materials.add(HerbeGpuMaterial {
             base: StandardMaterial {

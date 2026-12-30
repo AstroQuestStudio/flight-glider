@@ -144,6 +144,12 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **Forêts** avec sept espèces d'arbres générées par script, **nuages volumétriques par défaut** ([forêts](#forêts-en-3d), [nuages](#nuages-volumétriques-par-défaut-06122026)).
 - **Reste à faire** (honnêtement) : réaffectation des touches et axes de joystick ([recherche](docs/recherche/25-axes-joystick-palonnier-bevy.md)), matériau commun du sol (≈ −1,8 ms), vrille et remorqueur 6 ddl (données manquantes), LAN sur deux machines, écoute des sons de vario ; voir [`TODO.md`](TODO.md).
 
+## Pause et graphismes refaits (30/12/2026)
+
+- **Menu de pause** : la fiche du vol (durée, distance au terrain, altitude, hauteur sol, vitesse, vario), Reprendre, Réglages, Retour au menu, Quitter. Les réglages s'ouvrent à côté, l'image restant visible à droite pour juger leur effet.
+- **Page Graphismes**, la même au menu principal et en vol : quatre préréglages, un mode **Simple** (distance de vue, herbe, ombres, lissage, champ de vision, écran) et un mode **Avancé** (chaque réglage, ce qu'il fait et son coût estimé), défilant à la molette, au clavier ou à la manette. Nouveaux réglages réels : ombres (finesse, portée, contact), densité et portée de l'herbe, rayon des arbres et bâtiments détaillés, finesse des nuages, halo, champ de vision, synchronisation verticale, compteur d'images par seconde.
+- **Limites** : la taille de l'image des nuages ne change qu'au vol suivant ; les coûts affichés sont des estimations, pas des mesures ; non essayé avec une vraie manette.
+
 ## Arbres, façades et repères faits par le code (29/12/2026)
 
 - **Arbres** : 8 essences, 3 variantes chacune, écorce par espèce, feuillage et vues lointaines calculés au lancement (`fg_zone::arbres`). Plus aucun modèle ni image d'arbre dans le dépôt.
@@ -159,7 +165,7 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **Routes en tracé (30/12)** : les chaussées, chemins empierrés et chemins de terre de la BD TOPO sont posés en volume autour de la caméra (2,5 km) ; enrobé, rapiéçages, fissures, gravier, ornières et marquage blanc sont calculés par le code, sans texture. La présence du marquage suit la largeur, l'importance et l'agglomération, et les longueurs des tirets sont des valeurs d'usage : **NON VÉRIFIÉES** sur l'instruction interministérielle. Ponts et sentiers restent ceux de la photo.
 - **Tourbillons de poussière (30/12)** : par temps sec et chaud, certains thermiques soulèvent une colonne sinueuse sur les terrains découverts ; l'instructeur les signale. Tailles d'après Balme et Greeley 2006 (doi:10.1029/2005RG000188) ; fréquence et seuils réglés à l'œil (NON VÉRIFIÉ).
 - **Sonde de lumière du ciel (30/12)** : Bevy la refiltre à chaque image ; elle l'est désormais une image sur trente (après les 120 premières), image identique. Le gain sur une vraie carte graphique n'est pas mesuré.
-- **Ombres de contact** au pied des objets en qualité élevée et ultra (Bevy `ContactShadows`) ; les arbres et les herbes n'en projettent pas.
+- **Ombres de contact** au pied des objets en qualité ultra, réglables ailleurs (Bevy `ContactShadows`) ; les arbres et les herbes n'en projettent pas.
 - Limites : formes des arbres et des ouvrages NON VÉRIFIÉES contre des photos ; la hauteur IGN d'une éolienne est lue comme sa hauteur en bout de pale (hypothèse).
 
 ## Mémoire de la carte graphique (29/12/2026)

@@ -14,9 +14,12 @@ use bevy::{
         taa::TemporalAntiAliasing,
     },
     core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass},
+    ecs::system::SystemParam,
     pbr::ContactShadows,
+    post_process::bloom::Bloom,
     prelude::*,
     render::camera::{MipBias, TemporalJitter},
+    window::{PresentMode, PrimaryWindow},
 };
 
 use crate::{
@@ -134,6 +137,50 @@ impl Quality {
     }
 }
 
+/// Ombres portées du soleil : coupées, ou carte d'ombres de plus en plus fine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ombres {
+    Sans,
+    Simples,
+    Nettes,
+    Fines,
+}
+
+impl Ombres {
+    pub const ALL: [Ombres; 4] = [Ombres::Sans, Ombres::Simples, Ombres::Nettes, Ombres::Fines];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Ombres::Sans => "sans",
+            Ombres::Simples => "simples",
+            Ombres::Nettes => "nettes",
+            Ombres::Fines => "fines",
+        }
+    }
+
+    pub fn display(self) -> &'static str {
+        match self {
+            Ombres::Sans => "Sans",
+            Ombres::Simples => "Simples",
+            Ombres::Nettes => "Nettes",
+            Ombres::Fines => "Fines",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|o| o.name() == s.trim())
+    }
+
+    /// Côté de la carte d'ombres (pixels).
+    pub fn carte(self) -> usize {
+        match self {
+            Ombres::Sans | Ombres::Simples => 1024,
+            Ombres::Nettes => 2048,
+            Ombres::Fines => 4096,
+        }
+    }
+}
+
 /// Réglages graphiques courants.
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct GfxSettings {
@@ -143,49 +190,114 @@ pub struct GfxSettings {
     pub sharpen: bool,
     /// Force du détail fin du sol (0 = coupé).
     pub micro: f32,
+    /// Force de la netteté adaptative (0,1 à 1).
+    pub nettete_force: f32,
     /// Rayon (m) d'affichage des arbres et des bâtiments.
     pub tree_radius: f64,
     pub building_radius: f64,
+    /// Rayon (m) des arbres et des bâtiments en détail complet.
+    pub arbres_detail: f64,
+    pub batiments_detail: f64,
+    /// Ombres du soleil, leur portée (m) et les petites ombres au pied des objets.
+    pub ombres: Ombres,
+    pub ombres_portee: f32,
+    pub contact: bool,
+    /// Brins d'herbe par m² près du terrain (0 = pas d'herbe) et multiplicateur de sa portée.
+    pub herbe_densite: f64,
+    pub herbe_portee: f32,
+    /// Finesse du calcul des nuages (la taille de leur image change au vol suivant).
+    pub nuages: Quality,
+    /// Halo lumineux autour des sources très claires.
+    pub eclat: bool,
+    /// Préférences personnelles, conservées quand on change de préréglage : champ de vision vertical (degrés),
+    /// synchronisation verticale, compteur d'images.
+    pub champ: f32,
+    pub vsync: bool,
+    pub compteur: bool,
 }
+
+/// Champ de vision vertical d'origine (degrés).
+pub const CHAMP_DEFAUT: f32 = 62.0;
 
 impl GfxSettings {
     /// Préréglage de qualité. « Moyen » reproduit l'aspect par défaut d'avant les réglages, avec SMAA en plus.
     pub fn preset(q: Quality) -> Self {
+        let base = Self {
+            quality: q,
+            aa: AaMode::SmaaHigh,
+            sharpen: false,
+            nettete_force: 0.5,
+            micro: 1.5,
+            tree_radius: 1_000.0,
+            building_radius: 4_500.0,
+            arbres_detail: 130.0,
+            batiments_detail: 600.0,
+            ombres: Ombres::Sans,
+            ombres_portee: 1_100.0,
+            contact: false,
+            herbe_densite: 30.0,
+            herbe_portee: 1.0,
+            nuages: q,
+            eclat: true,
+            champ: CHAMP_DEFAUT,
+            vsync: false,
+            compteur: false,
+        };
         match q {
             Quality::Light => Self {
-                quality: q,
                 aa: AaMode::SmaaMedium,
-                sharpen: false,
                 // Léger : pas de détail fin du sol (≈ 1 ms de GPU à 720p sur Iris Xe, mesuré).
                 micro: 0.0,
                 tree_radius: 600.0,
                 building_radius: 3_000.0,
+                arbres_detail: 90.0,
+                batiments_detail: 350.0,
+                herbe_densite: 18.0,
+                herbe_portee: 0.7,
+                eclat: false,
+                ..base
             },
-            Quality::Medium => Self {
-                quality: q,
-                aa: AaMode::SmaaHigh,
-                sharpen: false,
-                micro: 1.5,
-                tree_radius: 1_000.0,
-                building_radius: 4_500.0,
-            },
+            Quality::Medium => base,
             Quality::High => Self {
-                quality: q,
                 aa: AaMode::Taa,
                 sharpen: true,
                 micro: 2.5,
                 tree_radius: 2_500.0,
                 building_radius: 6_000.0,
+                ombres: Ombres::Nettes,
+                ..base
             },
             Quality::Ultra => Self {
-                quality: q,
                 aa: AaMode::Taa,
                 sharpen: true,
                 micro: 3.0,
                 tree_radius: 5_000.0,
                 building_radius: 9_000.0,
+                arbres_detail: 200.0,
+                batiments_detail: 1_000.0,
+                ombres: Ombres::Fines,
+                ombres_portee: 1_400.0,
+                contact: true,
+                herbe_densite: 45.0,
+                herbe_portee: 1.4,
+                ..base
             },
         }
+    }
+
+    /// Préréglage `q` en gardant les préférences personnelles (champ de vision, synchronisation, compteur).
+    pub fn avec_prereglage(&self, q: Quality) -> Self {
+        Self {
+            champ: self.champ,
+            vsync: self.vsync,
+            compteur: self.compteur,
+            ..Self::preset(q)
+        }
+    }
+
+    /// Vrai si aucun réglage de qualité ne s'écarte du préréglage nommé.
+    pub fn est_prereglage(&self) -> bool {
+        *self == self.avec_prereglage(self.quality)
     }
 
     /// Préréglage choisi d'après la carte graphique : intégrée → moyen, dédiée → élevé.
@@ -211,7 +323,7 @@ impl GfxSettings {
                 // Le préréglage remplace tout ; les clés suivantes le précisent.
                 "qualite" => {
                     if let Some(q) = Quality::parse(v) {
-                        s = Self::preset(q);
+                        s = s.avec_prereglage(q);
                     }
                 }
                 "anticrenelage" => {
@@ -241,6 +353,29 @@ impl GfxSettings {
                         s.building_radius = x.clamp(0.0, 20_000.0);
                     }
                 }
+                "ombres" => {
+                    if let Some(o) = Ombres::parse(v) {
+                        s.ombres = o;
+                    }
+                }
+                "nuages" => {
+                    if let Some(q) = Quality::parse(v) {
+                        s.nuages = q;
+                    }
+                }
+                "ombres-contact" => s.contact = matches!(v, "oui" | "1" | "vrai"),
+                "halo" => s.eclat = matches!(v, "oui" | "1" | "vrai"),
+                "synchro-verticale" => s.vsync = matches!(v, "oui" | "1" | "vrai"),
+                "compteur-images" => s.compteur = matches!(v, "oui" | "1" | "vrai"),
+                "force-nettete" => borne(v, 0.1, 1.0, |x| s.nettete_force = x),
+                "portee-ombres" => borne(v, 300.0, 2_500.0, |x| s.ombres_portee = x),
+                "densite-herbe" => borne(v, 0.0, 60.0, |x| s.herbe_densite = f64::from(x)),
+                "portee-herbe" => borne(v, 0.5, 2.0, |x| s.herbe_portee = x),
+                "arbres-detailles" => borne(v, 40.0, 400.0, |x| s.arbres_detail = f64::from(x)),
+                "batiments-detailles" => {
+                    borne(v, 100.0, 2_000.0, |x| s.batiments_detail = f64::from(x))
+                }
+                "champ-vision" => borne(v, 45.0, 85.0, |x| s.champ = x),
                 _ => {}
             }
         }
@@ -248,15 +383,38 @@ impl GfxSettings {
     }
 
     pub fn to_text(&self) -> String {
-        format!(
-            "# Réglages graphiques (écrits par le simulateur ; modifiables à la main).\nqualite={}\nanticrenelage={}\nnettete={}\ndetail-sol={}\nrayon-arbres={}\nrayon-batiments={}\n",
-            self.quality.name(),
-            self.aa.name(),
-            if self.sharpen { "oui" } else { "non" },
-            self.micro,
-            self.tree_radius,
-            self.building_radius,
-        )
+        let oui = |b: bool| if b { "oui" } else { "non" };
+        let lignes = [
+            ("qualite", self.quality.name().to_string()),
+            ("anticrenelage", self.aa.name().to_string()),
+            ("nettete", oui(self.sharpen).to_string()),
+            ("force-nettete", self.nettete_force.to_string()),
+            ("detail-sol", self.micro.to_string()),
+            ("rayon-arbres", self.tree_radius.to_string()),
+            ("rayon-batiments", self.building_radius.to_string()),
+            ("arbres-detailles", self.arbres_detail.to_string()),
+            ("batiments-detailles", self.batiments_detail.to_string()),
+            ("ombres", self.ombres.name().to_string()),
+            ("portee-ombres", self.ombres_portee.to_string()),
+            ("ombres-contact", oui(self.contact).to_string()),
+            ("densite-herbe", self.herbe_densite.to_string()),
+            ("portee-herbe", self.herbe_portee.to_string()),
+            ("nuages", self.nuages.name().to_string()),
+            ("halo", oui(self.eclat).to_string()),
+            ("champ-vision", self.champ.to_string()),
+            ("synchro-verticale", oui(self.vsync).to_string()),
+            ("compteur-images", oui(self.compteur).to_string()),
+        ];
+        let mut t = String::from(
+            "# Réglages graphiques (écrits par le simulateur ; modifiables à la main).\n",
+        );
+        for (cle, valeur) in lignes {
+            t.push_str(cle);
+            t.push('=');
+            t.push_str(&valeur);
+            t.push('\n');
+        }
+        t
     }
 
     /// Lit `config/graphismes.txt` s'il existe.
@@ -308,6 +466,15 @@ impl GfxSettings {
     }
 }
 
+/// Lit un nombre fini et le ramène dans ses bornes ; une valeur illisible est ignorée.
+fn borne(v: &str, min: f32, max: f32, mut poser: impl FnMut(f32)) {
+    if let Ok(x) = v.replace(',', ".").parse::<f32>()
+        && x.is_finite()
+    {
+        poser(x.clamp(min, max));
+    }
+}
+
 /// Note sur DLSS : le support DLSS de Bevy (`bevy/dlss`) exige le kit NVIDIA (variable `DLSS_SDK`), une carte RTX et Vulkan ;
 /// il n'est pas compilé par défaut. Il n'a pas été essayé ici (le portable de développement est une Intel Iris Xe).
 pub fn dlss_note() -> &'static str {
@@ -345,46 +512,113 @@ pub fn auto_detect(
     *settings = GfxSettings::auto(integrated);
 }
 
+/// Ce qui oblige à refaire les composants de la caméra : le reste des réglages ne touche pas à l'historique de TAA.
+#[derive(Clone, PartialEq)]
+pub struct CleCamera {
+    cameras: Vec<Entity>,
+    aa: AaMode,
+    nettete: Option<f32>,
+    contact: bool,
+    halo: bool,
+}
+
+/// Le moteur de rendu que les réglages pilotent, hors caméra.
+#[derive(SystemParam)]
+pub struct Monde<'w, 's> {
+    suns: Query<'w, 's, (Entity, &'static mut DirectionalLight), With<crate::sky::SunLight>>,
+    trees: ResMut<'w, TreesData>,
+    bati: ResMut<'w, BatiData>,
+    herbe: ResMut<'w, crate::herbe_view::GrassData>,
+    materials: ResMut<'w, Assets<GroundMaterial>>,
+    windows: Query<'w, 's, &'static mut Window, With<PrimaryWindow>>,
+}
+
 /// Applique les réglages à la caméra principale et aux ressources de rendu quand ils changent.
 pub fn apply_settings(
     args: Res<crate::Args>,
     mut commands: Commands,
     settings: Res<GfxSettings>,
-    cam: Query<Entity, Or<(With<MainCamera>, With<crate::views::ViewCamera>)>>,
-    mut suns: Query<&mut DirectionalLight, With<crate::sky::SunLight>>,
-    mut trees: ResMut<TreesData>,
-    mut bati: ResMut<BatiData>,
-    mut materials: ResMut<Assets<GroundMaterial>>,
+    mut principale: Query<(Entity, &mut Projection), With<MainCamera>>,
+    autres: Query<Entity, With<crate::views::ViewCamera>>,
+    mut monde: Monde,
+    mut derniere: Local<Option<CleCamera>>,
 ) {
     if !settings.is_changed() {
         return;
     }
     let _prof = crate::prof::scope("gfx::apply_settings");
-    let shadows_on = !args.no_shadows && matches!(settings.quality, Quality::High | Quality::Ultra);
-    for mut sun in &mut suns {
-        sun.shadow_maps_enabled = shadows_on;
-        sun.contact_shadows_enabled = shadows_on;
+    let ombres = !args.no_shadows && settings.ombres != Ombres::Sans;
+    let contact = !args.no_shadows && settings.contact;
+    for (e, mut sun) in &mut monde.suns {
+        sun.shadow_maps_enabled = ombres;
+        sun.contact_shadows_enabled = contact;
+        commands
+            .entity(e)
+            .insert(crate::scene::cascades(settings.ombres_portee));
     }
-    let shadow_size = if matches!(settings.quality, Quality::High | Quality::Ultra) {
-        2048
-    } else {
-        1024
-    };
-    commands.insert_resource(bevy::light::DirectionalLightShadowMap { size: shadow_size });
+    commands.insert_resource(bevy::light::DirectionalLightShadowMap {
+        size: settings.ombres.carte(),
+    });
     // Aucune lampe ponctuelle ne projette d'ombre, mais le moteur réserve sa carte quand même (24 Mio à 1 024 px).
     commands.insert_resource(bevy::light::PointLightShadowMap { size: 16 });
-    trees.radius = settings.tree_radius;
-    bati.radius = settings.building_radius;
-    let ids: Vec<_> = materials.ids().collect();
+    monde.trees.radius = settings.tree_radius;
+    monde.trees.detail_radius = settings.arbres_detail;
+    monde.bati.radius = settings.building_radius;
+    monde.bati.detail_radius = settings.batiments_detail;
+    monde.herbe.density = settings.herbe_densite;
+    monde.herbe.portee = settings.herbe_portee;
+    let ids: Vec<_> = monde.materials.ids().collect();
     for id in ids {
-        if let Some(mut m) = materials.get_mut(id) {
+        if let Some(mut m) = monde.materials.get_mut(id)
+            && m.extension.tune.x != settings.micro
+        {
             m.extension.tune.x = settings.micro;
         }
     }
-    // Caméra principale et vues supplémentaires (multi-projecteurs) : mêmes réglages d'anticrénelage.
-    for e in &cam {
-        apply_to_camera(&mut commands, e, &settings, shadows_on);
+    let voulu = if settings.vsync {
+        PresentMode::AutoVsync
+    } else {
+        PresentMode::AutoNoVsync
+    };
+    if let Ok(mut w) = monde.windows.single_mut()
+        && w.present_mode != voulu
+    {
+        w.present_mode = voulu;
     }
+    // Champ de vision : avec plusieurs vues, chacune a le sien (`config` des vues), on n'y touche pas.
+    if autres.is_empty() {
+        for (_, mut projection) in &mut principale {
+            if let Projection::Perspective(p) = &mut *projection {
+                p.fov = settings.champ.to_radians();
+            }
+        }
+    }
+    let principales: Vec<Entity> = principale.iter().map(|(e, _)| e).collect();
+    let cle = CleCamera {
+        cameras: principales.iter().copied().chain(autres.iter()).collect(),
+        aa: settings.aa,
+        nettete: settings.sharpen.then_some(settings.nettete_force),
+        contact,
+        halo: settings.eclat,
+    };
+    if derniere.as_ref() == Some(&cle) {
+        return;
+    }
+    // Caméra principale et vues supplémentaires (multi-projecteurs) : mêmes réglages d'anticrénelage.
+    for &e in &cle.cameras {
+        apply_to_camera(&mut commands, e, &cle);
+    }
+    for e in principales {
+        if cle.halo {
+            commands.entity(e).insert(Bloom {
+                intensity: 0.06,
+                ..Bloom::NATURAL
+            });
+        } else {
+            commands.entity(e).remove::<Bloom>();
+        }
+    }
+    *derniere = Some(cle);
 }
 
 /// Ombres de contact (au pied des objets, à l'écran) : assez longues pour un train ou un bas de mur.
@@ -394,7 +628,7 @@ const CONTACT: ContactShadows = ContactShadows {
     length: 0.6,
 };
 
-fn apply_to_camera(commands: &mut Commands, e: Entity, settings: &GfxSettings, ombres: bool) {
+fn apply_to_camera(commands: &mut Commands, e: Entity, settings: &CleCamera) {
     let mut cam = commands.entity(e);
     // On retire tout l'anticrénelage (et les composants que TAA impose : prépasses, gigue, biais de mip), puis on remet le
     // mode choisi : un prépasse inutile coûterait cher sur une carte intégrée.
@@ -440,13 +674,13 @@ fn apply_to_camera(commands: &mut Commands, e: Entity, settings: &GfxSettings, o
         }
     }
     // Le composant entraîne la prépasse de profondeur, où les herbes et les arbres n'entrent pas.
-    if ombres {
+    if settings.contact {
         cam.insert(CONTACT);
     }
-    if settings.sharpen {
+    if let Some(force) = settings.nettete {
         cam.insert(ContrastAdaptiveSharpening {
             enabled: true,
-            sharpening_strength: 0.5,
+            sharpening_strength: force,
             denoise: false,
         });
     }
@@ -456,7 +690,7 @@ fn apply_to_camera(commands: &mut Commands, e: Entity, settings: &GfxSettings, o
 pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<GfxSettings>) {
     let mut s = settings.clone();
     if keys.just_pressed(KeyCode::F5) {
-        s = Self_preset(s.quality.next());
+        s = s.avec_prereglage(s.quality.next());
     }
     if keys.just_pressed(KeyCode::F6) {
         s.aa = s.aa.next();
@@ -469,11 +703,6 @@ pub fn hotkeys(keys: Res<ButtonInput<KeyCode>>, mut settings: ResMut<GfxSettings
         eprintln!("réglages graphiques : {}", s.label());
         *settings = s;
     }
-}
-
-#[allow(non_snake_case)]
-fn Self_preset(q: Quality) -> GfxSettings {
-    GfxSettings::preset(q)
 }
 
 /// Quand le rendu est recentré (tous les 6 km), les vecteurs de mouvement sautent une image : on remet l'historique de TAA à
@@ -549,6 +778,51 @@ mod tests {
             assert_eq!(r.quality, q);
             assert_eq!(r.tree_radius, s.tree_radius);
         }
+    }
+
+    #[test]
+    fn chaque_reglage_fin_fait_l_aller_retour_et_reste_borne() {
+        let s = GfxSettings {
+            nettete_force: 0.8,
+            arbres_detail: 220.0,
+            batiments_detail: 750.0,
+            ombres: Ombres::Simples,
+            ombres_portee: 800.0,
+            contact: true,
+            herbe_densite: 12.0,
+            herbe_portee: 1.6,
+            nuages: Quality::Light,
+            eclat: false,
+            champ: 70.0,
+            vsync: true,
+            compteur: true,
+            ..GfxSettings::preset(Quality::High)
+        };
+        let r = GfxSettings::from_text(&s.to_text(), GfxSettings::preset(Quality::Light));
+        assert_eq!(r, s);
+        let fou = "portee-ombres=1e9\ndensite-herbe=-4\nchamp-vision=360\nportee-herbe=NaN";
+        let r = GfxSettings::from_text(fou, s.clone());
+        assert_eq!(r.ombres_portee, 2_500.0);
+        assert_eq!(r.herbe_densite, 0.0);
+        assert_eq!(r.champ, 85.0);
+        assert_eq!(r.herbe_portee, 1.6);
+    }
+
+    #[test]
+    fn changer_de_prereglage_garde_les_preferences_personnelles() {
+        let mut s = GfxSettings::preset(Quality::Medium);
+        assert!(s.est_prereglage());
+        s.champ = 72.0;
+        s.vsync = true;
+        s.compteur = true;
+        assert!(
+            s.est_prereglage(),
+            "les préférences ne rendent pas « personnalisé »"
+        );
+        s.herbe_densite = 5.0;
+        assert!(!s.est_prereglage());
+        let u = s.avec_prereglage(Quality::Ultra);
+        assert!(u.est_prereglage() && u.champ == 72.0 && u.vsync && u.compteur);
     }
 
     #[test]
@@ -689,9 +963,7 @@ pub fn adaptive_tick(
     if b.sample_frame(dt_ms) {
         trees.radius = b.scaled_tree_radius(settings.tree_radius);
         bati.radius = b.scaled_bati_radius(settings.building_radius);
-        let allow_shadows = !args.no_shadows
-            && matches!(settings.quality, Quality::High | Quality::Ultra)
-            && b.tier < 2;
+        let allow_shadows = !args.no_shadows && settings.ombres != Ombres::Sans && b.tier < 2;
         for mut sun in &mut suns {
             sun.shadow_maps_enabled = allow_shadows;
         }

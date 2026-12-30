@@ -1,17 +1,18 @@
-//! Écran « réglages » : Graphismes (préréglages Bas, Moyen, Élevé, Ultra), Commandes (réaffectation), Audio, Aides, Interface
-//! et Accessibilité. Chaque réglage lit et écrit la ressource réelle du jeu (`GfxSettings`, `Keybinds`, `AudioCfg`) : rien
-//! n'est affiché sans effet.
+//! Écran « réglages » : Graphismes (voir `graphismes`), Commandes (réaffectation), Audio, Aides, Interface et
+//! Accessibilité. Chaque réglage lit et écrit la ressource réelle du jeu (`GfxSettings`, `Keybinds`, `AudioCfg`) : rien
+//! n'est affiché sans effet. Le menu de pause en vol reprend les mêmes onglets (`contenu`, `appliquer_reglage`).
 
 use bevy::{
     input::keyboard::{KeyCode, KeyboardInput},
-    picking::hover::Hovered,
     prelude::*,
+    window::PrimaryWindow,
 };
 
 use crate::audio_cfg::AudioCfg;
-use crate::gfx::{AaMode, GfxSettings, Quality};
+use crate::gfx::{GfxSettings, Quality};
 use crate::keybinds::{BindAction, Keybinds, Preset, key_label};
 
+use super::graphismes::{self, Effet};
 use super::icones::{Icone, Icones};
 use super::shell::*;
 use super::theme::*;
@@ -19,12 +20,6 @@ use super::widgets::*;
 
 pub const ECRAN: u32 = 4;
 const A_ONGLET: Act = act(ECRAN, 1);
-const A_PRESET: Act = act(ECRAN, 2);
-const A_AA: Act = act(ECRAN, 3);
-const A_NETTETE: Act = act(ECRAN, 4);
-const A_ARBRES: Act = act(ECRAN, 6);
-const A_BATI: Act = act(ECRAN, 7);
-const A_SOL: Act = act(ECRAN, 8);
 const A_DISPOSITION: Act = act(ECRAN, 10);
 const A_ZONE_MORTE: Act = act(ECRAN, 11);
 const A_EXPO: Act = act(ECRAN, 12);
@@ -47,7 +42,7 @@ const A_TETE: Act = act(ECRAN, 37);
 /// Les actions de réaffectation d'une commande : 40 + indice dans `BindAction::ALL`.
 const A_TOUCHE_BASE: u32 = 40;
 
-const ONGLETS: [(Option<Icone>, &str); 6] = [
+pub const ONGLETS: [(Option<Icone>, &str); 6] = [
     (Some(Icone::Ecran), "Graphismes"),
     (Some(Icone::Manette), "Commandes"),
     (Some(Icone::Audio), "Audio"),
@@ -55,6 +50,9 @@ const ONGLETS: [(Option<Icone>, &str); 6] = [
     (Some(Icone::Fenetre), "Interface"),
     (Some(Icone::Accessibilite), "Accessibilité"),
 ];
+
+/// Les onglets proposés pendant un vol : les aides se choisissent avant de partir.
+pub const ONGLETS_VOL: [usize; 5] = [0, 1, 2, 4, 5];
 
 /// Préférences de l'interface, enregistrées dans `config/interface.txt`.
 #[derive(Resource, Clone, Debug, PartialEq)]
@@ -68,6 +66,8 @@ pub struct PrefInterface {
     pub animations_reduites: bool,
     /// Tête du pilote qui bouge dans l'habitacle (facteur de charge, roulage, décrochage) ; à couper si le mouvement gêne.
     pub mouvements_tete: bool,
+    /// La page Graphismes montre tous les réglages.
+    pub graphismes_avances: bool,
 }
 
 impl Default for PrefInterface {
@@ -78,6 +78,7 @@ impl Default for PrefInterface {
             texte_grand: false,
             animations_reduites: false,
             mouvements_tete: true,
+            graphismes_avances: false,
         }
     }
 }
@@ -103,6 +104,7 @@ impl PrefInterface {
                 "texte_grand" => p.texte_grand = oui,
                 "animations_reduites" => p.animations_reduites = oui,
                 "mouvements_tete" => p.mouvements_tete = oui,
+                "graphismes_avances" => p.graphismes_avances = oui,
                 _ => {}
             }
         }
@@ -111,24 +113,26 @@ impl PrefInterface {
 
     pub fn vers_texte(&self) -> String {
         format!(
-            "echelle={:.2}\ninfobulles={}\ntexte_grand={}\nanimations_reduites={}\nmouvements_tete={}\n",
+            "echelle={:.2}\ninfobulles={}\ntexte_grand={}\nanimations_reduites={}\nmouvements_tete={}\ngraphismes_avances={}\n",
             self.echelle,
             self.infobulles as u8,
             self.texte_grand as u8,
             self.animations_reduites as u8,
-            self.mouvements_tete as u8
+            self.mouvements_tete as u8,
+            self.graphismes_avances as u8
         )
     }
 
     pub fn charger() -> Self {
-        std::fs::read_to_string(FICHIER_INTERFACE)
+        crate::donnees_joueur::config_read(FICHIER_INTERFACE)
             .map(|t| Self::depuis_texte(&t))
             .unwrap_or_default()
     }
 
     pub fn enregistrer(&self) {
-        let _ = std::fs::create_dir_all("config");
-        let _ = std::fs::write(FICHIER_INTERFACE, self.vers_texte());
+        if let Err(e) = crate::donnees_joueur::config_write(FICHIER_INTERFACE, &self.vers_texte()) {
+            eprintln!("Enregistrement de l'interface : {e}");
+        }
     }
 
     /// Facteur appliqué à l'échelle de l'écran.
@@ -153,6 +157,10 @@ pub struct EtatReglages {
     pub onglet: usize,
     /// Commande en attente d'une touche (réaffectation).
     pub capture: Option<BindAction>,
+    /// La page doit être redessinée (touche réaffectée).
+    pub sale: bool,
+    /// Position de défilement de la page Graphismes.
+    pub defilement: f32,
 }
 
 impl EtatReglages {
@@ -167,7 +175,7 @@ impl EtatReglages {
             .unwrap_or(0);
         Self {
             onglet,
-            capture: None,
+            ..Self::default()
         }
     }
 }
@@ -222,6 +230,57 @@ fn curseur_rangee(
     rangee(c, nom, l)
 }
 
+/// Tout ce que les onglets affichent.
+pub struct Sources<'a> {
+    pub gfx: &'a GfxSettings,
+    pub plein_ecran: bool,
+    pub touches: &'a Keybinds,
+    pub etat: &'a EtatReglages,
+    pub audio: &'a AudioCfg,
+    /// Préparation du prochain vol (onglet Aides) ; absente en vol.
+    pub prep: Option<&'a Preparation>,
+    pub pref: &'a PrefInterface,
+}
+
+/// La barre d'onglets, la zone défilante remplie et rien d'autre. `liste` : les onglets proposés (indices de `ONGLETS`).
+pub fn onglets_et_contenu(
+    c: &mut Commands,
+    ic: &Icones,
+    liste: &[usize],
+    s: &Sources,
+) -> [Entity; 3] {
+    let onglet = if liste.contains(&s.etat.onglet) {
+        s.etat.onglet
+    } else {
+        liste[0]
+    };
+    let items: Vec<_> = liste.iter().map(|&n| ONGLETS[n]).collect();
+    let actif = liste.iter().position(|&n| n == onglet).unwrap_or(0);
+    // Les segments envoient leur rang dans la liste : `appliquer_reglage` reçoit l'indice de l'onglet.
+    let barre = onglets(c, ic, &items, actif, A_ONGLET);
+    c.entity(barre).insert(BarreOnglets(liste.to_vec()));
+    let sep = separateur(c);
+    let (cadre, zone) = graphismes::zone_defilante(c, s.etat.defilement);
+    let contenu = contenu(c, ic, onglet, s);
+    avec(c, zone, &contenu);
+    [barre, sep, cadre]
+}
+
+fn contenu(c: &mut Commands, ic: &Icones, onglet: usize, s: &Sources) -> Vec<Entity> {
+    match onglet {
+        0 => graphismes::page(c, ic, s.gfx, s.pref.graphismes_avances, s.plein_ecran),
+        1 => commandes(c, ic, s.touches, s.etat),
+        2 => audio(c, s.audio),
+        3 => s.prep.map_or_else(Vec::new, |p| aides(c, p)),
+        4 => interface(c, s.pref),
+        _ => accessibilite(c, s.pref),
+    }
+}
+
+/// Correspondance entre le rang d'un onglet affiché et son indice dans `ONGLETS`.
+#[derive(Component)]
+pub struct BarreOnglets(pub Vec<usize>);
+
 pub fn construire(c: &mut Commands, ic: &Icones, e: &mut super::Ecrans) -> Entity {
     let racine = boite(
         c,
@@ -233,11 +292,10 @@ pub fn construire(c: &mut Commands, ic: &Icones, e: &mut super::Ecrans) -> Entit
             ..default()
         },
     );
-    let onglet = e.etat_reglages.onglet.min(ONGLETS.len() - 1);
     let p = panneau(
         c,
         Node {
-            width: px(920),
+            width: px(940),
             height: percent(86),
             flex_direction: FlexDirection::Column,
             padding: UiRect::all(px(28)),
@@ -245,38 +303,16 @@ pub fn construire(c: &mut Commands, ic: &Icones, e: &mut super::Ecrans) -> Entit
             ..default()
         },
     );
-    let barre = onglets(c, ic, &ONGLETS, onglet, A_ONGLET);
-    let sep = separateur(c);
-    // Zone défilante du contenu.
-    let zone = c
-        .spawn((
-            Node {
-                width: percent(100),
-                flex_grow: 1.0,
-                flex_basis: px(0),
-                flex_direction: FlexDirection::Column,
-                overflow: Overflow::scroll_y(),
-                padding: UiRect::right(px(10)),
-                ..default()
-            },
-            Defilable,
-            Hovered::default(),
-            ScrollPosition::default(),
-            Pickable {
-                should_block_lower: false,
-                is_hoverable: true,
-            },
-        ))
-        .id();
-    let contenu = match onglet {
-        0 => graphismes(c, ic, &e.gfx.0),
-        1 => commandes(c, ic, &e.touches, &e.etat_reglages),
-        2 => audio(c, &e.audio),
-        3 => aides(c, &e.prep),
-        4 => interface(c, &e.pref),
-        _ => accessibilite(c, &e.pref),
+    let sources = Sources {
+        gfx: &e.gfx.0,
+        plein_ecran: e.fenetres.single().is_ok_and(graphismes::est_plein_ecran),
+        touches: &e.touches,
+        etat: &e.etat_reglages,
+        audio: &e.audio,
+        prep: Some(&e.prep),
+        pref: &e.pref,
     };
-    avec(c, zone, &contenu);
+    let [barre, sep, zone] = onglets_et_contenu(c, ic, &[0, 1, 2, 3, 4, 5], &sources);
     let retour = bouton(
         c,
         ic,
@@ -291,51 +327,6 @@ pub fn construire(c: &mut Commands, ic: &Icones, e: &mut super::Ecrans) -> Entit
     avec(c, pied, &[retour]);
     avec(c, p, &[barre, sep, zone, pied]);
     avec(c, racine, &[p])
-}
-
-fn graphismes(c: &mut Commands, ic: &Icones, g: &GfxSettings) -> Vec<Entity> {
-    let mut v = Vec::new();
-    let noms = ["Bas", "Moyen", "Élevé", "Ultra"];
-    let actif = Quality::ALL.iter().position(|q| *q == g.quality);
-    let s = segments(c, &noms, actif, A_PRESET);
-    v.push(rangee(c, "Préréglage", s));
-    let aas: Vec<String> = AaMode::ALL
-        .iter()
-        .map(|a| a.display().to_string())
-        .collect();
-    let choix = AaMode::ALL.iter().position(|a| *a == g.aa).unwrap_or(0);
-    let d = deroulant(c, ic, &aas, choix, A_AA);
-    let l = large(c, d, 240.0);
-    v.push(rangee(c, "Anticrénelage", l));
-    v.push(switch_rangee(c, "Netteté adaptative", g.sharpen, A_NETTETE));
-    v.push(curseur_rangee(
-        c,
-        "Distance des arbres",
-        (300.0, 4000.0, 100.0),
-        g.tree_radius as f32,
-        "m",
-        0,
-        A_ARBRES,
-    ));
-    v.push(curseur_rangee(
-        c,
-        "Distance des bâtiments",
-        (1000.0, 8000.0, 250.0),
-        g.building_radius as f32,
-        "m",
-        0,
-        A_BATI,
-    ));
-    v.push(curseur_rangee(
-        c,
-        "Détail du sol",
-        (0.0, 4.0, 0.25),
-        g.micro,
-        "",
-        2,
-        A_SOL,
-    ));
-    v
 }
 
 fn commandes(c: &mut Commands, _ic: &Icones, kb: &Keybinds, etat: &EtatReglages) -> Vec<Entity> {
@@ -478,7 +469,120 @@ fn accessibilite(c: &mut Commands, p: &PrefInterface) -> Vec<Entity> {
     ]
 }
 
-/// Actions de l'écran.
+/// Applique une action des onglets autres que Graphismes. Renvoie vrai si la page doit être redessinée.
+pub fn appliquer_reglage(
+    a: Act,
+    val: f32,
+    liste: &[usize],
+    etat: &mut EtatReglages,
+    touches: &mut Keybinds,
+    audio: &mut AudioCfg,
+    pref: &mut PrefInterface,
+    prep: Option<&mut Preparation>,
+) -> bool {
+    if ecran_de(a) != ECRAN {
+        return false;
+    }
+    let n = val.max(0.0) as usize;
+    let oui = val >= 0.5;
+    match a {
+        A_ONGLET => {
+            etat.onglet = liste.get(n).copied().unwrap_or(0);
+            etat.capture = None;
+            etat.defilement = 0.0;
+            return true;
+        }
+        A_DISPOSITION => {
+            touches.set_preset(if n == 1 {
+                Preset::Qwerty
+            } else {
+                Preset::Azerty
+            });
+            touches.save();
+            return true;
+        }
+        A_ZONE_MORTE => {
+            touches.axis.deadzone = val;
+            touches.save();
+        }
+        A_EXPO => {
+            touches.axis.expo = val;
+            touches.save();
+        }
+        A_INV_ROULIS => {
+            touches.axis.invert_roll = oui;
+            touches.save();
+        }
+        A_INV_TANGAGE => {
+            touches.axis.invert_pitch = oui;
+            touches.save();
+        }
+        A_INV_LACET => {
+            touches.axis.invert_rudder = oui;
+            touches.save();
+        }
+        A_VOL_GENERAL => {
+            audio.percent = val as u32;
+            audio.save();
+        }
+        A_VARIO => {
+            audio.vario = val as u32;
+            audio.save();
+        }
+        A_VENT => {
+            audio.wind = val as u32;
+            audio.save();
+        }
+        A_CABLE => {
+            audio.cable = val as u32;
+            audio.save();
+        }
+        A_AMBIANCE => {
+            audio.ambiance = val as u32;
+            audio.save();
+        }
+        A_ASSISTANCE | A_AIDE_REMORQUAGE | A_METEO_LIVE => {
+            if let Some(p) = prep {
+                match a {
+                    A_ASSISTANCE => p.loadout.assist = oui,
+                    A_AIDE_REMORQUAGE => p.aide_remorquage = oui,
+                    _ => p.loadout.live_weather = oui,
+                }
+            }
+        }
+        A_ECHELLE => {
+            pref.echelle = val;
+            pref.enregistrer();
+        }
+        A_INFOBULLES => {
+            pref.infobulles = oui;
+            pref.enregistrer();
+        }
+        A_TEXTE_GRAND => {
+            pref.texte_grand = oui;
+            pref.enregistrer();
+        }
+        A_ANIM_REDUITES => {
+            pref.animations_reduites = oui;
+            pref.enregistrer();
+        }
+        A_TETE => {
+            pref.mouvements_tete = oui;
+            pref.enregistrer();
+        }
+        a if (a.0 & 0xff) >= A_TOUCHE_BASE => {
+            let i = ((a.0 & 0xff) - A_TOUCHE_BASE) as usize;
+            if let Some(action) = BindAction::ALL.get(i) {
+                etat.capture = Some(*action);
+                return true;
+            }
+        }
+        _ => {}
+    }
+    false
+}
+
+/// Actions de l'écran du menu principal.
 #[allow(clippy::too_many_arguments)]
 pub fn gerer(
     mut lus: MessageReader<UiEvt>,
@@ -489,131 +593,50 @@ pub fn gerer(
     mut audio: ResMut<AudioCfg>,
     mut prep: ResMut<Preparation>,
     mut pref: ResMut<PrefInterface>,
+    barres: Query<&BarreOnglets>,
+    mut fenetres: Query<&mut Window, With<PrimaryWindow>>,
 ) {
     if nav.ecran != Ecran::Reglages {
+        lus.clear();
         return;
     }
+    if etat.sale {
+        etat.sale = false;
+        nav.actualiser();
+    }
+    let liste = barres.iter().next().map_or_else(Vec::new, |b| b.0.clone());
     for e in lus.read() {
-        if ecran_de(e.act) != ECRAN {
-            continue;
-        }
-        let n = e.val.max(0.0) as usize;
-        let oui = e.val >= 0.5;
-        match e.act {
-            A_ONGLET => {
-                etat.onglet = n.min(ONGLETS.len() - 1);
-                etat.capture = None;
-                nav.actualiser();
-            }
-            A_PRESET => {
-                if let Some(q) = Quality::ALL.get(n) {
-                    gfx.0 = GfxSettings::preset(*q);
+        if ecran_de(e.act) == graphismes::ECRAN_GFX {
+            match graphismes::appliquer(e.act, e.val, &mut gfx.0) {
+                Effet::Rien => {}
+                Effet::Change => gfx.0.save(),
+                Effet::Redessiner => {
                     gfx.0.save();
                     nav.actualiser();
                 }
-            }
-            A_AA => {
-                if let Some(a) = AaMode::ALL.get(n) {
-                    gfx.0.aa = *a;
-                    gfx.0.save();
-                }
-            }
-            A_NETTETE => {
-                gfx.0.sharpen = oui;
-                gfx.0.save();
-            }
-            A_ARBRES => {
-                gfx.0.tree_radius = e.val as f64;
-                gfx.0.save();
-            }
-            A_BATI => {
-                gfx.0.building_radius = e.val as f64;
-                gfx.0.save();
-            }
-            A_SOL => {
-                gfx.0.micro = e.val;
-                gfx.0.save();
-            }
-            A_DISPOSITION => {
-                touches.set_preset(if n == 1 {
-                    Preset::Qwerty
-                } else {
-                    Preset::Azerty
-                });
-                touches.save();
-                nav.actualiser();
-            }
-            A_ZONE_MORTE => {
-                touches.axis.deadzone = e.val;
-                touches.save();
-            }
-            A_EXPO => {
-                touches.axis.expo = e.val;
-                touches.save();
-            }
-            A_INV_ROULIS => {
-                touches.axis.invert_roll = oui;
-                touches.save();
-            }
-            A_INV_TANGAGE => {
-                touches.axis.invert_pitch = oui;
-                touches.save();
-            }
-            A_INV_LACET => {
-                touches.axis.invert_rudder = oui;
-                touches.save();
-            }
-            A_VOL_GENERAL => {
-                audio.percent = e.val as u32;
-                audio.save();
-            }
-            A_VARIO => {
-                audio.vario = e.val as u32;
-                audio.save();
-            }
-            A_VENT => {
-                audio.wind = e.val as u32;
-                audio.save();
-            }
-            A_CABLE => {
-                audio.cable = e.val as u32;
-                audio.save();
-            }
-            A_AMBIANCE => {
-                audio.ambiance = e.val as u32;
-                audio.save();
-            }
-            A_ASSISTANCE => prep.loadout.assist = oui,
-            A_AIDE_REMORQUAGE => prep.aide_remorquage = oui,
-            A_METEO_LIVE => prep.loadout.live_weather = oui,
-            A_ECHELLE => {
-                pref.echelle = e.val;
-                pref.enregistrer();
-            }
-            A_INFOBULLES => {
-                pref.infobulles = oui;
-                pref.enregistrer();
-            }
-            A_TEXTE_GRAND => {
-                pref.texte_grand = oui;
-                pref.enregistrer();
-            }
-            A_ANIM_REDUITES => {
-                pref.animations_reduites = oui;
-                pref.enregistrer();
-            }
-            A_TETE => {
-                pref.mouvements_tete = oui;
-                pref.enregistrer();
-            }
-            a if ecran_de(a) == ECRAN && (a.0 & 0xff) >= A_TOUCHE_BASE => {
-                let i = ((a.0 & 0xff) - A_TOUCHE_BASE) as usize;
-                if let Some(action) = BindAction::ALL.get(i) {
-                    etat.capture = Some(*action);
+                Effet::Mode(avance) => {
+                    pref.graphismes_avances = avance;
+                    pref.enregistrer();
+                    etat.defilement = 0.0;
                     nav.actualiser();
                 }
+                Effet::PleinEcran(oui) => {
+                    if let Ok(mut w) = fenetres.single_mut() {
+                        graphismes::mettre_plein_ecran(&mut w, oui);
+                    }
+                }
             }
-            _ => {}
+        } else if appliquer_reglage(
+            e.act,
+            e.val,
+            &liste,
+            &mut etat,
+            &mut touches,
+            &mut audio,
+            &mut pref,
+            Some(&mut prep),
+        ) {
+            nav.actualiser();
         }
     }
 }
@@ -621,14 +644,9 @@ pub fn gerer(
 /// Réaffectation : la prochaine touche pressée devient la touche de la commande en attente (Échap annule).
 pub fn capturer_touche(
     mut touches_in: MessageReader<KeyboardInput>,
-    mut nav: ResMut<Nav>,
     mut etat: ResMut<EtatReglages>,
     mut kb: ResMut<Keybinds>,
 ) {
-    if nav.ecran != Ecran::Reglages {
-        touches_in.clear();
-        return;
-    }
     let Some(action) = etat.capture else {
         touches_in.clear();
         return;
@@ -642,7 +660,7 @@ pub fn capturer_touche(
             kb.save();
         }
         etat.capture = None;
-        nav.actualiser();
+        etat.sale = true;
         break;
     }
 }
@@ -659,10 +677,12 @@ mod tests {
             texte_grand: true,
             animations_reduites: true,
             mouvements_tete: false,
+            graphismes_avances: true,
         };
         let q = PrefInterface::depuis_texte(&p.vers_texte());
         assert!((q.echelle - 1.2).abs() < 1e-3);
         assert!(!q.infobulles && q.texte_grand && q.animations_reduites && !q.mouvements_tete);
+        assert!(q.graphismes_avances);
         assert!((q.facteur() - 1.2 * 1.15).abs() < 1e-3);
     }
 

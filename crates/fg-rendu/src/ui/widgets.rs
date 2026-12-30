@@ -192,7 +192,7 @@ pub enum StyleBouton {
     Discret,
 }
 
-fn interactif(c: &mut Commands, e: Entity, act: Act, val: f32) {
+pub(crate) fn interactif(c: &mut Commands, e: Entity, act: Act, val: f32) {
     c.entity(e).insert((
         act,
         Cliquable { val },
@@ -647,6 +647,9 @@ impl Curseur {
         let v = format!("{:.*}", self.decimales, self.val).replace('.', ",");
         if self.unite.is_empty() {
             v
+        } else if self.unite.starts_with(['°', '×', '/']) {
+            // « 62° », « 1,5× », « 30/m² » : ces signes se collent au nombre.
+            format!("{v}{}", self.unite)
         } else {
             format!("{v} {}", self.unite)
         }
@@ -1177,6 +1180,137 @@ fn defiler(
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Barre de défilement et suivi du focus
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Barre d'une zone défilante : sa poignée suit la position, et disparaît quand tout tient à l'écran.
+#[derive(Component)]
+pub struct Ascenseur {
+    zone: Entity,
+    poignee: Entity,
+}
+
+pub fn ascenseur(c: &mut Commands, zone: Entity) -> Entity {
+    let poignee = c
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                border_radius: BorderRadius::all(px(3)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.28)),
+            Pickable::IGNORE,
+        ))
+        .id();
+    let piste = c
+        .spawn((
+            Node {
+                width: px(6),
+                height: percent(100),
+                flex_shrink: 0.0,
+                border_radius: BorderRadius::all(px(3)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.06)),
+            Ascenseur { zone, poignee },
+        ))
+        .id();
+    c.entity(piste).add_child(poignee);
+    piste
+}
+
+/// Part visible et part parcourue, en pour cent de la piste : (haut de la poignée, hauteur). `None` si tout tient.
+fn poignee(visible: f32, contenu: f32, defilement: f32) -> Option<(f32, f32)> {
+    if visible <= 0.0 || contenu <= visible + 1.0 {
+        return None;
+    }
+    let hauteur = (visible / contenu).clamp(0.08, 1.0);
+    let part = (defilement / (contenu - visible)).clamp(0.0, 1.0);
+    Some((part * (1.0 - hauteur) * 100.0, hauteur * 100.0))
+}
+
+fn suivre_ascenseurs(
+    pistes: Query<&Ascenseur>,
+    mut zones: Query<(&ComputedNode, &mut ScrollPosition), With<Defilable>>,
+    mut nodes: Query<&mut Node>,
+) {
+    for a in &pistes {
+        let Ok((c, mut s)) = zones.get_mut(a.zone) else {
+            continue;
+        };
+        let k = c.inverse_scale_factor();
+        let (visible, contenu) = (c.size().y * k, c.content_size().y * k);
+        // La molette ne doit pas accumuler au-delà du bas.
+        let max = (contenu - visible).max(0.0);
+        if contenu > 0.0 && s.y > max {
+            s.y = max;
+        }
+        let Ok(mut n) = nodes.get_mut(a.poignee) else {
+            continue;
+        };
+        let voulu = poignee(visible, contenu, s.y);
+        let (haut, hauteur, affiche) = match voulu {
+            Some((h, l)) => (percent(h), percent(l), Display::Flex),
+            None => (percent(0.0), percent(100.0), Display::None),
+        };
+        if n.top != haut || n.height != hauteur || n.display != affiche {
+            n.top = haut;
+            n.height = hauteur;
+            n.display = affiche;
+        }
+    }
+}
+
+/// Au clavier ou à la manette, la zone défilante suit le composant focalisé.
+fn suivre_focus(
+    focus: Res<super::shell::Focus>,
+    mut vu: Local<Option<Entity>>,
+    noeuds: Query<(&UiGlobalTransform, &ComputedNode)>,
+    parents: Query<&ChildOf>,
+    mut zones: Query<&mut ScrollPosition, With<Defilable>>,
+) {
+    if *vu == focus.courant {
+        return;
+    }
+    *vu = focus.courant;
+    let (Some(e), true) = (focus.courant, focus.clavier) else {
+        return;
+    };
+    let mut a = e;
+    let zone = loop {
+        let Ok(p) = parents.get(a) else {
+            return;
+        };
+        a = p.parent();
+        if zones.contains(a) {
+            break a;
+        }
+    };
+    let (Ok((t, n)), Ok((tz, z))) = (noeuds.get(e), noeuds.get(zone)) else {
+        return;
+    };
+    let k = z.inverse_scale_factor();
+    // Une marge d'une ligne : on voit ce qui vient ensuite.
+    let marge = 60.0 / k.max(0.01);
+    let haut = t.translation.y - n.size().y * 0.5 - marge;
+    let bas = t.translation.y + n.size().y * 0.5 + marge;
+    let (zhaut, zbas) = (
+        tz.translation.y - z.size().y * 0.5,
+        tz.translation.y + z.size().y * 0.5,
+    );
+    let Ok(mut s) = zones.get_mut(zone) else {
+        return;
+    };
+    if haut < zhaut {
+        s.y = (s.y - (zhaut - haut) * k).max(0.0);
+    } else if bas > zbas {
+        s.y += (bas - zbas) * k;
+    }
+}
+
 pub fn plugin(app: &mut App) {
     app.add_message::<UiEvt>()
         .add_message::<Activer>()
@@ -1193,6 +1327,8 @@ pub fn plugin(app: &mut App) {
                 appliquer_teintes.run_if(resource_exists::<super::shell::Focus>),
                 anneau_simple.run_if(resource_exists::<super::shell::Focus>),
                 defiler,
+                suivre_focus.run_if(resource_exists::<super::shell::Focus>),
+                suivre_ascenseurs,
             )
                 .chain(),
         )
@@ -1234,6 +1370,16 @@ mod tests {
         assert_eq!(c.texte(), "1,5 km");
         c.unite = "";
         assert_eq!(c.texte(), "1,5");
+        c.unite = "°";
+        assert_eq!(c.texte(), "1,5°");
+    }
+
+    #[test]
+    fn la_poignee_de_defilement_dit_ou_l_on_est() {
+        assert_eq!(poignee(500.0, 500.0, 0.0), None);
+        assert_eq!(poignee(500.0, 1000.0, 0.0), Some((0.0, 50.0)));
+        assert_eq!(poignee(500.0, 1000.0, 500.0), Some((50.0, 50.0)));
+        assert_eq!(poignee(500.0, 1000.0, 9999.0), Some((50.0, 50.0)));
     }
 
     #[test]

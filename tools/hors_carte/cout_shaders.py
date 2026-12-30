@@ -57,13 +57,17 @@ def lire(dossier: Path) -> list[dict]:
     modules = {f.stem: effet_du_module(f.read_bytes()) for f in (dossier / "modules").glob("*.spv")}
     noms: dict[str, str] = {}
     pipelines: list[dict] = []
+    numeros: dict[str, str] = {}
     courant = None
     bloc = etage = None
     for ligne in (dossier / "run.log").read_text(errors="replace").splitlines():
         if ligne.startswith("[couche] debut"):
             courant = {"modules": [], "etages": []}
+        elif ligne.startswith("[couche] module "):
+            _, _, poignee, numero = ligne.split()
+            numeros[poignee] = numero
         elif ligne.startswith("[couche] etage ") and courant is not None:
-            courant["modules"].append(ligne.split()[3])
+            courant["modules"].append(numeros.get(ligne.split()[3]))
         elif ligne.startswith("[couche] fin ") and courant is not None:
             courant["poignee"] = ligne.split()[3]
             pipelines.append(courant)

@@ -235,11 +235,15 @@ static PFN_vkCreateComputePipelines bas_calcul;
 static pthread_mutex_t compilation = PTHREAD_MUTEX_INITIALIZER;
 
 static VkResult module(VkDevice d, const VkShaderModuleCreateInfo *i, const VkAllocationCallbacks *a, VkShaderModule *o) {
+    static unsigned suivant;
     VkResult r = bas_module(d, i, a, o);
     const char *dossier = getenv("COUCHE_MODULES");
     if (dossier && r == VK_SUCCESS) {
+        /* Un numéro par module : le pilote réutilise l'adresse d'un module détruit. */
+        unsigned numero = __atomic_add_fetch(&suivant, 1, __ATOMIC_SEQ_CST);
+        fprintf(stderr, "[couche] module %llx %u\n", (unsigned long long)*o, numero);
         char chemin[1024];
-        snprintf(chemin, sizeof chemin, "%s/%llx.spv", dossier, (unsigned long long)*o);
+        snprintf(chemin, sizeof chemin, "%s/%u.spv", dossier, numero);
         FILE *f = fopen(chemin, "wb");
         if (f) {
             fwrite(i->pCode, 1, i->codeSize, f);

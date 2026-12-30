@@ -14,7 +14,20 @@ pub struct HudState {
     pub help_visible: bool,
     /// Annonce passagère et l'instant où elle a été faite.
     pub annonce: Option<(&'static str, std::time::Instant)>,
+    /// Effacé le temps du menu de pause, sans toucher au choix du joueur (`visible`).
+    pub masque: bool,
     fps: f64,
+}
+
+impl HudState {
+    fn affiche(&self) -> bool {
+        self.visible && !self.masque
+    }
+
+    /// Images par seconde, lissées.
+    pub fn ips(&self) -> f64 {
+        self.fps
+    }
 }
 
 impl HudState {
@@ -32,6 +45,7 @@ impl Default for HudState {
             visible: true,
             help_visible: false,
             annonce: None,
+            masque: false,
             fps: 60.0,
         }
     }
@@ -445,7 +459,7 @@ pub fn update(
     if d > 0.0 {
         hud.fps += (1.0 / d - hud.fps) * 0.05;
     }
-    let vis = if hud.visible {
+    let vis = if hud.affiche() {
         Visibility::Inherited
     } else {
         Visibility::Hidden
@@ -725,7 +739,7 @@ pub fn update(
         ));
     }
     for mut v in &mut panel {
-        *v = if hud.visible && !lines.is_empty() {
+        *v = if hud.affiche() && !lines.is_empty() {
             Visibility::Inherited
         } else {
             Visibility::Hidden

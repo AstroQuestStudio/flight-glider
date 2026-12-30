@@ -145,7 +145,6 @@ pub fn creer(
             illuminance: 15_000.0,
             color: Color::srgb(1.0, 0.96, 0.90),
             shadow_maps_enabled: true,
-            soft_shadow_size: Some(1.2),
             shadow_depth_bias: 0.02,
             shadow_normal_bias: 1.2,
             ..default()

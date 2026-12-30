@@ -136,6 +136,8 @@ pub struct GrassData {
     /// Rayon (m) autour de la caméra ; 0 coupe l'herbe.
     pub radius: f64,
     pub density: f64,
+    /// Multiplicateur de la portée des anneaux de la carte graphique.
+    pub portee: f32,
     /// Amplitude du vent à la pointe (m) ; 0 = herbe immobile.
     pub wind: f32,
 }
@@ -251,7 +253,12 @@ pub fn update(
     // Autour du terrain, l'herbe de la carte graphique s'en charge. Ailleurs : pas de photo, rayon nul ou trop haut,
     // plus d'herbe du tout.
     let mut wanted: Vec<((i64, i64), f64)> = Vec::new();
-    if data.radius > 0.0 && ts.ortho.is_some() && agl < MAX_AGL && !proche.couvre(cx, cy) {
+    if data.radius > 0.0
+        && data.density > 0.0
+        && ts.ortho.is_some()
+        && agl < MAX_AGL
+        && !proche.couvre(cx, cy)
+    {
         wanted = wanted_cells(cx, cy, data.radius, CELL);
     }
     let wanted_set: HashSet<(i64, i64)> = wanted.iter().map(|w| w.0).collect();

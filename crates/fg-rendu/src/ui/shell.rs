@@ -94,6 +94,16 @@ pub struct Focus {
     cle: Option<(Act, i32)>,
 }
 
+impl Focus {
+    /// Retient le composant focalisé avant de redessiner, pour le retrouver ensuite (`restaurer_focus`).
+    pub fn memoriser(&mut self, cles: &Query<(Entity, &Act, Option<&Cliquable>)>) {
+        self.cle = self
+            .courant
+            .and_then(|e| cles.get(e).ok())
+            .map(|(_, a, c)| (*a, c.map_or(0, |c| c.val as i32)));
+    }
+}
+
 /// Terrain choisi pour le vol.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerrainChoisi {
@@ -350,6 +360,8 @@ pub fn entrer(mut commands: Commands, initial: Res<EcranInitial>) {
         sale: true,
     });
     commands.insert_resource(Focus::default());
+    // Un vol a pu changer les réglages graphiques (menu de pause) : le menu repart du fichier.
+    commands.insert_resource(super::reglages::GfxMenu::default());
     commands.insert_resource(ClearColor(Color::srgb(0.02, 0.03, 0.05)));
     commands.spawn((
         Camera2d,
@@ -449,10 +461,7 @@ fn reconstruire(
     };
     nav.sale = false;
     // Garde la clé du composant focalisé pour la retrouver après reconstruction.
-    focus.cle = focus
-        .courant
-        .and_then(|e| cles.get(e).ok())
-        .map(|(_, a, c)| (*a, c.map_or(0, |c| c.val as i32)));
+    focus.memoriser(&cles);
     for e in &anciennes {
         commands.entity(e).despawn();
     }
@@ -472,7 +481,7 @@ fn reconstruire(
 }
 
 /// Rend le focus au composant qui l'avait avant la reconstruction.
-fn restaurer_focus(
+pub(crate) fn restaurer_focus(
     mut focus: ResMut<Focus>,
     q: Query<(Entity, &Act, Option<&Cliquable>), Added<Focusable>>,
 ) {
@@ -489,7 +498,7 @@ fn restaurer_focus(
 }
 
 /// La souris active le focus du composant survolé.
-fn suivre_survol(
+pub(crate) fn suivre_survol(
     mut focus: ResMut<Focus>,
     q: Query<(Entity, &Hovered), (Changed<Hovered>, With<Focusable>)>,
     mouvement: Res<AccumulatedMouseMotion>,
@@ -506,7 +515,7 @@ fn suivre_survol(
 
 /// Navigation au clavier et à la manette : flèches ou croix directionnelle, Entrée ou A, Échap ou B.
 #[allow(clippy::too_many_arguments)]
-fn navigation(
+pub(crate) fn navigation(
     touches: Res<ButtonInput<KeyCode>>,
     manettes: Query<&Gamepad>,
     mut focus: ResMut<Focus>,

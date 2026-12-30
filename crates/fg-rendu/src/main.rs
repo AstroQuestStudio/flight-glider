@@ -698,7 +698,7 @@ fn advance_sim(
     let _prof = crate::prof::scope("main::advance_sim");
     const MAX_STEPS: u32 = 256;
     // Client LAN : pas de simulation locale, l'état vient de l'hôte (voir `lan_play::client_frame`).
-    if clock.paused || lan.is_client() {
+    if clock.paused || args.temps_fige || lan.is_client() {
         return;
     }
     // Mode instructeur (séance au poste du remorqueur) : 1 fait larguer le planeur, 2 coupe les gaz du remorqueur 4 s.

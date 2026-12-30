@@ -11,21 +11,28 @@ développement n'en a pas.
 | outils | Laboratoire Python et contrat de preuve de forêt (commits repris) | test CPU | 14 tests, graines 301226 et 7321 | modèles, pas le moteur | retirer les deux commits |
 | 21, 22 | Routes : au plus 121 cases sondées au lieu de tout le secteur | test CPU | mêmes cases que le balayage complet, y compris coordonnées négatives | gain CPU non chronométré ; sur un petit secteur, plus de sondes que de cases | `routes_view.rs::a_construire` |
 | 23 | Routes : plus de construction de tout le rayon au premier chargement | test CPU | le proche (900 m) part d'un coup, puis 3 cases par image | pic non chronométré | constantes `PROCHE_M`, `PAR_IMAGE` |
+| 11 | Sol : plus de chaîne de mipmaps calculée puis jetée | rendu logiciel | textures finales identiques octet pour octet (test), captures | 5,6 Mo d'intermédiaires en moins par calcul (déduit), non chronométré | commit seul |
+| 12, 13 | Sol : fenêtre circulaire, seules les pages de 128 m entrantes sont composées et écrites | rendu logiciel | fenêtre torique égale à la composition entière (test) ; captures avec et sans après des pas vers l'ouest et en diagonale : pas de couture | pas sur un axe 7 à 8 fois moins long sur CPU (profil de test) ; 0,87 Mo écrits au lieu de 6,99 Mo (calculé) | `--sans-tore` |
+| 41 | Nuages : distances des panoramas sur 2 octets | test CPU | codec vérifié sur tous les codes, erreur d'au plus 1 m | 3 à 12 Mo de mémoire vidéo en moins (calculé) | `FG_CIEL_R32F=1` |
+| 44 | Nuages : plancher, plafond et voiles par case | test CPU | sortie identique au bit près dans la marche portée en Rust | lectures filtrées −41 à −79 % (comptage CPU, réglage léger) ; +6 à +13 ms de préparation, hors fil principal | commit seul |
+| 01 | Banc : la forêt doit être dessinée avant et pendant la mesure | test CPU | `forest_proof` et `tools/preuve_foret.py` | caméra fixe et vue extérieure seulement ; imposteurs seuls comptés | commit seul |
+| 31 | Arbres : graine tirée de la case, stable au recentrage | test CPU | tests | | commit seul |
+| 32 | Arbres lointains : normales à demi-définition | test CPU | 24 Mo de mémoire vidéo en moins (calculé) | éclairement au loin différent de −16 à +24 % au dernier niveau (estimation CPU) | `--normales-arbres-pleines` |
+| hors | Nuages : carte du panorama suivant dessinée sur une tâche de fond | rendu logiciel | captures | supprime un à-coup de 23 à 90 ms (mesuré en profil de développement, avant) | commit seul |
+| outil | `--temps-fige` pour comparer deux rendus | | | | |
 | 71 | Revenir 10 s en arrière (Retour arrière), solo | test CPU | rejouer les mêmes commandes redonne position et vitesse identiques | testé sur le scénario de démonstration ; notation et trace ne reculent pas | `retour_view.rs` |
 | hors | Routes en tracé BD TOPO avec marquage calculé | rendu logiciel | captures rue, village, vue haute | règles de marquage non vérifiées | dossier `routes-secteur` absent = pas de routes |
 | hors | Moellons sur les maisons anciennes | rendu logiciel | captures rue et village | proportion (2 sur 3) choisie à l'œil | `toits_tuiles.wesl`, variable `rustique` |
 | hors | Pilote lisible, conseil de train réservé aux trains rentrants | rendu logiciel | captures du poste | | |
-
-## En cours
-
-01 (preuve de forêt dans le banc), 11 et 12 (sol : mipmaps et fenêtre incrémentale), 31 et 32 (graine stable des arbres,
-normales à définition réduite), 41 (distances compactes des nuages).
 
 ## Écarté
 
 | Sujet | Raison |
 |---|---|
 | Carte de distance aux routes à 3 m par point sur tout le secteur | 0,38 % des pixels changés à 220 m et flou au niveau de la rue ; remplacée par les routes en tracé |
+| Fenêtre de sol : niveaux de 4, 2 et 1 texels | jamais lus (il faudrait 256 m par pixel) |
+| Distances des nuages en `r16uint` | non garanti par wgpu, aucun gain sur deux codes par mot de 32 bits |
+| Arbres : couleur à demi-définition | toucherait la silhouette |
 
 ## Pas commencé
 

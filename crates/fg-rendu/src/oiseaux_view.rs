@@ -1,5 +1,6 @@
 //! Les buses de `fg_atmo` à l'écran : une silhouette brune (corps, queue en éventail, deux ailes à rémiges écartées),
-//! à sa vraie taille. Envergure d'une buse variable : 1,1 à 1,4 m (<https://en.wikipedia.org/wiki/Common_buzzard>).
+//! à sa vraie taille. Envergure dessinée : 1,2 m ; les moyennes de la buse variable sont de 1,13 m chez le mâle et
+//! 1,23 m chez la femelle (<https://en.wikipedia.org/wiki/Common_buzzard>).
 
 use std::f64::consts::PI;
 

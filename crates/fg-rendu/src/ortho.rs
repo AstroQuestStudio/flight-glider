@@ -747,23 +747,19 @@ pub(crate) fn bc1_block(px: &[[u8; 4]; 16]) -> [u8; 8] {
         return out;
     }
     let (p0, p1) = (from565(c0), from565(c1));
-    let mut pal = [[0i32; 3]; 4];
-    pal[0] = p0;
-    pal[1] = p1;
-    for k in 0..3 {
-        pal[2][k] = (2 * p0[k] + p1[k]) / 3;
-        pal[3][k] = (p0[k] + 2 * p1[k]) / 3;
-    }
+    // Les quatre couleurs de la palette sont alignées : la plus proche se lit sur la projection le long de p0 → p1
+    // (un produit scalaire par pixel au lieu de quatre distances).
+    let le_long =
+        |c: [i32; 3]| c[0] * (p1[0] - p0[0]) + c[1] * (p1[1] - p0[1]) + c[2] * (p1[2] - p0[2]);
+    let tiers = |a: [i32; 3], b: [i32; 3]| std::array::from_fn(|k| (2 * a[k] + b[k]) / 3);
+    let (s0, s1) = (le_long(p0), le_long(p1));
+    let (s2, s3) = (le_long(tiers(p0, p1)), le_long(tiers(p1, p0)));
     let mut bits = 0u32;
     for (i, p) in px.iter().enumerate() {
-        let best = (0..4)
-            .min_by_key(|&j| {
-                (0..3)
-                    .map(|k| (i32::from(p[k]) - pal[j][k]).pow(2))
-                    .sum::<i32>()
-            })
-            .unwrap_or(0);
-        bits |= (best as u32) << (2 * i);
+        let t = 2 * le_long([i32::from(p[0]), i32::from(p[1]), i32::from(p[2])]);
+        // Rang le long de la droite (0 à 3), puis l'indice BC1 correspondant : 0, 2, 3, 1.
+        let rang = u32::from(t > s0 + s2) + u32::from(t > s2 + s3) + u32::from(t > s3 + s1);
+        bits |= ((0b01_11_10_00u32 >> (2 * rang)) & 3) << (2 * i);
     }
     out[4..8].copy_from_slice(&bits.to_le_bytes());
     out
@@ -774,13 +770,19 @@ pub(crate) fn bc1_block(px: &[[u8; 4]; 16]) -> [u8; 8] {
 pub fn bc1_encode(rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
     let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
     let mut out = Vec::with_capacity(bw * bh * 8);
+    let mut px = [[0u8; 4]; 16];
     for by in 0..bh {
         for bx in 0..bw {
-            let mut px = [[0u8; 4]; 16];
-            for (i, slot) in px.iter_mut().enumerate() {
-                let (x, y) = ((bx * 4 + i % 4).min(w - 1), (by * 4 + i / 4).min(h - 1));
-                let o = (y * w + x) * 4;
-                *slot = [rgba[o], rgba[o + 1], rgba[o + 2], rgba[o + 3]];
+            if bx * 4 + 4 <= w && by * 4 + 4 <= h {
+                for (r, ligne) in px.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let o = ((by * 4 + r) * w + bx * 4) * 4;
+                    ligne.as_flattened_mut().copy_from_slice(&rgba[o..o + 16]);
+                }
+            } else {
+                for (i, slot) in px.iter_mut().enumerate() {
+                    let (x, y) = ((bx * 4 + i % 4).min(w - 1), (by * 4 + i / 4).min(h - 1));
+                    slot.copy_from_slice(&rgba[(y * w + x) * 4..][..4]);
+                }
             }
             out.extend_from_slice(&bc1_block(&px));
         }
@@ -935,6 +937,50 @@ mod tests {
             (i32::from(d[0]) - 120).abs() <= 4
                 && (i32::from(d[1]) - 200).abs() <= 3
                 && (i32::from(d[2]) - 60).abs() <= 4
+        );
+    }
+
+    /// Le choix par projection vaut la recherche de la couleur la plus proche, à l'arrondi de la palette près.
+    #[test]
+    fn bc1_par_projection_vaut_la_couleur_la_plus_proche() {
+        let mut x = 0x2545_F491u32;
+        let mut alea = move || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            x
+        };
+        let (mut choisi, mut meilleur) = (0i64, 0i64);
+        for _ in 0..2_000 {
+            let fond = alea();
+            let px: [[u8; 4]; 16] = std::array::from_fn(|_| {
+                let g = alea();
+                std::array::from_fn(|k| {
+                    ((fond >> (8 * k)) & 127) as u8 + ((g >> (8 * k)) & 63) as u8
+                })
+            });
+            let bloc = bc1_block(&px);
+            let rendu = bc1_decode(&bloc, 4, 4);
+            // Les quatre couleurs du bloc, lues par des index imposés.
+            let mut temoin = bloc;
+            temoin[4..].copy_from_slice(&[0b1110_0100; 4]);
+            let palette = bc1_decode(&temoin, 4, 4);
+            for (i, p) in px.iter().enumerate() {
+                let ecart = |q: &[u8]| {
+                    (0..3)
+                        .map(|k| (i64::from(p[k]) - i64::from(q[k])).pow(2))
+                        .sum::<i64>()
+                };
+                choisi += ecart(&rendu[i * 4..i * 4 + 4]);
+                meilleur += (0..4)
+                    .map(|j| ecart(&palette[j * 4..j * 4 + 4]))
+                    .min()
+                    .unwrap_or(0);
+            }
+        }
+        assert!(
+            choisi * 1000 <= meilleur * 1002,
+            "erreur {choisi} contre {meilleur}"
         );
     }
 

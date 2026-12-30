@@ -16,6 +16,7 @@ use fg_vol::rigid::{
 use fg_zone::ProcTerrain;
 
 pub mod difficulty;
+pub mod instructeur;
 pub mod replay;
 pub mod tow;
 pub mod training;

@@ -42,6 +42,7 @@ mod herbe_gpu;
 mod herbe_view;
 mod hud;
 mod ign_stream;
+mod instructeur_view;
 mod keybinds;
 mod lan_play;
 mod live_weather;
@@ -82,6 +83,7 @@ mod ui_glass;
 mod vario_audio;
 mod vie_piste;
 mod views;
+mod voix;
 mod vortex_view;
 mod window_cfg;
 
@@ -439,6 +441,7 @@ fn flight_plugin(app: &mut App) {
                 fai_task::setup,
                 session::stamp("après scene::setup"),
                 hud::setup,
+                instructeur_view::setup,
                 session::stamp("après hud::setup"),
                 sky::setup,
                 ciel_vol::setup,
@@ -580,6 +583,7 @@ fn flight_plugin(app: &mut App) {
                 hud::update,
                 hud::update_hover_banner,
                 hud::update_help,
+                instructeur_view::update,
                 fai_task::update,
                 inflight_stream_tick,
             )

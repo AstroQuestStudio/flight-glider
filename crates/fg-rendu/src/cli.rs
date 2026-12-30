@@ -136,6 +136,9 @@ pub struct Args {
     pub water_radius: Option<f64>,
     /// `--sans-hud` : texte du HUD masqué dès le départ (captures de scènes cinématiques).
     pub no_hud: bool,
+    /// Instructeur à bord : muet (`--sans-instructeur`), ou texte seul (`--sans-voix`).
+    pub no_instructor: bool,
+    pub no_voice: bool,
     /// `--toits-plats` : pas de toits en pente (toits plats partout).
     pub flat_roofs: bool,
     /// `--rayon-detail-bati m` : rayon du palier de détail proche des maisons (0 = jamais détaillées).
@@ -249,6 +252,8 @@ impl Default for Args {
             grass_wind: None,
             water_radius: None,
             no_hud: false,
+            no_instructor: false,
+            no_voice: false,
             flat_roofs: false,
             bati_detail_radius: None,
             no_facades: false,
@@ -389,6 +394,8 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--vent-herbe" => a.grass_wind = it.next().and_then(|v| v.parse().ok()),
             "--rayon-eau" => a.water_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-hud" => a.no_hud = true,
+            "--sans-instructeur" => a.no_instructor = true,
+            "--sans-voix" => a.no_voice = true,
             "--toits-plats" => a.flat_roofs = true,
             "--rayon-detail-bati" => a.bati_detail_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-facades" => a.no_facades = true,

@@ -174,7 +174,12 @@ pub fn texte_etat(s: &GfxSettings) -> String {
     if s.est_prereglage() {
         format!("Préréglage {nom}")
     } else {
-        format!("Personnalisé, à partir de {nom}")
+        let de = if nom.starts_with(['É', 'U']) {
+            "d'"
+        } else {
+            "de "
+        };
+        format!("Personnalisé, à partir {de}{nom}")
     }
 }
 
@@ -809,7 +814,12 @@ mod tests {
         assert_eq!(appliquer(A_HERBE, 0.0, &mut s), Effet::Redessiner);
         assert_eq!(s.herbe_densite, 0.0);
         assert!(!s.est_prereglage());
-        assert!(texte_etat(&s).starts_with("Personnalisé"));
+        assert_eq!(texte_etat(&s), "Personnalisé, à partir de Moyen");
+        let mut u = GfxSettings::preset(Quality::Ultra);
+        u.champ = 70.0;
+        assert_eq!(texte_etat(&u), "Préréglage Ultra");
+        u.eclat = false;
+        assert_eq!(texte_etat(&u), "Personnalisé, à partir d'Ultra");
         // Un curseur ne redessine pas la page : elle couperait le glissement en cours.
         assert_eq!(appliquer(A_CHAMP, 70.0, &mut s), Effet::Change);
         assert_eq!(appliquer(A_CHAMP, 70.0, &mut s), Effet::Rien);

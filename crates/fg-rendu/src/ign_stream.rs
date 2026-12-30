@@ -746,6 +746,8 @@ fn parts_de_couche(couche: &str) -> i32 {
         3
     } else if couche.ends_with(":parcelle") {
         4
+    } else if couche.ends_with(":troncon_de_route") {
+        2
     } else {
         1
     }
@@ -761,9 +763,15 @@ fn reperes(base: &Path, lat: f64, lon: f64, cancel: &AtomicBool) {
     let (ox, oy) = (ox.round(), oy.round());
     use fg_sim::fg_zone::cadastre;
     let jardins = (cadastre::DOSSIER, cadastre::COUCHE, cadastre::CHAMPS);
+    use fg_sim::fg_zone::sols;
+    let routes = (
+        sols::DOSSIER_ROUTES,
+        sols::COUCHE_ROUTES,
+        sols::CHAMPS_ROUTES,
+    );
     for (nom, couche, champs) in fg_sim::fg_zone::reperes::COUCHES
         .into_iter()
-        .chain([jardins])
+        .chain([jardins, routes])
     {
         let dir = base.join(nom);
         let parts = parts_de_couche(couche);

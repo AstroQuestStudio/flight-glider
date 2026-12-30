@@ -100,6 +100,92 @@ fn classer(p: &Value) -> Option<(Nature, Option<f64>)> {
     }
 }
 
+/// Routes de tout le secteur, dessinées en volume autour de la caméra : dossier, couche et champs demandés à l'IGN.
+pub const DOSSIER_ROUTES: &str = "routes-secteur";
+pub const COUCHE_ROUTES: &str = "BDTOPO_V3:troncon_de_route";
+pub const CHAMPS_ROUTES: &str = "cleabs,nature,largeur_de_chaussee,nombre_de_voies,importance,urbain,position_par_rapport_au_sol,geometrie";
+
+/// Marquage d'une chaussée. Règles d'emploi simplifiées et modulations d'usage, **NON VÉRIFIÉES** sur l'instruction
+/// interministérielle : axe à partir de 5,5 m de large pour deux voies ou une route d'importance 1 à 3 ; rives hors
+/// agglomération sur ces dernières.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marquage {
+    Aucun = 0,
+    /// Axe en T1 (3 m peints, 10 m libres).
+    Axe = 1,
+    /// Axe en T'1 (1,5 m peint, 5 m libres), en agglomération.
+    AxeVille = 2,
+    /// Axe en T1 et rives en T2.
+    AxeEtRives = 3,
+}
+
+/// Un tronçon de route du secteur, en repère local.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Route {
+    pub nature: Nature,
+    pub demi: f64,
+    pub marquage: Marquage,
+    pub points: Vec<[f64; 2]>,
+}
+
+fn marquage(p: &Value, nature: Nature, demi: f64) -> Marquage {
+    let importance = p["importance"]
+        .as_str()
+        .and_then(|s| s.parse::<u8>().ok())
+        .unwrap_or(5);
+    let voies = number(p.get("nombre_de_voies")).unwrap_or(1.0);
+    if nature != Nature::Asphalte || demi < 2.75 || (voies < 2.0 && importance > 3) {
+        Marquage::Aucun
+    } else if p["urbain"].as_bool() == Some(true) {
+        Marquage::AxeVille
+    } else if importance <= 3 {
+        Marquage::AxeEtRives
+    } else {
+        Marquage::Axe
+    }
+}
+
+/// Les routes et chemins du dossier, sans les doublons des tuiles voisines. Les sentiers et les ponts sont laissés à la
+/// photo.
+pub fn routes(dir: &Path) -> Result<Vec<Route>, String> {
+    let (origin, mut files) = open_dir(dir)?;
+    files.sort();
+    let mut vus = std::collections::HashSet::new();
+    let mut routes = Vec::new();
+    for f in files {
+        let texte = std::fs::read_to_string(&f).map_err(|e| format!("{} : {e}", f.display()))?;
+        let v: Value =
+            serde_json::from_str(&texte).map_err(|e| format!("{} : {e}", f.display()))?;
+        for o in v["features"].as_array().into_iter().flatten() {
+            let p = &o["properties"];
+            if p["cleabs"]
+                .as_str()
+                .is_some_and(|id| !vus.insert(id.to_owned()))
+            {
+                continue;
+            }
+            let Some((nature, Some(demi))) = classer(p) else {
+                continue;
+            };
+            if nature == Nature::Sentier {
+                continue;
+            }
+            let marquage = marquage(p, nature, demi);
+            for points in parties(&o["geometry"], origin) {
+                if points.len() >= 2 {
+                    routes.push(Route {
+                        nature,
+                        demi,
+                        marquage,
+                        points,
+                    });
+                }
+            }
+        }
+    }
+    Ok(routes)
+}
+
 /// Lit tous les `.geojson` du dossier (avec `origine.txt`), en repère local.
 pub fn lire(dir: &Path) -> Result<Vec<Sol>, String> {
     let (origin, files) = open_dir(dir)?;
@@ -383,5 +469,23 @@ mod tests {
         );
         assert_eq!(sols[1].nature, Nature::Asphalte);
         assert!(matches!(&sols[1].trace, Trace::Aire(p) if p.len() == 4));
+    }
+    #[test]
+    fn le_marquage_suit_la_largeur_l_importance_et_la_ville() {
+        let p = |json: &str| serde_json::from_str::<Value>(json).unwrap();
+        let departementale = p(r#"{"importance":"3","nombre_de_voies":2,"urbain":false}"#);
+        assert_eq!(
+            marquage(&departementale, Nature::Asphalte, 3.0),
+            Marquage::AxeEtRives
+        );
+        let rue = p(r#"{"importance":"4","nombre_de_voies":2,"urbain":true}"#);
+        assert_eq!(marquage(&rue, Nature::Asphalte, 2.75), Marquage::AxeVille);
+        assert_eq!(marquage(&rue, Nature::Asphalte, 2.0), Marquage::Aucun);
+        let locale = p(r#"{"importance":"5","nombre_de_voies":1,"urbain":false}"#);
+        assert_eq!(marquage(&locale, Nature::Asphalte, 3.0), Marquage::Aucun);
+        assert_eq!(
+            marquage(&departementale, Nature::Chemin, 3.0),
+            Marquage::Aucun
+        );
     }
 }

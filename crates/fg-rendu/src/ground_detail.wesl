@@ -412,7 +412,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Occupation du sol (IGN) sous la caméra : enrobé, minéral, arbres, herbe au mètre près. Le bord est un peu tordu par un
     // bruit, pour ne pas montrer la grille.
     let tordu = vec2<f32>(vnoise(world.xz * 0.9), vnoise(world.xz * 0.9 + vec2<f32>(37.0, 11.0))) - vec2<f32>(0.5);
-    let occ = textureSampleLevel(occupation_tex, tex_smp, uv_nette + tordu * (1.4 / 1024.0), 0.0)
+    let occ = textureSampleLevel(occupation_tex, tex_smp, uv_nette + tordu * (0.8 / 1024.0), 0.0)
         * detail.proche.w * (1.0 - smoothstep(0.36, 0.48, bord_nette));
     // Sous les arbres, la photo montre leur feuillage vu de haut : de la litière et de l'herbe rase à la place.
     let sous_bois = vec3<f32>(0.060, 0.066, 0.030) * clamp(0.55 + 4.0 * dot(rgb, lum_w), 0.7, 1.5);
@@ -428,7 +428,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let su = occ.r + occ.g + occ.a;
     let de_pres = (1.0 - smoothstep(60.0, 260.0, dist)) * (1.0 - detail.fin.w * (1.0 - smoothstep(0.40, 0.49, bord)));
     if su > 0.01 && de_pres > 0.0 {
-        let matiere_nue = (occ.r * vec3<f32>(0.090, 0.092, 0.098) + occ.g * vec3<f32>(0.215, 0.180, 0.128)
+        // Le « imperméable » de la carte, ce sont surtout des trottoirs, des cours et des abords : gris clair et chaud,
+        // les chaussées elles-mêmes ont leur ruban (`route.wesl`).
+        let matiere_nue = (occ.r * vec3<f32>(0.125, 0.118, 0.105) + occ.g * vec3<f32>(0.215, 0.180, 0.128)
             + occ.a * vec3<f32>(0.072, 0.112, 0.030)) / su;
         let clarte = clamp(sqrt(dot(flou_nette, lum_w) / dot(matiere_nue, lum_w)), 0.75, 1.3);
         rgb = mix(rgb, matiere_nue * clarte, 0.85 * de_pres * min(su, 1.0));

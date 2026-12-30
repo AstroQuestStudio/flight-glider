@@ -70,6 +70,7 @@ mod prof;
 mod radio_audio;
 mod reperes_view;
 mod ressenti;
+mod routes_view;
 mod salon;
 mod scene;
 mod session;
@@ -411,6 +412,7 @@ fn main() {
     .add_plugins(ground_detail::plugin)
     .add_plugins(eau_surface::plugin)
     .add_plugins(toits_tuiles::plugin)
+    .add_plugins(routes_view::plugin)
     .add_plugins(herbe_view::plugin)
     .add_plugins(herbe_gpu::plugin)
     .add_plugins(memoire::MemoirePlugin)
@@ -478,6 +480,7 @@ fn flight_plugin(app: &mut App) {
                     airfield_view::setup,
                     session::stamp("après airfield_view::setup"),
                     reperes_view::setup,
+                    routes_view::setup,
                     session::stamp("après reperes_view::setup"),
                     ground_detail::charger_fine,
                     session::stamp("après charger_fine"),
@@ -555,7 +558,11 @@ fn flight_plugin(app: &mut App) {
             (
                 bati_view::update,
                 (foret_view::installer, foret_view::update).chain(),
-                (reperes_view::tourner, reperes_view::clotures_autour),
+                (
+                    reperes_view::tourner,
+                    reperes_view::clotures_autour,
+                    routes_view::autour,
+                ),
                 eau_view::update,
                 airfield_view::update,
                 herbe_view::update,

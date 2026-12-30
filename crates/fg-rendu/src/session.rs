@@ -20,6 +20,7 @@ pub struct Prepared {
     bati: bati_view::BatiData,
     trees: foret_view::TreesData,
     reperes: fg_sim::fg_zone::reperes::Reperes,
+    routes: Vec<fg_sim::fg_zone::sols::Route>,
     champs: Option<crate::ground_detail::CartesChamps>,
     water: eau_view::WaterData,
     terrain: TerrainSeed,
@@ -420,6 +421,17 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
         })
         .unwrap_or_default();
     ajouter_jardins(&mut reperes, jardins);
+    // Routes du secteur (`data/routes-secteur`), dessinées autour de la caméra ; facultatives.
+    let routes = args
+        .lancement
+        .lyon
+        .as_ref()
+        .and_then(|dir| std::path::Path::new(dir).parent())
+        .and_then(|base| {
+            use fg_sim::fg_zone::sols;
+            sols::routes(&base.join(sols::DOSSIER_ROUTES)).ok()
+        })
+        .unwrap_or_default();
     // Champs du registre parcellaire : dossier `data/parcelles`, facultatif lui aussi.
     let parcelles = args
         .lancement
@@ -678,6 +690,7 @@ pub fn prepare(mut args: Args, progress: &dyn Fn(f32, &str)) -> Prepared {
             .unwrap_or_else(|| foret_view::TreesData::new(Vec::new(), foret_view::DEFAULT_RADIUS))
             .avec_haies(haies),
         reperes,
+        routes,
         champs,
         water: water.unwrap_or_else(|| {
             eau_view::WaterData::new(Vec::new(), Vec::new(), eau_view::DEFAULT_RADIUS)
@@ -749,6 +762,7 @@ impl Prepared {
         world.insert_resource(scene::CamMode::default());
         world.insert_resource(self.bati);
         world.insert_resource(reperes_view::ReperesData(self.reperes));
+        world.insert_resource(crate::routes_view::RoutesData(self.routes));
         if let Some(cartes) = self.champs {
             eprintln!("champs : {} parcelles, mois {mois}", cartes.nombre);
             let champs = crate::ground_detail::installer_champs(
@@ -835,6 +849,8 @@ pub fn teardown(world: &mut World) {
     world.remove_resource::<bati_view::BatiData>();
     world.remove_resource::<reperes_view::ReperesData>();
     world.remove_resource::<reperes_view::Clotures>();
+    world.remove_resource::<crate::routes_view::RoutesData>();
+    world.remove_resource::<crate::routes_view::Chaussees>();
     world.remove_resource::<crate::ground_detail::Champs>();
     world.remove_resource::<foret_view::TreesData>();
     world.remove_resource::<eau_view::WaterData>();

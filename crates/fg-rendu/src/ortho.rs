@@ -365,6 +365,21 @@ impl Ortho {
         (j0..=j1).all(|j| (i0..=i1).all(|i| self.fichiers().contains_key(&(i, j))))
     }
 
+    /// Quelles photos existent parmi celles dont dépend un carré (lui et ses abords, sur la largeur du fondu) : un bit
+    /// par tuile, rangée par rangée. Change quand une photo arrive autour de lui.
+    pub fn presence_autour(&self, x0: f64, y0: f64, size: f64) -> u64 {
+        let indices = |v: f64| {
+            ((v - FEATHER_M) / self.span).floor() as i64
+                ..=((v + size + FEATHER_M) / self.span).floor() as i64
+        };
+        let fichiers = self.fichiers();
+        indices(y0)
+            .flat_map(|j| indices(x0).map(move |i| (i, j)))
+            .enumerate()
+            .filter(|(_, k)| fichiers.contains_key(k))
+            .fold(0, |m, (rang, _)| m | 1 << (rang % 32))
+    }
+
     /// Le carré de côté `size` (coin sud-ouest `(x0, y0)`) touche-t-il la couche de détail ?
     pub fn detail_covers(&self, x0: f64, y0: f64, size: f64) -> bool {
         self.detail.as_ref().is_some_and(|d| d.covers(x0, y0, size))
@@ -527,8 +542,9 @@ impl Ortho {
             .map(|t| sample_tile(t, self.span, key.0, key.1, x, y))
     }
 
-    /// Niveau 0 **seul** de [`Ortho::chunk_texture`] (mêmes octets), pour qui fabrique ensuite sa propre chaîne de
-    /// mipmaps : la nôtre serait calculée pour être jetée.
+    /// Niveau 0 **seul** de [`Ortho::chunk_texture`] (mêmes octets) : la composition d'une fenêtre entière, qui sert de
+    /// référence aux pages.
+    #[cfg(test)]
     pub fn chunk_niveau0(
         &self,
         x0: f64,

@@ -30,6 +30,7 @@ mod eau_surface;
 mod eau_view;
 mod env_lighting;
 mod fai_task;
+mod fenetre_sol;
 mod foret_gpu;
 mod foret_textures;
 mod foret_view;
@@ -525,7 +526,7 @@ fn flight_plugin(app: &mut App) {
                 ground_detail::update_origin,
                 ground_detail::update_bande,
                 ground_detail::update_fine,
-                ground_detail::update_proche,
+                fenetre_sol::update,
                 ground_detail::update_champs,
                 ground_detail::update_sun,
                 ombres::cuire,

@@ -44,6 +44,8 @@ struct Detail {
     cultures: array<vec4<f32>, 12>,
     // Fenêtre nette sous la caméra : xy centre en repère de rendu (x, z), z : 1 / côté, w : présente.
     proche: vec4<f32>,
+    // xy : décalage torique de la fenêtre dans ses textures (voir `fenetre_sol.rs`) ; zw : réservé.
+    proche_tore: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
 
@@ -324,14 +326,15 @@ fn revetements(sol: vec3<f32>, uv: vec2<f32>, p: vec2<f32>, dpx: vec2<f32>, dpy:
 
 // La photo `t` (de `cote` texels) lue pas plus finement que son niveau `niveau` : la finesse de la photo du morceau
 // de terrain, à comparer à la lecture normale. Un simple décalage de niveau ne suffit pas : de près, la photo est
-// agrandie, les deux lectures retombent au niveau 0 et leur rapport vaut toujours un.
-fn a_la_finesse(t: texture_2d<f32>, uv: vec2<f32>, cote: f32, niveau: f32) -> vec3<f32> {
+// agrandie, les deux lectures retombent au niveau 0 et leur rapport vaut toujours un. `uv` donne les dérivées,
+// `adresse` le point lu (elles diffèrent pour une texture torique).
+fn a_la_finesse(t: texture_2d<f32>, uv: vec2<f32>, adresse: vec2<f32>, cote: f32, niveau: f32) -> vec3<f32> {
     let x = dpdx(uv) * cote;
     let y = dpdy(uv) * cote;
     let grand = max(dot(x, x), dot(y, y));
     // Le filtrage anisotrope lit au niveau du petit côté de l'empreinte, jusqu'à huit fois plus petit que le grand.
     let lu = 0.5 * log2(max(min(dot(x, x), dot(y, y)), grand / 64.0));
-    return textureSampleLevel(t, tex_smp, uv, max(lu, niveau)).rgb;
+    return textureSampleLevel(t, tex_smp, adresse, max(lu, niveau)).rgb;
 }
 
 @fragment
@@ -385,7 +388,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // la finesse de la photo du morceau), pour garder ses couleurs et ses ombres. L'écart s'annule de lui-même au loin.
     let uv_f = (world.xz - detail.fin.xy) * detail.fin.z + vec2<f32>(0.5);
     let net = textureSample(fine_tex, tex_smp, uv_f).rgb;
-    let flou = a_la_finesse(fine_tex, uv_f, 4096.0, 2.0);
+    let flou = a_la_finesse(fine_tex, uv_f, uv_f, 4096.0, 2.0);
     let bord = max(abs(uv_f.x - 0.5), abs(uv_f.y - 0.5));
     var w_fin = detail.fin.w * (1.0 - smoothstep(0.40, 0.49, bord));
     for (var k = 0; k < 8; k = k + 1) {
@@ -400,8 +403,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Ailleurs qu'au terrain, la fenêtre à 50 cm qui suit la caméra : même principe, à un niveau de flou (1 m, la
     // finesse de la photo du morceau le plus proche).
     let uv_nette = (world.xz - detail.proche.xy) * detail.proche.z + vec2<f32>(0.5);
-    let net_nette = textureSample(proche_tex, tex_smp, uv_nette).rgb;
-    let flou_nette = a_la_finesse(proche_tex, uv_nette, 2048.0, 1.0);
+    // Ses textures sont toriques : le coin nord-ouest de la fenêtre n'est pas le leur. Les dérivées se prennent sur les
+    // coordonnées de la fenêtre, continues ; `fract` ne sert qu'à l'adresse (la couture n'a ainsi ni saut de niveau, ni
+    // dépendance au mode de répétition de l'échantillonneur, à un demi-texel près).
+    let adresse_nette = fract(uv_nette + detail.proche_tore.xy);
+    let net_nette = textureSampleGrad(proche_tex, tex_smp, adresse_nette, dpdx(uv_nette), dpdy(uv_nette)).rgb;
+    let flou_nette = a_la_finesse(proche_tex, uv_nette, adresse_nette, 2048.0, 1.0);
     let bord_nette = max(abs(uv_nette.x - 0.5), abs(uv_nette.y - 0.5));
     let w_nette = detail.proche.w * (1.0 - smoothstep(0.36, 0.48, bord_nette))
         * (1.0 - detail.fin.w * (1.0 - smoothstep(0.40, 0.49, bord)));
@@ -412,7 +419,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // Occupation du sol (IGN) sous la caméra : enrobé, minéral, arbres, herbe au mètre près. Le bord est un peu tordu par un
     // bruit, pour ne pas montrer la grille.
     let tordu = vec2<f32>(vnoise(world.xz * 0.9), vnoise(world.xz * 0.9 + vec2<f32>(37.0, 11.0))) - vec2<f32>(0.5);
-    let occ = textureSampleLevel(occupation_tex, tex_smp, uv_nette + tordu * (0.8 / 1024.0), 0.0)
+    let occ = textureSampleLevel(occupation_tex, tex_smp, fract(uv_nette + tordu * (0.8 / 1024.0) + detail.proche_tore.xy), 0.0)
         * detail.proche.w * (1.0 - smoothstep(0.36, 0.48, bord_nette));
     // Sous les arbres, la photo montre leur feuillage vu de haut : de la litière et de l'herbe rase à la place.
     let sous_bois = vec3<f32>(0.060, 0.066, 0.030) * clamp(0.55 + 4.0 * dot(rgb, lum_w), 0.7, 1.5);

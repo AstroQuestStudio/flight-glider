@@ -195,6 +195,8 @@ pub struct Args {
     pub no_bc: bool,
     /// `--sans-canopee` : arbres de hauteur d'essai même si la canopée mesurée (`data/mnh-5m`) est présente.
     pub no_canopy: bool,
+    /// `--sans-tore` : la fenêtre nette sous la caméra recompose toutes ses pages à chaque pas (témoin).
+    pub sans_tore: bool,
     /// `--profil` : avec `--bench`, affiche en fin de mesure le temps CPU par système et le temps GPU par passe.
     pub profile: bool,
     /// `--attendre-terrain` : avec `--bench`, la mesure ne commence qu'une fois le terrain complètement fabriqué (sinon la scène
@@ -231,6 +233,7 @@ impl Default for Args {
             bati_radius: None,
             no_bc: false,
             no_canopy: false,
+            sans_tore: false,
             profile: false,
             wait_terrain: false,
             pbr_ground: false,
@@ -481,6 +484,7 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--rayon-arbres" => a.tree_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-bc" => a.no_bc = true,
             "--sans-canopee" => a.no_canopy = true,
+            "--sans-tore" => a.sans_tore = true,
             "--profil" => a.profile = true,
             "--attendre-terrain" => a.wait_terrain = true,
             "--sol-pbr" => a.pbr_ground = true,

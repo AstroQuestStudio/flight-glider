@@ -139,9 +139,13 @@ pub struct GroundDetail {
     /// Couleur propre des revêtements, tirée de la photo fine ; alpha 0 loin d'eux.
     #[texture(116)]
     pub teintes: Option<Handle<Image>>,
-    /// Fenêtre nette sous la caméra ([`FenetreProche`]) : xy centre en repère de rendu (x, z), z : 1 / côté, w : présente.
+    /// Fenêtre nette sous la caméra ([`crate::fenetre_sol`]) : xy centre en repère de rendu (x, z), z : 1 / côté,
+    /// w : présente.
     #[uniform(100)]
     pub proche: Vec4,
+    /// xy : décalage torique de la fenêtre dans ses textures ; zw : réservé.
+    #[uniform(100)]
+    pub proche_tore: Vec4,
     #[texture(120)]
     pub proche_photo: Option<Handle<Image>>,
     /// Occupation du sol de la même fenêtre (voir [`crate::occupation`]).
@@ -211,6 +215,7 @@ impl GroundDetail {
             sols: None,
             teintes: None,
             proche: Vec4::ZERO,
+            proche_tore: Vec4::ZERO,
             proche_photo: None,
             proche_sol: None,
         }
@@ -502,134 +507,6 @@ pub fn update_fine(
             m.extension.revet = revet;
             m.extension.sols = distances.clone();
             m.extension.teintes = teintes.clone();
-        }
-    }
-}
-
-/// Côté (m) et texels de la fenêtre nette qui suit la caméra (50 cm par texel, la finesse des photos de détail).
-const PROCHE_COTE_M: f64 = 1024.0;
-const PROCHE_PX: usize = 2048;
-/// Texels de l'occupation du sol sur la même fenêtre : 1 m, la finesse de ses tuiles.
-const PROCHE_SOL_PX: usize = 1024;
-/// Le centre de la fenêtre avance par pas de cette longueur (m).
-const PROCHE_PAS_M: f64 = 128.0;
-/// Au-dessus de cette hauteur (m), un texel de la photo du morceau couvre moins d'un pixel : la fenêtre ne sert plus.
-const PROCHE_AGL_M: f64 = 600.0;
-
-/// La photo à 50 cm autour de la caméra, recomposée quand elle avance. La photo d'un morceau de terrain proche n'a qu'un
-/// texel par mètre ; la fenêtre rend au sol la finesse des photos téléchargées, pour moins de 3 Mo de mémoire graphique.
-#[derive(Default)]
-pub struct FenetreProche {
-    /// Centre (repère local), photo et occupation du sol en service.
-    posee: Option<((f64, f64), Handle<Image>, Handle<Image>)>,
-    /// Centre demandé en dernier, couvert ou non.
-    demande: Option<(f64, f64)>,
-    /// Nombre de tuiles arrivées en vol quand la fenêtre a été demandée.
-    arrivees: usize,
-    tache: Option<bevy::tasks::Task<((f64, f64), Option<(Image, Image)>)>>,
-    photos: Option<std::sync::Weak<crate::ortho::Ortho>>,
-}
-
-/// Photo et occupation du sol de la fenêtre centrée sur `centre`, `None` si aucune photo de détail ne la touche. La couleur ne sert qu'à en
-/// tirer le détail : hors couverture, un gris uni n'ajoute rien.
-fn composer_fenetre(photos: &crate::ortho::Ortho, centre: (f64, f64)) -> Option<(Image, Image)> {
-    let detail = photos.detail()?;
-    detail.relire();
-    // Les texels de la texture sont calés sur les bords : un côté raccourci d'un texel met leurs centres à leur place.
-    let cote = PROCHE_COTE_M * (PROCHE_PX - 1) as f64 / PROCHE_PX as f64;
-    let (x0, y0) = (centre.0 - cote * 0.5, centre.1 - cote * 0.5);
-    photos.detail_covers(x0, y0, cote).then(|| {
-        let niveau0 = photos.chunk_niveau0(x0, y0, cote, PROCHE_PX, &|_, _| [0.35, 0.37, 0.3]);
-        let photo = crate::toits_tuiles::image_depuis_rgba(PROCHE_PX, PROCHE_PX, &niveau0, true);
-        let poids = match detail.dossier() {
-            Some(d) => crate::occupation::composer(
-                &d.with_file_name(crate::occupation::DOSSIER),
-                detail.envergure(),
-                centre.0 - PROCHE_COTE_M * 0.5,
-                centre.1 - PROCHE_COTE_M * 0.5,
-                PROCHE_COTE_M,
-                PROCHE_SOL_PX,
-            ),
-            None => vec![0; PROCHE_SOL_PX * PROCHE_SOL_PX * 4],
-        };
-        let sol = texture_plate(PROCHE_SOL_PX, poids, TextureFormat::Rgba8Unorm);
-        (photo, sol)
-    })
-}
-
-/// Fait suivre la fenêtre nette à la caméra et la reporte sur les matériaux du sol.
-pub fn update_proche(
-    mut etat: Local<FenetreProche>,
-    args: Res<crate::Args>,
-    cam: Res<crate::CameraSim>,
-    terrain: Option<Res<crate::terrain::Terrain>>,
-    origin: Res<RenderOrigin>,
-    mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<GroundMaterial>>,
-) {
-    let Some((terrain, photos)) = terrain
-        .as_ref()
-        .and_then(|t| Some((t, t.photos().filter(|_| !args.no_detail)?)))
-    else {
-        return;
-    };
-    // Changement de terrain : on repart de zéro.
-    if etat
-        .photos
-        .as_ref()
-        .is_none_or(|w| !std::ptr::eq(w.as_ptr(), Arc::as_ptr(photos)))
-    {
-        *etat = FenetreProche {
-            photos: Some(Arc::downgrade(photos)),
-            ..default()
-        };
-    }
-    if let Some(tache) = etat.tache.as_mut()
-        && let Some((centre, image)) =
-            bevy::tasks::block_on(bevy::tasks::futures_lite::future::poll_once(tache))
-    {
-        etat.tache = None;
-        etat.posee = image.map(|(photo, sol)| (centre, images.add(photo), images.add(sol)));
-    }
-    let agl = cam.pos.z - terrain.ground.height(cam.pos.x, cam.pos.y);
-    let pas = |v: f64| (v / PROCHE_PAS_M).round() * PROCHE_PAS_M;
-    let voulu = (pas(cam.pos.x), pas(cam.pos.y));
-    let arrivees = crate::ign_stream::TUILES_FINES.load(std::sync::atomic::Ordering::Relaxed);
-    if agl < PROCHE_AGL_M
-        && etat.tache.is_none()
-        && (etat.demande != Some(voulu) || etat.arrivees != arrivees)
-    {
-        etat.demande = Some(voulu);
-        etat.arrivees = arrivees;
-        let photos = Arc::clone(photos);
-        etat.tache = Some(
-            bevy::tasks::AsyncComputeTaskPool::get()
-                .spawn(async move { (voulu, composer_fenetre(&photos, voulu)) }),
-        );
-    }
-    let (proche, image, sol) = match &etat.posee {
-        Some((c, image, sol)) if agl < PROCHE_AGL_M => (
-            Vec4::new(
-                (c.0 - origin.0.x) as f32,
-                (origin.0.y - c.1) as f32,
-                (1.0 / PROCHE_COTE_M) as f32,
-                1.0,
-            ),
-            Some(image.clone()),
-            Some(sol.clone()),
-        ),
-        _ => (Vec4::ZERO, None, None),
-    };
-    let ids: Vec<_> = materials
-        .iter()
-        .filter(|(_, m)| m.extension.proche != proche || m.extension.proche_photo != image)
-        .map(|(id, _)| id)
-        .collect();
-    for id in ids {
-        if let Some(mut m) = materials.get_mut(id) {
-            m.extension.proche = proche;
-            m.extension.proche_photo = image.clone();
-            m.extension.proche_sol = sol.clone();
         }
     }
 }

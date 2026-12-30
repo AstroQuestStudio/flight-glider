@@ -1,4 +1,5 @@
-//! Envoi d'une seule couche (et de ses mipmaps) dans un tableau de textures déjà sur la carte graphique.
+//! Envoi d'une seule couche (et de ses mipmaps) dans un tableau de textures déjà sur la carte graphique, ou d'un seul
+//! rectangle dans une texture ([`Ecriture`], pour la fenêtre nette par pages).
 //!
 //! Bevy ne sait que recréer l'image entière : une tuile photo de 700 Ko renvoyait tout le tableau (11 Mo), et il fallait
 //! en garder une copie en mémoire centrale. Ici la texture reste en place et `write_texture` n'écrit que la couche neuve.
@@ -68,14 +69,64 @@ pub fn niveaux(side: usize) -> Vec<Niveau> {
     }
 }
 
+/// Un carré à écrire dans un niveau d'une texture déjà sur la carte graphique.
+pub struct Ecriture {
+    pub image: AssetId<Image>,
+    pub niveau: u32,
+    /// Coin du carré (texels du niveau).
+    pub x: u32,
+    pub y: u32,
+    /// Côté copié (texels), multiple du bloc pour une texture compressée.
+    pub cote: u32,
+    /// Octets par rangée de texels ou de blocs, et nombre de rangées.
+    pub octets_par_rangee: u32,
+    pub rangees: u32,
+    pub data: Vec<u8>,
+    essais: u16,
+}
+
+impl Ecriture {
+    pub fn new(
+        image: AssetId<Image>,
+        niveau: u32,
+        (x, y): (u32, u32),
+        cote: u32,
+        (octets_par_rangee, rangees): (u32, u32),
+        data: Vec<u8>,
+    ) -> Self {
+        Self {
+            image,
+            niveau,
+            x,
+            y,
+            cote,
+            octets_par_rangee,
+            rangees,
+            data,
+            essais: 0,
+        }
+    }
+}
+
+/// Carrés à écrire, déposés par le monde du jeu et emportés à l'extraction : ils partent donc dans la même image que les
+/// matériaux changés au même moment.
 #[derive(Resource, Default)]
-struct EnAttente(Vec<Envoi>);
+pub struct Ecritures(pub Vec<Ecriture>);
+
+#[derive(Resource, Default)]
+struct EnAttente(Vec<Envoi>, Vec<Ecriture>);
 
 fn extraire(mut main: ResMut<MainWorld>, mut attente: ResMut<EnAttente>) {
+    // Lecture seule d'abord : ne pas marquer les ressources modifiées à chaque image.
+    if main
+        .get_resource::<Ecritures>()
+        .is_some_and(|e| !e.0.is_empty())
+    {
+        attente.1.append(&mut main.resource_mut::<Ecritures>().0);
+    }
     let Some(mut terrain) = main.get_resource_mut::<crate::terrain::Terrain>() else {
         return;
     };
-    // Lecture seule d'abord : ne pas marquer la ressource modifiée à chaque image.
     if terrain.envois().is_empty() {
         return;
     }
@@ -123,9 +174,41 @@ fn envoyer(
         }
         false
     });
+    // Dans l'ordre de dépôt : une écriture plus récente au même endroit passe après.
+    attente.1.retain_mut(|e| {
+        let Some(gpu) = images.get(e.image) else {
+            e.essais += 1;
+            return e.essais < ESSAIS_MAX;
+        };
+        queue.write_texture(
+            TexelCopyTextureInfo {
+                texture: &gpu.texture,
+                mip_level: e.niveau,
+                origin: Origin3d {
+                    x: e.x,
+                    y: e.y,
+                    z: 0,
+                },
+                aspect: TextureAspect::All,
+            },
+            &e.data,
+            TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(e.octets_par_rangee),
+                rows_per_image: Some(e.rangees),
+            },
+            Extent3d {
+                width: e.cote,
+                height: e.cote,
+                depth_or_array_layers: 1,
+            },
+        );
+        false
+    });
 }
 
 pub fn plugin(app: &mut App) {
+    app.init_resource::<Ecritures>();
     let Some(render) = app.get_sub_app_mut(RenderApp) else {
         return;
     };

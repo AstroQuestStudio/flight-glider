@@ -53,10 +53,20 @@ pub fn classer(rgb: [u8; 3]) -> Poids {
         .map_or(RIEN, |(_, p)| *p)
 }
 
+/// Tuiles déjà décodées (`None` : absente), à garder le temps de composer plusieurs carrés.
+pub type Tuiles = HashMap<(i64, i64), Option<image::RgbaImage>>;
+
 /// Carte des poids d'un carré de côté `cote` (m) dont le coin sud-ouest est `(x0, y0)`, en `px` texels de côté, ligne 0 au
 /// nord. `envergure` : côté (m) d'une tuile. Hors couverture, tout est nul et le jeu garde sa propre lecture de la photo.
-pub fn composer(dir: &Path, envergure: f64, x0: f64, y0: f64, cote: f64, px: usize) -> Vec<u8> {
-    let mut tuiles: HashMap<(i64, i64), Option<image::RgbaImage>> = HashMap::new();
+pub fn composer(
+    tuiles: &mut Tuiles,
+    dir: &Path,
+    envergure: f64,
+    x0: f64,
+    y0: f64,
+    cote: f64,
+    px: usize,
+) -> Vec<u8> {
     let mut out = vec![0u8; px * px * 4];
     for r in 0..px {
         let y = y0 + cote * (1.0 - (r as f64 + 0.5) / px as f64);
@@ -110,7 +120,7 @@ mod tests {
         })
         .save(dir.join("0_0.png"))
         .unwrap();
-        let carte = composer(&dir, 100.0, 50.0, 0.0, 100.0, 4);
+        let carte = composer(&mut Tuiles::new(), &dir, 100.0, 50.0, 0.0, 100.0, 4);
         let poids = |r: usize, c: usize| &carte[(r * 4 + c) * 4..][..4];
         assert_eq!(poids(0, 0), ENROBE);
         assert_eq!(poids(3, 1), HERBE);

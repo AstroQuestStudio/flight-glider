@@ -119,10 +119,9 @@ pub fn habiller(camera: &mut EntityCommands) {
     ));
 }
 
-/// Étalonnage : saturation seule. **Ne pas régler les sections (ombres, tons moyens, hautes lumières) différemment** :
-/// Bevy 0.20.1 se trompe dans son fondu ombres → tons moyens (`sectional_color_grading` écrit `levels.z` au lieu de
-/// `levels.x`), et tout écart y fait un saut net. Le contraste de 1,08 qui y était posé écrasait aussi au noir les canaux
-/// sous 0,037 (pivot 0,5 en lumière linéaire) : plaques à bords durs dans les champs, bois d'hiver roux, ombres bouchées.
+/// Étalonnage : saturation seule. Le contraste de 1,08 qui y était posé écrasait au noir les canaux sous 0,037 (pivot 0,5
+/// en lumière linéaire) : plaques à bords durs dans les champs, bois d'hiver roux, ombres bouchées. Les réglages par zones
+/// sont utilisables depuis le correctif de `correctifs_bevy.rs`.
 fn etalonnage() -> ColorGrading {
     ColorGrading {
         global: ColorGradingGlobal {

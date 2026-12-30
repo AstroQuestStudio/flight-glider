@@ -1153,6 +1153,18 @@ fn fichier_de_vue(chemin: &str, k: usize) -> String {
     }
 }
 
+/// Pas d'une image de film (s) et images avancées avant la première enregistrée.
+const PAS_FILM_S: f64 = 1.0 / 60.0;
+const CHAUFFE_FILM: u32 = 40;
+
+/// Nom de l'image `k` du film : `vue.png` → `vue_f00.png`.
+fn image_de_film(chemin: &str, k: u32) -> String {
+    match chemin.rsplit_once('.') {
+        Some((nom, ext)) => format!("{nom}_f{k:02}.{ext}"),
+        None => format!("{chemin}_f{k:02}"),
+    }
+}
+
 /// Mode capture : attend que le terrain soit construit, enregistre une image (ou la série `--capture-vues`), quitte.
 pub fn capture(
     mut commands: Commands,
@@ -1231,6 +1243,31 @@ pub fn capture(
                 std::process::exit(2);
             }
         }
+        2 => {
+            let v = args.capture_glide;
+            if let Some(cam) = &mut args.fixed_cam {
+                let az = cam[3].to_radians();
+                cam[0] += az.sin() * v * PAS_FILM_S;
+                cam[1] += az.cos() * v * PAS_FILM_S;
+            }
+            // Quelques images de mise en route, pour que le lissage temporel ait un historique en mouvement.
+            let chemin = args.capture.clone().unwrap_or_default();
+            let n = frames.saturating_sub(CHAUFFE_FILM);
+            if n >= 1 && n <= args.capture_film {
+                commands
+                    .spawn(Screenshot::primary_window())
+                    .observe(save_to_disk(image_de_film(&chemin, n - 1)));
+            }
+            let ecrite =
+                |k| std::fs::metadata(image_de_film(&chemin, k)).is_ok_and(|m| m.len() > 0);
+            if n > args.capture_film + 30 && (0..args.capture_film).all(ecrite) {
+                println!("film enregistré : {} images", args.capture_film);
+                std::process::exit(0);
+            } else if n > args.capture_film + 1_200 {
+                eprintln!("capture : film incomplet");
+                std::process::exit(3);
+            }
+        }
         _ => {
             if *frames > 30
                 && std::fs::metadata(&path)
@@ -1242,7 +1279,16 @@ pub fn capture(
                     terrain.ready()
                 );
                 let Some(suivante) = args.capture_views.get(*vue).copied() else {
-                    std::process::exit(0);
+                    if args.capture_film == 0 {
+                        std::process::exit(0);
+                    }
+                    // Pas fixe à partir d'ici : une image vaut 1/60 s quel que soit le temps qu'elle a pris à dessiner.
+                    commands.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                        std::time::Duration::from_secs_f64(PAS_FILM_S),
+                    ));
+                    *state = 2;
+                    *frames = 0;
+                    return;
                 };
                 args.fixed_cam = Some(suivante);
                 *vue += 1;

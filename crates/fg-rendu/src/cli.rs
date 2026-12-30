@@ -82,6 +82,11 @@ pub struct Args {
     /// `--capture-delai s` : secondes de temps réel à attendre APRÈS que le terrain est prêt avant de photographier (les nuages
     /// apparaissent en fondu au bout de quelques dizaines de secondes).
     pub capture_delay: f64,
+    /// `--capture-film n` : après la photo, `n` images de suite à pas fixe de 1/60 s (`_f00`, `_f01`…), pour juger ce qui
+    /// bouge comme sur une machine à 60 images par seconde.
+    pub capture_film: u32,
+    /// `--capture-glisse v` : pendant le film, la caméra fixe avance à `v` m/s dans la direction qu'elle regarde.
+    pub capture_glide: f64,
     pub warp: f64,
     pub view: Option<String>,
     pub bank: f64,
@@ -212,6 +217,8 @@ impl Default for Args {
             lancement: ProfilLancement::default(),
             capture: None,
             capture_delay: 0.0,
+            capture_film: 0,
+            capture_glide: 0.0,
             warp: 0.0,
             view: None,
             bank: 0.0,
@@ -332,6 +339,12 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--vol-express" => express = true,
             SANS_CYCLE_COMPLET => cycle_complet = false,
             "--capture" => a.capture = it.next(),
+            "--capture-film" => {
+                a.capture_film = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+            }
+            "--capture-glisse" => {
+                a.capture_glide = it.next().and_then(|s| s.parse().ok()).unwrap_or(0.0);
+            }
             "--capture-delai" => {
                 a.capture_delay = it
                     .next()

@@ -21,6 +21,7 @@ mod ciel_vol;
 mod cli;
 mod cockpit_dials;
 mod cockpit_view;
+mod correctifs_bevy;
 mod couches;
 mod crew_view;
 mod data_out;
@@ -29,6 +30,7 @@ mod eau_surface;
 mod eau_view;
 mod env_lighting;
 mod fai_task;
+mod foret_gpu;
 mod foret_textures;
 mod foret_view;
 mod gfx;
@@ -411,7 +413,7 @@ fn main() {
     .add_plugins(herbe_gpu::plugin)
     .add_plugins(memoire::MemoirePlugin)
     .add_plugins(ui_glass::plugin)
-    .add_plugins(foret_view::plugin)
+    .add_plugins((foret_view::plugin, correctifs_bevy::plugin))
     .add_plugins(tornade_view::plugin)
     .add_plugins(ombres::plugin)
     .add_plugins(menu::plugin)

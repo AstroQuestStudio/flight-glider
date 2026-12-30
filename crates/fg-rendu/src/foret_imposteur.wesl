@@ -1,10 +1,9 @@
-// Imposteurs d'arbres hémi-octaédriques : quatre sommets par arbre. Le carré fait face à la caméra ; chaque sommet est
-// projeté sur les plans des trois vues cuites les plus proches de la direction de vue, mélangées au fragment. Les normales
-// cuites (repère de l'arbre) sont tournées du cap de l'arbre puis éclairées par le soleil du jeu.
+// Imposteurs d'arbres hémi-octaédriques : un carré instancié par arbre (voir `foret_gpu.rs`). Il fait face à la caméra ;
+// chaque sommet est projeté sur les plans des trois vues cuites les plus proches de la direction de vue, mélangées au
+// fragment. Les normales cuites (repère de l'arbre) sont tournées du cap de l'arbre puis éclairées par le soleil du jeu.
 // Grille des vues : la même que `tools/blender/foret.py`.
 import bevy_pbr::render::{
-    mesh_functions,
-    mesh_bindings::mesh,
+    mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
     mesh_view_bindings::{view, lights, globals},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing, calculate_view},
     pbr_types::{pbr_input_new, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},
@@ -18,10 +17,12 @@ struct Foret {
     portee: vec4<f32>,
     // Carte des ombres de nuages : xy centre (x, z), z : 1 / côté, w : force.
     ombre: vec4<f32>,
+    // xyz : origine du rendu, à retrancher de la place des instances.
+    origine: vec4<f32>,
 }
-@group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> foret: Foret;
-@group(constants::MATERIAL_BIND_GROUP) @binding(112) var ombre_tex: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(113) var ombre_smp: sampler;
+@group(3) @binding(100) var<uniform> foret: Foret;
+@group(3) @binding(112) var ombre_tex: texture_2d<f32>;
+@group(3) @binding(113) var ombre_smp: sampler;
 
 // Ombre des nuages réels (voir `ombres.rs`) : part de lumière qui reste au point `monde`.
 fn ombre_nuages(monde: vec3<f32>, reglage: vec4<f32>) -> f32 {
@@ -31,9 +32,9 @@ fn ombre_nuages(monde: vec3<f32>, reglage: vec4<f32>) -> f32 {
     }
     return 1.0 - reglage.w * textureSampleLevel(ombre_tex, ombre_smp, uv, 0.0).r;
 }
-@group(constants::MATERIAL_BIND_GROUP) @binding(101) var couleur_tex: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(102) var foret_smp: sampler;
-@group(constants::MATERIAL_BIND_GROUP) @binding(103) var normale_tex: texture_2d<f32>;
+@group(3) @binding(101) var couleur_tex: texture_2d<f32>;
+@group(3) @binding(102) var foret_smp: sampler;
+@group(3) @binding(103) var normale_tex: texture_2d<f32>;
 
 const VUES: f32 = 8.0;
 const RAYON: f32 = 0.64;
@@ -41,9 +42,11 @@ const RAYON: f32 = 0.64;
 const CASES: vec2<f32> = vec2<f32>(4.0, 6.0);
 
 struct Sommet {
-    @builtin(instance_index) instance: u32,
+    // Coin du carré, 0 à 3.
+    @builtin(vertex_index) coin: u32,
+    // Pied de l'arbre, repère de rendu avant recentrage.
     @location(0) pied: vec3<f32>,
-    // x : hauteur, y : largeur, z : cap, w : case (essence + 8 × variante) + 32 × coin.
+    // Normalisés : hauteur / 100 m, largeur / 8, cap / tour, case (essence + 8 × variante) / 65535.
     @location(1) arbre: vec4<f32>,
     @location(2) teinte: vec4<f32>,
 }
@@ -57,11 +60,13 @@ struct Sortie {
     @location(3) @interpolate(flat) vues01: vec4<f32>,
     @location(4) @interpolate(flat) vue2: vec2<f32>,
     @location(5) @interpolate(flat) poids: vec3<f32>,
-    // x : cap, y : case de l'atlas, z : distance à la caméra, w : drapeaux du maillage.
+    // x : cap, y : case de l'atlas, z : distance à la caméra.
     @location(6) @interpolate(flat) infos: vec4<f32>,
     @location(7) @interpolate(flat) teinte: vec3<f32>,
     // Hauteur dans l'arbre (0 pied, 1 cime), pour l'ombre du sous-bois.
     @location(8) niveau: f32,
+    // Pied de l'arbre en XZ de rendu, pour le seuil du fondu.
+    @location(9) @interpolate(flat) pied: vec2<f32>,
 }
 
 fn tourner(v: vec3<f32>, a: f32) -> vec3<f32> {
@@ -87,16 +92,14 @@ fn uv_vue(l: vec3<f32>, cadre: vec2<f32>) -> vec2<f32> {
 @vertex
 fn vertex(s: Sommet) -> Sortie {
     var out: Sortie;
-    let coin = floor(s.arbre.w / 32.0);
-    let cas = s.arbre.w - 32.0 * coin;
-    let cx = select(-1.0, 1.0, coin == 1.0 || coin == 2.0);
-    let cy = select(-1.0, 1.0, coin >= 2.0);
-    let h = s.arbre.x;
-    let l = s.arbre.y;
-    let cap = s.arbre.z;
+    let cas = round(s.arbre.w * 65535.0);
+    let cx = select(-1.0, 1.0, s.coin == 1u || s.coin == 2u);
+    let cy = select(-1.0, 1.0, s.coin >= 2u);
+    let h = s.arbre.x * 100.0;
+    let l = s.arbre.y * 8.0;
+    let cap = s.arbre.z * 6.2831853;
 
-    let monde_de_cellule = mesh_functions::get_world_from_local(s.instance);
-    let pied = mesh_functions::mesh_position_local_to_world(monde_de_cellule, vec4<f32>(s.pied, 1.0)).xyz;
+    let pied = s.pied - foret.origine.xyz;
     let centre = pied + vec3<f32>(0.0, 0.5 * h, 0.0);
     let vers = view.world_position.xyz - centre;
     let dist = max(length(vers), 0.01);
@@ -137,20 +140,38 @@ fn vertex(s: Sommet) -> Sortie {
     out.vues01 = vec4<f32>(c0, c1);
     out.vue2 = c2;
     out.poids = poids;
-    out.infos = vec4<f32>(cap, cas, length(view.world_position.xyz - pied), f32(mesh[s.instance].flags));
+    out.infos = vec4<f32>(cap, cas, length(view.world_position.xyz - pied), 0.0);
     out.teinte = s.teinte.rgb * 2.0;
     out.niveau = 0.5 + local.y;
+    out.pied = pied.xz;
     out.monde = vec4<f32>(monde, 1.0);
     out.position = position_world_to_clip(monde);
     return out;
 }
 
-// Bruit d'écran à gradient entrelacé, pour les fondus par tramage (le même que `foret_proche.wesl`).
-fn trame(p: vec2<f32>) -> f32 {
-    // Avec l'anticrénelage temporel (biais de mip négatif), la trame glisse à chaque image et se fond en transparence
-    // lisse ; sans lui, elle reste fixe pour ne pas scintiller.
-    let glisse = select(0.0, f32(globals.frame_count % 16u) * 5.588238, view.mip_bias < 0.0);
-    return fract(52.9829189 * fract(dot(floor(p) + glisse, vec2<f32>(0.06711056, 0.00583715))));
+// Passage du maillage à l'imposteur : chaque arbre a son propre point de bascule dans la bande, avec un fondu de 6 m
+// seulement. Tramer toute la bande à la fois laissait un grain visible sur la moitié des arbres proches, même avec
+// l'anticrénelage temporel. Sans lui (biais de mip nul), la bascule est nette. Ces fonctions sont les mêmes dans les deux
+// programmes, qui sont complémentaires.
+const FONDU: f32 = 6.0;
+
+// Nombre propre à l'arbre, dans [0, 1[, tiré de la place de son pied.
+fn alea_arbre(pied: vec2<f32>) -> f32 {
+    let c = floor(pied * 0.25 + vec2<f32>(0.5));
+    return fract(sin(dot(c, vec2<f32>(12.9898, 4.1414))) * 43758.547);
+}
+
+// Trame d'écran à gradient entrelacé, qui glisse à chaque image pour que le lissage temporel la fonde.
+fn trame(pixel: vec2<f32>) -> f32 {
+    let p = floor(pixel) + f32(globals.frame_count % 16u) * 5.588238;
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// Ce pixel revient-il à l'imposteur ?
+fn a_l_imposteur(dist: f32, pixel: vec2<f32>, pied: vec2<f32>) -> bool {
+    let debut = foret.portee.x - foret.portee.y + alea_arbre(pied) * (foret.portee.y - FONDU);
+    let t = clamp((dist - debut) / FONDU, 0.0, 1.0);
+    return t > select(0.5, trame(pixel), view.mip_bias < 0.0);
 }
 
 // Bruit de valeur, deux canaux indépendants dans [-0.5, 0.5] : les paquets de feuilles que l'atlas est trop petit pour
@@ -203,12 +224,12 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
     let dx = dpdx(in.uv01.xy) * echelle;
     let dy = dpdy(in.uv01.xy) * echelle;
 
-    let bruit = trame(in.position.xy);
     let dist = in.infos.z;
-    // Fondu avec le maillage proche (complémentaire de `foret_proche.wesl`) et fondu à la portée maximale.
-    if foret.portee.x > 0.0 && clamp((dist - (foret.portee.x - foret.portee.y)) / foret.portee.y, 0.0, 1.0) <= bruit {
+    // Complément du maillage proche (`foret_proche.wesl`), puis effacement à la portée maximale.
+    if foret.portee.x > 0.0 && !a_l_imposteur(dist, in.position.xy, in.pied) {
         discard;
     }
+    let bruit = select(alea_arbre(in.pied), trame(in.position.xy), view.mip_bias < 0.0);
     if (foret.portee.z - dist) / max(foret.portee.w, 1.0) <= bruit {
         discard;
     }
@@ -272,7 +293,7 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
     p.material.perceptual_roughness = 0.92;
     p.material.reflectance = vec3<f32>(0.04);
     p.material.flags |= STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT;
-    p.flags = u32(in.infos.w);
+    p.flags = MESH_FLAGS_SHADOW_RECEIVER_BIT;
     p.frag_coord = in.position;
     p.world_position = in.monde;
     p.world_normal = n;

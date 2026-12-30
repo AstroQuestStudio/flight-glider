@@ -20,18 +20,11 @@ use bevy::{
     asset::{RenderAssetUsages, embedded_asset},
     camera::primitives::Aabb,
     image::{ImageAddressMode, ImageSampler},
-    light::NotShadowCaster,
-    mesh::{Indices, MeshTag, MeshVertexAttribute, MeshVertexBufferLayoutRef},
-    pbr::{
-        ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
-        MaterialPlugin,
-    },
+    mesh::{Indices, MeshTag},
+    pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin},
     prelude::*,
     reflect::TypePath,
-    render::render_resource::{
-        AsBindGroup, PrimitiveTopology, RenderPipelineDescriptor, SpecializedMeshPipelineError,
-        VertexFormat,
-    },
+    render::render_resource::{AsBindGroup, PrimitiveTopology},
     shader::ShaderRef,
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
@@ -41,6 +34,7 @@ use fg_sim::fg_zone::reperes::Haie;
 use fg_sim::fg_zone::vegetation::{Forest, forest_grid};
 
 use crate::airfield_view::{Emprise, emprises};
+use crate::foret_gpu::{self, Imposteurs, ReglagesForet, Uniformes};
 use crate::foret_textures::{Rgba, couleurs_moyennes, image_gpu};
 use crate::ortho::Ortho;
 use crate::{CameraSim, Clock, RenderOrigin, TerrainSeed, to_render};
@@ -66,13 +60,6 @@ const DEGAGEMENT_PISTE: f64 = 110.0;
 
 /// Numéro du buisson parmi les essences de `fg_zone::arbres`.
 const BUISSON: u8 = 7;
-
-const ATTR_ARBRE: MeshVertexAttribute =
-    MeshVertexAttribute::new("Foret_Arbre", 0x4647_0001, VertexFormat::Float32x4);
-const ATTR_TEINTE: MeshVertexAttribute =
-    MeshVertexAttribute::new("Foret_Teinte", 0x4647_0002, VertexFormat::Unorm8x4);
-/// Un arbre lointain : quatre sommets (place, description, teinte) et six indices.
-const OCTETS_PAR_ARBRE: usize = 4 * (12 + 16 + 4) + 6 * 4;
 
 /// Forêts chargées et réglages.
 #[derive(Resource)]
@@ -141,62 +128,6 @@ pub fn portee(rayon: f64) -> f64 {
     }
 }
 
-/// Matériau des imposteurs : voir `foret_imposteur.wesl`.
-#[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
-pub struct Imposteur {
-    /// xy : vent en XZ de rendu (m/s), z : temps (s), w : vues mélangées (1 ou 3).
-    #[uniform(100)]
-    pub vent: Vec4,
-    /// x : rayon des maillages proches, y : largeur de leur fondu, z : portée, w : largeur du fondu lointain (m).
-    #[uniform(100)]
-    pub portee: Vec4,
-    /// Carte des ombres de nuages, voir `ombres.rs`.
-    #[uniform(100)]
-    pub ombre: Vec4,
-    #[texture(112)]
-    #[sampler(113)]
-    pub carte_ombres: Handle<Image>,
-    #[texture(101)]
-    #[sampler(102)]
-    pub couleur: Handle<Image>,
-    #[texture(103)]
-    pub normales: Handle<Image>,
-}
-
-impl MaterialExtension for Imposteur {
-    fn vertex_shader() -> ShaderRef {
-        "embedded://fg_rendu/foret_imposteur.wesl".into()
-    }
-
-    fn fragment_shader() -> ShaderRef {
-        "embedded://fg_rendu/foret_imposteur.wesl".into()
-    }
-
-    // Les passes préalables et d'ombre ne connaîtraient pas la découpe ni la forme des imposteurs.
-    fn enable_prepass() -> bool {
-        false
-    }
-
-    fn enable_shadows() -> bool {
-        false
-    }
-
-    fn specialize(
-        _: &MaterialExtensionPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        layout: &MeshVertexBufferLayoutRef,
-        _: MaterialExtensionKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        let sommets = layout.0.get_layout(&[
-            Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
-            ATTR_ARBRE.at_shader_location(1),
-            ATTR_TEINTE.at_shader_location(2),
-        ])?;
-        descriptor.vertex.buffers = vec![sommets];
-        Ok(())
-    }
-}
-
 /// Matériau des arbres proches : voir `foret_proche.wesl`.
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
 pub struct Proche {
@@ -225,14 +156,13 @@ impl MaterialExtension for Proche {
     }
 }
 
-pub type ImposteurMaterial = ExtendedMaterial<StandardMaterial, Imposteur>;
 pub type ProcheMaterial = ExtendedMaterial<StandardMaterial, Proche>;
 
 pub fn plugin(app: &mut App) {
     embedded_asset!(app, "foret_imposteur.wesl");
     embedded_asset!(app, "foret_proche.wesl");
     app.add_plugins((
-        MaterialPlugin::<ImposteurMaterial>::default(),
+        foret_gpu::plugin,
         MaterialPlugin::<ProcheMaterial>::default(),
     ));
 }
@@ -546,19 +476,13 @@ fn cas(a: &Arbre) -> u8 {
     a.essence + arbres::ESSENCES as u8 * a.variante
 }
 
-/// Maillage des imposteurs d'une cellule (quatre sommets par arbre) et sa boîte englobante.
-fn maillage_imposteurs(c: (i64, i64), arbres: &[Arbre]) -> Option<(Mesh, Aabb)> {
+/// Instances des arbres lointains d'une cellule et boîte englobante autour de son centre.
+fn instances_lointaines(c: (i64, i64), arbres: &[Arbre]) -> Option<(Arc<[u8]>, Aabb)> {
     if arbres.is_empty() {
         return None;
     }
     let [cx, cy] = centre(c);
-    let n = arbres.len();
-    let (mut pos, mut donnees, mut teintes, mut indices) = (
-        Vec::with_capacity(4 * n),
-        Vec::with_capacity(4 * n),
-        Vec::with_capacity(4 * n),
-        Vec::with_capacity(6 * n),
-    );
+    let mut tampon = Vec::with_capacity(foret_gpu::OCTETS_PAR_ARBRE * arbres.len());
     let (mut bas, mut haut) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     for a in arbres {
         // Repère de rendu : x est, y haut, z = −nord.
@@ -566,37 +490,23 @@ fn maillage_imposteurs(c: (i64, i64), arbres: &[Arbre]) -> Option<(Mesh, Aabb)> 
         let marge = a.hauteur * a.largeur.max(1.0);
         bas = bas.min(pied - Vec3::new(marge, 2.0, marge));
         haut = haut.max(pied + Vec3::new(marge, a.hauteur * 1.3, marge));
-        let base = pos.len() as u32;
-        for coin in 0..4u8 {
-            pos.push(pied.to_array());
-            donnees.push([
-                a.hauteur,
-                a.largeur,
-                a.cap,
-                f32::from(cas(a)) + 32.0 * f32::from(coin),
-            ]);
-            teintes.push(a.teinte);
-        }
-        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
+        foret_gpu::pousser(
+            &mut tampon,
+            to_render(DVec3::new(a.x, a.y, a.z), DVec3::ZERO),
+            a.hauteur,
+            a.largeur,
+            a.cap,
+            cas(a),
+            a.teinte,
+        );
     }
-    let mesh = Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
-    .with_inserted_attribute(ATTR_ARBRE, donnees)
-    .with_inserted_attribute(
-        ATTR_TEINTE,
-        bevy::mesh::VertexAttributeValues::Unorm8x4(teintes),
-    )
-    .with_inserted_indices(Indices::U32(indices));
-    Some((mesh, Aabb::from_min_max(bas, haut)))
+    Some((tampon.into(), Aabb::from_min_max(bas, haut)))
 }
 
 /// Une cellule fabriquée.
 struct Fabrique {
     arbres: Vec<Arbre>,
-    maillage: Option<(Mesh, Aabb)>,
+    lointain: Option<(Arc<[u8]>, Aabb)>,
 }
 
 #[derive(Default)]
@@ -614,7 +524,6 @@ type Parties = Vec<Partie>;
 
 #[derive(Resource)]
 pub struct TreesView {
-    imposteur: Handle<ImposteurMaterial>,
     /// Par case (voir [`cas`]) : essence et variante.
     proches: Vec<Parties>,
     /// Le feuillage, puis une écorce par genre.
@@ -737,7 +646,7 @@ pub fn installer(
     tache: Option<ResMut<ForetEnFabrication>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
-    mut imposteurs: ResMut<Assets<ImposteurMaterial>>,
+    mut reglages: ResMut<ReglagesForet>,
     mut proches: ResMut<Assets<ProcheMaterial>>,
     args: Res<crate::Args>,
 ) {
@@ -753,17 +662,8 @@ pub fn installer(
         cull_mode: None,
         ..default()
     };
-    let imposteur = imposteurs.add(ImposteurMaterial {
-        base: base.clone(),
-        extension: Imposteur {
-            vent: Vec4::new(0.0, 0.0, 0.0, 3.0),
-            portee: Vec4::ZERO,
-            ombre: Vec4::ZERO,
-            carte_ombres: crate::ombres::CARTE,
-            couleur: images.add(plants.couleur),
-            normales: images.add(plants.normales),
-        },
-    });
+    reglages.couleur = images.add(plants.couleur);
+    reglages.normales = images.add(plants.normales);
     let ext = Proche {
         vent: Vec4::ZERO,
         portee: Vec4::ZERO,
@@ -810,7 +710,6 @@ pub fn installer(
             (id.as_str(), *la, *lo)
         });
     commands.insert_resource(TreesView {
-        imposteur,
         proches: parties,
         materiaux_proches: materiaux,
         moyennes: plants.moyennes,
@@ -848,8 +747,7 @@ pub fn update(
     mut commands: Commands,
     data: Res<TreesData>,
     view: Option<ResMut<TreesView>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut imposteurs: ResMut<Assets<ImposteurMaterial>>,
+    mut reglages: ResMut<ReglagesForet>,
     mut proches: ResMut<Assets<ProcheMaterial>>,
     ts: Res<TerrainSeed>,
     cam: Res<CameraSim>,
@@ -876,13 +774,15 @@ pub fn update(
     let vent = Vec4::new(w.0 as f32, -(w.1 as f32), time.elapsed_secs_wrapped(), 0.0);
     let limites = Vec4::new(pres as f32, BANDE_PROCHE, loin as f32, (loin * 0.12) as f32);
     let ombre = ombres.uniforme(origin.0, clock.sim.atmo.cond.wind, clock.cur.time);
-    if let Some(mut m) = imposteurs.get_mut(&view.imposteur) {
-        // Petit réglage : une seule vue au lieu de trois.
-        let vues = if data.radius <= 1_000.0 { 1.0 } else { 3.0 };
-        m.extension.vent = vent.with_w(vues);
-        m.extension.ombre = ombre;
-        m.extension.portee = limites;
-    }
+    // Petit réglage : une seule vue au lieu de trois.
+    let vues = if data.radius <= 1_000.0 { 1.0 } else { 3.0 };
+    let o = to_render(DVec3::new(origin.0.x, origin.0.y, 0.0), DVec3::ZERO);
+    reglages.uniformes = Uniformes {
+        vent: vent.with_w(vues),
+        portee: limites,
+        ombre,
+        origine: o.extend(0.0),
+    };
     for h in &view.materiaux_proches {
         if let Some(mut m) = proches.get_mut(h) {
             m.extension.vent = vent;
@@ -916,7 +816,6 @@ pub fn update(
     });
 
     // Intégrer les cellules terminées.
-    let materiau = view.imposteur.clone();
     let mut change = false;
     for (&c, cellule) in &mut view.cellules {
         let Some((niveau, tache)) = cellule.en_cours.as_mut() else {
@@ -930,16 +829,14 @@ pub fn update(
         if let Some(e) = cellule.entite.take() {
             commands.entity(e).despawn();
         }
-        if let Some((mesh, aabb)) = f.maillage {
+        if let Some((donnees, aabb)) = f.lointain {
             let [mx, my] = centre(c);
             let e = commands
                 .spawn((
-                    Mesh3d(meshes.add(mesh)),
-                    MeshMaterial3d(materiau.clone()),
+                    Imposteurs(donnees),
                     Transform::from_translation(to_render(DVec3::new(mx, my, 0.0), origin.0)),
                     aabb,
                     TreeCell(c),
-                    NotShadowCaster,
                 ))
                 .id();
             cellule.entite = Some(e);
@@ -981,8 +878,8 @@ pub fn update(
             let s = sources.clone();
             let tache = pool.spawn(async move {
                 let arbres = semer(c, niveau, &s);
-                let maillage = maillage_imposteurs(c, &arbres);
-                Fabrique { arbres, maillage }
+                let lointain = instances_lointaines(c, &arbres);
+                Fabrique { arbres, lointain }
             });
             cellule.en_cours = Some((niveau, tache));
             en_vol += 1;
@@ -993,7 +890,7 @@ pub fn update(
         let arbres: usize = view.cellules.values().map(|c| c.arbres.len()).sum();
         eprintln!(
             "forêt : {arbres} arbres plantés, {:.1} Mo de géométrie au loin",
-            (arbres * OCTETS_PAR_ARBRE) as f64 / 1e6
+            (arbres * foret_gpu::OCTETS_PAR_ARBRE) as f64 / 1e6
         );
     }
 
@@ -1173,13 +1070,13 @@ mod tests {
     }
 
     #[test]
-    fn chaque_arbre_a_quatre_sommets_et_la_boite_les_contient() {
+    fn chaque_arbre_a_une_instance_et_la_boite_les_contient() {
         let s = sources(vec![carre_de_conifères()]);
         let arbres = semer((0, 0), 0, &s);
-        let (mesh, aabb) = maillage_imposteurs((0, 0), &arbres).unwrap();
-        assert_eq!(mesh.count_vertices(), 4 * arbres.len());
+        let (donnees, aabb) = instances_lointaines((0, 0), &arbres).unwrap();
+        assert_eq!(donnees.len(), foret_gpu::OCTETS_PAR_ARBRE * arbres.len());
         assert!(aabb.max().y > 100.0 && aabb.min().y < 100.0);
-        assert!(maillage_imposteurs((0, 0), &[]).is_none());
+        assert!(instances_lointaines((0, 0), &[]).is_none());
     }
 
     #[test]

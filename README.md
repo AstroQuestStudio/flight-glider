@@ -315,7 +315,7 @@ Le même jour, les ombres cuites dans la photo aérienne (bleutées, violettes a
 
 ## Soir et hiver (30/12/2026)
 
-**Le plus gros défaut venait d'un bogue de Bevy 0.20.1** : dans l'étalonnage par sections, le fondu entre ombres et tons moyens mélange en réalité avec les hautes lumières. Le jeu réglant un contraste sur les ombres, tout ce qui passait sous une luminosité de 0,1 sautait d'un coup, et les canaux les plus faibles tombaient au noir : plaques à bords durs dans les champs, bois d'hiver roux, ombres bouchées. L'étalonnage ne règle plus que la saturation, ce qui contourne le bogue.
+**Le plus gros défaut venait d'un bogue de Bevy 0.20.1** : dans l'étalonnage par sections, le fondu entre ombres et tons moyens mélange en réalité avec les hautes lumières. Le jeu réglant un contraste sur les ombres, tout ce qui passait sous une luminosité de 0,1 sautait d'un coup, et les canaux les plus faibles tombaient au noir : plaques à bords durs dans les champs, bois d'hiver roux, ombres bouchées. L'étalonnage ne règle plus que la saturation. Le bogue lui-même est désormais corrigé au lancement (`correctifs_bevy.rs`, qui remplace la ligne fautive dans le programme du moteur et prévient dans le journal si une version de Bevy la change).
 
 De près (moins de 260 m), la photo à 50 cm n'est qu'une bouillie de taches : le sol est peint de la matière que donne la carte d'occupation (route, terre, herbe), la photo ne gardant que sa lumière. Au pied des maisons, un ruban d'ombre de contact les pose au sol.
 
@@ -671,6 +671,8 @@ Préréglages (`--qualite leger|moyen|eleve|ultra`) : léger = SMAA moyen, pas d
 ![Ascendances affichées par la touche O](docs/images/36-ascendances-touche-o.jpg)
 
 ### Forêts en 3D
+**30/12/2026 : arbres lointains instanciés.** Le moteur ne savait dessiner qu'un maillage tel quel : quatre sommets par arbre, 152 octets. `foret_gpu.rs` ajoute à sa passe opaque un vrai dessin instancié, avec l'éclairage et la brume du moteur : **24 octets par arbre** (3,3 Mo au lieu de 21 pour 138 000 arbres à LFAS), même image au même point de vue. Le passage maillage → imposteur se fait désormais arbre par arbre, sur 6 m chacun, au lieu de tramer toute la bande de 30 m : le grain visible en mouvement sur les arbres proches disparaît. Coût en images par seconde non mesuré.
+
 **28/12/2026 : forêt en imposteurs.** Des centaines de milliers d'arbres jusqu'à 8 km : quatre sommets par arbre au loin (64 vues cuites par essence, couleur et normales, éclairées par le soleil du jeu), maillage instancié à cartes de feuillage à moins de 130 m, passage par tramage. Partout dans le monde : zones de la BD TOPO® de l'IGN en France, sinon là où la photo aérienne est d'un vert sombre. Hauteurs réelles avec le MNH LiDAR HD quand il est présent. Textures compressées (BC3 pour la couleur, BC5 pour les normales). Portée réglée par « arbres » dans les réglages ; `--sans-arbres` coupe tout. **Limites** : formes inventées, seuils de couleur à l'œil, coût non mesuré sur une vraie carte graphique. Détail : `tools/blender/README.md`.
 
 *Ombres cuites du sol :* inchangées (mêmes zones de végétation et canopée).
@@ -929,6 +931,7 @@ target\debug\fg-rendu.exe --lyon --mois 7 --heure 15 --journee excellente   # co
 target\debug\fg-rendu.exe --lyon --pos -31000 -32500 --agl 1000   # vers le Pilat
 target\debug\fg-rendu.exe --capture image.png --warp 25 --bank 0.5 --view chase   # prend une photo
 target\debug\fg-rendu.exe --capture image.png --capture-delai 60            # attend 60 s de plus avant la photo (le planeur vole pendant ce temps)
+target\debug\fg-rendu.exe --capture image.png --capture-film 8 --capture-glisse 30 --cam-fixe 0 0 50 90 -5 --sol  # 8 images de suite à 1/60 s, caméra avançant à 30 m/s
 target\debug\fg-rendu.exe --bench 30 --res 1920x1080                              # mesure les performances
 ```
 

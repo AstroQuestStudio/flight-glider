@@ -73,11 +73,29 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
     return out;
 }
 
-fn trame(p: vec2<f32>) -> f32 {
-    // Avec l'anticrénelage temporel (biais de mip négatif), la trame glisse à chaque image et se fond en transparence
-    // lisse ; sans lui, elle reste fixe pour ne pas scintiller.
-    let glisse = select(0.0, f32(globals.frame_count % 16u) * 5.588238, view.mip_bias < 0.0);
-    return fract(52.9829189 * fract(dot(floor(p) + glisse, vec2<f32>(0.06711056, 0.00583715))));
+// Passage du maillage à l'imposteur : chaque arbre a son propre point de bascule dans la bande, avec un fondu de 6 m
+// seulement. Tramer toute la bande à la fois laissait un grain visible sur la moitié des arbres proches, même avec
+// l'anticrénelage temporel. Sans lui (biais de mip nul), la bascule est nette. Ces fonctions sont les mêmes dans les deux
+// programmes, qui sont complémentaires.
+const FONDU: f32 = 6.0;
+
+// Nombre propre à l'arbre, dans [0, 1[, tiré de la place de son pied.
+fn alea_arbre(pied: vec2<f32>) -> f32 {
+    let c = floor(pied * 0.25 + vec2<f32>(0.5));
+    return fract(sin(dot(c, vec2<f32>(12.9898, 4.1414))) * 43758.547);
+}
+
+// Trame d'écran à gradient entrelacé, qui glisse à chaque image pour que le lissage temporel la fonde.
+fn trame(pixel: vec2<f32>) -> f32 {
+    let p = floor(pixel) + f32(globals.frame_count % 16u) * 5.588238;
+    return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// Ce pixel revient-il à l'imposteur ?
+fn a_l_imposteur(dist: f32, pixel: vec2<f32>, pied: vec2<f32>) -> bool {
+    let debut = foret.portee.x - foret.portee.y + alea_arbre(pied) * (foret.portee.y - FONDU);
+    let t = clamp((dist - debut) / FONDU, 0.0, 1.0);
+    return t > select(0.5, trame(pixel), view.mip_bias < 0.0);
 }
 
 @fragment
@@ -85,13 +103,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var p = pbr_input_from_standard_material(in, is_front);
     p.material.base_color = alpha_discard(p.material.flags, p.material.alpha_cutoff, p.material.base_color);
 
-    // Complément exact du fondu de l'imposteur (même distance, même trame).
+    // Complément exact de l'imposteur (même distance, même tirage).
     @if(VERTEX_OUTPUT_INSTANCE_INDEX)
     {
         let pied = mesh_functions::get_world_from_local(in.instance_index)[3].xyz;
         let dist = length(view.world_position.xyz - pied);
-        let t = clamp((dist - (foret.portee.x - foret.portee.y)) / max(foret.portee.y, 1.0), 0.0, 1.0);
-        if t > trame(in.position.xy) {
+        if a_l_imposteur(dist, in.position.xy, pied.xz) {
             discard;
         }
     }

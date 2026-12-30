@@ -46,6 +46,8 @@ use bevy::{
     },
 };
 
+use crate::foret_preuve::{CompterTentative, Compteurs, Preuve};
+
 /// Octets d'une instance : place (3 × f32), forme (4 × u16 normalisés), teinte (4 × u8).
 pub const OCTETS_PAR_ARBRE: usize = 24;
 /// Bornes des valeurs de forme, décodées par `foret_imposteur.wesl`.
@@ -107,6 +109,7 @@ pub struct ReglagesForet {
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<ReglagesForet>().add_plugins((
+        crate::foret_preuve::plugin,
         ExtractComponentPlugin::<Imposteurs>::default(),
         ExtractResourcePlugin::<ReglagesForet>::default(),
     ));
@@ -228,7 +231,14 @@ impl SpecializedMeshPipeline for PipelineForet {
 
 /// Tampons d'instances par cellule. Le contenu d'une cellule ne change jamais : elle est détruite et recréée.
 #[derive(Resource, Default)]
-struct Tampons(MainEntityHashMap<(Buffer, u32)>);
+struct Tampons(MainEntityHashMap<Tampon>);
+
+struct Tampon {
+    sommets: Buffer,
+    arbres: u32,
+    /// Les octets envoyés, partagés avec la cellule : le banc en tire l'identité des arbres dessinés.
+    instances: Arc<[u8]>,
+}
 
 #[derive(Resource)]
 struct Commun {
@@ -255,7 +265,11 @@ fn preparer(
                 contents: &donnees.0,
                 usage: BufferUsages::VERTEX,
             });
-            (tampon, (donnees.0.len() / OCTETS_PAR_ARBRE) as u32)
+            Tampon {
+                sommets: tampon,
+                arbres: (donnees.0.len() / OCTETS_PAR_ARBRE) as u32,
+                instances: donnees.0.clone(),
+            }
         });
     }
     tampons.0.retain(|k, _| presentes.contains(k));
@@ -299,6 +313,8 @@ fn grouper(
         images.get(&crate::ombres::CARTE),
         commun.uniformes.binding(),
     ) else {
+        // Une image retirée : ne pas continuer à dessiner avec l'ancienne liaison.
+        commun.groupe = None;
         return;
     };
     let groupe = device.create_bind_group(
@@ -385,6 +401,7 @@ fn queue(
 }
 
 type DessinForet = (
+    CompterTentative,
     SetItemPipeline,
     SetMeshViewBindGroup<0>,
     SetMeshViewBindingArrayBindGroup<1>,
@@ -395,31 +412,43 @@ type DessinForet = (
 struct DessinerArbres;
 
 impl<P: PhaseItem> RenderCommand<P> for DessinerArbres {
-    type Param = (SRes<Tampons>, Option<SRes<Commun>>);
-    type ViewQuery = ();
+    type Param = (
+        SRes<Tampons>,
+        Option<SRes<Commun>>,
+        SRes<Preuve>,
+        SRes<Compteurs>,
+    );
+    type ViewQuery = &'static ExtractedView;
     type ItemQuery = ();
 
     fn render<'w>(
         item: &P,
-        _: ROQueryItem<'w, '_, Self::ViewQuery>,
+        vue: ROQueryItem<'w, '_, Self::ViewQuery>,
         _: Option<ROQueryItem<'w, '_, Self::ItemQuery>>,
-        (tampons, commun): SystemParamItem<'w, '_, Self::Param>,
+        (tampons, commun, preuve, compteurs): SystemParamItem<'w, '_, Self::Param>,
         passe: &mut TrackedRenderPass<'w>,
     ) -> RenderCommandResult {
         let Some(commun) = commun else {
             return RenderCommandResult::Skip;
         };
         let commun = commun.into_inner();
-        let (Some(groupe), Some((tampon, nombre))) = (
+        let (Some(groupe), Some(tampon)) = (
             commun.groupe.as_ref(),
             tampons.into_inner().0.get(&item.main_entity()),
         ) else {
             return RenderCommandResult::Skip;
         };
         passe.set_bind_group(3, groupe, &[]);
-        passe.set_vertex_buffer(0, tampon.slice(..));
+        passe.set_vertex_buffer(0, tampon.sommets.slice(..));
         passe.set_index_buffer(commun.indices.slice(..), IndexFormat::Uint16);
-        passe.draw_indexed(0..6, 0, 0..*nombre);
+        passe.draw_indexed(0..6, 0, 0..tampon.arbres);
+        compteurs.dessin(
+            &preuve,
+            vue,
+            item.main_entity(),
+            &tampon.instances,
+            tampon.arbres,
+        );
         RenderCommandResult::Success
     }
 }

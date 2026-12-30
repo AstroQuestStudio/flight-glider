@@ -237,6 +237,8 @@ pub struct BenchReport {
     pub cpu_scopes_ms: Vec<(String, f64, u64)>,
     pub render_cpu_passes_ms: Vec<(String, f64)>,
     pub gpu_passes_ms: Vec<(String, f64)>,
+    /// Preuve de soumission de la forêt (`--attendre-terrain`, forêt active).
+    pub forest_proof: Option<crate::foret_preuve::RapportForet>,
 }
 
 fn json_escape(s: &str) -> String {
@@ -294,6 +296,9 @@ impl BenchReport {
         let _ = writeln!(o, "    \"p99_ms\": {:.3},", self.stats.p99_ms);
         let _ = writeln!(o, "    \"max_ms\": {:.3}", self.stats.max_ms);
         let _ = writeln!(o, "  }},");
+        if let Some(p) = &self.forest_proof {
+            let _ = writeln!(o, "  \"forest_proof\": {},", p.to_json());
+        }
         let _ = writeln!(o, "  \"memory\": {{");
         let _ = writeln!(o, "    \"rss_mib\": {:.2},", self.mem.rss_mib);
         let _ = writeln!(o, "    \"peak_rss_mib\": {:.2},", self.mem.peak_rss_mib);
@@ -430,6 +435,7 @@ mod tests {
             cpu_scopes_ms: vec![("scope\\a".into(), 12.0, 3)],
             render_cpu_passes_ms: vec![],
             gpu_passes_ms: vec![],
+            forest_proof: None,
         };
         let json = report.to_json();
         assert!(json.contains("\"seed\": 42"));

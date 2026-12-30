@@ -35,6 +35,7 @@ use fg_sim::fg_zone::vegetation::{Forest, forest_grid};
 
 use crate::airfield_view::{Emprise, emprises};
 use crate::foret_gpu::{self, Imposteurs, ReglagesForet, Uniformes};
+use crate::foret_preuve::Empreinte;
 use crate::foret_textures::{Rgba, couleurs_moyennes, image_gpu};
 use crate::ortho::Ortho;
 use crate::{CameraSim, Clock, RenderOrigin, TerrainSeed, to_render};
@@ -109,6 +110,31 @@ impl TreesData {
             detail_radius: DETAIL_RADIUS,
             canopy: None,
             haies: Arc::default(),
+        }
+    }
+
+    /// Ce qui décide de la forêt, pour l'identifiant d'entrée du banc (`foret_preuve.rs`).
+    pub(crate) fn empreinte(&self, e: &mut Empreinte) {
+        e.reel(self.radius);
+        e.reel(self.detail_radius);
+        e.entier(u64::from(self.canopy.is_some()));
+        e.entier(self.forests.len() as u64);
+        for f in self.forests.iter() {
+            e.texte(&f.id);
+            e.texte(&f.nature);
+            for p in f.rings.iter().flatten() {
+                e.reel(p[0]);
+                e.reel(p[1]);
+            }
+        }
+        e.entier(self.haies.lignes.len() as u64);
+        for h in &self.haies.lignes {
+            e.reel(h.hauteur);
+            e.reel(h.largeur);
+            for p in &h.ligne {
+                e.reel(p[0]);
+                e.reel(p[1]);
+            }
         }
     }
 
@@ -541,6 +567,8 @@ pub struct TreesView {
     origine: DVec3,
     /// Le bilan des arbres plantés a été écrit (une fois, quand tout l'horizon est prêt).
     bilan_dit: bool,
+    /// Toutes les cellules voulues sont plantées à leur palier : la population ne changera plus sans mouvement.
+    pub(crate) stable: bool,
 }
 
 #[derive(Component)]
@@ -723,6 +751,7 @@ pub fn installer(
         a_refaire: true,
         origine: DVec3::ZERO,
         bilan_dit: false,
+        stable: false,
     });
 }
 
@@ -887,6 +916,12 @@ pub fn update(
             en_vol += 1;
         }
     }
+    view.stable = en_vol == 0
+        && voulues.iter().all(|&(c, d)| {
+            view.cellules
+                .get(&c)
+                .is_some_and(|x| x.niveau == Some(palier(d, x.niveau)))
+        });
     if en_vol == 0 && !view.bilan_dit && !view.cellules.is_empty() {
         view.bilan_dit = true;
         let arbres: usize = view.cellules.values().map(|c| c.arbres.len()).sum();

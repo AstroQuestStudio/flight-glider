@@ -1,4 +1,4 @@
-"""Contrat proposé pour le banc de forêt en caméra fixe. Le moteur doit encore produire les compteurs.
+"""Contrat du banc de forêt en caméra fixe. Les compteurs viennent de `crates/fg-rendu/src/foret_preuve.rs`.
 
 Complément de bench_herbe_ab.verifier. Ici on vérifie la présence de commandes
 de dessin et la parité des scènes. L'aspect de l'image exige un contrôle séparé.

@@ -32,6 +32,7 @@ mod env_lighting;
 mod fai_task;
 mod fenetre_sol;
 mod foret_gpu;
+mod foret_preuve;
 mod foret_textures;
 mod foret_view;
 mod gfx;

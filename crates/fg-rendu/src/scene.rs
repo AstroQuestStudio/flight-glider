@@ -1306,6 +1306,23 @@ pub fn capture(
     }
 }
 
+/// Images au plus laissées au monde de rendu pour renvoyer ses derniers relevés.
+const VIDAGE_MAX: u32 = 240;
+
+/// Ce que le banc retient d'une image à l'autre.
+#[derive(Default)]
+pub struct EtatBanc {
+    samples: Vec<f64>,
+    elapsed: f64,
+    reset_done: bool,
+    waited: f64,
+    quiet_frames: u32,
+    ready: bool,
+    /// Rapport arrêté à la fin de la mesure, en attente des relevés du rendu.
+    rapport: Option<crate::bench::BenchReport>,
+    vidage: u32,
+}
+
 /// Mode banc (`--bench <secondes>`) : fait voler un virage en S, mesure les temps d'image après 3 s d'échauffement,
 /// affiche moyenne, 1 % min, p50, p95, p99, max, RAM/VRAM/CPU/GPU, écrit le JSON si `--bench-out`, puis quitte.
 pub fn bench(
@@ -1319,12 +1336,8 @@ pub fn bench(
     images: Res<Assets<Image>>,
     meshes: Res<Assets<Mesh>>,
     entities: Query<Entity>,
-    mut samples: Local<Vec<f64>>,
-    mut elapsed: Local<f64>,
-    mut reset_done: Local<bool>,
-    mut waited: Local<f64>,
-    mut quiet_frames: Local<u32>,
-    mut terrain_ready: Local<bool>,
+    mut etat: Local<EtatBanc>,
+    mut foret: crate::foret_preuve::BancForet,
 ) {
     if let Some(t) = timing.as_deref_mut()
         && t.first_frame_ms.is_none()
@@ -1343,31 +1356,47 @@ pub fn bench(
     }
     let Some(duration) = args.bench else { return };
     let dt = time.delta_secs_f64();
-    // `--attendre-terrain` : l'échauffement de 3 s ne commence qu'une fois tout le terrain fabriqué (au plus 300 s d'attente).
-    if args.wait_terrain && !*terrain_ready {
-        *waited += dt;
-        let done = terrain
-            .as_ref()
-            .is_some_and(|t| t.pending() == 0 && t.ready() > 0);
-        *quiet_frames = if done { *quiet_frames + 1 } else { 0 };
-        if *quiet_frames >= 60 || *waited > 300.0 {
-            *terrain_ready = true;
-            eprintln!("banc : terrain prêt après {:.1} s d'attente", *waited);
+    foret.nouvelle_image(&args);
+    if etat.rapport.is_some() {
+        etat.vidage += 1;
+        if foret.releves_complets() || etat.vidage > VIDAGE_MAX {
+            let mut report = etat.rapport.take().expect("rapport en attente");
+            report.forest_proof = foret.rapport(&args, false);
+            terminer_banc(&args, &report);
         }
         return;
     }
-    *elapsed += dt;
-    if *elapsed < 3.0 {
+    // `--attendre-terrain` : l'échauffement de 3 s ne commence qu'une fois tout le terrain fabriqué et la forêt
+    // dessinée, pendant 60 images de suite (au plus 300 s d'attente, au-delà le passage est invalide).
+    if args.wait_terrain && !etat.ready {
+        etat.waited += dt;
+        let done = terrain
+            .as_ref()
+            .is_some_and(|t| t.pending() == 0 && t.ready() > 0)
+            && foret.prete();
+        etat.quiet_frames = if done { etat.quiet_frames + 1 } else { 0 };
+        foret.attente(etat.quiet_frames);
+        if etat.quiet_frames >= crate::foret_preuve::IMAGES_STABLES {
+            etat.ready = true;
+            eprintln!("banc : terrain prêt après {:.1} s d'attente", etat.waited);
+        } else if etat.waited > 300.0 {
+            expirer_banc(&args, foret.rapport(&args, true));
+        }
+        return;
+    }
+    etat.elapsed += dt;
+    if etat.elapsed < 3.0 {
         return;
     }
     // Les compteurs CPU repartent de zéro quand la fenêtre de mesure commence (après les 3 s de chauffe).
-    if !*reset_done {
+    if !etat.reset_done {
         crate::prof::reset();
-        *reset_done = true;
+        etat.reset_done = true;
     }
-    samples.push(dt * 1000.0);
-    if *elapsed - 3.0 >= duration {
-        let Some(stats) = crate::bench::FrameStats::from_samples(&samples, duration) else {
+    etat.samples.push(dt * 1000.0);
+    foret.echantillon();
+    if etat.elapsed - 3.0 >= duration {
+        let Some(stats) = crate::bench::FrameStats::from_samples(&etat.samples, duration) else {
             std::process::exit(0);
         };
         let mem = crate::bench::process_memory_mib();
@@ -1460,65 +1489,102 @@ pub fn bench(
             }
         }
 
-        if let Some(out_path) = &args.bench_out {
-            let lt = timing.as_deref().cloned().unwrap_or_default();
-            let report = crate::bench::BenchReport {
-                label: args
-                    .bench_name
-                    .clone()
-                    .unwrap_or_else(|| "defaut".to_string()),
-                run_kind: if args.bench_warm { "warm" } else { "cold" }.into(),
-                seed: lt.seed,
-                glider: lt.glider,
-                site: lt.site,
-                res: args.res,
-                quality: gfx
-                    .as_ref()
-                    .map(|g| g.quality.name().to_string())
-                    .or_else(|| args.quality.clone())
-                    .unwrap_or_else(|| "defaut".to_string()),
-                aa: gfx
-                    .as_ref()
-                    .map(|g| g.aa.name().to_string())
-                    .or_else(|| args.aa.clone())
-                    .unwrap_or_else(|| "defaut".to_string()),
-                stats,
-                mem,
-                assets,
-                terrain_chunks,
-                world_entities,
-                prepare_ms: lt.prepare_ms,
-                first_frame_ms: lt.first_frame_ms.unwrap_or(0.0),
-                terrain_ready_ms: lt.terrain_ready_ms,
-                adapter_name: adapter.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
-                adapter_backend: adapter
-                    .as_ref()
-                    .map(|a| format!("{:?}", a.backend))
-                    .unwrap_or_default(),
-                adapter_type: adapter
-                    .as_ref()
-                    .map(|a| format!("{:?}", a.device_type))
-                    .unwrap_or_default(),
-                adapter_driver: adapter
-                    .as_ref()
-                    .map(|a| a.driver_info.clone())
-                    .unwrap_or_default(),
-                cpu_scopes_ms: cpu_scopes,
-                render_cpu_passes_ms: render_cpu.into_iter().take(12).collect(),
-                gpu_passes_ms: gpu.into_iter().take(16).collect(),
-            };
-            if let Some(parent) = std::path::Path::new(out_path).parent()
-                && !parent.as_os_str().is_empty()
-            {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            match std::fs::write(out_path, report.to_json()) {
-                Ok(()) => eprintln!("banc : rapport JSON écrit dans {out_path}"),
-                Err(e) => eprintln!("banc : impossible d'écrire {out_path} ({e})"),
-            }
-        }
-        std::process::exit(0);
+        let lt = timing.as_deref().cloned().unwrap_or_default();
+        etat.rapport = Some(crate::bench::BenchReport {
+            label: args
+                .bench_name
+                .clone()
+                .unwrap_or_else(|| "defaut".to_string()),
+            run_kind: if args.bench_warm { "warm" } else { "cold" }.into(),
+            seed: lt.seed,
+            glider: lt.glider,
+            site: lt.site,
+            res: args.res,
+            quality: gfx
+                .as_ref()
+                .map(|g| g.quality.name().to_string())
+                .or_else(|| args.quality.clone())
+                .unwrap_or_else(|| "defaut".to_string()),
+            aa: gfx
+                .as_ref()
+                .map(|g| g.aa.name().to_string())
+                .or_else(|| args.aa.clone())
+                .unwrap_or_else(|| "defaut".to_string()),
+            stats,
+            mem,
+            assets,
+            terrain_chunks,
+            world_entities,
+            prepare_ms: lt.prepare_ms,
+            first_frame_ms: lt.first_frame_ms.unwrap_or(0.0),
+            terrain_ready_ms: lt.terrain_ready_ms,
+            adapter_name: adapter.as_ref().map(|a| a.name.clone()).unwrap_or_default(),
+            adapter_backend: adapter
+                .as_ref()
+                .map(|a| format!("{:?}", a.backend))
+                .unwrap_or_default(),
+            adapter_type: adapter
+                .as_ref()
+                .map(|a| format!("{:?}", a.device_type))
+                .unwrap_or_default(),
+            adapter_driver: adapter
+                .as_ref()
+                .map(|a| a.driver_info.clone())
+                .unwrap_or_default(),
+            cpu_scopes_ms: cpu_scopes,
+            render_cpu_passes_ms: render_cpu.into_iter().take(12).collect(),
+            gpu_passes_ms: gpu.into_iter().take(16).collect(),
+            forest_proof: None,
+        });
     }
+}
+
+/// Écrit le rapport (`--bench-out`).
+fn ecrire_banc(out_path: &str, contenu: &str) {
+    if let Some(parent) = std::path::Path::new(out_path).parent()
+        && !parent.as_os_str().is_empty()
+    {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    match std::fs::write(out_path, contenu) {
+        Ok(()) => eprintln!("banc : rapport JSON écrit dans {out_path}"),
+        Err(e) => eprintln!("banc : impossible d'écrire {out_path} ({e})"),
+    }
+}
+
+/// Écrit le rapport puis quitte. Sans preuve de forêt alors qu'elle était demandée, le passage échoue (code 4).
+fn terminer_banc(args: &Args, report: &crate::bench::BenchReport) -> ! {
+    if let Some(out_path) = &args.bench_out {
+        ecrire_banc(out_path, &report.to_json());
+    }
+    let mut code = 0;
+    if let Some(p) = &report.forest_proof {
+        let images = report.stats.count;
+        match p.defaut(images) {
+            None => eprintln!(
+                "banc : forêt prouvée ({} à {} arbres soumis par image)",
+                p.min_instances, p.max_instances
+            ),
+            Some(raison) => eprintln!("banc : preuve de forêt IRRECEVABLE : {raison}"),
+        }
+        if p.sans_preuve(images) {
+            code = 4;
+        }
+    }
+    std::process::exit(code);
+}
+
+/// Attente expirée : un rapport explicitement invalide remplace celui d'un passage précédent.
+fn expirer_banc(args: &Args, preuve: Option<crate::foret_preuve::RapportForet>) -> ! {
+    eprintln!("banc : INVALIDE, scène toujours pas prête après 300 s (terrain ou forêt)");
+    if let Some(out_path) = &args.bench_out {
+        let preuve = preuve.map_or_else(|| "null".to_string(), |p| p.to_json());
+        ecrire_banc(
+            out_path,
+            &format!("{{\n  \"timed_out\": true,\n  \"forest_proof\": {preuve}\n}}\n"),
+        );
+    }
+    std::process::exit(4);
 }
 
 #[cfg(test)]

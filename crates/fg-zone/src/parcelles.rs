@@ -81,6 +81,8 @@ pub enum Motif {
     Chaume = 5,
     /// Herbe.
     Herbe = 6,
+    /// Rangs de vigne espacés, sol nu ou enherbé entre eux.
+    Vignoble = 7,
 }
 
 /// Couleur (linéaire) et motif d'une culture au mois `mois` (1 à 12).
@@ -157,10 +159,15 @@ pub fn apparence(c: Culture, mois: u32) -> ([f32; 3], Motif) {
             10 => (LEVEE, Semis),
             _ => (TERRE, Labour),
         },
-        Culture::Vigne | Culture::Verger => match mois {
-            4..=10 => (LEVEE, Semis),
-            _ => (SEC, Semis),
+        Culture::Vigne => match mois {
+            4 => (LEVEE, Vignoble),
+            5..=9 => (VERT, Vignoble),
+            // Feuillage d'automne.
+            10 => ([0.200, 0.120, 0.025], Vignoble),
+            _ => (SEC, Vignoble),
         },
+        // Un verger est un pré sous des arbres (les arbres sont plantés à part, d'après la carte au mètre).
+        Culture::Verger => (PRE, Herbe),
     }
 }
 
@@ -226,7 +233,12 @@ pub fn plante(c: Culture, mois: u32) -> [f32; 3] {
             10 => (0.25, 3.0, 0.5),
             _ => (0.0, 1.0, 0.0),
         },
-        Culture::Vigne | Culture::Verger => (0.15, 1.0, 0.0),
+        Culture::Vigne => match mois {
+            4 => (0.3, 2.0, 2.0),
+            5..=10 => (1.1, 3.0, 2.0),
+            _ => (0.6, 1.0, 2.0),
+        },
+        Culture::Verger => (0.15, 1.0, 0.0),
     };
     [h, largeur, rang]
 }
@@ -241,7 +253,7 @@ pub fn ecart_thermique(c: Culture, mois: u32) -> f64 {
     match apparence(c, mois).1 {
         Motif::Labour | Motif::Chaume => 0.25,
         Motif::Mur => 0.12,
-        Motif::Semis => 0.08,
+        Motif::Semis | Motif::Vignoble => 0.08,
         Motif::Fleur => -0.05,
         Motif::Couvert | Motif::Herbe => -0.1,
     }
@@ -464,6 +476,10 @@ mod tests {
     #[test]
     fn le_colza_fleurit_en_avril_et_les_chaumes_chauffent() {
         assert_eq!(apparence(Culture::Colza, 4).1, Motif::Fleur);
+        // Pas de sillons sous les pommiers ; la vigne a ses rangs larges.
+        assert_eq!(apparence(Culture::Verger, 6).1, Motif::Herbe);
+        assert_eq!(apparence(Culture::Vigne, 6).1, Motif::Vignoble);
+        assert_eq!(plante(Culture::Vigne, 6)[2], 2.0);
         assert_eq!(apparence(Culture::Cereale, 8).1, Motif::Chaume);
         assert!(ecart_thermique(Culture::Cereale, 8) > ecart_thermique(Culture::Cereale, 4));
         assert_eq!(ecart_thermique(Culture::Aucune, 8), 0.0);

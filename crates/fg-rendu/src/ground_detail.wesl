@@ -170,6 +170,10 @@ fn champ(culture: vec4<f32>, p: vec2<f32>, fw: f32, angle: f32, hasard: f32, bor
         c *= 1.0 + 0.22 * rangs(travers, 0.45, fw) + 0.30 * grain;
         let andain = 1.0 - smoothstep(0.5, 0.8 + fw, abs(fract(travers / 7.0) - 0.5) * 7.0);
         c = mix(c, c * 1.4, mix(0.2, andain, clamp(1.0 - fw / 3.5, 0.0, 1.0)) * 0.7);
+    } else if motif == 7 {
+        // Vigne : un rang tous les 2 m, l'interrang moitié terre moitié herbe ; de loin les rangs se fondent.
+        let interrang = mix(terre, vec3<f32>(0.090, 0.095, 0.040), 0.5 + taches);
+        c = mix(interrang, c, clamp(0.5 + 1.1 * rangs(travers, 2.0, fw), 0.0, 1.0)) * (1.0 + 0.3 * grain);
     } else {
         c *= 1.0 + 0.24 * (vnoise(p * 0.6) - 0.5) * clamp(1.0 - fw, 0.0, 1.0) + 0.3 * grain;
     }
@@ -470,7 +474,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var champ_part = 0.0;
     var champ_nu = 0.0;
     let uv_p = (world.xz - detail.parc.xy) * detail.parc.z + vec2<f32>(0.5);
-    if detail.parc.w > 0.0 && all(uv_p > vec2<f32>(0.0)) && all(uv_p < vec2<f32>(1.0)) {
+    let parcelles_connues = detail.parc.w > 0.0 && all(uv_p > vec2<f32>(0.0)) && all(uv_p < vec2<f32>(1.0));
+    if parcelles_connues {
         let taille = vec2<f32>(textureDimensions(parc_tex));
         // Quatre cases voisines, pondérées : le bord entre champ et non-champ ne fait pas d'escalier.
         let case_f = uv_p * taille - vec2<f32>(0.5);
@@ -531,7 +536,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         // restent cohérentes d'un pixel à l'autre, et le coût tombe à celui d'une ou deux classes au lieu de quatre).
         var m = 0.0;
 
-        // Herbe et cultures : brins fins, ondulations, et sillons orientés par parcelle de 80 m.
+        // Herbe et cultures : brins fins et ondulations. Sans registre des parcelles, des sillons orientés par carré de 80 m
+        // suggèrent des cultures ; avec lui, les champs sont peints par leur culture et un pré n'a pas de sillons.
         if w_green > 0.01 {
             let blades = fbm(p, 6.0, 3, fw);
             let swell = fbm(p, 0.35, 2, fw);
@@ -539,7 +545,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let ang = hash12(cell) * 3.14159;
             let dir = vec2<f32>(cos(ang), sin(ang));
             let rows_on = step(0.45, hash12(cell + vec2<f32>(17.0, 3.0)));
-            let rows_w = clamp(1.0 - fw * 2.5, 0.0, 1.0) * (1.0 - champ_part);
+            let rows_w = clamp(1.0 - fw * 2.5, 0.0, 1.0) * select(1.0, 0.0, parcelles_connues);
             let rows = sin(dot(p, dir) * 8.37758) * rows_on * rows_w * (1.0 - plateforme);
             // Touffes d'environ 70 cm, entre les brins et les ondulations.
             let touffes = fbm(p, 1.4, 3, fw) * (1.0 - tondu) * (1.0 - champ_part);

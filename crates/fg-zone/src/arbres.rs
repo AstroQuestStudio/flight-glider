@@ -207,10 +207,10 @@ fn carte(
 
 /// Silhouette d'un feuillu : bas du houppier, rayon horizontal, demi-hauteur, hauteur du centre, rayon du tronc.
 const FEUILLUS: [(usize, [f32; 5]); 5] = [
-    (0, [0.20, 0.38, 0.37, 0.61, 0.036]),
-    (1, [0.16, 0.33, 0.41, 0.58, 0.030]),
-    (PEUPLIER, [0.08, 0.14, 0.46, 0.53, 0.024]),
-    (3, [0.22, 0.34, 0.35, 0.63, 0.030]),
+    (0, [0.20, 0.38, 0.37, 0.61, 0.022]),
+    (1, [0.16, 0.33, 0.41, 0.58, 0.018]),
+    (PEUPLIER, [0.08, 0.14, 0.46, 0.53, 0.016]),
+    (3, [0.22, 0.34, 0.35, 0.63, 0.018]),
     (BUISSON, [0.0, 0.41, 0.46, 0.46, 0.0]),
 ];
 
@@ -288,8 +288,8 @@ fn feuillu(essence: usize, variante: usize, fin: bool, h: &mut Hasard) -> Plante
                 depart,
                 milieu,
                 c,
-                r * 0.42,
-                r * 0.07,
+                r * 0.55,
+                r * 0.09,
                 if fin { 4 } else { 2 },
             );
             branche(&mut p.bois, &membre, if fin { 6 } else { 3 }, 0.75);

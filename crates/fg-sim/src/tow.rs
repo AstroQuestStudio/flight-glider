@@ -180,7 +180,7 @@ pub fn autopilot_with(s: &crate::Snapshot, reacts: bool) -> fg_vol::Controls {
     let Some(tow) = s.tow.filter(|t| t.status == TowStatus::Attached) else {
         return fg_vol::Controls::default();
     };
-    let v_tug = tow.tug_vel.truncate().length();
+    let v_tug = (tow.tug_vel - s.wind).truncate().length();
     // Au roulage le remorqueur est lent par construction : ce n'est pas une panne.
     let anomaly = !tow.tug_on_runway && (v_tug < 25.0 || tow.tug_vel.z < -1.0);
     let rel = s.pos - tow.tug_pos;
@@ -666,6 +666,13 @@ impl Tow {
         } else {
             self.tug.step(DT, on_tug, tug_ground, t);
         }
+        // En l'air le remorqueur tient sa vitesse par rapport à l'air : le vent l'emporte, comme le planeur.
+        self.tug.vent_sol = DVec3::new(wind.x, wind.y, 0.0);
+        self.tug.set_wind(if self.tug.on_runway() {
+            DVec3::ZERO
+        } else {
+            wind
+        });
         if let Some(d6) = &mut self.tug_6dof {
             if self.phase.is_ground() || self.tug.on_runway() {
                 d6.pos = self.tug.pos;

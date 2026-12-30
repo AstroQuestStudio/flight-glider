@@ -692,6 +692,10 @@ pub struct TugAi {
     /// Vitesse air (m/s) et vitesse verticale (m/s).
     pub speed: f64,
     pub vz: f64,
+    /// Vent horizontal qui emporte le remorqueur (m/s) ; nul tant qu'il roule.
+    pub wind: DVec3,
+    /// Vent au sol (m/s) : au roulage de décollage, le vent de face s'ajoute à la vitesse air.
+    pub vent_sol: DVec3,
     pub phase: TugPhase,
     /// Virage doux pendant le remorquage (rad/s), positif = à gauche. 0 = ligne droite.
     pub turn_rate: f64,
@@ -758,6 +762,8 @@ impl TugAi {
             bank: 0.0,
             speed: tow_speed,
             vz: 0.0,
+            wind: DVec3::ZERO,
+            vent_sol: DVec3::ZERO,
             phase: TugPhase::Towing,
             turn_rate: 0.0,
             tow_speed,
@@ -886,7 +892,7 @@ impl TugAi {
         let v_ref = v.max(TUG_MIN_SPEED);
         let thrust = self.model.eta * power_at(self.model.power_w, h_asl) * throttle / v_ref;
         let drag = self.model.drag_power(m * n, v_ref, h_asl) / v_ref;
-        let along = cable_force.dot(self.velocity().normalize_or_zero());
+        let along = cable_force.dot((self.velocity() - self.wind).normalize_or_zero());
         let sin_gamma = (self.vz / v_ref).clamp(-1.0, 1.0);
         let accel = (thrust - drag + along) / m - G * sin_gamma;
         self.speed = (self.speed + accel * dt).clamp(TUG_MIN_SPEED, 60.0);
@@ -953,7 +959,22 @@ impl TugAi {
         let h = (self.speed * self.speed - self.vz * self.vz)
             .max(0.0)
             .sqrt();
-        DVec3::new(h * c, h * s, self.vz)
+        // `heading` est la route suivie au sol : comme un pilote remorqueur, on corrige la dérive pour la tenir. La
+        // part de vitesse air donnée au travers ne sert plus à avancer ; le vent dans l'axe s'ajoute.
+        let le_long = self.wind.x * c + self.wind.y * s;
+        let travers = -self.wind.x * s + self.wind.y * c;
+        let sol = (h * h - travers * travers).max(0.0).sqrt() + le_long;
+        DVec3::new(sol * c, sol * s, self.vz)
+    }
+
+    /// Change le vent sans à-coup : la vitesse par rapport au sol est gardée, la vitesse air s'en déduit.
+    pub fn set_wind(&mut self, wind: DVec3) {
+        let wind = DVec3::new(wind.x, wind.y, 0.0);
+        if wind != self.wind {
+            let air = self.velocity() - wind;
+            self.wind = wind;
+            self.speed = air.truncate().length().hypot(air.z);
+        }
     }
 
     /// Orientation (corps avant-droite-bas vers monde), même convention que le corps rigide.
@@ -1015,7 +1036,7 @@ impl TugAi {
             }
             TugPhase::Towing => {
                 // Vitesse : rappel vers la vitesse de remorquage, et ralentissement dû à la traction du câble.
-                let along = cable_force.dot(self.velocity().normalize_or_zero());
+                let along = cable_force.dot((self.velocity() - self.wind).normalize_or_zero());
                 let accel =
                     (self.tow_speed - self.speed) / TUG_SPEED_TAU + along / self.model.operating_kg;
                 self.speed = (self.speed + accel * dt).clamp(15.0, 60.0);
@@ -1038,29 +1059,33 @@ impl TugAi {
                 // Bilan de forces sur la piste : poussée, traînée, roulement (0,04 du poids), traction du câble.
                 let h = ground_h.max(0.0);
                 let rho = isa::density(h);
-                let drag = 0.5 * rho * self.speed * self.speed * self.model.cd0s;
+                // Ici `speed` est la vitesse sol ; les ailes et l'hélice sentent en plus le vent de face.
+                let face =
+                    -(self.vent_sol.x * self.heading.cos() + self.vent_sol.y * self.heading.sin());
+                let air = (self.speed + face).max(0.0);
+                let drag = 0.5 * rho * air * air * self.model.cd0s;
                 let roll = 0.04 * self.model.operating_kg * G;
                 let along =
                     cable_force.dot(DVec3::new(self.heading.cos(), self.heading.sin(), 0.0));
                 // La manette module la poussée (× 1,0 par défaut : identique à l'IA d'origine).
-                let thrust = self.thrust(self.speed) * self.throttle_cmd();
+                let thrust = self.thrust(air) * self.throttle_cmd();
                 let a = (thrust - drag - roll + along) / self.model.operating_kg;
                 self.speed = (self.speed + a * dt).max(0.0);
                 self.vz = 0.0;
                 let v_lof = self.lift_off_speed();
-                self.pitch = if self.speed > 0.9 * v_lof {
+                self.pitch = if air > 0.9 * v_lof {
                     0.12
                 } else {
                     TUG_GROUND_PITCH
                 };
-                if self.speed >= v_lof {
+                if air >= v_lof {
                     self.phase = TugPhase::Towing;
                 }
             }
             TugPhase::EngineFailure { .. } => {
                 // Moteur arrêté : le remorqueur pique pour garder sa vitesse de plané (≈ 26 m/s) et descend à ≈ 3 m/s.
                 // La traction du câble le freine encore.
-                let along = cable_force.dot(self.velocity().normalize_or_zero());
+                let along = cable_force.dot((self.velocity() - self.wind).normalize_or_zero());
                 let accel = (26.0 - self.speed) / 4.0 + along / self.model.operating_kg;
                 self.speed = (self.speed + accel * dt).clamp(15.0, 60.0);
                 self.vz += (-3.0 - self.vz) * (dt / TUG_CLIMB_TAU).min(1.0);

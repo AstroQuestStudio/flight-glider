@@ -461,6 +461,14 @@ impl Sim {
             power: (sc.model == FlightModel::Rigid && sc.powered).then(Powerplant::ash31mi),
             aerology_v2: false,
         };
+        // Départ en remorquage déjà en l'air : les deux appareils sont emportés par le vent dès le premier pas.
+        if let (Some(tow), Some(g)) = (&mut sim.tow, &mut sim.rigid)
+            && !tow.tug.on_runway()
+        {
+            let (wx, wy) = sim.atmo.mean_wind(sc.start_agl);
+            tow.tug.wind = DVec3::new(wx, wy, 0.0);
+            g.state.vel += tow.tug.wind;
+        }
         sim.tick = (sc.start_time / DT).round() as u64;
         sim
     }
@@ -2056,7 +2064,13 @@ mod tests {
         let mut ecrase_depuis = None;
         for i in 0..(60.0 / DT) as usize {
             let s = sim.snapshot();
-            sim.set_controls(tow::autopilot_with(&s, false));
+            let mut c = tow::autopilot_with(&s, false);
+            // Piqué à fond après 5 s : l'écrasement est provoqué, il ne dépend pas d'un défaut du remorquage.
+            if i as f64 * DT >= 5.0 {
+                c.pitch = -1.0;
+                c.release = 1.0;
+            }
+            sim.set_controls(c);
             sim.step();
             let s = sim.snapshot();
             if s.status == Status::Crashed {
@@ -2099,7 +2113,7 @@ mod tests {
                 c.tug_throttle = 0.0;
             }
             // Le pilote de test largue quand le remorqueur est passé sous 20 m/s.
-            if tow.tug_vel.length() < 20.0 && t >= 15.0 {
+            if (tow.tug_vel - s.wind).length() < 20.0 && t >= 15.0 {
                 t_sous_20.get_or_insert(t - 15.0);
                 c.release = 1.0;
             }
@@ -2200,8 +2214,13 @@ mod tests {
         let virage = |t: f64, _: &Snapshot, c: &mut Controls| {
             c.tug_turn = if (15.0..25.0).contains(&t) { 1.0 } else { 0.0 };
         };
-        let (sim, vire) = remorquage_pilote(scenario_remorque(), 30.0, true, virage);
-        let (_, droit) = remorquage_pilote(scenario_remorque(), 30.0, true, |_, _, _| {});
+        // Air calme : avec du vent qui forcit en montant, virer change aussi la vitesse air et masque le facteur de charge.
+        let calme = || Scenario {
+            conditions: Conditions::air_calme(),
+            ..scenario_remorque()
+        };
+        let (sim, vire) = remorquage_pilote(calme(), 30.0, true, virage);
+        let (_, droit) = remorquage_pilote(calme(), 30.0, true, |_, _, _| {});
         let tow = sim.snapshot().tow.unwrap();
         assert_eq!(tow.status, TowStatus::Attached, "le câble tient");
         assert_eq!(sim.snapshot().status, Status::Flying);

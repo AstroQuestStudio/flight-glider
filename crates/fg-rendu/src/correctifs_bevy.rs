@@ -5,7 +5,10 @@
 use std::borrow::Cow;
 
 use bevy::{
+    ecs::entity::EntityHashMap,
+    pbr::generate::{GeneratorBindGroups, downsampling_system},
     prelude::*,
+    render::{Render, RenderApp, RenderSystems},
     shader::{Shader, Source},
 };
 
@@ -21,8 +24,42 @@ fn corriger(source: &str) -> Option<String> {
     (source.matches(FAUX).count() == 1).then(|| source.replace(FAUX, JUSTE))
 }
 
+/// La sonde de lumière du ciel (`GeneratedEnvironmentMapLight`, dont celle de l'atmosphère) est refiltrée à chaque image
+/// par Bevy. Le ciel change lentement : on la refiltre à chaque image au début, le temps que tout soit prêt, puis une fois
+/// sur [`SONDE_PERIODE`]. Les cartes filtrées restent en place entre deux.
+const SONDE_DEBUT: u32 = 120;
+const SONDE_PERIODE: u32 = 30;
+
+/// Faut-il refiltrer une sonde vue pour la `n`-ième image ?
+fn refiltrer(n: u32) -> bool {
+    n < SONDE_DEBUT || n.is_multiple_of(SONDE_PERIODE)
+}
+
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, etalonnage);
+    if let Some(rendu) = app.get_sub_app_mut(RenderApp) {
+        rendu.add_systems(
+            Render,
+            espacer_la_sonde
+                .after(RenderSystems::PrepareBindGroups)
+                .before(downsampling_system),
+        );
+    }
+}
+
+/// Retire les liaisons du filtrage les images où il est inutile : Bevy les recrée à l'image suivante.
+fn espacer_la_sonde(
+    mut commands: Commands,
+    sondes: Query<Entity, With<GeneratorBindGroups>>,
+    mut ages: Local<EntityHashMap<u32>>,
+) {
+    for e in &sondes {
+        let n = ages.entry(e).or_insert(0);
+        if !refiltrer(*n) {
+            commands.entity(e).remove::<GeneratorBindGroups>();
+        }
+        *n = n.wrapping_add(1);
+    }
 }
 
 fn etalonnage(
@@ -58,6 +95,15 @@ fn etalonnage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_sonde_est_filtree_au_debut_puis_par_intervalles() {
+        assert!((0..SONDE_DEBUT).all(refiltrer));
+        let apres = (SONDE_DEBUT..SONDE_DEBUT + 10 * SONDE_PERIODE)
+            .filter(|&n| refiltrer(n))
+            .count();
+        assert_eq!(apres, 10);
+    }
 
     #[test]
     fn seule_la_ligne_fautive_change() {

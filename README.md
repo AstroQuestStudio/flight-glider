@@ -313,6 +313,10 @@ Aucun nuage n'a de forme dessinée à l'avance : elle sort d'un sondage (couche 
 
 Le même jour, les ombres cuites dans la photo aérienne (bleutées, violettes au sol) sont ramenées vers un vert d’herbe à l’ombre (`ortho.rs`, `adoucir_ombres`), et le détail de la photo à 50 cm s’efface de tout près au profit des matières faites par le code. De près, le sol des villages reste flou.
 
+## Soir et hiver (30/12/2026)
+
+L'exposition des caméras était fixe : à soleil bas, les arbres, le bâti et les nuages (éclairés) viraient au brun noir sur un sol (cuit) resté clair. L'exposition suit maintenant en partie la hauteur du soleil, le sol prend une teinte dorée au soleil rasant, et la ramure d'hiver est plus grise. Réglages à l'image, sans mesure de référence.
+
 ## L'instructeur à bord (30/12/2026)
 
 Il parle peu : décrochage, lenteur près du sol, largage, centrage de l'ascendance (« ça monte mieux vers le nord-est »), entrée dans le circuit, vitesse de finale. La réplique s'affiche en bas de l'écran et se dit avec la voix du système (PowerShell sous Windows, `spd-say` sous Linux, `say` sous macOS) ; `--sans-voix` garde le texte, `--sans-instructeur` le fait taire.

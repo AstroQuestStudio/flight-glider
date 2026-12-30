@@ -767,7 +767,7 @@ fn rameau_feuillu(d: &mut Toile, h: &mut Hasard, essence: usize, vert: [f32; 3],
     let (densite, palette) = saison(essence, mois);
     // Nue, la ramure se voit : brindilles un peu plus grises et plus épaisses.
     let nu = densite < 0.5;
-    let bois = if nu { [96, 84, 70] } else { [74, 58, 42] };
+    let bois = if nu { [104, 98, 90] } else { [74, 58, 42] };
     // Des dizaines de rameaux se superposent : nus, leurs brindilles doivent être fines pour que le ciel passe.
     let ramille = if nu { 1.6 } else { 2.0 };
     let sur = SUR as f32;

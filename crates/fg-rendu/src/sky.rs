@@ -95,6 +95,14 @@ pub struct SunLight;
 /// Exposition des caméras du vol (EV100) pour un soleil « hors atmosphère ».
 const EXPOSITION: f32 = 13.9;
 
+/// Adaptation de l'œil au soleil bas : diaphragmes rendus aux surfaces éclairées (arbres, bâti, planeur, nuages, ciel),
+/// nuls au-dessus de 45°. Partielle, pour qu'un soir reste un soir. Le sol, cuit sans exposition, s'assombrit peu : sans
+/// elle les bois et les nuages viraient au brun noir sur un sol encore clair. Valeurs d'habillage, réglées à l'image.
+pub fn adaptation(elevation_deg: f32) -> f32 {
+    let rapport = 45f32.to_radians().sin() / elevation_deg.to_radians().sin().max(0.08);
+    (0.6 * rapport.log2()).clamp(0.0, 1.2)
+}
+
 /// Habille une caméra du vol : ciel et perspective aérienne, lumière d'ambiance tirée du ciel, exposition et étalonnage.
 pub fn habiller(camera: &mut EntityCommands) {
     camera.insert((
@@ -155,6 +163,7 @@ pub fn update_sun(
     args: Res<crate::Args>,
     mut state: ResMut<SunState>,
     mut light: Query<(&mut Transform, &mut DirectionalLight), With<SunLight>>,
+    mut cameras: Query<&mut Exposure, With<AtmosphereSettings>>,
 ) {
     let _prof = crate::prof::scope("sky::update_sun");
     let (lat, lon) = site_solaire(&args);
@@ -165,6 +174,12 @@ pub fn update_sun(
         lon,
     );
     *state = new;
+    let ev100 = EXPOSITION - adaptation(new.elevation_deg);
+    for mut e in &mut cameras {
+        if (e.ev100 - ev100).abs() > 0.02 {
+            e.ev100 = ev100;
+        }
+    }
     // Sous un nuage, le planeur et le cockpit perdent une bonne part du soleil direct.
     let ombre = ombres.map_or(0.0, |o| o.a(clock.cur.pos.x, clock.cur.pos.y));
     for (mut t, mut l) in &mut light {
@@ -191,6 +206,14 @@ mod tests {
         assert!(a(14.0).elevation_deg > a(12.0).elevation_deg);
         assert!(a(8.0).dir.x > 0.5);
         assert!(a(20.0).dir.x < -0.5);
+    }
+
+    #[test]
+    fn l_oeil_s_adapte_au_soleil_bas_sans_toucher_au_plein_jour() {
+        assert_eq!(adaptation(60.0), 0.0);
+        assert!((0.6..0.9).contains(&adaptation(17.0)));
+        assert!(adaptation(7.0) > adaptation(17.0));
+        assert!(adaptation(-3.0) <= 1.2);
     }
 
     #[test]

@@ -655,6 +655,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         rgb = rgb * (1.0 + 0.10 * mid_fade * macro_n);
     }
 
+    // Soleil rasant : le sol, cuit sans couleur de soleil, prend la lumière dorée que les arbres et le bâti reçoivent.
+    // `detail.sun.xy` a pour longueur 1 − sin(hauteur) ; le plein effet vers 8°, rien au-dessus de 25°.
+    let sin_bas = clamp(1.0 - length(detail.sun.xy), 0.0, 1.0);
+    let dore = (1.0 - smoothstep(0.14, 0.42, sin_bas)) * step(1.0e-4, length(detail.sun.xy));
+    rgb = rgb * mix(vec3<f32>(1.0), vec3<f32>(1.20, 1.0, 0.74), dore);
+
     // Ombres portées des nuages, là où le soleil les place.
     rgb = rgb * ombre_nuages(world.xyz, detail.cloud);
 

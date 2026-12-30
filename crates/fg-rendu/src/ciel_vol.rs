@@ -37,6 +37,7 @@ use bevy::{
         texture::GpuImage,
     },
     shader::ShaderRef,
+    tasks::{AsyncComputeTaskPool, Task, block_on, futures_lite::future::poll_once},
 };
 use fg_sim::{fg_atmo::Cloud, fg_base::DVec3};
 
@@ -184,6 +185,8 @@ pub struct CielVol {
     /// Images écoulées depuis la demande du premier panorama.
     attente: u32,
     params: Params,
+    /// Météo du prochain panorama, en préparation sur une tâche de fond.
+    prochaine: Option<Task<(Carte, Instant)>>,
 }
 
 /// Bruit en valeur dans `[0, 1]` pour un nœud d'une grille périodique.
@@ -685,6 +688,7 @@ pub fn setup(
         numero: 0,
         attendu: 0,
         attente: 0,
+        prochaine: None,
         params: Params::default(),
     });
 }
@@ -702,15 +706,17 @@ fn cisaillement(clouds: &[Cloud]) -> (f64, f64) {
     (sx * k, sy * k)
 }
 
-/// Prépare la météo vue de `point` : cartes et paramètres communs aux bandes d'un même panorama.
-fn preparer(
-    ciel: &mut CielVol,
-    travail: &Travail,
-    images: &mut Assets<Image>,
-    clock: &Clock,
-    soleil: Vec3,
+/// Ce qu'il faut relever de la météo, pour un point de vue et un instant, avant de dessiner la carte.
+struct Instant {
     point: DVec3,
-) {
+    centre: (f64, f64),
+    soleil: Vec3,
+    t: f64,
+    vent: (f64, f64),
+    cis: (f64, f64),
+}
+
+fn relever(clock: &Clock, soleil: Vec3, point: DVec3) -> (Vec<Cloud>, Instant) {
     let texel = COTE_M / CARTE as f64;
     let centre = (
         (point.x / texel).round() * texel,
@@ -725,8 +731,25 @@ fn preparer(
     );
     let t = clock.sim.time();
     let clouds = clock.sim.atmo.cumulus_in(rect, t);
-    let cis = cisaillement(&clouds);
-    let carte = dessiner(&clouds, centre, cis, |x, y| clock.sim.ground.height(x, y));
+    let instant = Instant {
+        point,
+        centre,
+        soleil,
+        t,
+        vent: clock.sim.atmo.mean_wind(1_000.0),
+        cis: cisaillement(&clouds),
+    };
+    (clouds, instant)
+}
+
+/// Pose la carte dessinée : textures à envoyer et paramètres communs aux bandes d'un même panorama.
+fn poser(
+    ciel: &mut CielVol,
+    travail: &Travail,
+    images: &mut Assets<Image>,
+    carte: Carte,
+    instant: &Instant,
+) {
     for (h, octets) in [
         (&travail.carte_a, carte.a),
         (&travail.carte_b, carte.b),
@@ -736,7 +759,14 @@ fn preparer(
             im.data = Some(octets);
         }
     }
-    let vent = clock.sim.atmo.mean_wind(1_000.0);
+    let &Instant {
+        point,
+        centre,
+        soleil,
+        t,
+        vent,
+        cis,
+    } = instant;
     let repli = |v: f64| v.rem_euclid(PERIODE_M) as f32;
     ciel.params = Params {
         // Repère du shader : x est, y altitude, z sud, relatif au centre de la carte.
@@ -762,6 +792,22 @@ fn preparer(
         tuile: UVec4::ZERO,
         reglage: UVec4::new(ciel.pas.x, ciel.pas.y, ciel.taille.x, ciel.taille.y),
     };
+}
+
+/// Prépare tout de suite la météo vue de `point` (premier affichage, saut de vue).
+fn preparer(
+    ciel: &mut CielVol,
+    travail: &Travail,
+    images: &mut Assets<Image>,
+    clock: &Clock,
+    soleil: Vec3,
+    point: DVec3,
+) {
+    let (clouds, instant) = relever(clock, soleil, point);
+    let carte = dessiner(&clouds, instant.centre, instant.cis, |x, y| {
+        clock.sim.ground.height(x, y)
+    });
+    poser(ciel, travail, images, carte, &instant);
 }
 
 /// Lueur d'éclair : brève, au hasard, dans les nuages d'orage proches.
@@ -823,6 +869,7 @@ pub fn update(
         // L'ancien panorama date d'ailleurs : le mélanger dessinerait des nuages fantômes.
         let ancien = ciel.ancien;
         ciel.points[ancien] = DVec3::ZERO;
+        ciel.prochaine = None;
     }
     travail.tache = None;
     let mut part = 1.0;
@@ -858,25 +905,44 @@ pub fn update(
         }
         Some(mut bande) => {
             if bande == BANDES {
-                // Le panorama calculé entre en scène, le plus vieux est recalculé.
-                (ciel.ancien, ciel.affiche, ciel.calcul) = (ciel.affiche, ciel.calcul, ciel.ancien);
-                let calcul = ciel.calcul;
-                ciel.points[calcul] = ici;
-                preparer(&mut ciel, &travail, &mut images, &clock, soleil.dir, ici);
-                bande = 0;
+                // La météo du panorama suivant se dessine à côté (quelques dizaines de millisecondes) : en attendant,
+                // le panorama fini reste en fondu complet.
+                let tache = ciel.prochaine.get_or_insert_with(|| {
+                    let (clouds, instant) = relever(&clock, soleil.dir, ici);
+                    let sol = clock.sim.ground.clone();
+                    AsyncComputeTaskPool::get().spawn(async move {
+                        let carte = dessiner(&clouds, instant.centre, instant.cis, |x, y| {
+                            sol.height(x, y)
+                        });
+                        (carte, instant)
+                    })
+                });
+                if let Some((carte, instant)) = block_on(poll_once(tache)) {
+                    ciel.prochaine = None;
+                    // Le panorama calculé entre en scène, le plus vieux est recalculé.
+                    (ciel.ancien, ciel.affiche, ciel.calcul) =
+                        (ciel.affiche, ciel.calcul, ciel.ancien);
+                    let calcul = ciel.calcul;
+                    ciel.points[calcul] = instant.point;
+                    poser(&mut ciel, &travail, &mut images, carte, &instant);
+                    bande = 0;
+                }
             }
-            let largeur = ciel.taille.x / BANDES;
-            let mut params = ciel.params;
-            params.tuile = UVec4::new(bande * largeur, 0, largeur, ciel.taille.y);
-            ciel.numero += 1;
-            travail.tache = Some(Tache {
-                numero: ciel.numero,
-                couleur: ciel.couleurs[ciel.calcul].clone(),
-                distance: ciel.distances[ciel.calcul].clone(),
-                params,
-            });
-            ciel.bande = Some(bande + 1);
-            part = (bande + 1) as f32 / BANDES as f32;
+            if bande < BANDES {
+                let largeur = ciel.taille.x / BANDES;
+                let mut params = ciel.params;
+                params.tuile = UVec4::new(bande * largeur, 0, largeur, ciel.taille.y);
+                ciel.numero += 1;
+                travail.tache = Some(Tache {
+                    numero: ciel.numero,
+                    couleur: ciel.couleurs[ciel.calcul].clone(),
+                    distance: ciel.distances[ciel.calcul].clone(),
+                    params,
+                });
+                bande += 1;
+            }
+            ciel.bande = Some(bande);
+            part = bande as f32 / BANDES as f32;
         }
     }
 

@@ -2,7 +2,11 @@
 //! terre, arbres ou herbe. La photo aérienne ne le dit pas de façon sûre : une ombre passe pour du bitume, un toit pour de
 //! la terre. La carte choisit la matière du sol sous la caméra.
 
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 
 /// Dossier des tuiles, à côté de celui des photos de détail, sur la même grille.
 pub const DOSSIER: &str = "cosia";
@@ -56,6 +60,98 @@ pub fn classer(rgb: [u8; 3]) -> Poids {
 /// Tuiles déjà décodées (`None` : absente), à garder le temps de composer plusieurs carrés.
 pub type Tuiles = HashMap<(i64, i64), Option<image::RgbaImage>>;
 
+/// Ce que la carte dit pousser en un point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Vegetation {
+    Feuillu,
+    Conifere,
+    Broussaille,
+    Aucune,
+}
+
+fn vegetation(rgba: [u8; 4]) -> u8 {
+    // Transparent : hors du territoire couvert.
+    if rgba[3] <= 127 {
+        return 0;
+    }
+    let ecart = |c: [u8; 3]| {
+        (0..3)
+            .map(|k| (i32::from(c[k]) - i32::from(rgba[k])).pow(2))
+            .sum::<i32>()
+    };
+    match LEGENDE.iter().map(|(c, _)| c).min_by_key(|c| ecart(**c)) {
+        Some(&[18, 100, 33]) => 2,
+        Some(&[76, 145, 41]) => 3,
+        Some(&[181, 195, 53]) => 4,
+        _ => 1,
+    }
+}
+
+/// Maille (m) à laquelle la végétation est gardée en mémoire : assez fine pour une couronne d'arbre.
+const MAILLE_M: f64 = 2.0;
+
+/// Une tuile réduite : côté en cases et classe de chaque case (0 : hors couverture).
+type Reduite = Arc<(usize, Vec<u8>)>;
+
+/// La végétation de la carte, point par point, pour planter. Les tuiles se chargent à la demande (depuis les tâches de
+/// fond) et restent en mémoire, à environ 0,4 Mo pièce.
+pub struct Couverts {
+    dir: PathBuf,
+    envergure: f64,
+    tuiles: Mutex<HashMap<(i64, i64), Reduite>>,
+}
+
+impl Couverts {
+    pub fn new(dir: PathBuf, envergure: f64) -> Self {
+        Self {
+            dir,
+            envergure,
+            tuiles: Mutex::default(),
+        }
+    }
+
+    fn tuile(&self, cle: (i64, i64)) -> Option<Reduite> {
+        if let Some(t) = self.tuiles.lock().ok()?.get(&cle) {
+            return Some(t.clone());
+        }
+        // Décodée hors du verrou ; une tuile absente n'est pas retenue : elle peut arriver plus tard.
+        let image = image::open(self.dir.join(format!("{}_{}.png", cle.0, cle.1)))
+            .ok()?
+            .into_rgba8();
+        let n = ((self.envergure / MAILLE_M) as u32).clamp(1, image.width().min(image.height()));
+        let cases = (0..n * n)
+            .map(|k| {
+                let au = |i: u32, cote: u32| ((2 * i + 1) * cote / (2 * n)).min(cote - 1);
+                vegetation(
+                    image
+                        .get_pixel(au(k % n, image.width()), au(k / n, image.height()))
+                        .0,
+                )
+            })
+            .collect();
+        let reduite = Arc::new((n as usize, cases));
+        self.tuiles.lock().ok()?.insert(cle, reduite.clone());
+        Some(reduite)
+    }
+
+    /// La végétation en `(x, y)` ; `None` hors des tuiles présentes.
+    pub fn lire(&self, x: f64, y: f64) -> Option<Vegetation> {
+        let (u, v) = (x / self.envergure, y / self.envergure);
+        let cle = (u.floor() as i64, v.floor() as i64);
+        let t = self.tuile(cle)?;
+        let (n, cases) = &*t;
+        let au = |t: f64| ((t * *n as f64) as usize).min(n - 1);
+        // Ligne 0 au nord.
+        match cases[au(1.0 - (v - v.floor())) * n + au(u - u.floor())] {
+            0 => None,
+            2 => Some(Vegetation::Conifere),
+            3 => Some(Vegetation::Feuillu),
+            4 => Some(Vegetation::Broussaille),
+            _ => Some(Vegetation::Aucune),
+        }
+    }
+}
+
 /// Carte des poids d'un carré de côté `cote` (m) dont le coin sud-ouest est `(x0, y0)`, en `px` texels de côté, ligne 0 au
 /// nord. `envergure` : côté (m) d'une tuile. Hors couverture, tout est nul et le jeu garde sa propre lecture de la photo.
 pub fn composer(
@@ -104,6 +200,30 @@ mod tests {
         assert_eq!(classer([140, 215, 106]), HERBE);
         assert_eq!(classer([74, 143, 39]), ARBRES);
         assert_eq!(classer([166, 170, 184]), ENROBE);
+    }
+
+    #[test]
+    fn la_vegetation_se_lit_au_point_nord_en_haut() {
+        let dir = std::env::temp_dir().join(format!("fg-couverts-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Quart nord-ouest en conifères, nord-est en feuillus, sud en pelouse, coin sud-est hors couverture.
+        image::RgbaImage::from_fn(64, 64, |x, y| {
+            image::Rgba(match (x < 32, y < 32) {
+                (true, true) => [18, 100, 33, 255],
+                (false, true) => [76, 145, 41, 255],
+                (true, false) => [140, 215, 106, 255],
+                (false, false) => [0, 0, 0, 0],
+            })
+        })
+        .save(dir.join("0_0.png"))
+        .unwrap();
+        let c = Couverts::new(dir.clone(), 64.0);
+        assert_eq!(c.lire(10.0, 50.0), Some(Vegetation::Conifere));
+        assert_eq!(c.lire(50.0, 50.0), Some(Vegetation::Feuillu));
+        assert_eq!(c.lire(10.0, 10.0), Some(Vegetation::Aucune));
+        assert_eq!(c.lire(50.0, 10.0), None);
+        assert_eq!(c.lire(-5.0, 10.0), None);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

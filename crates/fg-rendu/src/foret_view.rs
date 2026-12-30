@@ -37,6 +37,7 @@ use crate::airfield_view::{Emprise, emprises};
 use crate::foret_gpu::{self, Imposteurs, ReglagesForet, Uniformes};
 use crate::foret_preuve::Empreinte;
 use crate::foret_textures::{Rgba, couleurs_moyennes, image_gpu, normales_reduites};
+use crate::occupation::{Couverts, Vegetation};
 use crate::ortho::Ortho;
 use crate::{CameraSim, Clock, RenderOrigin, TerrainSeed, to_render};
 
@@ -244,6 +245,8 @@ struct Sources {
     ortho: Option<Arc<Ortho>>,
     ground: Arc<dyn Ground>,
     canopy: Option<Arc<dyn Ground>>,
+    /// Occupation du sol au mètre (CoSIA) : où sont les arbres hors des bois de la BD TOPO.
+    couverts: Option<Arc<Couverts>>,
     pistes: Arc<Vec<Emprise>>,
     moyennes: [Vec3; 8],
     haies: Arc<Haies>,
@@ -321,6 +324,34 @@ fn essence(p: f64, gi: i64, gj: i64, x: f64, y: f64) -> u8 {
     }
 }
 
+/// Décalages (m) des points essayés, autour du plant tiré, pour ne pas manquer une petite couronne.
+const AUTOUR: [(f64, f64); 4] = [(0.0, 0.0), (2.7, 2.1), (-2.4, -2.6), (-2.2, 2.8)];
+
+/// Un arbre (ou un buisson) que la carte voit hors des bois : sa place, sa nature, et s'il est isolé.
+fn hors_bois(carte: &Couverts, x: f64, y: f64) -> Option<(f64, f64, Vegetation, bool)> {
+    use Vegetation::{Aucune, Broussaille, Conifere, Feuillu};
+    let boise = |x: f64, y: f64| matches!(carte.lire(x, y), Some(Conifere | Feuillu));
+    let voisins = |x: f64, y: f64, d: f64| {
+        [(d, 0.0), (-d, 0.0), (0.0, d), (0.0, -d)]
+            .iter()
+            .filter(|(dx, dy)| boise(x + dx, y + dy))
+            .count()
+    };
+    for (dx, dy) in AUTOUR {
+        let (px, py) = (x + dx, y + dy);
+        match carte.lire(px, py)? {
+            Aucune => {}
+            Broussaille => return Some((px, py, Broussaille, false)),
+            // Le tronc près du cœur de la couronne, pas sous sa frange qui surplombe une rue ou un toit.
+            v if voisins(px, py, 2.0) >= 3 => {
+                return Some((px, py, v, voisins(px, py, 7.0) <= 1));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// Plante la cellule `c` au palier `niveau`. Déterministe ; un palier lointain garde un sous-ensemble du palier proche.
 fn semer(c: (i64, i64), niveau: u8, s: &Sources) -> Vec<Arbre> {
     let cotes = (CELL / PAS) as i64;
@@ -334,18 +365,39 @@ fn semer(c: (i64, i64), niveau: u8, s: &Sources) -> Vec<Arbre> {
             if tirage(41, gi, gj) >= garde {
                 continue;
             }
-            let x = (gi as f64 + 0.5 + 0.85 * (tirage(42, gi, gj) - 0.5)) * PAS;
-            let y = (gj as f64 + 0.5 + 0.85 * (tirage(43, gi, gj) - 0.5)) * PAS;
-            let couleur = s.ortho.as_ref().and_then(|o| o.sample(x, y));
+            let mut x = (gi as f64 + 0.5 + 0.85 * (tirage(42, gi, gj) - 0.5)) * PAS;
+            let mut y = (gj as f64 + 0.5 + 0.85 * (tirage(43, gi, gj) - 0.5)) * PAS;
             let mut nature = "";
-            let couvert = if let Some(ids) = zones {
-                match ids.iter().find(|&&k| s.forests[k].contains(x, y)) {
-                    Some(&k) => {
-                        nature = &s.forests[k].nature;
+            let mut isole = false;
+            let bois = zones.and_then(|ids| ids.iter().find(|&&k| s.forests[k].contains(x, y)));
+            // Hors des bois, la carte au mètre tranche, quand elle couvre le lieu.
+            let carte = bois
+                .is_none()
+                .then(|| s.couverts.as_deref().filter(|c| c.lire(x, y).is_some()))
+                .flatten();
+            let vu = carte.and_then(|c| hors_bois(c, x, y));
+            if let Some((px, py, _, seul)) = vu {
+                (x, y, isole) = (px, py, seul);
+            }
+            let couleur = s.ortho.as_ref().and_then(|o| o.sample(x, y));
+            let couvert = if let Some(&k) = bois {
+                nature = &s.forests[k].nature;
+                Couvert::Foret
+            } else if carte.is_some() {
+                match vu {
+                    Some((_, _, Vegetation::Broussaille, _)) => Couvert::Broussaille,
+                    Some((_, _, v, _)) => {
+                        nature = if v == Vegetation::Conifere {
+                            "Conifères"
+                        } else {
+                            "Feuillus"
+                        };
                         Couvert::Foret
                     }
                     None => Couvert::Rien,
                 }
+            } else if zones.is_some() {
+                Couvert::Rien
             } else if let Some(rgb) = couleur {
                 lire_photo(rgb)
             } else if bruit(51, x, y, 260.0) * 0.7 + bruit(52, x, y, 70.0) * 0.3 > 0.66 {
@@ -353,9 +405,11 @@ fn semer(c: (i64, i64), niveau: u8, s: &Sources) -> Vec<Arbre> {
             } else {
                 Couvert::Rien
             };
+            // La carte situe la broussaille au mètre ; la photo ne fait que la supposer.
+            let dense = if carte.is_some() { 0.5 } else { 0.09 };
             let buisson = match couvert {
-                Couvert::Foret => tirage(44, gi, gj) < 0.06,
-                Couvert::Broussaille if tirage(44, gi, gj) < 0.09 => true,
+                Couvert::Foret => !isole && tirage(44, gi, gj) < 0.06,
+                Couvert::Broussaille if tirage(44, gi, gj) < dense => true,
                 _ => continue,
             };
             if s.pistes.iter().any(|e| e.proche(x, y, DEGAGEMENT_PISTE)) {
@@ -383,6 +437,10 @@ fn semer(c: (i64, i64), niveau: u8, s: &Sources) -> Vec<Arbre> {
             let u = tirage(45, gi, gj) as f32;
             let mut hauteur = match essence {
                 BUISSON => 1.6 + 2.2 * u,
+                // Jardins, vergers, bords de chemin : plus petits qu'en forêt, sinon ils avalent les maisons (tailles
+                // choisies à l'écran, faute de hauteurs mesurées).
+                _ if isole => 4.0 + 4.0 * u,
+                _ if vu.is_some() => 6.0 + 7.0 * u,
                 2 => 17.0 + 11.0 * u,
                 4..=6 => 11.0 + 15.0 * u,
                 _ => 9.0 + 12.0 * u,
@@ -573,6 +631,8 @@ pub struct TreesView {
     teinte_photo: bool,
     moyennes: [Vec3; 8],
     pistes: Arc<Vec<Emprise>>,
+    /// Ouverte à la première plantation, quand le dossier des photos de détail est connu.
+    couverts: Option<Arc<Couverts>>,
     cellules: HashMap<(i64, i64), Cellule>,
     instances: HashMap<(i64, i64), Vec<Entity>>,
     /// Où la liste des arbres proches a été établie, et s'il faut la refaire.
@@ -771,6 +831,7 @@ pub fn installer(
         moyennes: plants.moyennes,
         teinte_photo: belle_saison(args.lancement.month),
         pistes: Arc::new(emprises(ident, (lat, lon))),
+        couverts: None,
         cellules: HashMap::new(),
         instances: HashMap::new(),
         etabli: DVec3::ZERO,
@@ -912,12 +973,19 @@ pub fn update(
         .filter(|c| c.en_cours.is_some())
         .count();
     if en_vol < EN_VOL && !voulues.is_empty() {
+        if view.couverts.is_none() {
+            view.couverts = ts.ortho.as_ref().and_then(|o| o.detail()).and_then(|d| {
+                let dir = d.dossier()?.with_file_name(crate::occupation::DOSSIER);
+                Some(Arc::new(Couverts::new(dir, d.envergure())))
+            });
+        }
         let sources = Sources {
             forests: data.forests.clone(),
             cells: data.cells.clone(),
             ortho: ts.ortho.clone(),
             ground: ts.ground.clone(),
             canopy: data.canopy.clone(),
+            couverts: view.couverts.clone(),
             pistes: view.pistes.clone(),
             moyennes: view.moyennes,
             teinte_photo: view.teinte_photo,
@@ -1048,6 +1116,7 @@ mod tests {
             ortho: None,
             ground: Arc::new(Plat),
             canopy: None,
+            couverts: None,
             pistes: Arc::new(Vec::new()),
             moyennes: [Vec3::splat(0.1); 8],
             haies: Arc::default(),
@@ -1215,5 +1284,26 @@ mod tests {
                 .iter()
                 .all(|a| usize::from(cas(a)) < arbres::ESSENCES * VARIANTES)
         );
+    }
+    #[test]
+    fn hors_des_bois_la_carte_au_metre_plante_les_arbres() {
+        let dir = std::env::temp_dir().join(format!("fg-semis-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Une tuile de 480 m (une cellule) : bois de feuillus à l'ouest, pré à l'est.
+        image::RgbaImage::from_fn(480, 480, |x, _| {
+            image::Rgba(if x < 240 {
+                [76, 145, 41, 255]
+            } else {
+                [140, 215, 106, 255]
+            })
+        })
+        .save(dir.join("0_0.png"))
+        .unwrap();
+        let mut s = sources(Vec::new());
+        s.couverts = Some(Arc::new(Couverts::new(dir.clone(), CELL)));
+        let arbres = semer((0, 0), 0, &s);
+        assert!(arbres.len() > 1_000, "{}", arbres.len());
+        assert!(arbres.iter().all(|a| a.x < 243.0));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

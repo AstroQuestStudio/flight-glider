@@ -396,7 +396,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     let ecart = clamp(net / max(flou, vec3<f32>(0.01)), vec3<f32>(0.5), vec3<f32>(1.8));
     // De tout près, les taches de la photo à 25 cm ne sont que du flou : la matière les remplace en partie.
-    rgb *= mix(vec3<f32>(1.0), ecart, w_fin * mix(0.45, 1.0, smoothstep(4.0, 40.0, dist)));
+    rgb *= mix(vec3<f32>(1.0), ecart, w_fin * mix(0.25, 1.0, smoothstep(6.0, 60.0, dist)));
     // Ailleurs qu'au terrain, la fenêtre à 50 cm qui suit la caméra : même principe, à un niveau de flou (1 m, la
     // finesse de la photo du morceau le plus proche).
     let uv_nette = (world.xz - detail.proche.xy) * detail.proche.z + vec2<f32>(0.5);
@@ -407,7 +407,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         * (1.0 - detail.fin.w * (1.0 - smoothstep(0.40, 0.49, bord)));
     let ecart_nette = clamp(net_nette / max(flou_nette, vec3<f32>(0.01)), vec3<f32>(0.55), vec3<f32>(1.7));
     // Accentué : la photo arrive adoucie par sa compression et son rééchantillonnage.
-    rgb *= mix(vec3<f32>(1.0), pow(ecart_nette, vec3<f32>(1.35)), w_nette * mix(0.6, 1.0, smoothstep(4.0, 40.0, dist)));
+    // De tout près, à 50 cm par pixel, une voiture ou une ombre n'est plus qu'une tache : les matières prennent le relais.
+    rgb *= mix(vec3<f32>(1.0), pow(ecart_nette, vec3<f32>(1.35)), w_nette * mix(0.2, 1.0, smoothstep(8.0, 70.0, dist)));
     // Occupation du sol (IGN) sous la caméra : enrobé, minéral, arbres, herbe au mètre près. Le bord est un peu tordu par un
     // bruit, pour ne pas montrer la grille.
     let tordu = vec2<f32>(vnoise(world.xz * 0.9), vnoise(world.xz * 0.9 + vec2<f32>(37.0, 11.0))) - vec2<f32>(0.5);

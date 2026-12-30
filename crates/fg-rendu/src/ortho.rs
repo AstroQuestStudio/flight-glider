@@ -71,27 +71,37 @@ fn indexer(dir: &Path, files: &mut Fichiers) -> Result<usize, String> {
     Ok(files.len() - avant)
 }
 
-/// Les ombres les plus noires de la photo aérienne sont relevées et perdent leur voile bleu : le jeu pose ses propres
-/// ombres, à l'heure qu'il est, et les deux ensemble faisaient des taches violettes au pied des arbres et des maisons.
-/// Les teintes au-dessus de [`SEUIL_OMBRE`] ne changent pas. Réglage jugé à l'œil.
+/// Les ombres cuites dans la photo aérienne sont relevées : le jeu pose ses propres ombres, à l'heure qu'il est, et les
+/// deux ensemble faisaient des taches violettes au pied des arbres et des maisons. Deux cas : le noir (sous
+/// [`SEUIL_OMBRE`]) est éclairci et perd son voile bleu ; l'ombre portée, plus claire mais **bleutée** (lumière du seul
+/// ciel), est ramenée vers un vert d'herbe à l'ombre. Le reste ne change pas. Réglage jugé à l'œil.
 fn adoucir_ombres(rgb: &mut [u8]) {
     for p in rgb.as_chunks_mut::<3>().0 {
-        let lum = (77 * u32::from(p[0]) + 150 * u32::from(p[1]) + 29 * u32::from(p[2])) >> 8;
-        if lum >= SEUIL_OMBRE {
+        let [r, g, b] = p.map(u32::from);
+        let lum = (77 * r + 150 * g + 29 * b) >> 8;
+        if lum >= SEUIL_PENOMBRE {
             continue;
         }
-        // En deux cent-cinquante-sixièmes : 0 au seuil, 256 au noir.
-        let t = (SEUIL_OMBRE - lum) * 256 / SEUIL_OMBRE;
-        let bleu_en_trop = u32::from(p[2]).saturating_sub(u32::from(p[1]));
-        p[2] -= (bleu_en_trop * t / 256) as u8;
-        for c in p {
-            *c = (u32::from(*c) * (256 + t * 4 / 5) / 256).min(255) as u8;
+        // Parts en deux cent-cinquante-sixièmes.
+        let noir = SEUIL_OMBRE.saturating_sub(lum) * 256 / SEUIL_OMBRE;
+        let penombre = ((SEUIL_PENOMBRE - lum) * 256 / (SEUIL_PENOMBRE - 48)).min(256);
+        // Le bleu égale ou dépasse le vert : ni feuillage ni herbe.
+        let voile = (b + 8).saturating_sub(g).min(12) * 256 / 12;
+        let portee = penombre * voile / 256;
+        let sans_voile = b - b.saturating_sub(g) * noir / 256;
+        let releve = [r, g, sans_voile].map(|c| (c * (256 + noir * 4 / 5) / 256).min(255));
+        let clarte = lum * 13 / 8;
+        let herbe = [232, 268, 205].map(|k| clarte * k / 256);
+        for k in 0..3 {
+            p[k] = ((releve[k] * (256 - portee) + herbe[k] * portee) / 256).min(255) as u8;
         }
     }
 }
 
-/// Clarté (0 à 255) sous laquelle une photo est tenue pour à l'ombre.
+/// Clarté (0 à 255) sous laquelle une photo est tenue pour noire.
 const SEUIL_OMBRE: u32 = 64;
+/// Clarté sous laquelle un point bleuté est tenu pour à l'ombre.
+const SEUIL_PENOMBRE: u32 = 72;
 
 /// Photos aériennes **à la demande** : seuls les noms de fichiers sont gardés en mémoire ; une tuile est lue et décodée
 /// quand un morceau de terrain en a besoin, puis conservée dans un cache plafonné.
@@ -774,7 +784,17 @@ mod tests {
         // L'ombre est plus claire et moins bleue.
         assert!(px[3] > 24 && px[4] > 30, "{px:?}");
         // Sans retrait du voile, l'écart entre bleu et vert serait de 29.
-        assert!(px[5] - px[4] < 15, "{px:?}");
+        assert!(px[5] < px[4], "{px:?}");
+    }
+
+    #[test]
+    fn l_ombre_portee_bleutee_redevient_verte_et_le_feuillage_reste() {
+        // Ombre mesurée sur la BD ORTHO de Falaise, puis un feuillage sombre.
+        let mut px = [49u8, 52, 60, 40, 56, 40];
+        adoucir_ombres(&mut px);
+        assert!(px[1] > 70 && px[1] > px[2] + 10 && px[1] > px[0], "{px:?}");
+        // Le feuillage ne reçoit que l'éclaircissement du noir.
+        assert_eq!(px[3..], [47, 66, 47]);
     }
 
     #[test]

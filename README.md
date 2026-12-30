@@ -311,6 +311,8 @@ Aucun nuage n'a de forme dessinée à l'avance : elle sort d'un sondage (couche 
 
 `crates/fg-rendu/src/vie_piste.rs` fabrique par le code les silhouettes humaines (équipage et membres du club), les remorques à planeur, les voitures, la pompe, et au départ au sol la caravane de piste, le parasol, les chaises, les cônes et les pneus. À Falaise (LFAS), les trois remorques, quatre voitures et la pompe sont aux positions relevées sur la BD ORTHO de l’IGN ; les planeurs au parking reposent sur un bout d’aile lesté d’un pneu. La scène du départ est un habillage de club ordinaire, pas un relevé. Pour la voir : `--zone-ign LFAS 48.9272 -0.1447 --remorque --sol`.
 
+Le même jour, les ombres cuites dans la photo aérienne (bleutées, violettes au sol) sont ramenées vers un vert d’herbe à l’ombre (`ortho.rs`, `adoucir_ombres`), et le détail de la photo à 50 cm s’efface de tout près au profit des matières faites par le code. De près, le sol des villages reste flou.
+
 ## Nuages en volume (29/12/2026)
 
 **Depuis le 29/12/2026, les nuages sont calculés en volume** (`crates/fg-rendu/src/ciel_vol.rs`) : la météo est écrite dans une carte vue de dessus, un calcul sur la carte graphique lance des rayons dans cette carte et un bruit 3D, et remplit un panorama de tout le ciel, une bande par image ; chaque pixel est ensuite replacé à sa distance. **Le 30/12/2026**, une grille d’occupation tirée de la carte fait traverser les cases vides exactement jusqu’à leur bord : les petits cumulus lointains, que les grands pas enjambaient, remplissent maintenant le ciel jusqu’à l’horizon. Les cartes, les boules et l'essai `--nuages-vol` décrits plus bas sont retirés. Coût non mesuré sur une vraie carte graphique.

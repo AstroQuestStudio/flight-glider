@@ -29,6 +29,12 @@ const MAX_LIFE: f64 = 1_500.0;
 const CLASSES: usize = 8;
 /// Un thermique dérive à cette fraction du vent moyen de la couche (hypothèse).
 const DRIFT: f64 = 0.8;
+/// Organisation à moyenne échelle de la convection : des paquets de cumulus et des trouées bleues, portés par le vent.
+/// Taille des paquets (m) et bornes du facteur, de moyenne 1, sur le déclenchement et la force (réglés à l'œil, NON
+/// VÉRIFIÉS).
+const PAQUET_M: f64 = 7_000.0;
+const PAQUET_MIN: f64 = 0.25;
+const PAQUET_MAX: f64 = 1.75;
 
 /// Conditions du jour. Valeurs d'essai ; la table de climat par zone (ERA5) les remplacera.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -395,11 +401,12 @@ impl Atmosphere {
                     let h = hash_cell(self.seed, cx, cy, slot);
                     let tire = unit(h);
                     // Sans occupation du sol, le facteur vaut 1 : tirage et force inchangés.
-                    let plafond = if self.surface.is_some() {
-                        SURFACE_MAX
-                    } else {
-                        1.0
-                    };
+                    let plafond = PAQUET_MAX
+                        * if self.surface.is_some() {
+                            SURFACE_MAX
+                        } else {
+                            1.0
+                        };
                     if tire > c.trigger * plafond {
                         continue;
                     }
@@ -428,7 +435,9 @@ impl Atmosphere {
                         continue;
                     }
                     let source = self.surface.as_ref().map_or(1.0, |s| s.chauffe(ox, oy));
-                    if tire > c.trigger * source {
+                    // Le paquet se lit dans la masse d'air (la naissance ramenée à l'instant 0), pas au sol.
+                    let paquet = self.paquet(ox - wx * birth, oy - wy * birth);
+                    if tire > c.trigger * source * paquet {
                         continue;
                     }
                     let a = age / life;
@@ -440,12 +449,29 @@ impl Atmosphere {
                         life,
                         strength: c.wstar
                             * (0.7 + 0.8 * unit(splitmix64(h5)))
-                            * (0.5 + 0.5 * source),
+                            * (0.5 + 0.5 * source)
+                            // Dans un paquet, l'air monte aussi un peu plus fort que dans une trouée.
+                            * (0.75 + 0.25 * paquet),
                         envelope: 4.0 * a * (1.0 - a),
                     });
                 }
             }
         }
+    }
+
+    /// Facteur à moyenne échelle sur le déclenchement au point `(x, y)` de la masse d'air : un bruit lisse, fort dans les
+    /// paquets, faible dans les trouées.
+    fn paquet(&self, x: f64, y: f64) -> f64 {
+        let (u, v) = (x / PAQUET_M, y / PAQUET_M);
+        let (i, j) = (u.floor() as i64, v.floor() as i64);
+        let lisse = |t: f64| t * t * (3.0 - 2.0 * t);
+        let (a, b) = (lisse(u - u.floor()), lisse(v - v.floor()));
+        let coin = |di, dj| unit(hash_cell(self.seed ^ 0x9A0_0E75, i + di, j + dj, 0));
+        let bas = coin(0, 0) + (coin(1, 0) - coin(0, 0)) * a;
+        let haut = coin(0, 1) + (coin(1, 1) - coin(0, 1)) * a;
+        // Contraste accru autour de la moyenne : des paquets nets, des trouées franches.
+        let n = ((bas + (haut - bas) * b - 0.5) * 2.2 + 0.5).clamp(0.0, 1.0);
+        PAQUET_MIN + (PAQUET_MAX - PAQUET_MIN) * n
     }
 
     /// Liste des thermiques vivants dans un rectangle (pour les nuages, les cartes de mise au point, l'aide au centrage).
@@ -757,6 +783,26 @@ mod tests {
             .expect("un thermique mûr");
         let w = atm.thermal_w(mur.x, mur.y, 0.25 * atm.cond.zi, t);
         assert!(w > 0.8, "w au cœur = {w}");
+    }
+
+    #[test]
+    fn les_cumulus_viennent_en_paquets_avec_des_trouees() {
+        let atm = Atmosphere::new(7, Conditions::belle_journee());
+        // Nombre de thermiques par carré de 7 km sur 112 km de côté.
+        let mut n = Vec::new();
+        for j in -8..8 {
+            for i in -8..8 {
+                let (x, y) = (f64::from(i) * 7_000.0, f64::from(j) * 7_000.0);
+                n.push(
+                    atm.thermals_in((x, y, x + 7_000.0, y + 7_000.0), 9_000.0)
+                        .len() as f64,
+                );
+            }
+        }
+        let moyenne = n.iter().sum::<f64>() / n.len() as f64;
+        let variance = n.iter().map(|v| (v - moyenne).powi(2)).sum::<f64>() / n.len() as f64;
+        // Des tirages indépendants par maille donnent une variance inférieure à la moyenne (mesuré : 0,5 fois).
+        assert!(variance > 1.5 * moyenne, "{moyenne} {variance}");
     }
 
     #[test]

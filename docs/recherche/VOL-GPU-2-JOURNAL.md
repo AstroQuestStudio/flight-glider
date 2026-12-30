@@ -43,9 +43,7 @@ développement n'en a pas.
 | Arbres : couleur à demi-définition | toucherait la silhouette |
 | Répartiteur commun (budget de temps par image et priorité au terrain) | mesuré au banc : intégrer coûte au plus 4,3 ms par image (1,7 ms sans lui) et le terrain est prêt à 2,8 s près ; rien à gagner |
 
-## Pas commencé
-
-Le reste du catalogue.
+## Herbe
 
 - Herbe refaite (touffes, normale de brin, épaississement vu par la tranche, fondu lointain, fleurs par mois) et tri des
   brins hors du cadre avant les lectures de textures. Mesure statique sur AMD RX 6600 simulé, shader de sommets de
@@ -53,3 +51,7 @@ Le reste du catalogue.
   contrepartie, le demi-angle des brins traités passe d'environ 101° à 49° autour du regard (calcul, non mesuré sur
   carte), soit à peu près deux fois moins de brins menés au bout du shader. Le nombre de brins posés ne change presque pas
   (303 000 → 306 000 au réglage de référence).
+
+## Pas commencé
+
+Le reste du catalogue.

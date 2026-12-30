@@ -27,6 +27,8 @@ pub enum Genre {
     Tuile,
     /// Ardoises, presque blanches à teinter.
     Ardoise,
+    /// Moellons de calcaire irréguliers, joints larges à la chaux : les murs de ferme et de maison ancienne.
+    Moellons,
 }
 
 impl Genre {
@@ -44,6 +46,7 @@ impl Genre {
             Genre::Beton => 2.4,
             Genre::Tuile => 1.36,
             Genre::Ardoise => 1.32,
+            Genre::Moellons => 2.0,
         }
     }
 }
@@ -646,6 +649,89 @@ fn pierre(n: usize) -> Matiere {
     t.finir(1.0, 0.35)
 }
 
+/// Pierres de tailles inégales : une grille de 8 × 13 germes tirés au sort (cellules de Voronoï, périodiques), dont les
+/// frontières font les joints.
+fn moellons(n: usize) -> Matiere {
+    const COLONNES: i64 = 8;
+    const RANGS: i64 = 13;
+    let cote = Genre::Moellons.cote_m();
+    let (large, haut) = (cote / COLONNES as f32, cote / RANGS as f32);
+    let germe = |i: i64, j: i64| {
+        let (a, b) = (i.rem_euclid(COLONNES), j.rem_euclid(RANGS));
+        // Un rang sur deux décalé, comme on croise les joints en maçonnant.
+        let decale = 0.5 * (b % 2) as f32;
+        [
+            (i as f32 + decale + 0.15 + 0.7 * propre(a, b, 97)) * large,
+            (j as f32 + 0.28 + 0.44 * propre(a, b, 98)) * haut,
+        ]
+    };
+    let texel = n as f32 / cote;
+    let t = Toile::fond(n, |u, v| {
+        // Bords des pierres légèrement cassés.
+        let casse = [
+            (fbm(u, v, 22, 3, 99) - 0.5) * 0.035,
+            (fbm(u, v, 22, 3, 100) - 0.5) * 0.035,
+        ];
+        let p = [u * cote + casse[0], v * cote + casse[1]];
+        let j0 = (p[1] / haut).floor() as i64;
+        let mut pres = (f32::MAX, [0.0f32; 2], (0i64, 0i64));
+        for j in j0 - 1..=j0 + 1 {
+            let i0 = (p[0] / large - 0.5 * (j.rem_euclid(RANGS) % 2) as f32).floor() as i64;
+            for i in i0 - 1..=i0 + 1 {
+                let g = germe(i, j);
+                // Plus larges que hautes : la hauteur compte davantage.
+                let d = (p[0] - g[0]).powi(2) + ((p[1] - g[1]) * 1.6).powi(2);
+                if d < pres.0 {
+                    pres = (d, g, (i, j));
+                }
+            }
+        }
+        let (_, g, (i, j)) = pres;
+        let mut bord = f32::MAX;
+        for dj in -2..=2 {
+            for di in -2..=2 {
+                if (di, dj) == (0, 0) {
+                    continue;
+                }
+                let q = germe(i + di, j + dj);
+                // Distance à la frontière, dans le repère étiré qui a choisi la pierre.
+                let n = [q[0] - g[0], (q[1] - g[1]) * 1.6];
+                let l = n[0].hypot(n[1]).max(1e-6);
+                let m = [
+                    p[0] - 0.5 * (g[0] + q[0]),
+                    (p[1] - 0.5 * (g[1] + q[1])) * 1.6,
+                ];
+                bord = bord.min(-(m[0] * n[0] + m[1] * n[1]) / l);
+            }
+        }
+        let joint = 1.0 - ((bord - 0.007) / 0.008).clamp(0.0, 1.0);
+        let id = propre(i.rem_euclid(COLONNES), j.rem_euclid(RANGS), 101);
+        let autre = propre(i.rem_euclid(COLONNES), j.rem_euclid(RANGS), 102);
+        let grain = bruit(u, v, 210, 103);
+        let veine = fbm(u, v, 12, 4, 104);
+        let base = mixer(srgb(178, 160, 122), srgb(222, 208, 170), id);
+        let base = mixer(
+            base,
+            srgb(158, 150, 134),
+            ((autre - 0.72) * 3.0).clamp(0.0, 1.0),
+        );
+        let base = mixer(
+            base,
+            srgb(146, 128, 98),
+            ((veine - 0.55) * 2.6).clamp(0.0, 1.0),
+        );
+        let mortier = srgb(190, 180, 156).map(|k| k * (0.82 + 0.36 * grain));
+        // Chaque pierre bombe un peu, à sa façon.
+        let bombe = (bord / 0.05).clamp(0.0, 1.0).sqrt();
+        let face = (0.006 + 0.010 * autre) * texel * bombe + (fbm(u, v, 30, 3, 105) - 0.5) * 6.0;
+        (
+            face * (1.0 - joint) + grain * 1.2 * joint,
+            mixer(base.map(|k| k * (0.86 + 0.28 * grain)), mortier, joint),
+        )
+    });
+    t.finir(1.0, 0.45)
+}
+
 fn enduit(n: usize) -> Matiere {
     let t = Toile::fond(n, |u, v| {
         let grain = fbm(u, v, 90, 3, 91);
@@ -734,21 +820,24 @@ pub fn synthetiser(genre: Genre, n: usize) -> Matiere {
         Genre::Beton => beton(n),
         Genre::Tuile => couverture(n, Genre::Tuile, 8, 12, 0.014),
         Genre::Ardoise => couverture(n, Genre::Ardoise, 6, 12, 0.007),
+        Genre::Moellons => moellons(n),
     }
 }
 
-/// Les matières des bâtiments, dans l'ordre des couches du shader des façades : les quatre murs puis les deux toits.
-pub const BATI: [Genre; 6] = [
+/// Les matières des bâtiments, dans l'ordre des couches du shader des façades : les quatre murs, les deux toits, puis les
+/// moellons.
+pub const BATI: [Genre; 7] = [
     Genre::Enduit,
     Genre::Brique,
     Genre::Pierre,
     Genre::Beton,
     Genre::Tuile,
     Genre::Ardoise,
+    Genre::Moellons,
 ];
 
 /// Les matières des bâtiments, chacune sur son fil.
-pub fn du_bati(n: usize) -> [Matiere; 6] {
+pub fn du_bati(n: usize) -> [Matiere; 7] {
     std::thread::scope(|s| {
         BATI.map(|g| s.spawn(move || synthetiser(g, n)))
             .map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))

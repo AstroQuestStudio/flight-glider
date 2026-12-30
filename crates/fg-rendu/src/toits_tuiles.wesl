@@ -19,15 +19,15 @@ struct Tiles {
     origin: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> tiles: Tiles;
-// Couches : 0 enduit, 1 brique, 2 pierre, 3 béton, 4 tuile, 5 ardoise. `relief` : normale en RVB.
+// Couches : 0 enduit, 1 brique, 2 pierre de taille, 3 béton, 4 tuile, 5 ardoise, 6 moellons. `relief` : normale en RVB.
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var matieres_tex: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var matieres_smp: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var reliefs_tex: texture_2d_array<f32>;
 
 // Largeur au sol (m) d'une tuile de chaque matière (`Genre::cote_m`).
-const COTES = array<f32, 6>(2.0, 1.2, 1.6, 2.4, 1.36, 1.32);
+const COTES = array<f32, 7>(2.0, 1.2, 1.6, 2.4, 1.36, 1.32, 2.0);
 // Les matières à teinter sont claires mais pas blanches : ce gain les ramène à la teinte choisie.
-const GAINS = array<f32, 6>(1.25, 1.0, 1.0, 1.35, 1.4, 1.4);
+const GAINS = array<f32, 7>(1.25, 1.0, 1.0, 1.35, 1.4, 1.4, 1.05);
 
 // Une travée de façade (m) et le retrait de la menuiserie dans le mur.
 const TRAVEE = vec2<f32>(3.5, 3.0);
@@ -140,7 +140,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let travers = dot(p_all, vec2<f32>(-hn.y, hn.x));
     let toit = n.y > 0.5;
     let ardoise = couverture == 1u || (paquet == 0u && teinte.b > teinte.r);
-    let couche = select(clamp(code, 0, 3), select(4, 5, ardoise), toit);
+    // Deux fermes ou maisons anciennes en pierre sur trois sont en moellons : la taille reste aux angles et aux baies.
+    let rustique = !toit && code == 2 && (style == 0u || style == 6u) && hash12(vec2<f32>(f32(paquet >> 9u), 31.0)) < 0.65;
+    let couche = select(select(clamp(code, 0, 3), select(4, 5, ardoise), toit), 6, rustique);
     let cote = COTES[couche];
     // Mur : (horizontale, −altitude) ; pan : (travers, descente). Dérivées prises en flot uniforme.
     let uv = select(vec2<f32>(travers, -world.y), vec2<f32>(travers, descente), toit) / cote;

@@ -321,6 +321,8 @@ De près (moins de 260 m), la photo à 50 cm n'est qu'une bouillie de taches : l
 
 Au poste, on voit désormais son propre corps : chemise, pantalon, jambes et mains. La main droite suit le manche ; la gauche repose sur la cuisse, prend la poignée d'aérofreins dès qu'ils sortent et va à la boule de largage quand on la tire. C'est un mannequin générique : sa posture n'est pas ajustée à chaque planeur.
 
+**En vol, l'horizon et le remorqueur passaient derrière le tableau de bord** : le dessin prenait l'axe du modèle de vol (la corde de l'aile) pour celui du fuselage. Un calage d'aile de 3,5° est appliqué en vol (ordre de grandeur, NON VÉRIFIÉ par planeur), et le pilote automatique de remorquage amortit le tangage, qui oscillait d'une douzaine de degrés. **Reste faux** : le remorqueur tient sa vitesse par rapport au sol et ignore le vent.
+
 L'exposition des caméras était fixe : à soleil bas, les arbres, le bâti et les nuages (éclairés) viraient au brun noir sur un sol (cuit) resté clair. L'exposition suit maintenant en partie la hauteur du soleil, le sol prend une teinte dorée au soleil rasant, et la ramure d'hiver est plus grise. Réglages à l'image, sans mesure de référence.
 
 ## L'instructeur à bord (30/12/2026)

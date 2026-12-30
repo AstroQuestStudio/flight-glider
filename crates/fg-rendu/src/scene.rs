@@ -802,8 +802,20 @@ pub fn interpolate(prev: &Snapshot, cur: &Snapshot, alpha: f64) -> Pose {
     Pose {
         pos: prev.pos.lerp(cur.pos, alpha),
         heading: lerp_angle(prev.heading, cur.heading, alpha),
-        quat: prev.quat.slerp(cur.quat, alpha).normalize(),
+        quat: prev.quat.slerp(cur.quat, alpha).normalize() * calage(cur.agl),
     }
+}
+
+/// Calage de l'aile sur le fuselage (degrés). L'axe du modèle de vol est la corde de l'aile ; sur un planeur, l'aile est
+/// calée de quelques degrés pour que le fuselage reste dans le vent en vol (manuel d'entretien de l'ASW 27 : -2,35° sur
+/// l'axe de la poutre). Valeur d'ordre de grandeur, NON VÉRIFIÉE pour les planeurs du jeu.
+const CALAGE_AILE_DEG: f64 = 3.5;
+
+/// Rotation qui passe de la corde au fuselage dessiné : sans elle le nez est cabré d'autant et le tableau de bord masque
+/// l'horizon. Au sol l'assiette est celle des roues : le calage s'efface près du sol.
+fn calage(agl: f64) -> DQuat {
+    let en_vol = ((agl - 0.5) / 2.5).clamp(0.0, 1.0);
+    DQuat::from_rotation_y((-CALAGE_AILE_DEG * en_vol).to_radians())
 }
 
 /// Rotation de rendu du planeur à partir du quaternion du cœur. Vaut pour toute attitude, y compris le dos et la
@@ -1466,6 +1478,18 @@ pub fn bench(
 #[cfg(test)]
 mod cam_fixe_tests {
     use super::*;
+
+    #[test]
+    fn en_vol_le_fuselage_est_sous_la_corde_de_l_aile_et_au_sol_il_ne_bouge_pas() {
+        let nez = |agl| calage(agl) * DVec3::X;
+        assert!(nez(0.0).abs_diff_eq(DVec3::X, 1e-9));
+        // Corps avant-droite-bas : le nez qui descend va vers +z.
+        let en_vol = nez(100.0);
+        assert!(
+            (en_vol.z - CALAGE_AILE_DEG.to_radians().sin()).abs() < 1e-9,
+            "{en_vol}"
+        );
+    }
 
     #[test]
     fn la_marge_au_sol_ne_sort_pas_le_pilote_du_cockpit() {

@@ -201,12 +201,18 @@ pub fn autopilot_with(s: &crate::Snapshot, reacts: bool) -> fg_vol::Controls {
     } else {
         (1.5, 0.02)
     };
-    // Hauteur : on amortit la vitesse verticale relative.
+    // Hauteur : on amortit la vitesse verticale relative et, en l'air, la vitesse de tangage (sans elle l'assiette
+    // oscille d'une douzaine de degrés). Le pilote distrait (`reacts` faux), qui ne largue pas, n'amortit pas non plus.
+    let amorti = if tow.tug_on_runway || !reacts {
+        0.0
+    } else {
+        1.2
+    };
     let pitch = if tow.tug_on_runway && s.airspeed < 15.0 {
         // Pas de portance suffisante : manche au neutre, le planeur roule.
         0.0
     } else {
-        -(k_z * (rel.z - target_z) + 0.2 * (s.vel.z - tow.tug_vel.z))
+        -(k_z * (rel.z - target_z) + 0.2 * (s.vel.z - tow.tug_vel.z) + amorti * s.omega.y)
     };
     // Latéral : le remorqueur vole plein est. Un écart au nord (y > 0) ou un cap trop au nord se corrigent en virant
     // à droite (inclinaison positive), qui fait tourner le cap vers le sud.

@@ -19,7 +19,7 @@ développement n'en a pas.
 | 31 | Arbres : graine tirée de la case, stable au recentrage | test CPU | tests | | commit seul |
 | 32 | Arbres lointains : normales à demi-définition | rendu logiciel | 24 Mo de mémoire vidéo en moins (calculé) ; vues aériennes au soleil bas indiscernables | éclairement au loin différent de −16 à +24 % au dernier niveau (estimation CPU) | `--normales-arbres-pleines` |
 | hors | Nuages : carte du panorama suivant dessinée sur une tâche de fond | rendu logiciel | captures | supprime un à-coup de 23 à 90 ms (mesuré en profil de développement, avant) | commit seul |
-| hors | Arbres plantés d'après CoSIA hors des bois de la BD TOPO | rendu logiciel | captures avant et après | environ 0,4 Mo de mémoire par tuile lue ; hauteurs choisies à l'œil ; les plants très jeunes restent à plat | commit seul |
+| hors | Arbres plantés d'après CoSIA hors des bois de la BD TOPO | rendu logiciel | captures avant et après | environ 0,4 Mo de mémoire par tuile lue ; hauteurs choisies à l'œil ; les petites couronnes (au plus 30 cases de 2 m) sont plantées une à une à leur place | commit seul |
 | outil | `--temps-fige` pour comparer deux rendus | | | | |
 | outil | `tools/mesure_gpu.py` : chaque optimisation contre son témoin sur carte graphique physique | test CPU | 3 tests | jamais lancé sur une carte physique | |
 | 71 | Revenir 10 s en arrière (Retour arrière), solo | test CPU | rejouer les mêmes commandes redonne position et vitesse identiques | testé sur le scénario de démonstration ; notation et trace ne reculent pas | `retour_view.rs` |
@@ -33,6 +33,7 @@ développement n'en a pas.
 |---|---|
 | Carte de distance aux routes à 3 m par point sur tout le secteur | 0,38 % des pixels changés à 220 m et flou au niveau de la rue ; remplacée par les routes en tracé |
 | Fenêtre de sol : niveaux de 4, 2 et 1 texels | jamais lus (il faudrait 256 m par pixel) |
+| Effacer les ombres de la photo en lisant sa clarté à 16 m | à l'écran, les taches restaient : c'étaient les couronnes d'un verger, pas des ombres |
 | Distances des nuages en `r16uint` | non garanti par wgpu, aucun gain sur deux codes par mot de 32 bits |
 | Arbres : couleur à demi-définition | toucherait la silhouette |
 

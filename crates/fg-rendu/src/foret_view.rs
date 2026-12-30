@@ -483,7 +483,64 @@ fn semer(c: (i64, i64), niveau: u8, s: &Sources) -> Vec<Arbre> {
         }
     }
     semer_haies(c, garde, compense, s, &mut arbres);
+    semer_solitaires(c, garde, compense, s, &mut arbres);
     arbres
+}
+
+/// Plante les arbres seuls que la carte dessine (vergers, jardins, prés), à leur place et à leur taille.
+fn semer_solitaires(
+    c: (i64, i64),
+    garde: f64,
+    compense: f32,
+    s: &Sources,
+    arbres: &mut Vec<Arbre>,
+) {
+    let Some(carte) = s.couverts.as_deref() else {
+        return;
+    };
+    for a in carte.solitaires(c.0 as f64 * CELL, c.1 as f64 * CELL, CELL) {
+        // Deux cases par mètre : un nom propre à chaque arbre, hors des cases de la grille et des haies.
+        let (gi, gj) = ((2.0 * a.x).floor() as i64, (2.0 * a.y).floor() as i64);
+        let case = (i64::MIN / 2 + gi, gj);
+        if tirage(70, gi, gj) >= garde
+            || s.pistes.iter().any(|e| e.proche(a.x, a.y, DEGAGEMENT_HAIE))
+        {
+            continue;
+        }
+        // Dans un bois de la BD TOPO, la grille a déjà planté.
+        if s.cells
+            .get(&c)
+            .is_some_and(|ids| ids.iter().any(|&k| s.forests[k].contains(a.x, a.y)))
+        {
+            continue;
+        }
+        let essence = essence(if a.conifere { 0.95 } else { 0.03 }, gi, gj, a.x, a.y);
+        let u = tirage(71, gi, gj) as f32;
+        // Un arbre seul est à peu près aussi large que haut.
+        let hauteur = (a.diametre as f32 * (1.0 + 0.35 * u)).clamp(3.0, 9.0);
+        let couleur = s.ortho.as_ref().and_then(|o| o.sample(a.x, a.y));
+        let mut t = Vec3::ONE;
+        if let Some(rgb) = couleur.filter(|_| s.teinte_photo) {
+            let photo = Vec3::new(lineaire(rgb[0]), lineaire(rgb[1]), lineaire(rgb[2]));
+            let rapport = (photo / s.moyennes[essence as usize].max(Vec3::splat(0.01)))
+                .clamp(Vec3::splat(0.6), Vec3::splat(1.5));
+            t = Vec3::ONE.lerp(rapport, 0.4);
+        }
+        t *= (0.86 + 0.28 * tirage(72, gi, gj) as f32) * bosquet(a.x, a.y);
+        let code = |v: f32| (v * 127.5).clamp(0.0, 255.0) as u8;
+        arbres.push(Arbre {
+            case,
+            x: a.x,
+            y: a.y,
+            z: s.ground.height(a.x, a.y) - ENFONCE,
+            hauteur,
+            largeur: (0.9 + 0.2 * tirage(73, gi, gj) as f32) * compense.min(1.4),
+            cap: (tirage(74, gi, gj) * std::f64::consts::TAU) as f32,
+            essence,
+            variante: (tirage(75, gi, gj) * VARIANTES as f64) as u8 % VARIANTES as u8,
+            teinte: [code(t.x), code(t.y), code(t.z), graine(case)],
+        });
+    }
 }
 
 /// Pas (m) entre deux plants d'une haie.

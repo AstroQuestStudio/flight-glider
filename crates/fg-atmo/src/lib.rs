@@ -16,11 +16,13 @@ pub mod ciel;
 pub mod climate;
 mod oiseaux;
 pub mod orage;
+mod poussiere;
 pub mod sun;
 pub mod turbulence;
 pub mod wake;
 
 pub use oiseaux::Buse;
+pub use poussiere::Poussiere;
 
 /// Durée d'un créneau de naissance (s) et durée de vie maximale d'un thermique (s).
 const SLOT: f64 = 600.0;

@@ -30,6 +30,7 @@ pub enum Sujet {
     Largage,
     Centrage,
     Buses,
+    Poussiere,
     Circuit,
     Finale,
 }
@@ -41,7 +42,7 @@ impl Sujet {
             Sujet::Decrochage => 6.0,
             Sujet::VitesseBasse => 9.0,
             Sujet::Centrage => 25.0,
-            Sujet::Buses => 150.0,
+            Sujet::Buses | Sujet::Poussiere => 150.0,
             Sujet::Largage | Sujet::Circuit | Sujet::Finale => 180.0,
         }
     }
@@ -66,6 +67,8 @@ pub struct Contexte {
     pub terrain: DVec3,
     /// Le groupe de buses le plus proche, s'il y en a un en vue (repère local).
     pub buses: Option<DVec3>,
+    /// Le tourbillon de poussière le plus proche, s'il y en a un (repère local).
+    pub poussiere: Option<DVec3>,
 }
 
 #[derive(Clone, Copy)]
@@ -226,6 +229,23 @@ impl Instructeur {
             return self.centrage();
         }
         // En transition, des oiseaux qui spiralent valent un variomètre.
+        // Un tourbillon de poussière au sol : l'air y part vers le haut.
+        if let Some(b) = ctx.poussiere
+            && !self.accroche
+            && (150.0..1_200.0).contains(&s.agl)
+            && self.cumul.abs() < PI
+        {
+            let (est, nord) = (b.x - s.pos.x, b.y - s.pos.y);
+            if (150.0..2_000.0).contains(&est.hypot(nord)) {
+                return dire(
+                    Sujet::Poussiere,
+                    format!(
+                        "Un tourbillon de poussière {} : une ascendance part du sol.",
+                        heure(est, nord, s.heading)
+                    ),
+                );
+            }
+        }
         if let Some(b) = ctx.buses
             && !self.accroche
             && s.agl > 150.0
@@ -305,6 +325,7 @@ mod tests {
             v_decrochage: 18.0,
             terrain: DVec3::ZERO,
             buses: None,
+            poussiere: None,
         }
     }
 
@@ -386,6 +407,14 @@ mod tests {
         };
         let p = i.observe(&s, &c, 0.1).expect("il parle");
         assert!(p.texte.contains("à 3 heures"), "{p:?}");
+        // Un tourbillon de poussière devant.
+        s.time = 500.0;
+        let c = Contexte {
+            poussiere: Some(DVec3::new(5_800.0, 0.0, 0.0)),
+            ..ctx()
+        };
+        let p = i.observe(&s, &c, 100.0).expect("il parle");
+        assert!(p.texte.contains("droit devant"), "{p:?}");
         assert_eq!(heure(0.0, 1.0, 0.0), "à 9 heures");
         assert_eq!(heure(1.0, 0.0, 0.0), "droit devant");
     }

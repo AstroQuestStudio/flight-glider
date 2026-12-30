@@ -63,6 +63,7 @@ mod oiseaux_view;
 mod ombres;
 mod ortho;
 mod pause;
+mod poussiere_view;
 mod power_view;
 mod premier_lancement;
 mod prof;
@@ -445,7 +446,11 @@ fn flight_plugin(app: &mut App) {
                 fai_task::setup,
                 session::stamp("après scene::setup"),
                 hud::setup,
-                (instructeur_view::setup, oiseaux_view::setup),
+                (
+                    instructeur_view::setup,
+                    oiseaux_view::setup,
+                    poussiere_view::setup,
+                ),
                 session::stamp("après hud::setup"),
                 sky::setup,
                 ciel_vol::setup,
@@ -591,7 +596,7 @@ fn flight_plugin(app: &mut App) {
                 hud::update_hover_banner,
                 hud::update_help,
                 instructeur_view::update,
-                oiseaux_view::update,
+                (oiseaux_view::update, poussiere_view::update),
                 fai_task::update,
                 inflight_stream_tick,
             )

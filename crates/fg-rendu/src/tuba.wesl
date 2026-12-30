@@ -52,8 +52,37 @@ fn bruit(p: vec2<f32>, tour: f32) -> f32 {
     return mix(mix(alea(vec2<f32>(a, i.y)), alea(vec2<f32>(b, i.y)), u.x), mix(alea(vec2<f32>(a, i.y + 1.0)), alea(vec2<f32>(b, i.y + 1.0)), u.x), u.y);
 }
 
+// Tourbillon de poussière : terre claire, dense au pied, qui se dissipe en montant.
+fn poussiere(in: Sortie) -> vec4<f32> {
+    let t = globals.time;
+    let spire = in.uv.x - t * 0.6 + in.uv.y * 2.2;
+    let n = bruit(vec2<f32>(spire * 7.0, in.uv.y * 18.0 - t * 2.5), 7.0) * 0.6
+        + bruit(vec2<f32>(spire * 23.0, in.uv.y * 55.0 - t * 6.0), 23.0) * 0.4;
+    // Bouffées qui montent : la colonne n'est jamais pleine.
+    let bouffee = bruit(vec2<f32>(spire * 3.0, in.uv.y * 7.0 - t * 0.9), 3.0);
+    let vers = normalize(view.world_position.xyz - in.monde);
+    let face = abs(dot(normalize(vec3<f32>(in.normale.x, 0.0, in.normale.z)), vers));
+    let pied = 1.0 - smoothstep(0.015, 0.14, in.uv.y);
+    let densite = mix(0.42, 0.85, pied) * (1.0 - smoothstep(0.3, 1.0, in.uv.y + (n - 0.5) * 0.4)) * mix(0.35 + 1.3 * bouffee, 1.0, pied);
+    let a = clamp(smoothstep(0.1, 0.8, face + (n - 0.5) * 1.3) * densite * (0.3 + 1.4 * n), 0.0, 0.85);
+    var e = vec3<f32>(100000.0);
+    if lights.n_directional_lights > 0u {
+        e = lights.directional_lights[0].color.rgb;
+    }
+    let couleur = e * vec3<f32>(0.085, 0.058, 0.034) * (0.75 + 0.5 * n) * view.exposure;
+    var p = pbr_input_new();
+    p.material.flags |= STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT;
+    p.frag_coord = in.position;
+    p.world_position = vec4<f32>(in.monde, 1.0);
+    let c = main_pass_post_lighting_processing(p, vec4<f32>(couleur, 1.0));
+    return vec4<f32>(c.rgb * a, a);
+}
+
 @fragment
 fn fragment(in: Sortie) -> @location(0) vec4<f32> {
+    if reglage.valeurs.x > 0.5 {
+        return poussiere(in);
+    }
     let t = globals.time;
     let spire = in.uv.x - t * 0.35 + in.uv.y * 1.3;
     let n = bruit(vec2<f32>(spire * 9.0, in.uv.y * 14.0 - t * 0.8), 9.0) * 0.6

@@ -159,7 +159,7 @@ pub fn update(
 }
 
 /// Maillage de révolution à partir de `(hauteur, rayon, décalage)` par anneau ; `uv.y` va de 0 (bas) à 1 (haut).
-fn revolution(anneaux: &[(f32, f32, Vec2)]) -> Option<Mesh> {
+pub(crate) fn revolution(anneaux: &[(f32, f32, Vec2)]) -> Option<Mesh> {
     const COTES: usize = 28;
     if anneaux.len() < 2 {
         return None;

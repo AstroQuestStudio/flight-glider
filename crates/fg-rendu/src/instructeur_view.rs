@@ -95,10 +95,24 @@ pub fn update(
                         .total_cmp(&(b.x - x).hypot(b.y - y))
                 })
                 .map(|b| DVec3::new(b.x, b.y, 0.0));
+            let poussiere = clock
+                .sim
+                .atmo
+                .poussieres_in((x - 2_000.0, y - 2_000.0, x + 2_000.0, y + 2_000.0), s.time)
+                .into_iter()
+                // Les plus petits ne se voient pas d'en haut.
+                .filter(|p| p.hauteur > 30.0 && p.force > 0.5)
+                .min_by(|a, b| {
+                    (a.x - x)
+                        .hypot(a.y - y)
+                        .total_cmp(&(b.x - x).hypot(b.y - y))
+                })
+                .map(|p| DVec3::new(p.x, p.y, 0.0));
             let ctx = Contexte {
                 v_decrochage,
                 terrain: DVec3::ZERO,
                 buses,
+                poussiere,
             };
             if let Some(p) = etat.coeur.observe(s, &ctx, dt) {
                 if !args.no_voice && args.capture.is_none() {

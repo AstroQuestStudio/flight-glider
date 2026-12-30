@@ -201,8 +201,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let tache = bruit(p_all * 0.55) * 0.65 + 0.35 * bruit(p_all * 2.7);
             let mousse = smoothstep(0.60, 0.78, tache) * (0.25 + 0.5 * bati);
             albedo = mix(albedo, vec3<f32>(0.085, 0.095, 0.040) * (0.7 + 0.6 * bruit(p_all * 6.0)), mousse * fade);
-            let pale = smoothstep(0.80, 0.90, bruit(p_all * 1.9 + 40.0)) * net(0.5, pixel_m);
-            albedo = mix(albedo, vec3<f32>(0.40, 0.36, 0.22), pale * 0.35);
+            let pale = smoothstep(0.80, 0.90, bruit(p_all * 6.0 + 40.0)) * net(0.16, pixel_m);
+            albedo = mix(albedo, vec3<f32>(0.24, 0.23, 0.15), pale * 0.3);
         }
         pbr_input.N = n_mat;
         pbr_input.material.base_color = vec4<f32>(albedo, 1.0);

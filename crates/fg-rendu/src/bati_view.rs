@@ -90,6 +90,7 @@ impl BatiData {
 
 #[derive(Resource, Default)]
 pub struct BatiView {
+    pied: Handle<StandardMaterial>,
     material: Handle<BuildingMaterial>,
     /// Cellules créées : entité et palier de détail (0 = proche détaillé, 1 = simple).
     live: HashMap<Cle, (Entity, u8)>,
@@ -187,6 +188,7 @@ pub struct Toits {
 pub fn setup(
     mut commands: Commands,
     mut materials: ResMut<Assets<BuildingMaterial>>,
+    mut std_materials: ResMut<Assets<StandardMaterial>>,
     mut images: ResMut<Assets<Image>>,
     args: Res<crate::Args>,
 ) {
@@ -201,6 +203,14 @@ pub fn setup(
     } else {
         DEFAULT_TILE_STRENGTH
     };
+    let pied = std_materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        unlit: true,
+        alpha_mode: AlphaMode::Blend,
+        cull_mode: None,
+        depth_bias: 200.0,
+        ..default()
+    });
     let material = materials.add(BuildingMaterial {
         base,
         extension: RoofTiles::new(
@@ -211,6 +221,7 @@ pub fn setup(
     });
     commands.insert_resource(BatiView {
         material,
+        pied,
         live: HashMap::new(),
     });
 }
@@ -487,12 +498,88 @@ fn build_cell(
         })
         .collect();
     let m = merge(&meshes);
+    // Les ombres de contact ne se voient que de près : au palier détaillé seulement.
+    let mut ombre = Pied::default();
+    if lod == 0 {
+        for &i in &ids {
+            pied(&data.buildings[i], ground, center, &mut ombre);
+        }
+    }
     (!m.indices.is_empty() && colors.len() == m.positions.len() && fiches.len() == colors.len())
         .then_some(Cellule {
             maillage: m,
             couleurs: colors,
             fiches,
+            pied: ombre,
         })
+}
+
+/// Largeur (m) et opacité au mur de l'ombre de contact au pied des bâtiments (réglées à l'œil, NON VÉRIFIÉES).
+const PIED_M: f64 = 1.8;
+const PIED_ALPHA: f32 = 0.55;
+
+/// Ombre de contact : un ruban posé au sol autour d'une emprise, noir contre le mur, transparent à `PIED_M`. La carte
+/// d'ombres du soleil ne dit rien de la lumière du ciel que le mur cache au sol, et sans elle la maison paraît posée.
+fn pied(b: &Building, ground: &dyn Ground, center: [f64; 2], m: &mut Pied) {
+    let mut ring = b.footprint.clone();
+    if ring.len() < 3 {
+        return;
+    }
+    if signed_area(&ring) < 0.0 {
+        ring.reverse();
+    }
+    let n = ring.len();
+    // Normale extérieure de l'arête partant de `i` (anneau trigonométrique : à droite de l'arête).
+    let normale = |i: usize| {
+        let (p, q) = (ring[i], ring[(i + 1) % n]);
+        let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+        let l = dx.hypot(dy).max(1e-6);
+        [dy / l, -dx / l]
+    };
+    let base = m.positions.len() as u32;
+    for (i, &p) in ring.iter().enumerate() {
+        let (a, c) = (normale((i + n - 1) % n), normale(i));
+        // Onglet : la somme des deux normales, allongée pour garder la largeur, bornée aux angles aigus.
+        let k = PIED_M / (1.0 + a[0] * c[0] + a[1] * c[1]).max(0.5);
+        for (q, alpha) in [
+            (p, PIED_ALPHA),
+            ([p[0] + (a[0] + c[0]) * k, p[1] + (a[1] + c[1]) * k], 0.0),
+        ] {
+            m.positions.push([
+                (q[0] - center[0]) as f32,
+                (ground.height(q[0], q[1]) + 0.07) as f32,
+                (-(q[1] - center[1])) as f32,
+            ]);
+            m.couleurs.push([0.0, 0.0, 0.0, alpha]);
+        }
+    }
+    for i in 0..n as u32 {
+        let j = (i + 1) % n as u32;
+        let (p, pe) = (base + 2 * i, base + 2 * i + 1);
+        let (q, qe) = (base + 2 * j, base + 2 * j + 1);
+        m.indices.extend([p, pe, qe, p, qe, q]);
+    }
+}
+
+#[derive(Default)]
+struct Pied {
+    positions: Vec<[f32; 3]>,
+    couleurs: Vec<[f32; 4]>,
+    indices: Vec<u32>,
+}
+
+impl Pied {
+    fn into_mesh(self) -> Mesh {
+        let normales = vec![[0.0, 1.0, 0.0]; self.positions.len()];
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normales)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.couleurs)
+        .with_inserted_indices(Indices::U32(self.indices))
+    }
 }
 
 /// Une cellule prête : maillage, couleur et fiche de chaque sommet.
@@ -500,6 +587,7 @@ struct Cellule {
     maillage: BuildingMesh,
     couleurs: Vec<[f32; 4]>,
     fiches: Vec<[f32; 2]>,
+    pied: Pied,
 }
 
 fn to_bevy(c: Cellule) -> Mesh {
@@ -609,7 +697,15 @@ pub fn update(
             BatiCell(*cle),
         ));
         // Une maille sans rien à montrer est retenue quand même, pour ne pas la refaire à chaque image.
-        if let Some(cellule) = cellule {
+        if let Some(mut cellule) = cellule {
+            let ombre = std::mem::take(&mut cellule.pied);
+            if !ombre.indices.is_empty() {
+                ec.with_child((
+                    Mesh3d(meshes.add(ombre.into_mesh())),
+                    MeshMaterial3d(view.pied.clone()),
+                    bevy::light::NotShadowCaster,
+                ));
+            }
             ec.insert((
                 Mesh3d(meshes.add(to_bevy(cellule))),
                 MeshMaterial3d(view.material.clone()),
@@ -631,6 +727,32 @@ pub fn update(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Plat;
+    impl Ground for Plat {
+        fn height(&self, _x: f64, _y: f64) -> f64 {
+            0.0
+        }
+    }
+
+    #[test]
+    fn l_ombre_de_contact_entoure_le_batiment_et_s_eteint_en_s_eloignant() {
+        let b = Building {
+            footprint: vec![[0.0, 0.0], [0.0, 10.0], [10.0, 10.0], [10.0, 0.0]],
+            height: 6.0,
+            ground: 0.0,
+            fiche: Default::default(),
+        };
+        let mut m = Pied::default();
+        pied(&b, &Plat, [5.0, 5.0], &mut m);
+        assert_eq!((m.positions.len(), m.indices.len()), (8, 24));
+        for (paire, couleur) in m.positions.chunks(2).zip(m.couleurs.chunks(2)) {
+            let [dedans, dehors] = [paire[0], paire[1]].map(|p| p[0].abs().max(p[2].abs()));
+            assert_eq!(dedans, 5.0);
+            assert!((dehors - 6.8).abs() < 1e-3, "{dehors}");
+            assert_eq!((couleur[0][3], couleur[1][3]), (PIED_ALPHA, 0.0));
+        }
+    }
 
     #[test]
     fn les_etages_commencent_au_sol_et_tombent_juste_sous_la_corniche() {

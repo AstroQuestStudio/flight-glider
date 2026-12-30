@@ -422,6 +422,17 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let connu = clamp(occ.r + occ.g + occ.b + occ.a, 0.0, 1.0);
     // Lumière cuite du sol (la photo divisée par elle-même), pour éclairer les revêtements comme le reste.
     let lumiere = clamp(dot(rgb, lum_w) / max(dot(net, lum_w), 0.01), 0.3, 1.8);
+    // De tout près, à 50 cm par pixel, la photo n'est qu'une bouillie de taches (ombres, voitures, toits débordants). La
+    // carte d'occupation dit ce qu'il y a au sol : on peint cette matière, et la photo ne garde que sa lumière à 1 m.
+    // Au terrain, sa photo à 25 cm reste meilleure.
+    let su = occ.r + occ.g + occ.a;
+    let de_pres = (1.0 - smoothstep(60.0, 260.0, dist)) * (1.0 - detail.fin.w * (1.0 - smoothstep(0.40, 0.49, bord)));
+    if su > 0.01 && de_pres > 0.0 {
+        let matiere_nue = (occ.r * vec3<f32>(0.090, 0.092, 0.098) + occ.g * vec3<f32>(0.215, 0.180, 0.128)
+            + occ.a * vec3<f32>(0.072, 0.112, 0.030)) / su;
+        let clarte = clamp(sqrt(dot(flou_nette, lum_w) / dot(matiere_nue, lum_w)), 0.75, 1.3);
+        rgb = mix(rgb, matiere_nue * clarte, 0.85 * de_pres * min(su, 1.0));
+    }
     // La photo aérienne est voilée et grise : de près, l'herbe retrouve le vert des brins posés dessus
     // (voir `herbe_gpu.wesl`, même dosage).
     let srvb = pow(net, vec3<f32>(1.0 / 2.2)) * 255.0;

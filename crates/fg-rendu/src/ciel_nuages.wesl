@@ -28,7 +28,9 @@ struct Params {
 @group(0) @binding(4) var smp_carte: sampler;
 @group(0) @binding(5) var bruit: texture_3d<f32>;
 @group(0) @binding(6) var smp_bruit: sampler;
-@group(0) @binding(7) var sortie_distance: texture_storage_2d<r32float, write>;
+// Distance de ce qui est vu. Compacte : la texture est deux fois moins large que le panorama, deux codes de 16 bits par
+// mot (texel pair dans la moitié basse). Sinon le mot porte les bits d'un f32, à pleine largeur (repli `FG_CIEL_R32F`).
+@group(0) @binding(7) var sortie_distance: texture_storage_2d<r32uint, write>;
 // Une case par carré de 469 m : y a-t-il là, ou tout près, un nuage, de la pluie ou une enclume ?
 @group(0) @binding(8) var grille: texture_2d<f32>;
 
@@ -44,6 +46,46 @@ fn hg(c: f32, g: f32) -> f32 {
     let g2 = g * g;
     return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * c, 1e-3), 1.5);
 }
+
+// <codec> Distance sur 16 bits en segments : pas fin près de la caméra, 2 m au loin (au plus 1 m d'erreur). Les mêmes
+// lignes sont évaluées sur tous les codes par les tests (`ciel_distance.rs`).
+fn code_distance(m: f32) -> u32 {
+    // Pas un nombre : au plus loin, là où une distance fausse ne déplace presque rien.
+    if (bitcast<u32>(m) & 0x7fffffffu) > 0x7f800000u {
+        return 65504u;
+    }
+    let d = clamp(m, 0.0, 80000.0);
+    var premier = 0u;
+    var base = 0.0;
+    var inverse = 64.0;
+    if d > 2048.0 {
+        premier = 26528u;
+        base = 2048.0;
+        inverse = 0.5;
+    } else if d > 1120.0 {
+        premier = 25600u;
+        base = 1120.0;
+        inverse = 1.0;
+    } else if d > 560.0 {
+        premier = 23360u;
+        base = 560.0;
+        inverse = 4.0;
+    } else if d > 300.0 {
+        premier = 19200u;
+        base = 300.0;
+        inverse = 16.0;
+    }
+    // Multiplication par une puissance de deux : exacte sur toute carte, contrairement à une division.
+    let x = (d - base) * inverse;
+    let entier = floor(x);
+    return premier + u32(entier) + select(0u, 1u, x - entier >= 0.5);
+}
+
+// Le texel pair dans la moitié basse du mot.
+fn mot_des_codes(pair: u32, impair: u32) -> u32 {
+    return pair | (impair << 16u);
+}
+// </codec>
 
 struct Colonne {
     couverture: f32,
@@ -295,16 +337,38 @@ fn direction(texel: vec2<f32>) -> vec3<f32> {
     return vec3<f32>(cos(el) * sin(az), sin(el), cos(el) * cos(az));
 }
 
+// Les codes d'un groupe, pour que chaque mot n'ait qu'un seul écrivain.
+var<workgroup> codes: array<u32, 64>;
+
 @compute @workgroup_size(8, 8, 1)
-fn calculer(@builtin(global_invocation_id) id: vec3<u32>) {
-    if id.x >= p.tuile.z || id.y >= p.tuile.w {
+fn calculer(
+    @builtin(global_invocation_id) id: vec3<u32>,
+    @builtin(local_invocation_id) local: vec3<u32>,
+    @builtin(local_invocation_index) rang: u32,
+) {
+    // Pas de sortie anticipée : la barrière plus bas doit être atteinte par tout le groupe.
+    let utile = id.x < p.tuile.z && id.y < p.tuile.w;
+    let pix = p.tuile.xy + id.xy;
+    var distance = 0.0;
+    if utile {
+        let dir = direction(vec2<f32>(pix) + 0.5);
+        // Décalage du premier pas : bruit « bleu » approché (R2), stable d'une image à l'autre.
+        let alea = fract(dot(vec2<f32>(pix), vec2<f32>(0.7548776662, 0.5698402909)));
+        let r = marcher(p.cam.xyz, dir, alea);
+        textureStore(sortie, vec2<i32>(pix), vec4<f32>(r.parts, r.opacite));
+        distance = r.distance;
+    }
+    let compacte = textureDimensions(sortie_distance).x < p.reglage.z;
+    codes[rang] = code_distance(distance);
+    workgroupBarrier();
+    if !utile {
         return;
     }
-    let pix = p.tuile.xy + id.xy;
-    let dir = direction(vec2<f32>(pix) + 0.5);
-    // Décalage du premier pas : bruit « bleu » approché (R2), stable d'une image à l'autre.
-    let alea = fract(dot(vec2<f32>(pix), vec2<f32>(0.7548776662, 0.5698402909)));
-    let r = marcher(p.cam.xyz, dir, alea);
-    textureStore(sortie, vec2<i32>(pix), vec4<f32>(r.parts, r.opacite));
-    textureStore(sortie_distance, vec2<i32>(pix), vec4<f32>(r.distance, 0.0, 0.0, 0.0));
+    if !compacte {
+        textureStore(sortie_distance, vec2<i32>(pix), vec4<u32>(bitcast<u32>(distance), 0u, 0u, 0u));
+    } else if (local.x & 1u) == 0u {
+        // Les bandes ont une largeur et une origine paires : le texel voisin est dans le même groupe.
+        let mot = mot_des_codes(codes[rang], codes[rang + 1u]);
+        textureStore(sortie_distance, vec2<i32>(i32(pix.x / 2u), i32(pix.y)), vec4<u32>(mot, 0u, 0u, 0u));
+    }
 }

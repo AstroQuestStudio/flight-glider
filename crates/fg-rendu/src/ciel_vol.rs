@@ -5,7 +5,10 @@
 //! 3D, et remplit un panorama de tout le ciel **une bande par image**. La composition replace chaque pixel à sa distance :
 //! les nuages proches comme lointains ont du volume et de la parallaxe, pour le prix d'une bande par image.
 //!
-//! Trois panoramas tournent : l'un s'efface, l'autre apparaît, le troisième se calcule.
+//! Trois panoramas tournent : l'un s'efface, l'autre apparaît, le troisième se calcule. Chacun porte la couleur (huit
+//! octets par texel) et la distance de ce qui est vu, sur deux octets en segments (voir `ciel_distance.rs`) : deux texels
+//! par mot de 32 bits, le seul format d'entiers en écriture que toute carte garantisse (`r16uint` en stockage ne l'est
+//! pas). `FG_CIEL_R32F=1` revient à la distance exacte sur quatre octets.
 
 use std::sync::{
     Arc,
@@ -38,6 +41,10 @@ use bevy::{
 use fg_sim::{fg_atmo::Cloud, fg_base::DVec3};
 
 use crate::{Clock, RenderOrigin, scene::MainCamera, to_render};
+
+#[cfg(test)]
+#[path = "ciel_distance.rs"]
+mod distance;
 
 /// Côté de la carte météo (texels) et du carré qu'elle couvre (m). La carte se répète au-delà : l'horizon reste nuageux.
 const CARTE: usize = 1024;
@@ -112,9 +119,9 @@ pub struct Composition {
     couleur_ancienne: Handle<Image>,
     #[texture(3)]
     couleur_nouvelle: Handle<Image>,
-    #[texture(4, sample_type = "float", filterable = false)]
+    #[texture(4, sample_type = "u_int")]
     distance_ancienne: Handle<Image>,
-    #[texture(5, sample_type = "float", filterable = false)]
+    #[texture(5, sample_type = "u_int")]
     distance_nouvelle: Handle<Image>,
     #[texture(6, dimension = "3d")]
     #[sampler(7)]
@@ -466,9 +473,18 @@ fn repetee() -> ImageSampler {
     })
 }
 
+/// Taille de la texture des distances d'un panorama : compacte, un mot porte deux texels voisins.
+fn taille_distances(taille: UVec2, compacte: bool) -> UVec2 {
+    if compacte {
+        UVec2::new(taille.x / 2, taille.y)
+    } else {
+        taille
+    }
+}
+
 /// Panorama : répété en azimut, borné en élévation.
 fn panorama(taille: UVec2, format: TextureFormat) -> Image {
-    let par_texel = if format == TextureFormat::R32Float {
+    let par_texel = if format == TextureFormat::R32Uint {
         4
     } else {
         8
@@ -506,8 +522,13 @@ pub fn setup(
     let (taille, pas) = reglage(reglages.map(|g| g.quality));
     let couleurs: [Handle<Image>; 3] =
         std::array::from_fn(|_| images.add(panorama(taille, TextureFormat::Rgba16Float)));
-    let distances: [Handle<Image>; 3] =
-        std::array::from_fn(|_| images.add(panorama(taille, TextureFormat::R32Float)));
+    let exacte = std::env::var("FG_CIEL_R32F").is_ok();
+    let distances: [Handle<Image>; 3] = std::array::from_fn(|_| {
+        images.add(panorama(
+            taille_distances(taille, !exacte),
+            TextureFormat::R32Uint,
+        ))
+    });
     let mut carte = image_2d(
         UVec2::splat(CARTE as u32),
         TextureFormat::Rgba8Unorm,
@@ -846,7 +867,7 @@ fn init(
                 sampler(SamplerBindingType::Filtering),
                 texture_3d(TextureSampleType::Float { filterable: true }),
                 sampler(SamplerBindingType::Filtering),
-                texture_storage_2d(TextureFormat::R32Float, StorageTextureAccess::WriteOnly),
+                texture_storage_2d(TextureFormat::R32Uint, StorageTextureAccess::WriteOnly),
                 texture_2d(TextureSampleType::Float { filterable: true }),
             ),
         ),
@@ -983,6 +1004,25 @@ pub fn plugin(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chaque_bande_est_paire_et_deux_texels_tiennent_dans_un_mot() {
+        use crate::gfx::Quality;
+        for q in [
+            Some(Quality::Light),
+            Some(Quality::Medium),
+            Some(Quality::Ultra),
+            None,
+        ] {
+            let (taille, _) = reglage(q);
+            let bande = taille.x / BANDES;
+            // Sans cela, deux bandes écriraient chacune la moitié d'un même mot.
+            assert_eq!((taille.x % BANDES, bande % 2), (0, 0), "{taille}");
+            let compacte = taille_distances(taille, true);
+            assert_eq!(compacte, UVec2::new(taille.x / 2, taille.y));
+            assert_eq!(taille_distances(taille, false), taille);
+        }
+    }
 
     #[test]
     fn la_grille_couvre_chaque_nuage_et_ses_abords() {

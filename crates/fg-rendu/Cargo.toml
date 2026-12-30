@@ -25,3 +25,5 @@ wgpu-types = "30"
 [dev-dependencies]
 # L'analyseur de shaders que Bevy utilise (déjà dans Cargo.lock).
 wesl = "=0.6.0"
+# Validation des shaders du ciel et exécution du codec des distances (même version que Bevy, déjà dans Cargo.lock).
+naga = { version = "=30.0.2", features = ["wgsl-in"] }

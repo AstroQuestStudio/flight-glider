@@ -25,8 +25,8 @@ struct Vue {
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var couleur_ancienne: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var smp: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var couleur_nouvelle: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(4) var distance_ancienne: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(5) var distance_nouvelle: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var distance_ancienne: texture_2d<u32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var distance_nouvelle: texture_2d<u32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var bruit: texture_3d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(7) var smp_bruit: sampler;
 
@@ -39,10 +39,45 @@ fn uv_de(d: vec3<f32>) -> vec2<f32> {
     return vec2<f32>(atan2(d.x, d.z) / (2.0 * PI) + 0.5, 0.5 - 0.5 * s);
 }
 
-fn distance_en(t: texture_2d<f32>, d: vec3<f32>) -> f32 {
+// <codec> Décodage des distances sur 16 bits écrites par `ciel_nuages.wesl` (voir `ciel_distance.rs`, qui évalue ces
+// lignes sur tous les codes). Codes réservés : au plus loin.
+fn distance_du_code(q: u32) -> f32 {
+    if q > 65504u {
+        return 80000.0;
+    }
+    if q >= 26528u {
+        return 2048.0 + f32(q - 26528u) * 2.0;
+    }
+    if q >= 25600u {
+        return 1120.0 + f32(q - 25600u);
+    }
+    if q >= 23360u {
+        return 560.0 + f32(q - 23360u) * 0.25;
+    }
+    if q >= 19200u {
+        return 300.0 + f32(q - 19200u) * 0.0625;
+    }
+    return f32(q) * 0.015625;
+}
+
+// Code du texel de colonne `x` dans le mot qu'il partage avec son voisin.
+fn code_du_mot(mot: u32, x: u32) -> u32 {
+    return (mot >> (16u * (x & 1u))) & 0xffffu;
+}
+// </codec>
+
+// `large` : largeur du panorama. Une texture de distances moins large est compacte (deux codes par mot).
+fn distance_en(t: texture_2d<u32>, large: i32, d: vec3<f32>) -> f32 {
     let dims = vec2<i32>(textureDimensions(t));
-    let pix = vec2<i32>(floor(uv_de(d) * vec2<f32>(dims)));
-    return textureLoad(t, vec2<i32>((pix.x + dims.x) % dims.x, clamp(pix.y, 0, dims.y - 1)), 0).r;
+    let taille = vec2<i32>(large, dims.y);
+    let pix = vec2<i32>(floor(uv_de(d) * vec2<f32>(taille)));
+    let x = (pix.x + taille.x) % taille.x;
+    let y = clamp(pix.y, 0, taille.y - 1);
+    if dims.x < large {
+        let mot = textureLoad(t, vec2<i32>(x >> 1u, y), 0).r;
+        return distance_du_code(code_du_mot(mot, u32(x)));
+    }
+    return bitcast<f32>(textureLoad(t, vec2<i32>(x, y), 0).r);
 }
 
 struct Lu {
@@ -51,13 +86,14 @@ struct Lu {
 }
 
 // Cherche dans un panorama calculé depuis `centre` ce que voit le rayon `d` parti de la caméra.
-fn lire(c: texture_2d<f32>, dist: texture_2d<f32>, centre: vec3<f32>, d: vec3<f32>) -> Lu {
+fn lire(c: texture_2d<f32>, dist: texture_2d<u32>, centre: vec3<f32>, d: vec3<f32>) -> Lu {
     let ecart = view.world_position.xyz - centre;
-    var t = distance_en(dist, d);
+    let large = i32(textureDimensions(c).x);
+    var t = distance_en(dist, large, d);
     var d0 = d;
     for (var i = 0; i < 2; i += 1) {
         d0 = normalize(ecart + d * t);
-        let z = distance_en(dist, d0);
+        let z = distance_en(dist, large, d0);
         t = max(dot(d0 * z - ecart, d), 1.0);
     }
     // Grain fin ajouté à la résolution de l'écran, accroché au point visé : des bords nets sans bouillonnement.

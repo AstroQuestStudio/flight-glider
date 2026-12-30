@@ -2699,6 +2699,7 @@ dependencies = [
  "gltf",
  "image",
  "meshopt",
+ "naga",
  "rodio",
  "rustls",
  "serde_json",

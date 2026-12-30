@@ -46,3 +46,10 @@ développement n'en a pas.
 ## Pas commencé
 
 Le reste du catalogue.
+
+- Herbe refaite (touffes, normale de brin, épaississement vu par la tranche, fondu lointain, fleurs par mois) et tri des
+  brins hors du cadre avant les lectures de textures. Mesure statique sur AMD RX 6600 simulé, shader de sommets de
+  l'herbe : 2025 → 2530 instructions, 22 lectures mémoire inchangées, 40 → 48 registres ; pixels : 710 → 772. En
+  contrepartie, le demi-angle des brins traités passe d'environ 101° à 49° autour du regard (calcul, non mesuré sur
+  carte), soit à peu près deux fois moins de brins menés au bout du shader. Le nombre de brins posés ne change presque pas
+  (303 000 → 306 000 au réglage de référence).

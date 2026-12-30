@@ -23,8 +23,8 @@ use fg_sim::fg_zone::parcelles::CULTURES;
 
 /// Écart entre brins (m), rayons intérieur et extérieur, largeur d'un brin (m), par anneau. Valeurs d'habillage.
 const ANNEAUX: [[f32; 4]; 3] = [
-    [0.072, 0.0, 13.0, 0.030],
-    [0.25, 12.0, 38.0, 0.075],
+    [0.06, 0.0, 11.0, 0.024],
+    [0.25, 10.0, 38.0, 0.075],
     [0.75, 33.0, 105.0, 0.22],
 ];
 /// Densité de réglage pour laquelle les écarts ci-dessus valent tels quels.
@@ -45,7 +45,7 @@ pub struct Reglage {
     ombre: Vec4,
     piste: Vec4,
     piste_dim: Vec4,
-    /// x : 1 / côté de la carte des champs (m), y : 1 si elle est là.
+    /// x : 1 / côté de la carte des champs (m), y : 1 si elle est là, z : part de la floraison.
     parc: Vec4,
     cultures: [Vec4; CULTURES],
     plantes: [Vec4; CULTURES],
@@ -131,6 +131,18 @@ pub fn plugin(app: &mut App) {
         .init_resource::<HerbeProche>();
 }
 
+/// Part des fleurs dans l'herbe selon le mois (pâquerettes et pissenlits : surtout au printemps). Habillage.
+fn floraison(mois: u32) -> f32 {
+    match mois {
+        4 | 5 => 1.0,
+        6 => 0.8,
+        3 | 7 | 8 => 0.4,
+        9 => 0.3,
+        10 => 0.1,
+        _ => 0.0,
+    }
+}
+
 /// Brins par côté de la grille d'un anneau d'écart `ecart` et de rayon `rayon`.
 fn cote_grille(ecart: f32, rayon: f32) -> u32 {
     (2.0 * rayon / ecart).ceil() as u32 + 1
@@ -212,6 +224,7 @@ fn carte_altitudes(centre: (f64, f64), hauteur: impl Fn(f64, f64) -> f64) -> Ima
 /// Pose les anneaux quand la photo fine du terrain est là, et les refait si elle ou le réglage changent.
 pub fn poser(
     mut commands: Commands,
+    args: Res<crate::Args>,
     mut herbe: ResMut<HerbeProche>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<HerbeGpuMaterial>>,
@@ -257,6 +270,7 @@ pub fn poser(
     let mut candidats = 0;
     let mut entites = 0;
     let portee = data.portee.clamp(0.5, 2.0);
+    let floraison = floraison(args.lancement.month.unwrap_or(7));
     for [ecart, dedans, dehors, largeur] in ANNEAUX {
         let ecart = ecart * serre;
         let (dedans, dehors) = (dedans * portee, dehors * portee);
@@ -278,7 +292,7 @@ pub fn poser(
                     parc: Vec4::new(
                         (1.0 / PARCELLES_COTE_M) as f32,
                         f32::from(u8::from(champs.is_some())),
-                        0.0,
+                        floraison,
                         0.0,
                     ),
                     cultures: champs

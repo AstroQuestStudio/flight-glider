@@ -38,6 +38,7 @@ EFFETS = (
     ("piece", "facades_et_toits"),
     ("foret", "foret"),
     ("herbe_vent", "herbe"),
+    ("herbe", "herbe"),
     ("tuba", "tuba"),
     ("ciel", "nuages"),
     ("eau_surface", "eau"),

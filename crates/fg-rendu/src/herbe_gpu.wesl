@@ -31,7 +31,7 @@ struct Herbe {
     piste: vec4<f32>,
     // x : demi-longueur, y : demi-largeur, w : marge de la plateforme (m) ; y = 0 sans bande.
     piste_dim: vec4<f32>,
-    // x : 1 / côté de la carte des champs (m), y : 1 si elle est là.
+    // x : 1 / côté de la carte des champs (m), y : 1 si elle est là, z : part de la floraison (0 à 1, selon le mois).
     parc: vec4<f32>,
     // Par famille de culture : couleur du mois (linéaire) et motif (w).
     cultures: array<vec4<f32>, 12>,
@@ -57,6 +57,8 @@ struct Brin {
     @location(0) monde: vec4<f32>,
     // xyz : couleur linéaire ; w : hauteur relative dans le brin.
     @location(1) couleur: vec4<f32>,
+    // Normale du brin, bombée sur ses bords et redressée vers le ciel au loin.
+    @location(2) normale: vec3<f32>,
 }
 
 fn hache(p: vec2<i32>, sel: u32) -> vec4<f32> {
@@ -89,6 +91,7 @@ fn cache() -> Brin {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     out.monde = vec4<f32>(0.0);
     out.couleur = vec4<f32>(0.0);
+    out.normale = vec3<f32>(0.0, 1.0, 0.0);
     return out;
 }
 
@@ -162,11 +165,15 @@ fn vertex(s: Sommet) -> Brin {
     if h1.z >= garde {
         return cache();
     }
-    // Derrière la caméra : inutile d'aller plus loin.
-    let avant = -view.world_from_view[2].xyz;
+    // Hors du cadre : le reste du calcul est inutile. Les marges couvrent la largeur d'un brin penché et la hauteur des
+    // cultures hautes ; au pied de la caméra, on ne teste pas.
     let pied_rendu = vec2<f32>(pied.x - herbe.origine.x, herbe.origine.y - pied.y);
-    if d > 4.0 && dot(normalize(pied_rendu - view.world_position.xz), avant.xz) < -0.2 * length(avant.xz) {
-        return cache();
+    let sol = altitude(pied);
+    if d > 3.0 {
+        let c = position_world_to_clip(vec3<f32>(pied_rendu.x, sol + 0.3, pied_rendu.y));
+        if c.w < 0.0 || abs(c.x) > 1.08 * c.w + 0.7 || abs(c.y) > 1.1 * c.w + 4.5 {
+            return cache();
+        }
     }
     let uv = vec2<f32>(pied.x / herbe.grille.y + 0.5, 0.5 - pied.y / herbe.grille.y);
     // Hors de la photo fine, seules les cultures poussent ici (l'herbe vient alors du processeur).
@@ -204,15 +211,29 @@ fn vertex(s: Sommet) -> Brin {
         tondu = 1.0 - smoothstep(marge * 0.7, marge, max(le_long, travers));
     }
     let h3 = hache(vec2<i32>(floor(pied / 1.7)), 77u);
-    let touffe = smoothstep(0.55, 0.95, h3.x);
-    var hauteur = mix(mix(0.14, 0.34, h2.y * h2.y) + 0.20 * touffe, mix(0.10, 0.22, h2.y * h2.y), tondu);
+    let cultive = famille > 0 && tondu < 0.5;
+    let hd = hache(id, sel + 2u);
+    // Touffe (~55 cm) : ses brins partagent hauteur, teinte et inclinaison. Le bord est brouillé brin par brin.
+    let case_t = floor((pied + (hd.zw - 0.5) * 0.35) / 0.55);
+    let tf = hache(vec2<i32>(case_t), 53u);
+    let coeur = (case_t + vec2<f32>(0.5) + (tf.xy - 0.5) * 0.6) * 0.55;
+    var eventail = vec2<f32>(0.0);
+    if !cultive {
+        let ecart_coeur = pied - coeur;
+        eventail = ecart_coeur / max(length(ecart_coeur), 0.05);
+        // Sous les pieds, les brins se serrent un peu autour du cœur de la touffe.
+        if herbe.anneau.y == 0.0 {
+            pied = mix(pied, coeur, 0.22 * tf.z);
+        }
+    }
+    let haute = smoothstep(0.55, 0.95, h3.x);
+    var hauteur = mix(mix(0.13, 0.32, h2.y) * (0.7 + 0.9 * tf.w * tf.w) + 0.16 * haute,
+        mix(0.09, 0.19, h2.y) * (0.8 + 0.4 * tf.w), tondu);
     // Au loin, les brins restants représentent des touffes.
     if herbe.anneau.y > 0.0 {
         hauteur *= 1.15;
     }
     var largeur = herbe.anneau.w * (0.7 + 0.6 * h2.z);
-    var fleur = h2.w > 0.997 && herbe.anneau.y == 0.0;
-    let cultive = famille > 0 && tondu < 0.5;
     if cultive {
         // Sol nu, ou semis clairsemé.
         if plante.x <= 0.0 {
@@ -224,20 +245,31 @@ fn vertex(s: Sommet) -> Brin {
             hauteur *= 1.04;
         }
         largeur *= plante.y;
-        fleur = false;
     }
-    // Épis et fleurs : la tige est fine et s'élargit près de la tête.
+    // Pâquerettes et pissenlits : par plaques (celles des touffes hautes), au printemps surtout.
+    let part_fleurs = herbe.parc.z * select(0.0012, 0.045, h3.y > 0.80);
+    let fleur = !cultive && herbe.anneau.y == 0.0 && h2.w > 1.0 - part_fleurs;
+    // Épis et fleurs de culture : la tige est fine et s'élargit près de la tête.
     let tete = cultive && motif > 2.5 && motif < 4.5;
 
+    // La touffe a pu rapprocher le pied de son cœur.
+    let pied_rendu2 = vec2<f32>(pied.x - herbe.origine.x, herbe.origine.y - pied.y);
     let cap = h1.w * 6.2831853;
-    let travers = vec2<f32>(cos(cap), sin(cap));
-    let penche = (hache(id, sel + 2u).xy - 0.5) * select(1.1, 0.45, cultive) * hauteur;
+    var travers = vec2<f32>(cos(cap), sin(cap));
+    // Vu par la tranche, un brin disparaîtrait : il se tourne un peu vers le regard.
+    let regard = normalize(pied_rendu2 - view.world_position.xz + vec2<f32>(1e-4, 0.0));
+    let face = vec2<f32>(-regard.y, regard.x) * select(-1.0, 1.0, travers.y * regard.x - travers.x * regard.y >= 0.0);
+    travers = normalize(mix(travers, face, 0.8 * smoothstep(0.55, 1.0, abs(dot(travers, regard)))));
+    var penche = (hd.xy - 0.5) * select(1.45, 0.45, cultive) * hauteur;
+    // La touffe s'ouvre en éventail (est, nord → x, z de rendu).
+    penche += vec2<f32>(eventail.x, -eventail.y) * 0.42 * hauteur * (0.4 + h1.z);
+
     let sommet = u32(s.position.y + 0.5);
     var t = 0.0;
     var demi = 0.5 * largeur;
     if sommet == 2u || sommet == 3u {
-        t = 0.6;
-        demi *= 0.65;
+        t = 0.55;
+        demi *= 0.72;
     } else if sommet == 4u {
         t = 1.0;
         demi = 0.0;
@@ -250,14 +282,42 @@ fn vertex(s: Sommet) -> Brin {
             demi = 0.75 * largeur;
         }
     }
-    var cote = -1.0;
-    if sommet == 1u || sommet == 3u {
+    var cote = 0.0;
+    if sommet == 0u || sommet == 2u {
+        cote = -1.0;
+    } else if sommet < 4u {
         cote = 1.0;
     }
-    var p = vec3<f32>(pied_rendu.x, altitude(pied) - 0.015, pied_rendu.y);
+    // (À quelques centimètres près, l'altitude prise plus haut reste la bonne.)
+    var p = vec3<f32>(pied_rendu2.x, sol - 0.015, pied_rendu2.y);
+    // Jamais plus fin que le pixel : sinon le pré scintille.
+    let loin_oeil = distance(p, view.world_position.xyz);
+    let pixel = loin_oeil * 2.0 / (view.clip_from_view[1][1] * view.viewport.w);
+    if sommet < 4u {
+        demi = max(demi, 0.42 * pixel);
+    }
     p += vec3<f32>(travers.x, 0.0, travers.y) * demi * cote;
     // Le brin se courbe : la pointe penche et redescend un peu.
-    p += vec3<f32>(penche.x * t * t, hauteur * (t - 0.18 * t * t), penche.y * t * t);
+    // L'herbe folle retombe plus qu'une tige de culture.
+    let chute = select(0.34, 0.18, cultive);
+    p += vec3<f32>(penche.x * t * t, hauteur * (t - chute * t * t), penche.y * t * t);
+    if fleur {
+        // Une fleur : un petit losange d'environ 3 cm au sommet de l'herbe, incliné vers l'œil (à plat, on ne verrait
+        // qu'un trait).
+        let r = max(0.017, 0.9 * pixel);
+        var coin = vec2<f32>(r, 0.0);
+        if sommet == 0u {
+            coin = vec2<f32>(-r, 0.0);
+        } else if sommet == 1u {
+            coin = vec2<f32>(0.0, -r);
+        } else if sommet == 2u {
+            coin = vec2<f32>(0.0, r);
+        }
+        let droite = vec3<f32>(-regard.y, 0.0, regard.x);
+        let haut = normalize(vec3<f32>(regard.x * 0.6, 0.8, regard.y * 0.6));
+        p = vec3<f32>(pied_rendu2.x, sol + 0.95 * hauteur, pied_rendu2.y) + droite * coin.x + haut * coin.y;
+        t = 1.0;
+    }
 
     let phase = p.x * 0.31 + p.z * 0.23;
     let temps = herbe.vent.x;
@@ -275,20 +335,20 @@ fn vertex(s: Sommet) -> Brin {
         }
     }
 
-    // Pied à l'ombre du couvert, pointe éclairée ; teintes variées d'un brin à l'autre, quelques brins secs.
+    // Pied à l'ombre du couvert, pointe éclairée ; teintes variées par touffe et par brin, plaques de brins secs.
     let n = hache(id, sel + 3u);
     // La photo aérienne est voilée et grise : de près, l'herbe retrouve son vert, à clarté égale.
     let clarte = dot(photo, vec3<f32>(0.2126, 0.7152, 0.0722));
     let franc = mix(photo, vec3<f32>(0.72, 1.22, 0.30) * clarte, 0.6);
-    var couleur = franc * mix(0.42, 1.65, t * t) * (0.80 + 0.40 * n.x);
-    couleur *= mix(vec3<f32>(0.86, 1.06, 0.90), vec3<f32>(1.14, 1.0, 0.85), n.y);
-    if n.z > 0.93 {
-        couleur = mix(couleur, vec3<f32>(1.35, 1.05, 0.55) * dot(couleur, vec3<f32>(0.3, 0.6, 0.1)), 0.7);
-    }
-    if fleur && sommet == 4u {
-        couleur = vec3<f32>(0.62, 0.62, 0.52);
+    var moyen = franc;
+    var couleur = franc * mix(0.58, 1.52, t) * (0.86 + 0.28 * n.x) * (0.84 + 0.32 * tf.y);
+    couleur *= mix(vec3<f32>(0.84, 1.04, 0.98), vec3<f32>(1.20, 1.04, 0.74), tf.x * 0.75 + n.y * 0.25);
+    let sec = smoothstep(0.6, 1.0, h3.z);
+    if n.z > 0.975 - 0.22 * sec {
+        couleur = mix(couleur, vec3<f32>(1.30, 1.08, 0.55) * dot(couleur, vec3<f32>(0.3, 0.6, 0.1)), 0.45);
     }
     if cultive {
+        moyen = teinte;
         couleur = teinte * mix(0.50, 1.35, t * t) * (0.82 + 0.36 * n.x);
         couleur *= mix(vec3<f32>(0.90, 1.05, 0.92), vec3<f32>(1.10, 1.0, 0.88), n.y);
         // En fleur : tiges vertes, seules les têtes portent la couleur.
@@ -297,10 +357,28 @@ fn vertex(s: Sommet) -> Brin {
         }
     }
 
+    // Normale : celle du brin courbé, tournée vers l'œil, bombée sur les bords.
+    let large = vec3<f32>(travers.x, 0.0, travers.y);
+    let fil = vec3<f32>(penche.x * 2.0 * t, hauteur * (1.0 - 2.0 * chute * t), penche.y * 2.0 * t);
+    var normale = normalize(cross(large, fil));
+    if dot(normale, view.world_position.xyz - p) < 0.0 {
+        normale = -normale;
+    }
+    normale = normalize(normale + large * cote * 0.55);
+    // De loin, les brins se fondent en une nappe : couleur et lumière moyennes, plus de grain isolé.
+    let fondu = smoothstep(5.0, 30.0, loin_oeil);
+    couleur = mix(couleur, moyen, fondu * 0.90);
+    normale = normalize(mix(normale, vec3<f32>(0.0, 1.0, 0.0), fondu));
+    if fleur {
+        couleur = select(vec3<f32>(0.66, 0.66, 0.58), vec3<f32>(0.72, 0.50, 0.02), h3.w > 0.66);
+        normale = vec3<f32>(0.0, 1.0, 0.0);
+    }
+
     var out: Brin;
     out.monde = vec4<f32>(p, 1.0);
     out.position = position_world_to_clip(p);
-    out.couleur = vec4<f32>(couleur, t);
+    out.couleur = vec4<f32>(couleur, t * (1.0 - fondu));
+    out.normale = normale;
     return out;
 }
 
@@ -316,18 +394,27 @@ fn fragment(e: Brin) -> FragmentOutput {
         rgb *= 1.0 - herbe.ombre.w * textureSampleLevel(ombre_tex, lisse, uv, 0.0).r;
     }
     if lights.n_directional_lights > 0u {
-        // Contre-jour : la lumière traverse les pointes.
         let soleil = lights.directional_lights[0].direction_to_light;
         let vers = normalize(e.monde.xyz - view.world_position.xyz);
-        let contre = max(dot(vers, soleil), 0.0);
-        rgb *= 1.0 + 0.7 * pow(contre, 4.0) * e.couleur.w;
+        let n = normalize(e.normale);
+        // Relief : la face tournée au soleil s'éclaire. Le ciel remplit le reste, et la moyenne reste celle du sol.
+        rgb *= 0.66 + 0.46 * max(dot(normalize(n + vec3<f32>(0.0, 1.1, 0.0)), soleil), 0.0);
+        // Contre-jour : la lumière traverse le brin, en vert-jaune.
+        let contre = pow(max(dot(vers, soleil), 0.0), 4.0);
+        let dos = max(-dot(n, soleil), 0.0);
+        rgb *= vec3<f32>(1.0) + vec3<f32>(0.70, 0.80, 0.25) * (contre + 0.5 * dos) * e.couleur.w;
+        var au_soleil = 1.0;
         if (lights.directional_lights[0].flags & DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT) != 0u {
             let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z,
                 view.view_from_world[2].z, view.view_from_world[3].z), e.monde);
-            let au_soleil = fetch_directional_shadow(0u, e.monde, vec3<f32>(0.0, 1.0, 0.0), view_z, e.position.xy);
+            au_soleil = fetch_directional_shadow(0u, e.monde, vec3<f32>(0.0, 1.0, 0.0), view_z, e.position.xy);
             // Comme le sol : une ombre reste éclairée par le ciel.
             rgb *= mix(vec3<f32>(0.50, 0.56, 0.68), vec3<f32>(1.0), au_soleil);
         }
+        // Reflet de la cuticule cirée, vers le haut des brins proches.
+        let demi_voie = normalize(soleil - vers);
+        let reflet = pow(max(dot(n, demi_voie), 0.0), 40.0) * e.couleur.w * au_soleil;
+        rgb += vec3<f32>(0.050, 0.058, 0.042) * reflet;
     }
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(pbr, vec4<f32>(rgb, 1.0));

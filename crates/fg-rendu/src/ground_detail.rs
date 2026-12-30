@@ -8,10 +8,17 @@ use std::sync::Arc;
 
 use bevy::{
     asset::{RenderAssetUsages, embedded_asset},
-    pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin},
+    mesh::MeshVertexBufferLayoutRef,
+    pbr::{
+        ExtendedMaterial, MaterialExtension, MaterialExtensionKey, MaterialExtensionPipeline,
+        MaterialPlugin,
+    },
     prelude::*,
     reflect::TypePath,
-    render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat},
+    render::render_resource::{
+        AsBindGroup, Extent3d, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+        TextureDimension, TextureFormat,
+    },
     shader::ShaderRef,
 };
 use fg_sim::{
@@ -46,8 +53,27 @@ pub fn sun_vec(dir: Vec3) -> Vec4 {
 /// assez petite pour que les nombres flottants du shader restent précis.
 const ORIGIN_PERIOD: f64 = 8192.0;
 
+/// Ce qui change le code du shader, pas seulement ses réglages.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct VarianteSol {
+    eclaire: bool,
+}
+
+impl From<&GroundDetail> for VarianteSol {
+    fn from(sol: &GroundDetail) -> Self {
+        Self {
+            eclaire: sol.eclaire,
+        }
+    }
+}
+
 #[derive(Asset, AsBindGroup, TypePath, Debug, Clone)]
+#[bind_group_data(VarianteSol)]
 pub struct GroundDetail {
+    /// Éclairage PBR par pixel (`--sol-pbr`). Sans lui, il n'est pas compilé dans le shader : ses registres pèseraient
+    /// sur tous les pixels du sol, même sans jamais servir.
+    pub eclaire: bool,
     /// x : force (0 = coupé), y : début du fondu (m), z : fin du fondu (m), w : réservé.
     #[uniform(100)]
     pub tune: Vec4,
@@ -184,6 +210,7 @@ impl Default for GroundDetail {
 impl GroundDetail {
     pub fn new(strength: f32, origin: DVec3) -> Self {
         Self {
+            eclaire: false,
             tune: Vec4::new(strength, FADE_START_M, FADE_END_M, DEFAULT_RELIEF),
             origin: origin_vec(origin),
             sun: Vec4::ZERO,
@@ -244,6 +271,12 @@ impl GroundDetail {
         self
     }
 
+    /// Éclairage PBR par pixel.
+    pub fn with_eclairage(mut self, eclaire: bool) -> Self {
+        self.eclaire = eclaire;
+        self
+    }
+
     /// Force de l'ombrage de relief (0 = coupé).
     pub fn with_relief(mut self, relief: f32) -> Self {
         self.tune.w = relief.clamp(0.0, MAX_RELIEF);
@@ -263,6 +296,20 @@ impl GroundDetail {
 impl MaterialExtension for GroundDetail {
     fn fragment_shader() -> ShaderRef {
         "embedded://fg_rendu/ground_detail.wesl".into()
+    }
+
+    fn specialize(
+        _pipeline: &MaterialExtensionPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &MeshVertexBufferLayoutRef,
+        key: MaterialExtensionKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.eclaire
+            && let Some(fragment) = descriptor.fragment.as_mut()
+        {
+            fragment.shader_defs.push("SOL_PBR".into());
+        }
+        Ok(())
     }
 }
 

@@ -638,23 +638,29 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         rgb = mix(rgb, revetements(rgb, uv_f, p_t, dpx, dpy, fw_m, lumiere, regard), w_sols);
     }
 
-    // Détail rocheux triplanaire sur pentes fortes (falaises alpines / crêtes) : échantillonné en flot uniforme.
-    let p_rock = detail.origin.xy + vec2<f32>(world.x, -world.z);
+    // Détail rocheux triplanaire sur pentes fortes (falaises alpines / crêtes). Lu seulement là où il sert : les
+    // dérivées se prennent ici, hors des branches.
     let tri_n = abs(in.world_normal);
     let tri_p = pow(tri_n, vec3<f32>(4.0));
     let tri_w = tri_p / max(tri_p.x + tri_p.y + tri_p.z, 1e-4);
-    let r_xy = textureSample(rock_tex, tex_smp, vec2<f32>(p_rock.x, world.y) * 0.038).rgb;
-    let r_zy = textureSample(rock_tex, tex_smp, vec2<f32>(p_rock.y, world.y) * 0.038).rgb;
-    let r_xz = textureSample(rock_tex, tex_smp, p_rock * 0.038).rgb;
-    let rock_tex_col = r_xy * tri_w.z + r_zy * tri_w.x + r_xz * tri_w.y;
-    let snow_tex_col = textureSample(snow_tex, tex_smp, p_rock * 0.025).rgb;
+    let haut_dx = dpdx(world.y);
+    let haut_dy = dpdy(world.y);
 
     let slope_rock = smoothstep(0.84, 0.56, abs(in.world_normal.y)) * (1.0 - smoothstep(6000.0, 22000.0, dist));
     if slope_rock > 0.01 {
         let strata = vnoise(vec2<f32>(p_t.x * 0.08 + p_t.y * 0.05, world.y * 0.28));
         let crags = vnoise(vec2<f32>(p_t.x * 0.35 - p_t.y * 0.22, world.y * 0.65));
         let proc_rock = mix(vec3<f32>(0.18, 0.19, 0.21), vec3<f32>(0.36, 0.35, 0.33), strata) * (0.72 + 0.56 * crags);
-        let rock_mod = select(proc_rock, mix(proc_rock, rock_tex_col, 0.72), detail.alpine.x > 0.5);
+        var rock_mod = proc_rock;
+        if detail.alpine.x > 0.5 {
+            let e = 0.038;
+            let r_xy = textureSampleGrad(rock_tex, tex_smp, vec2<f32>(p_t.x, world.y) * e,
+                vec2<f32>(dpx.x, haut_dx) * e, vec2<f32>(dpy.x, haut_dy) * e).rgb;
+            let r_zy = textureSampleGrad(rock_tex, tex_smp, vec2<f32>(p_t.y, world.y) * e,
+                vec2<f32>(dpx.y, haut_dx) * e, vec2<f32>(dpy.y, haut_dy) * e).rgb;
+            let r_xz = textureSampleGrad(rock_tex, tex_smp, p_t * e, dpx * e, dpy * e).rgb;
+            rock_mod = mix(proc_rock, r_xy * tri_w.z + r_zy * tri_w.x + r_xz * tri_w.y, 0.72);
+        }
         rgb = mix(rgb, mix(rgb * 0.85, rock_mod, 0.65), slope_rock);
     }
 
@@ -672,7 +678,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         if snow_w > 0.01 {
             let sastrugi = 0.94 + 0.08 * vnoise(p_t * 0.12);
             let proc_snow = vec3<f32>(0.85, 0.90, 0.96) * sastrugi;
-            let snow_col = select(proc_snow, mix(proc_snow, snow_tex_col * 1.05, 0.65), detail.alpine.y > 0.5);
+            var snow_col = proc_snow;
+            if detail.alpine.y > 0.5 {
+                let neige = textureSampleGrad(snow_tex, tex_smp, p_t * 0.025, dpx * 0.025, dpy * 0.025).rgb;
+                snow_col = mix(proc_snow, neige * 1.05, 0.65);
+            }
             rgb = mix(rgb, snow_col, snow_w);
         }
     }
@@ -696,9 +706,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     pbr_input.material.base_color = vec4<f32>(rgb, pbr_input.material.base_color.a);
     var out: FragmentOutput;
     // Sol cuit (par défaut) : sans éclairage par pixel ; avec `--sol-pbr`, éclairage complet.
-    if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
-        out.color = apply_pbr_lighting(pbr_input);
-    } else {
+@if(SOL_PBR)
+    { out.color = apply_pbr_lighting(pbr_input); }
+@if(!SOL_PBR)
+    {
         out.color = pbr_input.material.base_color;
         // Le sol est cuit, mais les hangars, les arbres et le planeur doivent y poser leur ombre : on lit la carte d'ombres
         // du soleil, sans le reste de l'éclairage.
@@ -707,8 +718,8 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
             let view_z = dot(vec4<f32>(view.view_from_world[0].z, view.view_from_world[1].z, view.view_from_world[2].z,
                 view.view_from_world[3].z), in.world_position);
             let au_soleil = fetch_directional_shadow(0u, in.world_position, in.world_normal, view_z, in.position.xy);
-            // Une ombre reste éclairée par le ciel : plus sombre et plus bleue, jamais noire.
-            out.color = vec4<f32>(out.color.rgb * mix(vec3<f32>(0.50, 0.56, 0.68), vec3<f32>(1.0), au_soleil), out.color.a);
+            // Une ombre reste éclairée par le ciel : plus sombre et plus bleue, jamais noire. NON VÉRIFIÉ : dosage à l'œil.
+            out.color = vec4<f32>(out.color.rgb * mix(vec3<f32>(0.36, 0.43, 0.58), vec3<f32>(1.0), au_soleil), out.color.a);
         }
     }
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);

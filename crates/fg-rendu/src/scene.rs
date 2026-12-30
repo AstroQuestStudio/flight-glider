@@ -172,7 +172,8 @@ pub fn setup(
         extension: crate::ground_detail::GroundDetail::new(strength, origin.0)
             .with_relief(args.relief.unwrap_or(crate::ground_detail::DEFAULT_RELIEF))
             .with_textures(matieres, 1.0)
-            .with_alpine(rock, snow),
+            .with_alpine(rock, snow)
+            .with_eclairage(variant != "unlit"),
     });
     commands.insert_resource(make_terrain(&ts, ground_mat));
 

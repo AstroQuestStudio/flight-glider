@@ -123,6 +123,27 @@ fn images_calmes(deja: u32, en_attente: usize) -> u32 {
     }
 }
 
+/// Avec `FG_CHRONO`, note les shaders compilés une fois l'écran de chargement parti : ce sont eux qui font saccader.
+fn signaler_les_compilations_en_vol(
+    shaders: Res<ShadersEnAttente>,
+    intro: Option<Res<FlightIntro>>,
+    time: Res<Time>,
+    mut avant: Local<usize>,
+) {
+    if intro.is_some_and(|i| i.ready_at.is_none()) || std::env::var_os("FG_CHRONO").is_none() {
+        return;
+    }
+    if shaders.0 != *avant {
+        eprintln!(
+            "chrono : en vol à {:.1} s, {} shaders en attente, image de {:.1} ms",
+            time.elapsed_secs(),
+            shaders.0,
+            time.delta_secs() * 1000.0
+        );
+        *avant = shaders.0;
+    }
+}
+
 pub fn plugin(app: &mut App) {
     app.init_resource::<ShadersEnAttente>();
     if let Some(rendu) = app.get_sub_app_mut(RenderApp) {
@@ -144,6 +165,10 @@ pub fn plugin(app: &mut App) {
                 .run_if(in_state(AppState::Loading)),
         )
         .add_systems(OnExit(AppState::Loading), cleanup)
+        .add_systems(
+            Update,
+            signaler_les_compilations_en_vol.run_if(in_state(AppState::Flight)),
+        )
         .add_systems(
             Update,
             intro
@@ -494,6 +519,7 @@ fn intro(
     roots: Query<Entity, With<IntroEntity>>,
     mut voiles: Query<&mut BackgroundGradient, With<VoileBas>>,
     shaders: Res<ShadersEnAttente>,
+    foret: Option<Res<crate::foret_view::ForetEnFabrication>>,
 ) {
     let dt = time.delta_secs();
     if roots.is_empty() && intro.age == 0.0 {
@@ -525,7 +551,12 @@ fn intro(
     }
     let ring = intro.first_ring.unwrap_or(1).max(1);
     let terrain_pret = intro.first_ring.is_some() && ready >= ring;
-    intro.calmes = images_calmes(intro.calmes, shaders.0);
+    // La forêt se fabrique en tâche de fond puis amène ses propres pipelines : le calme ne compte qu'après elle.
+    intro.calmes = if foret.is_some() {
+        0
+    } else {
+        images_calmes(intro.calmes, shaders.0)
+    };
     let done = terrain_pret && intro.calmes >= IMAGES_CALMES;
     let target = PREPARE_SHARE + (1.0 - PREPARE_SHARE) * (ready as f32 / ring as f32).min(1.0);
     intro.shown = approach(intro.shown, target, 5.0, dt).max(intro.shown.min(target));
@@ -553,7 +584,9 @@ fn intro(
     let label = if intro.ready_at.is_some() {
         "Prêt au décollage".to_string()
     } else {
-        if terrain_pret {
+        if terrain_pret && foret.is_some() {
+            "Plantation de la forêt".to_string()
+        } else if terrain_pret {
             "Préparation de l'affichage".to_string()
         } else {
             format!("Construction du terrain : {ready} / {ring} morceaux")

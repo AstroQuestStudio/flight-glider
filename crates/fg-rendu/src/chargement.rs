@@ -13,6 +13,8 @@
 use std::sync::{Arc, Mutex, mpsc};
 
 use bevy::prelude::*;
+use bevy::render::render_resource::PipelineCache;
+use bevy::render::{ExtractSchedule, MainWorld, RenderApp};
 
 use crate::menu::PendingFlight;
 use crate::premier_lancement::{self, FirstDownload};
@@ -79,12 +81,15 @@ pub struct FlightIntro {
     ready_at: Option<f32>,
     paused_by_us: bool,
     affiche: Option<String>,
+    /// Images de suite sans shader en attente de compilation.
+    calmes: u32,
 }
 
 impl FlightIntro {
     pub fn new(affiche: Option<String>) -> Self {
         Self {
             affiche,
+            calmes: 0,
             shown: PREPARE_SHARE,
             age: 0.0,
             first_ring: None,
@@ -94,7 +99,35 @@ impl FlightIntro {
     }
 }
 
+/// Pipelines de rendu pas encore compilés, recopiés du monde de rendu à chaque image.
+#[derive(Resource, Default)]
+struct ShadersEnAttente(usize);
+
+/// Images de suite sans compilation en attente avant de découvrir la scène : des pipelines arrivent encore dans les
+/// premières images, au fil des objets qui deviennent visibles.
+const IMAGES_CALMES: u32 = 10;
+
+fn compter_les_shaders(mut monde: ResMut<MainWorld>, cache: Res<PipelineCache>) {
+    let en_attente = cache.waiting_pipelines().count();
+    if let Some(mut s) = monde.get_resource_mut::<ShadersEnAttente>() {
+        s.0 = en_attente;
+    }
+}
+
+/// Images calmes accumulées : toute compilation en attente remet le compte à zéro.
+fn images_calmes(deja: u32, en_attente: usize) -> u32 {
+    if en_attente == 0 {
+        deja.saturating_add(1)
+    } else {
+        0
+    }
+}
+
 pub fn plugin(app: &mut App) {
+    app.init_resource::<ShadersEnAttente>();
+    if let Some(rendu) = app.get_sub_app_mut(RenderApp) {
+        rendu.add_systems(ExtractSchedule, compter_les_shaders);
+    }
     app.add_plugins(crate::ui::plugin)
         .add_systems(OnEnter(AppState::Loading), start)
         .add_systems(
@@ -460,6 +493,7 @@ fn intro(
     )>,
     roots: Query<Entity, With<IntroEntity>>,
     mut voiles: Query<&mut BackgroundGradient, With<VoileBas>>,
+    shaders: Res<ShadersEnAttente>,
 ) {
     let dt = time.delta_secs();
     if roots.is_empty() && intro.age == 0.0 {
@@ -490,16 +524,19 @@ fn intro(
         intro.first_ring = Some(ready + pending);
     }
     let ring = intro.first_ring.unwrap_or(1).max(1);
-    let done = intro.first_ring.is_some() && ready >= ring;
+    let terrain_pret = intro.first_ring.is_some() && ready >= ring;
+    intro.calmes = images_calmes(intro.calmes, shaders.0);
+    let done = terrain_pret && intro.calmes >= IMAGES_CALMES;
     let target = PREPARE_SHARE + (1.0 - PREPARE_SHARE) * (ready as f32 / ring as f32).min(1.0);
     intro.shown = approach(intro.shown, target, 5.0, dt).max(intro.shown.min(target));
     if std::env::var_os("FG_CHRONO").is_some()
         && (intro.age * 2.0).floor() != ((intro.age - dt) * 2.0).floor()
     {
         eprintln!(
-            "chrono : écran {:>6.1} s, image de {:>6.1} ms, terrain {ready} prêts / {pending} en cours (anneau {ring})",
+            "chrono : écran {:>6.1} s, image de {:>6.1} ms, terrain {ready} prêts / {pending} en cours (anneau {ring}), {} shaders en attente",
             intro.age,
-            dt * 1000.0
+            dt * 1000.0,
+            shaders.0
         );
     }
     if intro.ready_at.is_none() && (done || intro.age > TERRAIN_TIMEOUT) {
@@ -516,7 +553,11 @@ fn intro(
     let label = if intro.ready_at.is_some() {
         "Prêt au décollage".to_string()
     } else {
-        format!("Construction du terrain : {ready} / {ring} morceaux")
+        if terrain_pret {
+            "Préparation de l'affichage".to_string()
+        } else {
+            format!("Construction du terrain : {ready} / {ring} morceaux")
+        }
     };
     let shown = if intro.ready_at.is_some() {
         1.0
@@ -555,6 +596,13 @@ fn intro(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn un_shader_en_attente_remet_le_compte_a_zero() {
+        assert_eq!(images_calmes(0, 0), 1);
+        assert_eq!(images_calmes(9, 0), 10);
+        assert_eq!(images_calmes(9, 3), 0);
+    }
 
     #[test]
     fn le_fondu_ne_noircit_pas_les_fonds_transparents() {

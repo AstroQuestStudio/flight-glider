@@ -29,6 +29,7 @@ mod data_out;
 mod donnees_joueur;
 mod eau_surface;
 mod eau_view;
+mod echelle;
 mod env_lighting;
 mod fai_task;
 mod fenetre_sol;
@@ -560,6 +561,7 @@ fn flight_plugin(app: &mut App) {
                 terrain::place_chunks,
                 gfx::hotkeys,
                 gfx::apply_settings,
+                echelle::appliquer,
                 gfx::adaptive_tick,
                 gfx::taa_reset_on_recenter,
             )

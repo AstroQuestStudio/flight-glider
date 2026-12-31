@@ -1176,7 +1176,10 @@ pub fn interact(
         return;
     };
     let mut best: Option<(f32, &ClickableControl)> = None;
-    if let Some(cursor) = win.cursor_position()
+    // La caméra peut dessiner dans une image réduite (échelle de rendu) : la souris est ramenée à sa taille.
+    if let Some(cursor) = win
+        .cursor_position()
+        .map(|c| c * cam.logical_target_size().unwrap_or(win.size()) / win.size())
         && let Ok(ray) = cam.viewport_to_world(cam_tf, cursor)
     {
         for (ctrl, tf) in &clickables {

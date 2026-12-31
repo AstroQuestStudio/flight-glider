@@ -142,6 +142,8 @@ pub struct Args {
     /// `--vent-herbe m` : amplitude du vent à la pointe des brins (0 = herbe immobile).
     pub grass_wind: Option<f32>,
     pub water_radius: Option<f64>,
+    /// `--echelle-rendu k` : échelle de la 3D pour ce lancement (0,5 à 1 ; 0 = automatique).
+    pub render_scale: Option<f32>,
     /// `--sans-hud` : texte du HUD masqué dès le départ (captures de scènes cinématiques).
     pub no_hud: bool,
     /// Instructeur à bord : muet (`--sans-instructeur`), ou texte seul (`--sans-voix`).
@@ -269,6 +271,7 @@ impl Default for Args {
             grass_density: None,
             grass_wind: None,
             water_radius: None,
+            render_scale: None,
             no_hud: false,
             no_instructor: false,
             no_voice: false,
@@ -417,6 +420,12 @@ pub fn parse_args_from(argv: Vec<String>) -> Args {
             "--herbe" => a.grass_radius = it.next().and_then(|v| v.parse().ok()),
             "--densite-herbe" => a.grass_density = it.next().and_then(|v| v.parse().ok()),
             "--vent-herbe" => a.grass_wind = it.next().and_then(|v| v.parse().ok()),
+            "--echelle-rendu" => {
+                a.render_scale = it
+                    .next()
+                    .and_then(|v| v.parse::<f32>().ok())
+                    .filter(|v| v.is_finite());
+            }
             "--rayon-eau" => a.water_radius = it.next().and_then(|v| v.parse().ok()),
             "--sans-hud" => a.no_hud = true,
             "--sans-instructeur" => a.no_instructor = true,

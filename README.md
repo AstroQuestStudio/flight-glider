@@ -950,6 +950,7 @@ target\debug\fg-rendu.exe --capture image.png --warp 25 --bank 0.5 --view chase 
 target\debug\fg-rendu.exe --capture image.png --capture-delai 60            # attend 60 s de plus avant la photo (le planeur vole pendant ce temps)
 target\debug\fg-rendu.exe --capture image.png --capture-film 8 --capture-glisse 30 --cam-fixe 0 0 50 90 -5 --sol  # 8 images de suite à 1/60 s, caméra avançant à 30 m/s
 target\debug\fg-rendu.exe --bench 30 --res 1920x1080                              # mesure les performances
+target\release\fg-rendu.exe --echelle-rendu 0.75                               # 3D à 75 %, interface nette (0,5 à 1 ; 0 = automatique)
 ```
 
 | Touche | Action |

@@ -212,6 +212,8 @@ pub struct GfxSettings {
     /// Préférences personnelles, conservées quand on change de préréglage : champ de vision vertical (degrés),
     /// synchronisation verticale, compteur d'images.
     pub champ: f32,
+    /// Échelle de rendu de la 3D, de 0,5 à 1 ; 0 = automatique (voir `echelle.rs`).
+    pub echelle_rendu: f32,
     pub vsync: bool,
     pub compteur: bool,
 }
@@ -240,6 +242,7 @@ impl GfxSettings {
             nuages: q,
             eclat: true,
             champ: CHAMP_DEFAUT,
+            echelle_rendu: 0.0,
             vsync: false,
             compteur: false,
         };
@@ -289,6 +292,7 @@ impl GfxSettings {
     pub fn avec_prereglage(&self, q: Quality) -> Self {
         Self {
             champ: self.champ,
+            echelle_rendu: self.echelle_rendu,
             vsync: self.vsync,
             compteur: self.compteur,
             ..Self::preset(q)
@@ -332,6 +336,13 @@ impl GfxSettings {
                     }
                 }
                 "nettete" => s.sharpen = matches!(v, "oui" | "1" | "vrai"),
+                "echelle-rendu" => {
+                    if v == "auto" {
+                        s.echelle_rendu = 0.0;
+                    } else {
+                        borne(v, crate::echelle::ECHELLE_MIN, 1.0, |x| s.echelle_rendu = x);
+                    }
+                }
                 "detail-sol" => {
                     if let Ok(x) = v.replace(',', ".").parse::<f32>()
                         && x.is_finite()
@@ -402,6 +413,14 @@ impl GfxSettings {
             ("nuages", self.nuages.name().to_string()),
             ("halo", oui(self.eclat).to_string()),
             ("champ-vision", self.champ.to_string()),
+            (
+                "echelle-rendu",
+                if self.echelle_rendu > 0.0 {
+                    self.echelle_rendu.to_string()
+                } else {
+                    "auto".to_string()
+                },
+            ),
             ("synchro-verticale", oui(self.vsync).to_string()),
             ("compteur-images", oui(self.compteur).to_string()),
         ];

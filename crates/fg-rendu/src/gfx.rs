@@ -539,6 +539,8 @@ pub struct CleCamera {
     nettete: Option<f32>,
     contact: bool,
     halo: bool,
+    /// `--prepass` : passe de profondeur préalable demandée au lancement.
+    prepasse: bool,
 }
 
 /// Le moteur de rendu que les réglages pilotent, hors caméra.
@@ -619,6 +621,7 @@ pub fn apply_settings(
         nettete: settings.sharpen.then_some(settings.nettete_force),
         contact,
         halo: settings.eclat,
+        prepasse: args.prepass,
     };
     if derniere.as_ref() == Some(&cle) {
         return;
@@ -691,6 +694,9 @@ fn apply_to_camera(commands: &mut Commands, e: Entity, settings: &CleCamera) {
         AaMode::Taa => {
             cam.insert((Msaa::Off, TemporalAntiAliasing::default(), MipBias(-0.5)));
         }
+    }
+    if settings.prepasse {
+        cam.insert(DepthPrepass);
     }
     // Le composant entraîne la prépasse de profondeur, où les herbes et les arbres n'entrent pas.
     if settings.contact {

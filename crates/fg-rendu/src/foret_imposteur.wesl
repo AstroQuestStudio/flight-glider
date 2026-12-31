@@ -2,10 +2,11 @@
 // chaque sommet est projeté sur les plans des trois vues cuites les plus proches de la direction de vue, mélangées au
 // fragment. Les normales cuites (repère de l'arbre) sont tournées du cap de l'arbre puis éclairées par le soleil du jeu.
 // Grille des vues : la même que `tools/blender/foret.py`.
+import fg_rendu::eclairage_mat::eclairer_mat;
 import bevy_pbr::render::{
     mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT,
     mesh_view_bindings::{view, lights, globals},
-    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing, calculate_view},
+    pbr_functions::{main_pass_post_lighting_processing, calculate_view},
     pbr_types::{pbr_input_new, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},
     view_transformations::position_world_to_clip,
 };
@@ -386,7 +387,7 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
         let traverse = lights.directional_lights[0].color.rgb * (0.085 * contre + 0.018 * envers);
         p.material.emissive = vec4<f32>(albedo * vec3<f32>(1.15, 1.25, 0.55) * traverse, 1.0);
     }
-    var out = apply_pbr_lighting(p);
+    var out = eclairer_mat(p);
     out = vec4<f32>(out.rgb * ombre_nuages(p.world_position.xyz, foret.ombre), out.a);
     out = main_pass_post_lighting_processing(p, out);
     return out;

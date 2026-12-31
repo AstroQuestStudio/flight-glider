@@ -189,6 +189,7 @@ impl MaterialExtension for Proche {
 pub type ProcheMaterial = ExtendedMaterial<StandardMaterial, Proche>;
 
 pub fn plugin(app: &mut App) {
+    bevy::shader::load_shader_library!(app, "eclairage_mat.wesl");
     embedded_asset!(app, "foret_imposteur.wesl");
     embedded_asset!(app, "foret_proche.wesl");
     app.add_plugins((

@@ -5,9 +5,10 @@
 // bandeau, du soubassement, des portails. Les fenêtres sont en creux (parallaxe analytique) et, de près, on voit la pièce
 // derrière la vitre (intérieur simulé, sans aucune géométrie). Au loin, tout se fond dans la teinte moyenne : rien ne
 // scintille. Dimensions et couleurs : valeurs d'habillage, NON VÉRIFIÉES.
+import fg_rendu::eclairage_mat::eclairer_mat;
 import bevy_pbr::render::forward_io::{VertexOutput, FragmentOutput};
 import bevy_pbr::render::pbr_fragment::pbr_input_from_standard_material;
-import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing};
+import bevy_pbr::render::pbr_functions::{main_pass_post_lighting_processing};
 import bevy_pbr::render::pbr_types::STANDARD_MATERIAL_FLAGS_UNLIT_BIT;
 import bevy_pbr::render::mesh_view_bindings::{view, lights};
 
@@ -630,7 +631,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     var out: FragmentOutput;
     if (pbr_input.material.flags & STANDARD_MATERIAL_FLAGS_UNLIT_BIT) == 0u {
-        out.color = apply_pbr_lighting(pbr_input);
+        out.color = eclairer_mat(pbr_input);
     } else {
         out.color = pbr_input.material.base_color;
     }

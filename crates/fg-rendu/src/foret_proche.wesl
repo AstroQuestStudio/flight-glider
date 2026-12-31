@@ -1,12 +1,13 @@
 // Arbres proches : maillage instancié à cartes de feuillage. La teinte de chaque arbre vient de l'étiquette du maillage
 // (`MeshTag`), la cime se balance avec le vent, et l'arbre s'efface par tramage au profit de son imposteur.
+import fg_rendu::eclairage_mat::eclairer_mat;
 import bevy_pbr::render::{
     mesh_functions,
     forward_io::{Vertex, VertexOutput, FragmentOutput, decompress_vertex},
     view_transformations::position_world_to_clip,
     mesh_view_bindings::{view, lights, globals},
     pbr_fragment::pbr_input_from_standard_material,
-    pbr_functions::{alpha_discard, apply_pbr_lighting, main_pass_post_lighting_processing},
+    pbr_functions::{alpha_discard, main_pass_post_lighting_processing},
     pbr_types::STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK,
 };
 
@@ -126,7 +127,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         p.material.emissive = vec4<f32>(p.material.base_color.rgb * vec3<f32>(1.15, 1.25, 0.55) * traverse, 1.0);
     }
     var out: FragmentOutput;
-    out.color = apply_pbr_lighting(p);
+    out.color = eclairer_mat(p);
     out.color = vec4<f32>(out.color.rgb * ombre_nuages(p.world_position.xyz, foret.ombre), out.color.a);
     out.color = main_pass_post_lighting_processing(p, out.color);
     return out;

@@ -24,9 +24,9 @@ use fg_sim::fg_zone::parcelles::CULTURES;
 
 /// Écart entre brins (m), rayons intérieur et extérieur, largeur d'un brin (m), par anneau. Valeurs d'habillage.
 const ANNEAUX: [[f32; 4]; 3] = [
-    [0.06, 0.0, 11.0, 0.024],
-    [0.25, 10.0, 38.0, 0.085],
-    [0.75, 33.0, 105.0, 0.24],
+    [0.06, 0.0, 14.0, 0.022],
+    [0.15, 9.0, 32.0, 0.07],
+    [0.75, 31.0, 105.0, 0.24],
 ];
 /// Densité de réglage pour laquelle les écarts ci-dessus valent tels quels.
 const DENSITE_REF: f32 = 30.0;
@@ -231,7 +231,7 @@ impl Tuile {
                     .abs()
                     .max((x - e).abs())
                     .hypot((y - s).abs().max((y - n).abs()));
-                if proche > f64::from(self.dehors) || lointain < 0.7 * f64::from(self.dedans) {
+                if proche > f64::from(self.dehors) || lointain < 0.4 * f64::from(self.dedans) {
                     continue;
                 }
                 emprise = Some(emprise.map_or((o, s, e, n), |a| {
@@ -582,7 +582,7 @@ mod tests {
                         };
                         let (px, py) = (pose(i, x), pose(j, y));
                         let d = (px - x).hypot(py - y);
-                        let dedans_min = 0.7 * f64::from(dedans);
+                        let dedans_min = 0.4 * f64::from(dedans);
                         if d >= f64::from(dehors) || (dedans > 0.0 && d <= dedans_min) {
                             continue;
                         }

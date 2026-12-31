@@ -161,6 +161,99 @@ fn reduce(t: &Tile, lod: u8) -> Tile {
     Tile { rgb, n }
 }
 
+/// Un bloc de colonnes d'une même tuile : de quelle colonne à quelle colonne, et pour chacune les deux colonnes de la
+/// photo (en octets) et la part de la seconde. Mêmes formules que [`sample_tile`].
+struct Bloc {
+    debut: usize,
+    tuile: Arc<Tile>,
+    colonnes: Vec<(usize, usize, f32)>,
+}
+
+/// Lit une couche ligne par ligne ; les blocs ne sont refaits que quand la ligne change de rangée de tuiles.
+struct Lecteur<'a> {
+    span: f64,
+    tuiles: &'a HashMap<(i64, i64), Arc<Tile>>,
+    xs: &'a [f64],
+    rangee: Option<i64>,
+    blocs: Vec<Bloc>,
+}
+
+impl<'a> Lecteur<'a> {
+    fn new(span: f64, tuiles: &'a HashMap<(i64, i64), Arc<Tile>>, xs: &'a [f64]) -> Self {
+        Self {
+            span,
+            tuiles,
+            xs,
+            rangee: None,
+            blocs: Vec::new(),
+        }
+    }
+
+    fn preparer(&mut self, iy: i64) {
+        self.blocs.clear();
+        let span = self.span;
+        let mut debut = 0;
+        while debut < self.xs.len() {
+            let ix = (self.xs[debut] / span).floor() as i64;
+            let fin = debut
+                + self.xs[debut..]
+                    .iter()
+                    .take_while(|&&x| (x / span).floor() as i64 == ix)
+                    .count();
+            if let Some(t) = self.tuiles.get(&(ix, iy)) {
+                let dernier = t.n as f64 - 1.0;
+                let colonnes = self.xs[debut..fin]
+                    .iter()
+                    .map(|&x| {
+                        let u = (x - ix as f64 * span) / span * t.n as f64 - 0.5;
+                        let u0 = u.floor();
+                        (
+                            u0.clamp(0.0, dernier) as usize * 3,
+                            (u0 + 1.0).clamp(0.0, dernier) as usize * 3,
+                            (u - u0) as f32,
+                        )
+                    })
+                    .collect();
+                self.blocs.push(Bloc {
+                    debut,
+                    tuile: t.clone(),
+                    colonnes,
+                });
+            }
+            debut = fin;
+        }
+    }
+
+    /// Remplit `out` avec la ligne d'ordonnée `y` (`None` hors couverture) ; vrai si au moins un texel est couvert.
+    fn ligne(&mut self, y: f64, out: &mut [Option<[f32; 3]>]) -> bool {
+        let iy = (y / self.span).floor() as i64;
+        if self.rangee != Some(iy) {
+            self.preparer(iy);
+            self.rangee = Some(iy);
+        }
+        out.fill(None);
+        for b in &self.blocs {
+            let n = b.tuile.n;
+            let v = (1.0 - (y - iy as f64 * self.span) / self.span) * n as f64 - 0.5;
+            let v0 = v.floor();
+            let fv = (v - v0) as f32;
+            let dernier = n as f64 - 1.0;
+            let haut = &b.tuile.rgb[v0.clamp(0.0, dernier) as usize * n * 3..][..n * 3];
+            let bas = &b.tuile.rgb[(v0 + 1.0).clamp(0.0, dernier) as usize * n * 3..][..n * 3];
+            for (o, &(i0, i1, fu)) in out[b.debut..].iter_mut().zip(&b.colonnes) {
+                *o = Some(std::array::from_fn(|k| {
+                    let (a, b) = (f32::from(haut[i0 + k]), f32::from(haut[i1 + k]));
+                    let (c, d) = (f32::from(bas[i0 + k]), f32::from(bas[i1 + k]));
+                    let top = a + (b - a) * fu;
+                    let bot = c + (d - c) * fu;
+                    top + (bot - top) * fv
+                }));
+            }
+        }
+        !self.blocs.is_empty()
+    }
+}
+
 /// Positions des texels CALÉS SUR LES BORDS : le premier et le dernier sont exactement sur l'arête du carré. Deux
 /// morceaux voisins du même niveau lisent alors la même couleur le long de leur arête commune (plus de couture due au
 /// demi-texel de décalage) ; les coordonnées de texture des sommets en tiennent compte (`terrain.rs`). Ligne 0 au nord.
@@ -322,34 +415,10 @@ impl Ortho {
         out
     }
 
-    /// Distance (m) du point `(x, y)` à la plus proche tuile **absente** parmi les huit voisines de sa tuile (`f64::MAX` s'il
-    /// n'y en a pas) : c'est la distance au bord de la couverture, au plus près des tuiles manquantes.
-    fn edge_distance(&self, x: f64, y: f64) -> f64 {
-        let (ix, iy) = (
-            (x / self.span).floor() as i64,
-            (y / self.span).floor() as i64,
-        );
-        let mut d = f64::MAX;
-        for dj in -1..=1 {
-            for di in -1..=1 {
-                let k = (ix + di, iy + dj);
-                if (di, dj) == (0, 0) || self.fichiers().contains_key(&k) {
-                    continue;
-                }
-                let (x0, y0) = (k.0 as f64 * self.span, k.1 as f64 * self.span);
-                let dx = (x0 - x).max(0.0).max(x - (x0 + self.span));
-                let dy = (y0 - y).max(0.0).max(y - (y0 + self.span));
-                d = d.min(dx.hypot(dy));
-            }
-        }
-        d
-    }
-
-    /// Poids (0 à 1) de la couche de détail au point `(x, y)` : 1 loin du bord de sa couverture, 0 au bord, avec un
-    /// lissage sur [`FEATHER_M`] mètres.
+    /// Poids (0 à 1) de la couche de détail au point `(x, y)`, pour les essais : voir [`Ortho::poids_du_detail`].
+    #[cfg(test)]
     fn detail_weight(&self, x: f64, y: f64) -> f32 {
-        let t = (self.edge_distance(x, y) / FEATHER_M).clamp(0.0, 1.0) as f32;
-        t * t * (3.0 - 2.0 * t)
+        self.poids_du_detail(x, y, &mut HashMap::new())
     }
 
     /// Toutes les tuiles touchées par le carré existent-elles ?
@@ -531,17 +600,6 @@ impl Ortho {
         local
     }
 
-    /// Couleur (RGB 0..255) au point local `(x, y)` d'après les tuiles déjà chargées, `None` hors couverture.
-    fn texel(&self, local: &HashMap<(i64, i64), Arc<Tile>>, x: f64, y: f64) -> Option<[f32; 3]> {
-        let key = (
-            (x / self.span).floor() as i64,
-            (y / self.span).floor() as i64,
-        );
-        local
-            .get(&key)
-            .map(|t| sample_tile(t, self.span, key.0, key.1, x, y))
-    }
-
     /// Niveau 0 **seul** de [`Ortho::chunk_texture`] (mêmes octets) : la composition d'une fenêtre entière, qui sert de
     /// référence aux pages.
     #[cfg(test)]
@@ -572,7 +630,8 @@ impl Ortho {
         out
     }
 
-    /// Ajoute à `out` les texels de la grille `xs × ys` ; `shade` a un octet par texel.
+    /// Ajoute à `out` les texels de la grille `xs × ys` ; `shade` a un octet par texel. `xs` croît et `ys` décroît : la
+    /// tuile et les colonnes ne se calculent qu'une fois par bloc, pas à chaque texel.
     fn remplir(
         &self,
         out: &mut Vec<u8>,
@@ -593,45 +652,99 @@ impl Ortho {
             .detail
             .as_ref()
             .is_some_and(|d| !d.covers_all(x0 - FEATHER_M, y0 - FEATHER_M, size + 2.0 * FEATHER_M));
+        let mut large = Lecteur::new(self.span, &local, xs);
+        let mut fine = self
+            .detail
+            .as_ref()
+            .zip(local_detail.as_ref())
+            .map(|(d, l)| (d, Lecteur::new(d.span, l, xs)));
+        let vide = vec![None; xs.len()];
+        let mut ligne = vide.clone();
+        let mut detail = vide;
+        // Tuiles de détail manquantes autour de chaque tuile, relevées une fois : le fondu ne prend aucun verrou.
+        let mut manques: HashMap<(i64, i64), Vec<(f64, f64)>> = HashMap::new();
         for (r, &y) in ys.iter().enumerate() {
+            let fine_la = match &mut fine {
+                Some((_, l)) => l.ligne(y, &mut detail),
+                None => false,
+            };
+            // La couche large ne sert que là où le détail manque ou s'efface.
+            let large_utile = !fine_la || feather || detail.iter().any(Option::is_none);
+            if large_utile {
+                large.ligne(y, &mut ligne);
+            }
+            let ombres = shade.map(|m| &m[r * xs.len()..(r + 1) * xs.len()]);
             for (c, &x) in xs.iter().enumerate() {
-                let detailed = match (&self.detail, &local_detail) {
-                    (Some(d), Some(l)) => d.texel(l, x, y),
-                    _ => None,
-                };
-                let base = |this: &Self| match this.texel(&local, x, y) {
+                let base = || match ligne[c] {
                     Some(c) => c,
                     None => {
                         let f = fallback(x, y);
                         [f[0] * 255.0, f[1] * 255.0, f[2] * 255.0]
                     }
                 };
-                let rgb = match (detailed, &self.detail) {
-                    (Some(c), Some(d)) if feather => {
-                        let w = d.detail_weight(x, y);
+                let rgb = match (detail[c], &fine) {
+                    (Some(v), Some((d, _))) if feather => {
+                        let w = d.poids_du_detail(x, y, &mut manques);
                         if w >= 1.0 {
-                            c
+                            v
                         } else {
-                            let b = base(self);
+                            let b = base();
                             [
-                                b[0] + (c[0] - b[0]) * w,
-                                b[1] + (c[1] - b[1]) * w,
-                                b[2] + (c[2] - b[2]) * w,
+                                b[0] + (v[0] - b[0]) * w,
+                                b[1] + (v[1] - b[1]) * w,
+                                b[2] + (v[2] - b[2]) * w,
                             ]
                         }
                     }
-                    (Some(c), _) => c,
-                    (None, _) => base(self),
+                    (Some(v), _) => v,
+                    (None, _) => base(),
                 };
-                let k = shade.map_or(1.0, |m| f32::from(m[r * xs.len() + c]) / 255.0);
+                let k = ombres.map_or(1.0, |m| f32::from(m[c]) / 255.0);
+                // Arrondi au plus proche ; la conversion borne à 0..255.
                 out.extend_from_slice(&[
-                    (rgb[0] * k).round().clamp(0.0, 255.0) as u8,
-                    (rgb[1] * k).round().clamp(0.0, 255.0) as u8,
-                    (rgb[2] * k).round().clamp(0.0, 255.0) as u8,
+                    (rgb[0] * k + 0.5) as u8,
+                    (rgb[1] * k + 0.5) as u8,
+                    (rgb[2] * k + 0.5) as u8,
                     255,
                 ]);
             }
         }
+    }
+
+    /// Poids (0 à 1) de la couche de détail au point `(x, y)` : 1 loin du bord de sa couverture, 0 au bord, avec un
+    /// lissage sur [`FEATHER_M`] mètres. La distance au bord est celle à la plus proche tuile **absente** parmi les huit
+    /// voisines ; `manques` les garde d'un texel à l'autre.
+    fn poids_du_detail(
+        &self,
+        x: f64,
+        y: f64,
+        manques: &mut HashMap<(i64, i64), Vec<(f64, f64)>>,
+    ) -> f32 {
+        let (ix, iy) = (
+            (x / self.span).floor() as i64,
+            (y / self.span).floor() as i64,
+        );
+        let autour = manques.entry((ix, iy)).or_insert_with(|| {
+            let fichiers = self.fichiers();
+            (-1..=1)
+                .flat_map(|dj| (-1..=1).map(move |di| (di, dj)))
+                .filter(|&(di, dj)| {
+                    (di, dj) != (0, 0) && !fichiers.contains_key(&(ix + di, iy + dj))
+                })
+                .map(|(di, dj)| ((ix + di) as f64 * self.span, (iy + dj) as f64 * self.span))
+                .collect()
+        });
+        let mut d = f64::MAX;
+        for &(x0, y0) in autour.iter() {
+            let dx = (x0 - x).max(0.0).max(x - (x0 + self.span));
+            let dy = (y0 - y).max(0.0).max(y - (y0 + self.span));
+            // Plus loin que le fondu, la distance exacte ne change rien au poids.
+            if dx < FEATHER_M && dy < FEATHER_M {
+                d = d.min(dx.hypot(dy));
+            }
+        }
+        let t = (d / FEATHER_M).clamp(0.0, 1.0) as f32;
+        t * t * (3.0 - 2.0 * t)
     }
 
     /// Texture RGBA8 (sRGB) de `side`² pixels (puissance de deux) d'un carré de côté `size` dont le coin sud-ouest est
@@ -677,20 +790,24 @@ impl Ortho {
             let h = s / 2;
             let dst_base = out.len();
             out.resize(dst_base + h * h * 4, 255);
-            for r in 0..h {
-                for c in 0..h {
-                    let i00 = start + ((2 * r) * s + 2 * c) * 4;
-                    let i01 = i00 + 4;
-                    let i10 = i00 + s * 4;
-                    let i11 = i10 + 4;
-                    let dst = dst_base + (r * h + c) * 4;
+            let (faits, neuf) = out.split_at_mut(dst_base);
+            for (r, ligne) in neuf.chunks_exact_mut(h * 4).enumerate() {
+                let haut = &faits[start + 2 * r * s * 4..][..s * 4];
+                let bas = &faits[start + (2 * r + 1) * s * 4..][..s * 4];
+                for ((d, a), b) in ligne
+                    .as_chunks_mut::<4>()
+                    .0
+                    .iter_mut()
+                    .zip(haut.as_chunks::<8>().0)
+                    .zip(bas.as_chunks::<8>().0)
+                {
                     for k in 0..4 {
-                        let sum = u32::from(out[i00 + k])
-                            + u32::from(out[i01 + k])
-                            + u32::from(out[i10 + k])
-                            + u32::from(out[i11 + k])
+                        let somme = u16::from(a[k])
+                            + u16::from(a[k + 4])
+                            + u16::from(b[k])
+                            + u16::from(b[k + 4])
                             + 2;
-                        out[dst + k] = (sum / 4) as u8;
+                        d[k] = (somme / 4) as u8;
                     }
                 }
             }

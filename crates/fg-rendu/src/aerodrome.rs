@@ -220,6 +220,16 @@ struct Forme {
     /// Coordonnées en mètres, à plat sur chaque face : `u` horizontal, `v` descend la plus grande pente.
     uv: Vec<[f32; 2]>,
     i: Vec<u32>,
+    /// Couleur de sommet : patine de la tôle (blanc : neuve).
+    c: Vec<[f32; 4]>,
+    /// Teinte des faces à venir ; `None` : blanc.
+    teinte: Option<Vec3>,
+}
+
+/// Éclaboussures et poussière : la tôle est brunie au ras du sol et propre passé 1,3 m. Dosage à l'œil, NON VÉRIFIÉ.
+fn salissure(y: f32) -> Vec3 {
+    let t = (y / 1.3).clamp(0.0, 1.0);
+    Vec3::new(0.68, 0.63, 0.55).lerp(Vec3::ONE, t * t * (3.0 - 2.0 * t))
 }
 
 impl Forme {
@@ -232,6 +242,8 @@ impl Forme {
             self.p.push(v.to_array());
             self.n.push(n.to_array());
             self.uv.push([v.dot(travers), -v.dot(montee)]);
+            let teinte = self.teinte.unwrap_or(Vec3::ONE) * salissure(v.y);
+            self.c.push(teinte.extend(1.0).to_array());
         }
         self.i.extend([base, base + 1, base + 2]);
     }
@@ -304,6 +316,7 @@ impl Forme {
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.p)
         .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, self.n)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uv)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.c)
         .with_inserted_indices(Indices::U32(self.i))
     }
 }
@@ -357,9 +370,28 @@ fn batir_hangar(coins: [Point; 4], hauteur: f32, portes: f64, clair: bool) -> Pi
     let facade = (0..4)
         .max_by(|&i, &j| murs[i].2.dot(voulu).total_cmp(&murs[j].2.dot(voulu)))
         .unwrap_or(0);
-    for &(x, y, n) in &murs {
-        p.bardage.face(x + fond, y + fond, y + haut, x + haut, n);
+    // Une graine par hangar : deux voisins n'ont pas les mêmes plaques.
+    let graine = coins
+        .iter()
+        .fold(0.0f64, |s, c| s + c.0 * 12.9898 + c.1 * 78.233);
+    let tirage = |k: usize| {
+        ((graine + k as f64 * 37.719).sin() * 43_758.545)
+            .fract()
+            .abs() as f32
+    };
+    let pied = Vec3::Y * 1.3f32.min(hauteur * 0.5);
+    for (m, &(x, y, n)) in murs.iter().enumerate() {
+        // Plaque par plaque : la tôle d'un vieux mur n'a pas partout le même gris.
+        let plaques = (x.distance(y) / 2.1).round().max(1.0) as usize;
+        for k in 0..plaques {
+            let u = x.lerp(y, k as f32 / plaques as f32);
+            let v = x.lerp(y, (k + 1) as f32 / plaques as f32);
+            p.bardage.teinte = Some(Vec3::splat(0.95 + 0.08 * tirage(100 * m + k)));
+            p.bardage.face(u + fond, v + fond, v + pied, u + pied, n);
+            p.bardage.face(u + pied, v + pied, v + haut, u + haut, n);
+        }
     }
+    p.bardage.teinte = None;
     // Pignons et toit à deux pans, faîtage dans le grand axe.
     for s in [-1.0f32, 1.0] {
         let (g, d) = (coin(s, s) + haut, coin(s, -s) + haut);
@@ -372,7 +404,37 @@ fn batir_hangar(coins: [Point; 4], hauteur: f32, portes: f64, clair: bool) -> Pi
         let cime = |sa: f32| a * ((la + debord) * sa) + faite + Vec3::Y * 0.04;
         let dehors = (b * s + Vec3::Y * 2.0).normalize();
         let (x, y) = if s > 0.0 { (-1.0, 1.0) } else { (1.0, -1.0) };
-        p.toit.face(bas(x), bas(y), cime(y), cime(x), dehors);
+        let plaques = (la * 2.0 / 2.4).round().max(1.0) as usize;
+        for k in 0..plaques {
+            let f = |j: usize| x + (y - x) * j as f32 / plaques as f32;
+            let h = tirage(1_000 + k + if s > 0.0 { 500 } else { 0 });
+            // Une plaque sur dix a rouillé ou a été changée.
+            p.toit.teinte = Some(if h > 0.9 {
+                Vec3::new(0.84, 0.72, 0.62)
+            } else {
+                Vec3::splat(0.9 + 0.14 * h)
+            });
+            p.toit
+                .face(bas(f(k)), bas(f(k + 1)), cime(f(k + 1)), cime(f(k)), dehors);
+        }
+        p.toit.teinte = None;
+        // Gouttière au bas du pan et descentes aux deux bouts.
+        let egout = b * ((lb + debord + 0.07) * s) + Vec3::Y * (hauteur - 0.14);
+        p.acier.boite(
+            egout,
+            a * (la + debord),
+            Vec3::Y * 0.07,
+            a.cross(Vec3::Y) * 0.09,
+        );
+        for bout in [-1.0f32, 1.0] {
+            let pied = a * ((la - 0.25) * bout) + b * ((lb + 0.07) * s);
+            p.acier.boite(
+                pied + Vec3::Y * ((hauteur - 0.2) * 0.5),
+                a * 0.055,
+                Vec3::Y * ((hauteur - 0.2) * 0.5),
+                a.cross(Vec3::Y) * 0.055,
+            );
+        }
         // Plaques translucides des toits clairs.
         if clair {
             let n = (la / 3.0).round().max(2.0) as i32;
@@ -431,6 +493,26 @@ fn batir_hangar(coins: [Point; 4], hauteur: f32, portes: f64, clair: bool) -> Pi
         Vec3::Y * 0.11,
         t.cross(Vec3::Y) * 0.14,
     );
+    // Soubassement en béton au pied des murs, interrompu devant les portes.
+    for (m, &(x, y, n)) in murs.iter().enumerate() {
+        let (axe, moitie) = ((y - x).normalize_or(Vec3::X), x.distance(y) * 0.5);
+        let centre = (x + y) * 0.5 + n * 0.04 + Vec3::Y * 0.05;
+        let mut socle = |s: f32, demi: f32| {
+            p.dalle.boite(
+                centre + axe * s,
+                axe * demi,
+                Vec3::Y * 0.4,
+                axe.cross(Vec3::Y) * 0.04,
+            );
+        };
+        if m == facade {
+            let reste = (moitie - demi_porte) * 0.5;
+            socle(-(demi_porte + reste), reste);
+            socle(demi_porte + reste, reste);
+        } else {
+            socle(0.0, moitie);
+        }
+    }
     p.dalle.boite(
         milieu + n * 2.2 - Vec3::Y * 0.1,
         t * (demi_porte + 0.6),
@@ -826,6 +908,29 @@ mod tests {
         let sol = f.couvert(site);
         assert!(sol.contient(centre));
         assert!(!sol.contient((0.0, 0.0)));
+    }
+
+    #[test]
+    fn la_tole_d_un_hangar_est_brunie_au_pied() {
+        assert!(salissure(0.0).x < 0.75);
+        assert_eq!(salissure(2.0), Vec3::ONE);
+        let p = batir_hangar(
+            [(-10.0, -6.0), (10.0, -6.0), (10.0, 6.0), (-10.0, 6.0)],
+            5.0,
+            180.0,
+            false,
+        );
+        for f in [&p.bardage, &p.toit, &p.portes] {
+            assert_eq!(f.c.len(), f.p.len());
+        }
+        let au_pied = p
+            .bardage
+            .p
+            .iter()
+            .zip(&p.bardage.c)
+            .filter(|(q, _)| q[1] < 0.0)
+            .all(|(_, c)| c[0] < 0.8);
+        assert!(au_pied);
     }
 
     #[test]

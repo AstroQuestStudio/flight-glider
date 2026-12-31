@@ -96,6 +96,14 @@ fn pbr_input_from_standard_material(
 
     let double_sided = (flags & pbr_types::STANDARD_MATERIAL_FLAGS_DOUBLE_SIDED_BIT) != 0u;
 
+    // Flight Glider : variation de la normale à l'écran, prise ici hors de toute branche (voir plus bas).
+    @if(!MESHLET_MESH_MATERIAL_PASS)
+    let ecart_x = dpdx(in.world_normal);
+    @if(!MESHLET_MESH_MATERIAL_PASS)
+    let ecart_y = dpdy(in.world_normal);
+    @if(!MESHLET_MESH_MATERIAL_PASS)
+    let noyau_reflet = min(0.5 * (dot(ecart_x, ecart_x) + dot(ecart_y, ecart_y)), 0.18);
+
     var pbr_input: pbr_types::PbrInput = pbr_input_from_vertex_output(in, is_front, double_sided);
     pbr_input.material.flags = flags;
     pbr_input.material.base_color *= base_color;
@@ -366,6 +374,12 @@ pbr_input.material.uv_transform = uv_transform;
             }
         }
         pbr_input.material.metallic = metallic;
+        // Flight Glider : là où la normale tourne vite d'un pixel à l'autre (arêtes, fuselage vu de loin), un reflet
+        // net scintille. On élargit le reflet d'autant (Tokuyoshi et Kaplanyan 2019, mêmes constantes que Filament).
+        @if(!MESHLET_MESH_MATERIAL_PASS) {
+            let alpha = perceptual_roughness * perceptual_roughness;
+            perceptual_roughness = sqrt(sqrt(saturate(alpha * alpha + noyau_reflet)));
+        }
         pbr_input.material.perceptual_roughness = perceptual_roughness;
 
         // Clearcoat factor

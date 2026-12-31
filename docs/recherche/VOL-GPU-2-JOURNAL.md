@@ -52,6 +52,19 @@ développement n'en a pas.
   carte), soit à peu près deux fois moins de brins menés au bout du shader. Le nombre de brins posés ne change presque pas
   (303 000 → 306 000 au réglage de référence).
 
+## Bevy (copie corrigée dans `vendor/bevy_pbr`)
+
+- Fuite de la répartition des lampes (PR Bevy n° 26588) : **mesurée dans le jeu** avec une sonde temporaire, la liste
+  « en attente » gagnait une entrée de 40 octets par image et par vue (150 après 150 images), soit environ 9 Mo par
+  heure de vol à 60 images/s et par vue (calcul). Corrigée.
+- Répartition des lampes à vide : en vol (ni lampe, ni sonde, ni décalque), Bevy recréait et réécrivait à chaque image
+  environ 0,5 Mo de tampons par vue (calculé d'après les capacités par défaut) puis lançait cinq passes. Désormais des
+  tampons vides sont posés une fois (journal `bevy_pbr::cluster=debug` : une ligne par vue). Le hangar, qui a une lampe,
+  garde le chemin complet (capture identique à 0,03 % de pixels près). Gain de temps non chronométré.
+- Anticrénelage des reflets (matériaux standard) : deux dérivées et quelques multiplications par pixel. Captures
+  cockpit et extérieur : 0,09 % et 0,02 % de pixels changés, sur les arêtes et pièces fines. L'effet attendu (moins de
+  scintillement) se voit en mouvement : **non vérifié**.
+
 ## Pas commencé
 
 Le reste du catalogue.

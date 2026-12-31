@@ -99,7 +99,7 @@ use bevy_render::{
 use bevy_shader::{Shader, ShaderDefVal};
 use bevy_utils::default;
 use bytemuck::{Pod, Zeroable};
-use tracing::{error, trace, warn};
+use tracing::{debug, error, trace, warn};
 
 use crate::{
     cluster::{
@@ -341,8 +341,6 @@ struct ViewClusteringReadbackData {
     /// This starts out at the default size as specified by the allocation and
     /// can grow based on the results of GPU readback.
     max_index_list_capacity: usize,
-    /// Buffers corresponding to GPU readback operations in progress.
-    metadata_staging_pending_buffers: Vec<Buffer>,
     /// Buffers corresponding to GPU readback operations that are finished.
     ///
     /// These buffers are ready for reuse.
@@ -373,24 +371,22 @@ impl ViewClusteringReadbackData {
         ViewClusteringReadbackData {
             z_slice_list_capacity: settings.initial_z_slice_list_capacity,
             max_index_list_capacity: settings.initial_index_list_capacity,
-            metadata_staging_pending_buffers: vec![],
             metadata_staging_free_buffers: vec![],
             last_frame_statistics: None,
         }
     }
 
     fn get_or_create_staging_buffer(&mut self, render_device: &RenderDevice) -> Buffer {
-        let staging_buffer = self.metadata_staging_free_buffers.pop().unwrap_or_else(|| {
+        // Flight Glider : la version d'origine gardait en plus une copie de chaque poignée dans une liste « en attente »
+        // jamais vidée, soit une entrée de plus à chaque image. Le rappel de lecture garde déjà la sienne.
+        self.metadata_staging_free_buffers.pop().unwrap_or_else(|| {
             render_device.create_buffer(&BufferDescriptor {
                 label: Some("clustering metadata staging buffer"),
                 size: ClusterMetadata::min_size().into(),
                 usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
                 mapped_at_creation: false,
             })
-        });
-        self.metadata_staging_pending_buffers
-            .push(staging_buffer.clone());
-        staging_buffer
+        })
     }
 
     /// Updates this [`ViewClusteringReadbackData`] with new information from
@@ -1599,6 +1595,10 @@ pub fn extract_clusters_for_gpu_clustering(
     commands.insert_resource(global_cluster_settings.clone());
 }
 
+/// Flight Glider : marque une vue dont les tampons de répartition, vides, sont déjà en place (avec leur nombre de cases).
+#[derive(Component)]
+pub(crate) struct ViewClustersIdle(usize);
+
 /// Creates associated buffers necessary to perform GPU clustering for all
 /// views.
 pub(crate) fn prepare_clusters_for_gpu_clustering(
@@ -1609,6 +1609,7 @@ pub(crate) fn prepare_clusters_for_gpu_clustering(
         &ExtractedClusterConfig,
         Option<&RenderViewLightProbes<EnvironmentMapLight>>,
         Option<&RenderViewLightProbes<IrradianceVolume>>,
+        Option<&ViewClustersIdle>,
     )>,
     render_clustered_decals: Res<RenderClusteredDecals>,
     render_device: Res<RenderDevice>,
@@ -1634,15 +1635,48 @@ pub(crate) fn prepare_clusters_for_gpu_clustering(
         extracted_cluster_config,
         maybe_environment_maps,
         maybe_irradiance_volumes,
+        idle,
     ) in &views_query
     {
+        let cluster_count = extracted_cluster_config.dimensions.x as usize
+            * extracted_cluster_config.dimensions.y as usize
+            * extracted_cluster_config.dimensions.z as usize;
+
+        // Flight Glider : en vol il n'y a ni lampe, ni sonde, ni décalque. La version d'origine créait et remplissait
+        // quand même tous les tampons à chaque image, puis lançait les cinq passes. Ici : une liste vide, posée une fois.
+        if gpu_clustered_lights_storage.sans_lampe()
+            && maybe_environment_maps.is_none_or(|p| p.is_empty())
+            && maybe_irradiance_volumes.is_none_or(|p| p.is_empty())
+            && render_clustered_decals.clusterable_decal_count() == 0
+        {
+            all_view_main_entities.insert(*view_main_entity);
+            if let Some(data) = render_view_clustering_index_list_sizes
+                .views
+                .get(view_main_entity)
+                && let Ok(mut data) = data.lock()
+            {
+                data.last_frame_statistics = None;
+            }
+            if idle.is_none_or(|i| i.0 != cluster_count) {
+                let mut bindings =
+                    ViewClusterBindings::new(BufferBindingType::Storage { read_only: false });
+                bindings.clear();
+                bindings.reserve_clusters(cluster_count);
+                bindings.reserve_indices(1);
+                bindings.write_buffers(render_device, &render_queue);
+                debug!("Répartition des lampes : rien à répartir, {cluster_count} cases vides posées une fois ({view_entity}).");
+                commands
+                    .entity(view_entity)
+                    .remove::<(ViewGpuClusteringBuffers, ViewClusteringBindGroups)>()
+                    .insert((bindings, ViewClustersIdle(cluster_count)));
+            }
+            continue;
+        }
+
         // Allocate the cluster array.
         let mut view_clusters_bindings =
             ViewClusterBindings::new(BufferBindingType::Storage { read_only: false });
         view_clusters_bindings.clear();
-        let cluster_count = extracted_cluster_config.dimensions.x as usize
-            * extracted_cluster_config.dimensions.y as usize
-            * extracted_cluster_config.dimensions.z as usize;
         view_clusters_bindings.reserve_clusters(cluster_count);
 
         all_view_main_entities.insert(*view_main_entity);
@@ -1720,6 +1754,7 @@ pub(crate) fn prepare_clusters_for_gpu_clustering(
 
         commands
             .entity(view_entity)
+            .remove::<ViewClustersIdle>()
             .insert((view_clusters_bindings, view_gpu_clustering_buffers));
     }
 

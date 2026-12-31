@@ -161,6 +161,8 @@ pub struct GlobalClusterableObjectMeta {
 pub struct GpuClusteredLights {
     data: RawBufferVec<GpuClusteredLight>,
     is_storage_buffer: bool,
+    /// Flight Glider : vraies lampes de l'image. `data` reçoit une fausse lampe quand il est vide.
+    reelles: usize,
 }
 
 #[derive(Component)]
@@ -285,6 +287,7 @@ impl GpuClusteredLights {
         GpuClusteredLights {
             data: RawBufferVec::new(BufferUsages::UNIFORM),
             is_storage_buffer: false,
+            reelles: 0,
         }
     }
 
@@ -292,11 +295,17 @@ impl GpuClusteredLights {
         GpuClusteredLights {
             data: RawBufferVec::new(BufferUsages::STORAGE),
             is_storage_buffer: true,
+            reelles: 0,
         }
     }
 
     pub(crate) fn clear(&mut self) {
         self.data.clear();
+        self.reelles = 0;
+    }
+
+    pub(crate) fn sans_lampe(&self) -> bool {
+        self.reelles == 0
     }
 
     pub(crate) fn len(&self) -> usize {
@@ -310,6 +319,7 @@ impl GpuClusteredLights {
     pub(crate) fn add(&mut self, light: GpuClusteredLight) {
         if self.is_storage_buffer || self.data.len() < MAX_UNIFORM_BUFFER_CLUSTERABLE_OBJECTS {
             self.data.push(light);
+            self.reelles += 1;
         }
     }
 

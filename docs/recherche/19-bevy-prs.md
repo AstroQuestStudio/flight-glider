@@ -49,6 +49,9 @@
 4. **Suivre** `#25978` (instances GPU), `#26175` (OpenPBR), `#24280` (suréchantillonnage) : on les adopte à la sortie de la 0.21 plutôt que de les porter.
 5. **Ne rien porter sans mesure** : une PR non mesurée sur nos deux machines (Iris Xe et carte dédiée) n'entre pas.
 
+**Suite (31/12/2026)** : `vendor/bevy_pbr` existe (voir `vendor/README.md`). #26588 y est reportée après mesure dans le
+jeu ; le besoin de #24427 (anticrénelage des reflets) y est couvert par quelques lignes à nous.
+
 ## Limites de ce tri
 - Les PR de pertinence faible ou nulle n'ont été lues que sur le titre et les étiquettes.
 - L'état de revue lu (`mergeable`, `reviewDecision`) est relatif à `main`, pas au tag 0.20.1.

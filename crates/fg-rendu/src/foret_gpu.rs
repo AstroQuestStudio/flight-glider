@@ -36,7 +36,7 @@ use bevy::{
             ViewBinnedRenderPhases,
         },
         render_resource::{
-            binding_types::{sampler, texture_2d, uniform_buffer},
+            binding_types::{sampler, texture_2d, uniform_buffer, uniform_buffer_sized},
             *,
         },
         renderer::{RenderDevice, RenderQueue},
@@ -53,6 +53,46 @@ pub const OCTETS_PAR_ARBRE: usize = 24;
 /// Bornes des valeurs de forme, décodées par `foret_imposteur.wesl`.
 const HAUTEUR_MAX: f32 = 100.0;
 const LARGEUR_MAX: f32 = 8.0;
+
+/// Cases de l'atlas (essences et variantes) et vues par case : voir `foret_imposteur.wesl`.
+const CASES_ATLAS: (usize, usize) = (4, 6);
+const VUES: usize = 8;
+/// Rectangles de silhouette envoyés au programme : un par vue de chaque case.
+const CADRES: usize = CASES_ATLAS.0 * CASES_ATLAS.1 * VUES * VUES;
+
+/// Rectangle occupé dans chaque vue de l'atlas (u0, v0, u1, v1, de 0 à 1) : les texels dont l'alpha atteint le seuil du
+/// programme. Le carré de chaque arbre est rogné à ces rectangles, la carte n'a plus à calculer le vide autour. Une vue
+/// vide a u0 > u1. Rendu en `f32` petit-boutiste, prêt pour le tampon.
+pub fn cadres(atlas: &[u8], largeur: usize) -> Arc<[u8]> {
+    let vue = largeur / (CASES_ATLAS.0 * VUES);
+    let mut octets = Vec::with_capacity(CADRES * 16);
+    for k in 0..CADRES {
+        let (cas, v) = (k / (VUES * VUES), k % (VUES * VUES));
+        let x0 = ((cas % CASES_ATLAS.0) * VUES + v % VUES) * vue;
+        let y0 = ((cas / CASES_ATLAS.0) * VUES + v / VUES) * vue;
+        let (mut u0, mut v0, mut u1, mut v1) = (vue, vue, 0, 0);
+        for y in 0..vue {
+            let ligne = ((y0 + y) * largeur + x0) * 4;
+            for x in 0..vue {
+                if atlas
+                    .get(ligne + x * 4 + 3)
+                    .is_some_and(|&a| a >= SEUIL_ALPHA)
+                {
+                    (u0, v0) = (u0.min(x), v0.min(y));
+                    (u1, v1) = (u1.max(x + 1), v1.max(y + 1));
+                }
+            }
+        }
+        let d = vue.max(1) as f32;
+        for c in [u0, v0, u1, v1] {
+            octets.extend_from_slice(&(c as f32 / d).to_le_bytes());
+        }
+    }
+    octets.into()
+}
+
+/// Alpha (sur 255) à partir duquel `foret_imposteur.wesl` garde un pixel (0,42).
+const SEUIL_ALPHA: u8 = 107;
 
 /// Ajoute un arbre au tampon d'instances.
 pub fn pousser(
@@ -107,6 +147,8 @@ pub struct ReglagesForet {
     pub uniformes: Uniformes,
     pub couleur: Handle<Image>,
     pub normales: Handle<Image>,
+    /// Silhouettes des vues (voir [`cadres`]), vide tant que la forêt n'est pas fabriquée.
+    pub cadres: Arc<[u8]>,
 }
 
 pub fn plugin(app: &mut App) {
@@ -169,6 +211,10 @@ fn preparer_pipeline(
                     texture_2d(TextureSampleType::Float { filterable: true }),
                 ),
                 (113, sampler(SamplerBindingType::Filtering)),
+                (
+                    104,
+                    uniform_buffer_sized(false, std::num::NonZeroU64::new(CADRES as u64 * 16)),
+                ),
             ),
         ),
     );
@@ -247,6 +293,8 @@ struct Commun {
     indices: Buffer,
     uniformes: UniformBuffer<Uniformes>,
     groupe: Option<BindGroup>,
+    /// Silhouettes déjà envoyées, et leur tampon.
+    cadres: Option<(Arc<[u8]>, Buffer)>,
 }
 
 fn preparer(
@@ -295,6 +343,7 @@ fn preparer(
                 }),
                 uniformes,
                 groupe: None,
+                cadres: None,
             });
         }
     }
@@ -309,6 +358,23 @@ fn grouper(
     device: Res<RenderDevice>,
 ) {
     let Some(mut commun) = commun else { return };
+    if reglages.cadres.len() == CADRES * 16
+        && commun
+            .cadres
+            .as_ref()
+            .is_none_or(|(d, _)| !Arc::ptr_eq(d, &reglages.cadres))
+    {
+        let tampon = device.create_buffer_with_data(&BufferInitDescriptor {
+            label: Some("silhouettes_arbres"),
+            contents: &reglages.cadres,
+            usage: BufferUsages::UNIFORM,
+        });
+        commun.cadres = Some((reglages.cadres.clone(), tampon));
+    }
+    let Some((_, silhouettes)) = commun.cadres.clone() else {
+        commun.groupe = None;
+        return;
+    };
     let (Some(couleur), Some(normales), Some(ombres), Some(liaison)) = (
         images.get(&reglages.couleur),
         images.get(&reglages.normales),
@@ -329,6 +395,7 @@ fn grouper(
             (103, &normales.texture_view),
             (112, &ombres.texture_view),
             (113, &ombres.sampler),
+            (104, silhouettes.as_entire_binding()),
         )),
     );
     commun.groupe = Some(groupe);

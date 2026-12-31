@@ -37,6 +37,8 @@ fn ombre_nuages(monde: vec3<f32>, reglage: vec4<f32>) -> f32 {
 @group(3) @binding(101) var couleur_tex: texture_2d<f32>;
 @group(3) @binding(102) var foret_smp: sampler;
 @group(3) @binding(103) var normale_tex: texture_2d<f32>;
+// Rectangle occupé dans chaque vue de chaque case (u0, v0, u1, v1), voir `foret_gpu::cadres`.
+@group(3) @binding(104) var<uniform> cadres: array<vec4<f32>, 1536>;
 
 const VUES: f32 = 8.0;
 const RAYON: f32 = 0.64;
@@ -90,6 +92,44 @@ fn uv_vue(l: vec3<f32>, cadre: vec2<f32>) -> vec2<f32> {
     return vec2<f32>(0.5 + dot(l, droite) / (2.0 * RAYON), 0.5 - dot(l, haut) / (2.0 * RAYON));
 }
 
+// Rectangle du plan du carré (x0, y0, x1, y1, en mètres le long de `droite` et `haut`) qui couvre la silhouette de la vue
+// `cadre`. `a` et `b` : ce que valent un mètre de `droite` et de `haut` dans le repère de l'arbre.
+fn emprise(a: vec3<f32>, b: vec3<f32>, cadre: vec2<f32>, cas: f32, marge_uv: f32, r: f32) -> vec4<f32> {
+    let k = u32(cas) * 64u + u32(cadre.y) * 8u + u32(cadre.x);
+    let c = cadres[k];
+    if c.x > c.z {
+        return vec4<f32>(r, r, -r, -r);
+    }
+    let bas = max(c.xy - marge_uv, vec2<f32>(0.0)) - 0.5;
+    let haut_uv = min(c.zw + marge_uv, vec2<f32>(1.0)) - 0.5;
+    let d = direction_vue(cadre);
+    let droite = normalize(vec3<f32>(d.z, 0.0, -d.x));
+    let haut = cross(d, droite);
+    // uv - 0,5 = M × (mètres) ; on inverse M et on prend les quatre coins.
+    let m00 = dot(a, droite) / (2.0 * RAYON);
+    let m01 = dot(b, droite) / (2.0 * RAYON);
+    let m10 = -dot(a, haut) / (2.0 * RAYON);
+    let m11 = -dot(b, haut) / (2.0 * RAYON);
+    let det = m00 * m11 - m01 * m10;
+    if abs(det) * r * r < 1e-3 {
+        return vec4<f32>(-r, -r, r, r);
+    }
+    let x = vec4<f32>(bas.x, haut_uv.x, bas.x, haut_uv.x);
+    let y = vec4<f32>(bas.y, bas.y, haut_uv.y, haut_uv.y);
+    let pa = (m11 * x - m01 * y) / det;
+    let pb = (m00 * y - m10 * x) / det;
+    return vec4<f32>(
+        min(min(pa.x, pa.y), min(pa.z, pa.w)),
+        min(min(pb.x, pb.y), min(pb.z, pb.w)),
+        max(max(pa.x, pa.y), max(pa.z, pa.w)),
+        max(max(pb.x, pb.y), max(pb.z, pb.w)),
+    );
+}
+
+fn reunir(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(min(a.xy, b.xy), max(a.zw, b.zw));
+}
+
 @vertex
 fn vertex(s: Sommet) -> Sortie {
     var out: Sortie;
@@ -127,12 +167,32 @@ fn vertex(s: Sommet) -> Sortie {
     let r = RAYON * h * max(l, 1.0);
     // Le carré est avancé vers la caméra pour que le sol ne mange pas le bas du houppier, et réduit d'autant.
     let avance = min(0.4 * h * max(l, 1.0), 0.5 * dist);
-    let decal = (droite * cx + haut * cy) * r;
+    // Le carré est rogné à la silhouette des vues mélangées : les pixels retirés étaient transparents de toute façon.
+    // Marge : le grain de feuillage (0,04) et un pixel et demi, pour les mipmaps et le filtrage.
+    let pixel = 2.0 * dist / (view.clip_from_view[1][1] * view.viewport.w);
+    let marge_uv = 0.04 + 1.5 * pixel / (2.0 * RAYON * h * clamp(l, 0.1, 1.0));
+    let echelle_arbre = vec3<f32>(h * l, h, h * l);
+    let axe_x = tourner(droite, -cap) / echelle_arbre;
+    let axe_y = tourner(haut, -cap) / echelle_arbre;
+    var boite = vec4<f32>(r, r, -r, -r);
+    if poids.x > 0.01 {
+        boite = reunir(boite, emprise(axe_x, axe_y, c0, cas, marge_uv, r));
+    }
+    if poids.y > 0.01 {
+        boite = reunir(boite, emprise(axe_x, axe_y, c1, cas, marge_uv, r));
+    }
+    if poids.z > 0.01 {
+        boite = reunir(boite, emprise(axe_x, axe_y, c2, cas, marge_uv, r));
+    }
+    boite = clamp(boite, vec4<f32>(-r), vec4<f32>(r));
+    let px = select(boite.x, max(boite.z, boite.x), cx > 0.0);
+    let py = select(boite.y, max(boite.w, boite.y), cy > 0.0);
+    let decal = droite * px + haut * py;
     var monde = centre + d * avance + decal * ((dist - avance) / dist);
     // Balancement de la cime.
     // `s.pied` n'est pas recentré : la phase ne saute pas au recentrage (voir `foret_proche.wesl`).
     let phase = s.pied.x * 0.11 + s.pied.z * 0.17;
-    let force = 0.0016 * h * max(cy, 0.0);
+    let force = 0.0016 * h * clamp(0.5 + 0.5 * py / r, 0.0, 1.0);
     monde.x += foret.vent.x * force * sin(foret.vent.z * 1.3 + phase);
     monde.z += foret.vent.y * force * sin(foret.vent.z * 1.1 + phase * 1.3);
 

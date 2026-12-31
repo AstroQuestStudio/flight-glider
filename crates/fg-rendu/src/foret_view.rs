@@ -758,6 +758,7 @@ struct Plants {
     moyennes: [Vec3; 8],
     /// Par case (essence et variante) : feuillage et bois, chacun s'il y en a (rameau nu : pas de feuillage).
     maillages: Vec<(Option<Mesh>, Option<Mesh>)>,
+    cadres: Arc<[u8]>,
     duree: f32,
 }
 
@@ -782,6 +783,7 @@ fn fabriquer(bc: bool, mois: u32, normales_pleines: bool) -> Plants {
         })
         .collect();
     let vues = Rgba::from(vues);
+    let cadres = foret_gpu::cadres(&vues.px, vues.largeur);
     let vues_normales = Rgba::from(vues_normales);
     let normales = if normales_pleines {
         vues_normales.mipmaps(arbres::VUE_PX, false)
@@ -796,6 +798,7 @@ fn fabriquer(bc: bool, mois: u32, normales_pleines: bool) -> Plants {
         feuillage: image_gpu(&atlas.mipmaps(arbres::CASE, true), false, bc),
         ecorces: (0..ECORCES).map(|g| textures_ecorce(g, bc)).collect(),
         maillages,
+        cadres,
         duree: debut.elapsed().as_secs_f32(),
     }
 }
@@ -846,6 +849,7 @@ pub fn installer(
     };
     reglages.couleur = images.add(plants.couleur);
     reglages.normales = images.add(plants.normales);
+    reglages.cadres = plants.cadres;
     let ext = Proche {
         vent: Vec4::ZERO,
         portee: Vec4::ZERO,

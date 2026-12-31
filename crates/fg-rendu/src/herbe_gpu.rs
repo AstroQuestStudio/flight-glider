@@ -25,8 +25,8 @@ use fg_sim::fg_zone::parcelles::CULTURES;
 /// Écart entre brins (m), rayons intérieur et extérieur, largeur d'un brin (m), par anneau. Valeurs d'habillage.
 const ANNEAUX: [[f32; 4]; 3] = [
     [0.06, 0.0, 11.0, 0.024],
-    [0.25, 10.0, 38.0, 0.075],
-    [0.75, 33.0, 105.0, 0.22],
+    [0.25, 10.0, 38.0, 0.085],
+    [0.75, 33.0, 105.0, 0.24],
 ];
 /// Densité de réglage pour laquelle les écarts ci-dessus valent tels quels.
 const DENSITE_REF: f32 = 30.0;

@@ -241,6 +241,10 @@ fn vertex(s: Sommet) -> Brin {
     if herbe.anneau.y > 0.0 {
         hauteur *= 1.15;
     }
+    // Au loin le pré s'aplatit dans le sol : des brins hauts et isolés y dessinaient une bande de petits cônes.
+    if !cultive {
+        hauteur *= mix(1.0, 0.55, smoothstep(9.0, 30.0, d));
+    }
     var largeur = herbe.anneau.w * (0.7 + 0.6 * h2.z);
     if cultive {
         // Sol nu, ou semis clairsemé.
@@ -257,8 +261,15 @@ fn vertex(s: Sommet) -> Brin {
     // Pâquerettes et pissenlits : par plaques (celles des touffes hautes), au printemps surtout.
     let part_fleurs = herbe.parc.z * select(0.0012, 0.045, h3.y > 0.80);
     let fleur = !cultive && herbe.anneau.y == 0.0 && h2.w > 1.0 - part_fleurs;
+    // Hampes à épi : quelques tiges de graminées montent au-dessus du pré, par plaques, hors des bandes tondues.
+    let hampe = !cultive && !fleur && tondu < 0.5 && herbe.anneau.y == 0.0 && h3.w > 0.45
+        && h1.w * 997.0 % 1.0 > 0.965 && herbe.saison.w < 0.95;
+    if hampe {
+        hauteur *= 1.55 + 0.5 * h2.y;
+        largeur *= 0.55;
+    }
     // Épis et fleurs de culture : la tige est fine et s'élargit près de la tête.
-    let tete = cultive && motif > 2.5 && motif < 4.5;
+    let tete = hampe || (cultive && motif > 2.5 && motif < 4.5);
 
     // La touffe a pu rapprocher le pied de son cœur.
     let pied_rendu2 = vec2<f32>(pied.x - herbe.origine.x, herbe.origine.y - pied.y);
@@ -287,7 +298,7 @@ fn vertex(s: Sommet) -> Brin {
             demi = 0.2 * largeur;
         } else if sommet < 4u {
             t = 0.8;
-            demi = 0.75 * largeur;
+            demi = select(0.75, 1.15, hampe) * largeur;
         }
     }
     var cote = 0.0;
@@ -307,7 +318,10 @@ fn vertex(s: Sommet) -> Brin {
     p += vec3<f32>(travers.x, 0.0, travers.y) * demi * cote;
     // Le brin se courbe : la pointe penche et redescend un peu.
     // L'herbe folle retombe plus qu'une tige de culture.
-    let chute = select(0.34, 0.18, cultive);
+    var chute = select(0.14 + 0.46 * hd.z * hd.z, 0.18, cultive);
+    if hampe {
+        chute = 0.12;
+    }
     p += vec3<f32>(penche.x * t * t, hauteur * (t - chute * t * t), penche.y * t * t);
     if fleur {
         // Une fleur : un petit losange d'environ 3 cm au sommet de l'herbe, incliné vers l'œil (à plat, on ne verrait
@@ -380,7 +394,13 @@ fn vertex(s: Sommet) -> Brin {
         normale = -normale;
     }
     normale = normalize(normale + large * cote * 0.55);
-    // De loin, les brins se fondent en une nappe : couleur et lumière moyennes, plus de grain isolé.
+    if hampe && t > 0.5 {
+        // Épi mûr : paille claire.
+        couleur = mix(couleur, vec3<f32>(1.55, 1.30, 0.66) * dot(moyen, vec3<f32>(0.3, 0.6, 0.1)), 0.75);
+    }
+    // De loin, les brins se fondent en une nappe : couleur et lumière moyennes, plus de grain isolé. La moyenne rejoint
+    // la couleur de la photo, celle du sol, pour que la limite des anneaux ne se voie pas.
+    moyen = mix(moyen, select(photo, teinte, cultive), 0.9 * smoothstep(6.0, 20.0, loin_oeil));
     let fondu = smoothstep(5.0, 30.0, loin_oeil);
     couleur = mix(couleur, moyen, fondu * 0.90);
     normale = normalize(mix(normale, vec3<f32>(0.0, 1.0, 0.0), fondu));

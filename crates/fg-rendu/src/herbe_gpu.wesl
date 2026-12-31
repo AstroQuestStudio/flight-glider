@@ -115,12 +115,15 @@ fn vertex(s: Sommet) -> Brin {
     var cellule = s.position.xz;
     // Gabarit partagé. Un MeshTag est propre à l'entité, même si le moteur réordonne les instances.
     if s.position.z < 0.0 {
+        // Tuile de 32 × 32 brins (voir `herbe_gpu.rs`).
         let n = u32(herbe.grille.x);
-        let rang = mesh_functions::get_tag(s.instance) + u32(s.position.x);
-        if rang >= n * n {
+        let tuile = mesh_functions::get_tag(s.instance);
+        let brin = u32(s.position.x);
+        let place = vec2<u32>((tuile & 0xffffu) * 32u + brin % 32u, (tuile >> 16u) * 32u + brin / 32u);
+        if place.x >= n || place.y >= n {
             return cache();
         }
-        cellule = vec2<f32>(f32(rang % n), f32(rang / n));
+        cellule = vec2<f32>(place);
     }
     let g = cellule * ecart;
     let replie = g + floor((oeil - g) / tour + vec2<f32>(0.5)) * tour;

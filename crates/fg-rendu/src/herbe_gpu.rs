@@ -3,7 +3,8 @@
 //! les grilles et la carte des altitudes qu'une fois ; ensuite seuls quelques nombres changent à chaque image.
 
 use bevy::asset::{RenderAssetUsages, embedded_asset};
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::{NoAutoAabb, NoFrustumCulling};
 use bevy::light::NotShadowCaster;
 use bevy::mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef};
 use bevy::pbr::{
@@ -172,10 +173,75 @@ fn grille(n: u32) -> Mesh {
     .with_inserted_indices(Indices::U32(indices))
 }
 
-/// Un seul gabarit pour les trois anneaux. Le MeshTag donne le premier brin du bloc.
-/// Le dernier bloc de chaque anneau peut déborder, le shader écarte sa fin.
-const BRINS_PAR_BLOC: u32 = 4096;
+/// Un seul gabarit pour les trois anneaux : une tuile carrée de brins voisins, repérée par le MeshTag (colonne sur les
+/// 16 bits bas, rangée sur les bits hauts). Les tuiles hors du champ ou hors de l'anneau ne sont pas dessinées ; le
+/// programme écarte ce qui dépasse de la grille.
+const COTE_TUILE: u32 = 32;
+const BRINS_PAR_BLOC: u32 = COTE_TUILE * COTE_TUILE;
 const _: () = assert!(BRINS_PAR_BLOC * 5 <= u16::MAX as u32 + 1);
+
+/// Débord maximal d'un brin autour de sa place dans la grille (m) : culture haute penchée, vent et souffle compris.
+const DEBORD_M: f64 = 2.5;
+
+/// Une tuile d'un anneau, en brins de sa grille.
+#[derive(Component, Clone, Copy)]
+pub struct Tuile {
+    colonne: u32,
+    rangee: u32,
+    /// Côté de la grille (brins), écart (m), rayons intérieur et extérieur (m).
+    n: u32,
+    ecart: f32,
+    dedans: f32,
+    dehors: f32,
+}
+
+/// Les intervalles (un ou deux) où le repli autour de l'œil pose les brins de `premier` à `dernier` (m dans la grille).
+fn replis(premier: f64, dernier: f64, oeil: f64, tour: f64) -> [Option<(f64, f64)>; 2] {
+    let milieu = 0.5 * (premier + dernier);
+    let decale = ((oeil - milieu) / tour + 0.5).floor() * tour;
+    let (a, b) = (premier + decale, dernier + decale);
+    let (bas, haut) = (oeil - 0.5 * tour, oeil + 0.5 * tour);
+    if a < bas {
+        [Some((bas, b)), Some((a + tour, haut))]
+    } else if b > haut {
+        [Some((a, haut)), Some((bas, b - tour))]
+    } else {
+        [Some((a, b)), None]
+    }
+}
+
+impl Tuile {
+    /// Rectangle (ouest, sud, est, nord, repère local) des brins que la tuile peut montrer quand l'œil est en `(x, y)` ;
+    /// `None` si tous sont hors de l'anneau.
+    fn emprise(&self, x: f64, y: f64) -> Option<(f64, f64, f64, f64)> {
+        let ecart = f64::from(self.ecart);
+        let tour = f64::from(self.n) * ecart;
+        let axe = |debut: u32, oeil: f64| {
+            let fin = (debut + COTE_TUILE).min(self.n) - 1;
+            replis(f64::from(debut) * ecart, f64::from(fin) * ecart, oeil, tour)
+        };
+        // Marge : la dispersion des pieds, le rapprochement des touffes et des rangs.
+        let marge = 2.0 * ecart + 1.0;
+        let mut emprise: Option<(f64, f64, f64, f64)> = None;
+        for (o, e) in axe(self.colonne * COTE_TUILE, x).into_iter().flatten() {
+            for (s, n) in axe(self.rangee * COTE_TUILE, y).into_iter().flatten() {
+                let (o, s, e, n) = (o - marge, s - marge, e + marge, n + marge);
+                let proche = (x - x.clamp(o, e)).hypot(y - y.clamp(s, n));
+                let lointain = (x - o)
+                    .abs()
+                    .max((x - e).abs())
+                    .hypot((y - s).abs().max((y - n).abs()));
+                if proche > f64::from(self.dehors) || lointain < 0.7 * f64::from(self.dedans) {
+                    continue;
+                }
+                emprise = Some(emprise.map_or((o, s, e, n), |a| {
+                    (a.0.min(o), a.1.min(s), a.2.max(e), a.3.max(n))
+                }));
+            }
+        }
+        emprise
+    }
+}
 
 fn grille_bloc() -> Mesh {
     let mut positions = Vec::with_capacity(BRINS_PAR_BLOC as usize * 5);
@@ -315,21 +381,37 @@ pub fn poser(
             },
         });
         let mesh = gabarit.clone().unwrap_or_else(|| meshes.add(grille(n)));
-        let pas = if blocs { BRINS_PAR_BLOC } else { n * n };
         candidats += n * n;
-        for debut in (0..n * n).step_by(pas as usize) {
-            let mut entite = commands.spawn((
-                Mesh3d(mesh.clone()),
-                MeshMaterial3d(material.clone()),
-                Transform::default(),
-                NoFrustumCulling,
-                NotShadowCaster,
-                Anneau,
-            ));
-            if blocs {
-                entite.insert(MeshTag::new(debut));
+        let tuiles = if blocs { n.div_ceil(COTE_TUILE) } else { 1 };
+        for rangee in 0..tuiles {
+            for colonne in 0..tuiles {
+                let mut entite = commands.spawn((
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(material.clone()),
+                    Transform::default(),
+                    NotShadowCaster,
+                    Anneau,
+                ));
+                if blocs {
+                    entite.insert((
+                        MeshTag::new(colonne | (rangee << 16)),
+                        Aabb::default(),
+                        // Sans quoi le moteur remet à chaque image la boîte du gabarit, et écarte des tuiles visibles.
+                        NoAutoAabb,
+                        Tuile {
+                            colonne,
+                            rangee,
+                            n,
+                            ecart,
+                            dedans,
+                            dehors,
+                        },
+                    ));
+                } else {
+                    entite.insert(NoFrustumCulling);
+                }
+                entites += 1;
             }
-            entites += 1;
         }
         herbe.materiaux.push(material);
     }
@@ -353,7 +435,7 @@ pub fn suivre(
     ombres: Res<crate::ombres::Ombres>,
     bande: Option<Res<BandeTondue>>,
     mut materials: ResMut<Assets<HerbeGpuMaterial>>,
-    mut anneaux: Query<&mut Visibility, With<Anneau>>,
+    mut anneaux: Query<(&mut Visibility, Option<&Tuile>, Option<&mut Aabb>), With<Anneau>>,
 ) {
     if herbe.materiaux.is_empty() {
         return;
@@ -364,12 +446,38 @@ pub fn suivre(
     let demi = PARCELLES_COTE_M * 0.5 - 200.0;
     let cultures = champs.is_some() && x.abs() < demi && y.abs() < demi;
     let voit = (herbe.couvre(x, y) || cultures) && cam.pos.z - ts.ground.height(x, y) < 90.0;
-    for mut v in &mut anneaux {
-        v.set_if_neq(if voit {
+    for (mut v, tuile, boite) in &mut anneaux {
+        let emprise = tuile.filter(|_| voit).map(|t| t.emprise(x, y));
+        v.set_if_neq(if voit && emprise != Some(None) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         });
+        // La boîte de la tuile, repère de rendu : le moteur écarte celles qui sont hors du champ.
+        if let (Some(Some((o, s, e, n))), Some(mut boite)) = (emprise, boite) {
+            let sols = [
+                (o, s),
+                (o, n),
+                (e, s),
+                (e, n),
+                (0.5 * (o + e), 0.5 * (s + n)),
+            ]
+            .map(|(a, b)| ts.ground.height(a, b));
+            let bas = sols.iter().copied().fold(f64::INFINITY, f64::min) - 4.0;
+            let haut = sols.iter().copied().fold(f64::NEG_INFINITY, f64::max) + 4.0 + DEBORD_M;
+            *boite = Aabb::from_min_max(
+                Vec3::new(
+                    (o - DEBORD_M - origin.0.x) as f32,
+                    bas as f32,
+                    (origin.0.y - n - DEBORD_M) as f32,
+                ),
+                Vec3::new(
+                    (e + DEBORD_M - origin.0.x) as f32,
+                    haut as f32,
+                    (origin.0.y - s + DEBORD_M) as f32,
+                ),
+            );
+        }
     }
     if !voit {
         return;
@@ -452,25 +560,68 @@ mod tests {
         }
     }
 
+    /// Tout brin que le programme garde (replié autour de l'œil, dans son anneau) est dans le rectangle de sa tuile :
+    /// ne pas dessiner les autres tuiles ne change donc rien à l'image.
     #[test]
-    fn les_blocs_reconstituent_les_grilles_dans_le_meme_ordre() {
-        for serre in [0.7, 1.0, 2.5] {
-            for [ecart, _, rayon, _] in ANNEAUX {
-                let n = cote_grille(ecart * serre, rayon);
-                let mut attendu = (0..n).flat_map(|j| (0..n).map(move |i| (i, j)));
-                for debut in (0..n * n).step_by(BRINS_PAR_BLOC as usize) {
-                    for local in 0..BRINS_PAR_BLOC {
-                        let id = debut + local;
-                        if id < n * n {
-                            assert_eq!(attendu.next(), Some((id % n, id / n)));
-                        } else {
-                            assert!(attendu.next().is_none());
+    fn aucun_brin_visible_ne_sort_de_sa_tuile() {
+        for [ecart, dedans, dehors, _] in ANNEAUX {
+            let n = cote_grille(ecart, dehors);
+            let tour = f64::from(n) * f64::from(ecart);
+            for (x, y) in [
+                (0.0, 0.0),
+                (3.3, -7.9),
+                (-512.4, 1203.7),
+                (tour * 0.5, -tour * 1.5),
+            ] {
+                // Un brin sur sept suffit : les rangées et colonnes extrêmes de chaque tuile sont tirées en plus.
+                for j in (0..n).filter(|j| j % 7 == 0 || (j % COTE_TUILE).is_multiple_of(31)) {
+                    for i in (0..n).filter(|i| i % 5 == 0 || (i % COTE_TUILE).is_multiple_of(31)) {
+                        let pose = |k: u32, oeil: f64| {
+                            let g = f64::from(k) * f64::from(ecart);
+                            g + ((oeil - g) / tour + 0.5).floor() * tour
+                        };
+                        let (px, py) = (pose(i, x), pose(j, y));
+                        let d = (px - x).hypot(py - y);
+                        let dedans_min = 0.7 * f64::from(dedans);
+                        if d >= f64::from(dehors) || (dedans > 0.0 && d <= dedans_min) {
+                            continue;
                         }
+                        let tuile = Tuile {
+                            colonne: i / COTE_TUILE,
+                            rangee: j / COTE_TUILE,
+                            n,
+                            ecart,
+                            dedans,
+                            dehors,
+                        };
+                        let (o, s, e, nord) = tuile.emprise(x, y).expect("tuile écartée à tort");
+                        assert!(px >= o && px <= e && py >= s && py <= nord, "{px} {py}");
                     }
                 }
-                assert!(attendu.next().is_none());
             }
         }
+    }
+
+    #[test]
+    fn les_tuiles_hors_de_l_anneau_sont_ecartees() {
+        let [ecart, dedans, dehors, _] = ANNEAUX[2];
+        let n = cote_grille(ecart, dehors);
+        let tuiles = n.div_ceil(COTE_TUILE);
+        let vues = (0..tuiles * tuiles)
+            .filter(|k| {
+                Tuile {
+                    colonne: k % tuiles,
+                    rangee: k / tuiles,
+                    n,
+                    ecart,
+                    dedans,
+                    dehors,
+                }
+                .emprise(0.0, 0.0)
+                .is_some()
+            })
+            .count();
+        assert!(vues < (tuiles * tuiles) as usize, "{vues}");
     }
 
     #[test]

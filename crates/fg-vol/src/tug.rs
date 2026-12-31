@@ -2226,7 +2226,9 @@ mod tests {
             t.gear = gear_down;
             t.flaps = 0.0;
             for _ in 0..(8 * 240) {
-                t.step(1.0 / 240.0, DVec3::ZERO, DVec3::ZERO, 0.0, 0.0, 0.05);
+                // Sol toujours 5 m dessous : sous la hauteur de rentrée, le train reste où le test l'a mis.
+                let sol = t.pos.z - 5.0;
+                t.step(1.0 / 240.0, DVec3::ZERO, DVec3::ZERO, sol, 0.0, 0.05);
             }
             t.airspeed_ms
         };
@@ -2238,6 +2240,22 @@ mod tests {
         );
         assert!(TugKind::Wt9Dynamic.profile().retractable_gear);
         assert!(!TugKind::Commodore180.profile().retractable_gear);
+    }
+
+    #[test]
+    fn le_train_rentre_en_4_s_au_dessus_de_10_m_seulement_s_il_est_retractable() {
+        let train = |kind, hauteur: f64, secondes: usize| {
+            let mut t = Tug6Dof::airborne(kind, DVec3::new(0.0, 0.0, 600.0), 0.0);
+            for _ in 0..(secondes * 240) {
+                let sol = t.pos.z - hauteur;
+                t.step(1.0 / 240.0, DVec3::ZERO, DVec3::ZERO, sol, 0.0, 0.05);
+            }
+            t.gear
+        };
+        assert_eq!(train(TugKind::Wt9Dynamic, 5.0, 5), 1.0);
+        assert!((train(TugKind::Wt9Dynamic, 50.0, 2) - 0.5).abs() < 0.01);
+        assert_eq!(train(TugKind::Wt9Dynamic, 50.0, 5), 0.0);
+        assert_eq!(train(TugKind::Commodore180, 50.0, 5), 1.0);
     }
 
     #[test]

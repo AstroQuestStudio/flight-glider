@@ -24,7 +24,7 @@ use crate::toits_tuiles::{BuildingMaterial, DEFAULT_STRENGTH as DEFAULT_TILE_STR
 use crate::{CameraSim, RenderOrigin, TerrainSeed, to_render};
 
 /// Côté d'une cellule (m) et rayon d'affichage autour de la caméra (m).
-const CELL: f64 = 400.0;
+pub(crate) const CELL: f64 = 400.0;
 pub const DEFAULT_RADIUS: f64 = 12_000.0;
 /// Au loin, les cellules sont groupées par carrés de `GROUPE × GROUPE` (1,6 km) : peu d'objets à dessiner, et les villages
 /// se voient comme en vrai. Un groupe est détaillé en cellules quand son bord est à moins de [`PROCHE_M`].

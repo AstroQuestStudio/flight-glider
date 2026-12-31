@@ -887,6 +887,26 @@ fn toit_en_retrait(
     Some(mesh)
 }
 
+/// Les bouches des souches de cheminée de la maison détaillée, dans le repère de [`extrude_detailed_at`] : d'où sort la
+/// fumée. `sol` est l'altitude du terrain au centre du bâtiment.
+pub fn cheminees(b: &Building, sol: f64, center: [f64; 2]) -> Vec<[f32; 3]> {
+    let m = extrude_detailed_at(b, sol, center, sol);
+    let briques: Vec<[f32; 3]> = m
+        .positions
+        .iter()
+        .zip(&m.roles)
+        .filter(|(_, r)| **r == ROLE_BRICK)
+        .map(|(p, _)| *p)
+        .collect();
+    // Une souche fait cinq faces de quatre sommets, le dessus en dernier.
+    briques
+        .as_chunks::<20>()
+        .0
+        .iter()
+        .map(|s| std::array::from_fn(|k| s[16..].iter().map(|p| p[k]).sum::<f32>() / 4.0))
+        .collect()
+}
+
 /// Souche de cheminée en brique, carrée de `2 × hw`, centrée sur `c` (plan) et orientée selon `u`, de `bas` à `haut`.
 fn souche(
     mesh: &mut BuildingMesh,
@@ -3038,6 +3058,22 @@ mod tests {
             extrude_detailed_at(&carre, 0.0, c, 0.0),
             extrude_at(&carre, 0.0, c)
         );
+    }
+
+    #[test]
+    fn les_bouches_des_cheminees_sont_au_dessus_du_toit() {
+        let mut avec = 0;
+        for k in 0..20 {
+            let mut b = rect(12.0, 8.0, 0.2, 7.0);
+            for p in &mut b.footprint {
+                p[0] += f64::from(k) * 37.0;
+            }
+            for [_, y, _] in cheminees(&b, 100.0, centroid(&b.footprint)) {
+                avec += 1;
+                assert!((107.0..108.5).contains(&y), "{y}");
+            }
+        }
+        assert!(avec > 8, "{avec}");
     }
 
     #[test]

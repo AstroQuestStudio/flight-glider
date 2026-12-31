@@ -748,8 +748,8 @@ struct Plants {
     normales: Image,
     ecorces: Vec<(Image, Image)>,
     moyennes: [Vec3; 8],
-    /// Par case (essence et variante) : feuillage, puis bois s'il y en a.
-    maillages: Vec<(Mesh, Option<Mesh>)>,
+    /// Par case (essence et variante) : feuillage et bois, chacun s'il y en a (rameau nu : pas de feuillage).
+    maillages: Vec<(Option<Mesh>, Option<Mesh>)>,
     duree: f32,
 }
 
@@ -760,7 +760,7 @@ fn fabriquer(bc: bool, mois: u32, normales_pleines: bool) -> Plants {
     let atlas = Rgba::from(atlas);
     let maillages = (0..arbres::ESSENCES * VARIANTES)
         .map(|k| {
-            let plante = arbres::plante(k % arbres::ESSENCES, k / arbres::ESSENCES, false);
+            let plante = arbres::plante_du_mois(k % arbres::ESSENCES, k / arbres::ESSENCES, mois);
             let bois = (!plante.bois.indices.is_empty()).then(|| {
                 let mut bois = maillage(&plante.bois);
                 if let Err(e) = bois.generate_tangents() {
@@ -768,7 +768,9 @@ fn fabriquer(bc: bool, mois: u32, normales_pleines: bool) -> Plants {
                 }
                 bois
             });
-            (maillage(&plante.feuillage), bois)
+            let feuillage =
+                (!plante.feuillage.indices.is_empty()).then(|| maillage(&plante.feuillage));
+            (feuillage, bois)
         })
         .collect();
     let vues = Rgba::from(vues);
@@ -870,7 +872,8 @@ pub fn installer(
         .enumerate()
         .map(|(k, (feuillage, bois))| {
             let essence = k % arbres::ESSENCES;
-            let mut p = vec![(meshes.add(feuillage), materiaux[0].clone())];
+            let mut p = Vec::new();
+            p.extend(feuillage.map(|f| (meshes.add(f), materiaux[0].clone())));
             p.extend(bois.map(|b| (meshes.add(b), materiaux[1 + ecorce_de(essence)].clone())));
             p
         })

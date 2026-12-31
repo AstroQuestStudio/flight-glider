@@ -60,6 +60,9 @@ pub struct GrassWind {
     /// x : temps (s), y : amplitude de la pointe (m ; 0 = pas de vent), zw : réservé.
     #[uniform(100)]
     pub tune: Vec4,
+    /// Le vent de la météo ([`Brise::uniforme`]).
+    #[uniform(100)]
+    pub brise: Vec4,
     /// xy : position XZ en repère rendu de la source de souffle (remorqueur ou planeur bas), z : rayon (m), w : force (m).
     #[uniform(100)]
     pub wash: Vec4,
@@ -121,12 +124,14 @@ pub fn souffle(clock: &crate::Clock, origine: DVec3) -> Vec4 {
 pub fn wind_tick(
     time: Res<Time>,
     clock: Res<crate::Clock>,
+    brise: Res<crate::brise::Brise>,
     origin: Res<RenderOrigin>,
     view: Res<GrassView>,
     mut materials: ResMut<Assets<GrassMaterial>>,
 ) {
     if let Some(mut m) = materials.get_mut(&view.material) {
         m.extension.tune.x = time.elapsed_secs_wrapped();
+        m.extension.brise = brise.uniforme();
         m.extension.wash = souffle(&clock, origin.0);
     }
 }
@@ -189,6 +194,7 @@ pub fn setup(
         },
         extension: GrassWind {
             tune: Vec4::new(0.0, data.wind, 0.0, 0.0),
+            brise: Vec4::X,
             wash: Vec4::ZERO,
         },
     });

@@ -70,6 +70,7 @@ pub fn update(
     time: Res<Time>,
     sun: Res<crate::sky::SunState>,
     origin: Res<RenderOrigin>,
+    brise: Res<crate::brise::Brise>,
     mut materials: ResMut<Assets<WaterMaterial>>,
 ) {
     let (t, s, o) = (
@@ -83,6 +84,9 @@ pub fn update(
             m.extension.params.x = t;
             m.extension.sun = s;
             m.extension.origin = o;
+            // Les vagues descendent le vent, et il les creuse.
+            m.extension.origin.z = brise.uniforme().w;
+            m.extension.params.w = brise.angle_plan();
         }
     }
 }
@@ -91,12 +95,12 @@ pub fn update(
 mod tests {
     use super::*;
 
-    /// (angle, longueur d'onde, pente, vitesse) : **mêmes constantes que le shader** (`wave_gradient` de `eau_surface.wesl`).
+    /// (angle par rapport au vent, longueur d'onde, pente, vitesse) : **mêmes constantes que le shader** (`wave_gradient` de `eau_surface.wesl`).
     const WAVES: [(f32, f32, f32, f32); 4] = [
-        (0.35, 3.1, 0.040, 1.1),
-        (1.75, 1.7, 0.030, 0.8),
-        (2.90, 0.9, 0.020, 0.6),
-        (4.60, 0.5, 0.010, 0.5),
+        (0.15, 3.1, 0.040, 1.1),
+        (-0.55, 1.7, 0.030, 0.8),
+        (0.75, 0.9, 0.020, 0.6),
+        (-0.2, 0.5, 0.010, 0.5),
     ];
 
     /// Miroir Rust de la formule du shader (pente est, pente nord) ; `fw` est la taille d'un pixel au sol (m).

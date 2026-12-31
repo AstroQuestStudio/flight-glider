@@ -41,6 +41,7 @@ pub struct Reglage {
     grille: Vec4,
     origine: Vec4,
     vent: Vec4,
+    brise: Vec4,
     souffle: Vec4,
     ombre: Vec4,
     piste: Vec4,
@@ -341,6 +342,7 @@ pub fn suivre(
     champs: Option<Res<Champs>>,
     time: Res<Time>,
     clock: Res<crate::Clock>,
+    brise: Res<crate::brise::Brise>,
     origin: Res<RenderOrigin>,
     cam: Res<CameraSim>,
     data: Res<crate::herbe_view::GrassData>,
@@ -399,6 +401,7 @@ pub fn suivre(
                 centre.1 as f32,
             );
             r.vent = Vec4::new(time.elapsed_secs_wrapped(), data.wind, 0.0, 0.0);
+            r.brise = brise.uniforme();
             r.souffle = souffle;
             r.ombre = ombre;
             r.piste = piste;

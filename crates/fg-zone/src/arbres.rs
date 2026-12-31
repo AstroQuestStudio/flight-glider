@@ -214,7 +214,8 @@ const FEUILLUS: [(usize, [f32; 5]); 5] = [
     (BUISSON, [0.0, 0.41, 0.46, 0.46, 0.0]),
 ];
 
-fn feuillu(essence: usize, variante: usize, fin: bool, h: &mut Hasard) -> Plante {
+/// Un feuillu ; `nu` : sans feuillage, avec la ramure fine en géométrie (l'arbre d'hiver vu de près).
+fn feuillu(essence: usize, variante: usize, fin: bool, nu: bool, h: &mut Hasard) -> Plante {
     let mut p = Plante::default();
     let [mut bas, mut rx, mut rz, mut cz, r] = FEUILLUS
         .iter()
@@ -278,11 +279,13 @@ fn feuillu(essence: usize, variante: usize, fin: bool, h: &mut Hasard) -> Plante
         .map(|(y, k)| (tronc(y), r * k))
         .collect();
         branche(&mut p.bois, &fut, if fin { 9 } else { 5 }, 0.9);
+        // Aucune branche ne part au-dessus du fût : elle flotterait.
+        let sommet = cz + rz * 0.5 - 0.03;
         for (k, &(c, _)) in lobes[..lobes.len() - 1].iter().enumerate() {
             if !fin && k % 2 == 1 {
                 continue;
             }
-            let depart = tronc((c[1] - h.entre(0.12, 0.24)).max(bas * 0.8));
+            let depart = tronc((c[1] - h.entre(0.12, 0.24)).max(bas * 0.8).min(sommet));
             let milieu = add(mul(add(depart, c), 0.5), [0.0, 0.07, 0.0]);
             let membre = courbe(
                 depart,
@@ -308,6 +311,11 @@ fn feuillu(essence: usize, variante: usize, fin: bool, h: &mut Hasard) -> Plante
                 }
             }
         }
+    }
+
+    if nu {
+        ramure(&mut p.bois, &lobes, penche, [bas, rx, rz, cz, r], h);
+        return p;
     }
 
     let (n, taille) = match (essence, fin) {
@@ -364,6 +372,58 @@ fn feuillu(essence: usize, variante: usize, fin: bool, h: &mut Hasard) -> Plante
         );
     }
     p
+}
+
+/// La ramure d'un feuillu nu : vers chaque touffe une branche, quatre rameaux, trois brindilles par rameau. Dessinée en
+/// bois, elle reste entière à toute distance là où une texture de brindilles se défaisait en points.
+fn ramure(
+    bois: &mut Geo,
+    lobes: &[(V, f32)],
+    penche: V,
+    [bas, rx, rz, cz, r]: [f32; 5],
+    h: &mut Hasard,
+) {
+    // Les buissons n'ont pas de tronc : leurs branches partent du pied.
+    let gros = if r > 0.0 { r } else { 0.012 };
+    let autour = |c: V, k: f32, h: &mut Hasard| {
+        let d = direction(h);
+        let mut q = add(c, [d[0] * rx * k, d[1] * rz * k, d[2] * rx * k]);
+        q[1] = q[1].clamp(0.03, 0.99);
+        q
+    };
+    for &(c, lr) in lobes {
+        let depart = if r > 0.0 {
+            let y = (c[1] - h.entre(0.12, 0.24))
+                .max(bas * 0.8)
+                .min(cz + rz * 0.5 - 0.03);
+            let t = (y / cz).clamp(0.0, 1.0);
+            [penche[0] * t * t, y, penche[2] * t * t]
+        } else {
+            [0.0, 0.0, 0.0]
+        };
+        let milieu = add(mul(add(depart, c), 0.5), [0.0, 0.07, 0.0]);
+        let membre = courbe(depart, milieu, c, gros * 0.45, gros * 0.10, 2);
+        branche(bois, &membre, 3, 0.75);
+        for k in 0..4 {
+            let de = if k < 2 { membre[1].0 } else { c };
+            let vers = autour(c, lr * h.entre(0.6, 1.0), h);
+            let coude = add(mul(add(de, vers), 0.5), [0.0, 0.02, 0.0]);
+            branche(bois, &[(de, gros * 0.14), (vers, gros * 0.05)], 3, 0.65);
+            for j in 0..3 {
+                let pied = if j == 0 {
+                    vers
+                } else {
+                    add(de, mul(sub(vers, de), 0.3 + 0.3 * j as f32))
+                };
+                let d = direction(h);
+                let long = h.entre(0.05, 0.11);
+                let axe = unit(add(d, mul(unit(sub(vers, coude)), 0.8)));
+                let mut bout = add(pied, mul(axe, long));
+                bout[1] = bout[1].clamp(0.02, 1.04);
+                branche(bois, &[(pied, gros * 0.06), (bout, gros * 0.015)], 3, 0.6);
+            }
+        }
+    }
 }
 
 fn resineux(essence: usize, variante: usize, fin: bool, h: &mut Hasard) -> Plante {
@@ -496,13 +556,27 @@ fn resineux(essence: usize, variante: usize, fin: bool, h: &mut Hasard) -> Plant
 /// allégé du même squelette, dessiné de près dans le jeu.
 pub fn plante(essence: usize, variante: usize, fin: bool) -> Plante {
     let essence = essence.min(ESSENCES - 1);
-    let graine = melange(0x0A2B_0000 + (essence * 16 + variante) as u64);
-    let mut h = Hasard(graine);
+    let mut h = hasard_de_plante(essence, variante);
     if matches!(essence, EPICEA | PIN | SAPIN) {
         resineux(essence, variante, fin, &mut h)
     } else {
-        feuillu(essence, variante, fin, &mut h)
+        feuillu(essence, variante, fin, false, &mut h)
     }
+}
+
+fn hasard_de_plante(essence: usize, variante: usize) -> Hasard {
+    Hasard(melange(0x0A2B_0000 + (essence * 16 + variante) as u64))
+}
+
+/// L'arbre vu de près au mois `mois` : un feuillu dépouillé montre sa ramure au lieu de cartes de feuillage.
+pub fn plante_du_mois(essence: usize, variante: usize, mois: u32) -> Plante {
+    let essence = essence.min(ESSENCES - 1);
+    let resineux = matches!(essence, EPICEA | PIN | SAPIN);
+    if resineux || saison(essence, mois).0 >= 0.1 {
+        return plante(essence, variante, false);
+    }
+    let mut h = hasard_de_plante(essence, variante);
+    feuillu(essence, variante, false, true, &mut h)
 }
 
 // --------------------------------------------------------------------------------------------------- feuillage peint
@@ -1437,6 +1511,32 @@ mod tests {
                     // Cadre des vues : une largeur de `RAYON` de part et d'autre, du sol à la cime.
                     assert!(
                         q[0].hypot(q[2]) < RAYON + 0.04 && q[1] > -0.02 && q[1] < 1.1,
+                        "essence {e} variante {v} : {q:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn l_hiver_de_pres_les_feuillus_montrent_leur_ramure() {
+        for e in 0..ESSENCES {
+            for v in 0..VARIANTES {
+                let (ete, hiver) = (plante_du_mois(e, v, 7), plante_du_mois(e, v, 1));
+                assert_eq!(ete, plante(e, v, false));
+                if matches!(e, EPICEA | PIN | SAPIN) {
+                    assert_eq!(ete, hiver);
+                    continue;
+                }
+                assert_eq!(hiver.feuillage.triangles(), 0);
+                let t = hiver.bois.triangles();
+                assert!(
+                    (1_000..=2_500).contains(&t),
+                    "essence {e} variante {v} : {t}"
+                );
+                for q in &hiver.bois.positions {
+                    assert!(
+                        q[0].hypot(q[2]) < RAYON + 0.05 && q[1] > -0.02 && q[1] < 1.1,
                         "essence {e} variante {v} : {q:?}"
                     );
                 }

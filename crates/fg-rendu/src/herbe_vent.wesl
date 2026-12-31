@@ -11,6 +11,8 @@ import bevy_pbr::render::{
 struct Wind {
     // x : temps (s), y : amplitude à la pointe (m), zw : réservé.
     tune: vec4<f32>,
+    // Le vent de la météo : xy direction (x, z de rendu), z chemin parcouru par les rafales (m), w force de 0 à 1.
+    brise: vec4<f32>,
     // xy : source souffle remorqueur/planeur (XZ monde rendu), z : rayon efficace (m), w : amplitude couchement (m).
     wash: vec4<f32>,
 }
@@ -29,8 +31,15 @@ fn vertex(vertex_no_morph: Vertex) -> VertexOutput {
     let t = wind.tune.x;
     let phase = world_position.x * 0.31 + world_position.z * 0.23;
     let gust = sin(t * 1.6 + phase) + 0.5 * sin(t * 2.9 + phase * 2.1 + 1.3);
-    world_position.x += wind.tune.y * weight * gust;
-    world_position.z += wind.tune.y * weight * 0.6 * sin(t * 1.2 + phase * 0.8);
+    // Mêmes vagues de rafales que les brins du sol (`herbe_gpu.wesl`).
+    let le_long = dot(world_position.xz, wind.brise.xy);
+    let en_travers = dot(world_position.xz, vec2<f32>(-wind.brise.y, wind.brise.x));
+    let vague = sin((le_long - wind.brise.z) * 0.5235988 + 2.0 * sin(en_travers * 0.19));
+    let couche = wind.tune.y * weight * wind.brise.w * (2.6 + 2.0 * vague);
+    let agite = wind.tune.y * weight * (0.3 + 0.7 * wind.brise.w);
+    world_position.x += wind.brise.x * couche + agite * gust;
+    world_position.z += wind.brise.y * couche + agite * 0.6 * sin(t * 1.2 + phase * 0.8);
+    world_position.y -= 0.3 * couche;
 
     // Souffle d'hélice et sillage rasant : couche radialement les brins autour de l'aéronef proche du sol.
     if wind.wash.w > 0.001 && wind.wash.z > 0.5 {

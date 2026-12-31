@@ -15,6 +15,7 @@ mod audio_cfg;
 mod bati_view;
 mod bench;
 mod bilan;
+mod brise;
 mod casters;
 mod chargement;
 mod ciel_vol;
@@ -35,6 +36,7 @@ mod foret_gpu;
 mod foret_preuve;
 mod foret_textures;
 mod foret_view;
+mod fumee;
 mod gfx;
 mod glb_aircraft;
 mod glb_scene;
@@ -422,6 +424,8 @@ fn main() {
     .add_plugins(ui_glass::plugin)
     .add_plugins((foret_view::plugin, correctifs_bevy::plugin))
     .add_plugins(tornade_view::plugin)
+    .add_plugins(fumee::plugin)
+    .init_resource::<brise::Brise>()
     .add_plugins(ombres::plugin)
     .add_plugins(menu::plugin)
     .add_plugins(chargement::plugin)
@@ -532,7 +536,7 @@ fn flight_plugin(app: &mut App) {
                 ground_detail::update_sun,
                 ombres::cuire,
                 ground_detail::update_cloud_shadows,
-                eau_surface::update,
+                (brise::update, eau_surface::update).chain(),
                 toits_tuiles::update_origin,
             )
                 .chain(),
@@ -607,7 +611,7 @@ fn flight_plugin(app: &mut App) {
                 hud::update_hover_banner,
                 hud::update_help,
                 instructeur_view::update,
-                (oiseaux_view::update, poussiere_view::update),
+                (oiseaux_view::update, poussiere_view::update, fumee::update),
                 fai_task::update,
                 inflight_stream_tick,
             )

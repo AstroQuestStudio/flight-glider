@@ -23,6 +23,8 @@ struct Herbe {
     origine: vec4<f32>,
     // x : temps (s), y : amplitude du vent à la pointe (m).
     vent: vec4<f32>,
+    // Le vent de la météo : xy direction (x, z de rendu), z chemin parcouru par les rafales (m), w force de 0 à 1.
+    brise: vec4<f32>,
     // Souffle d'hélice ou passage rasant : xy position (x, z de rendu), z : rayon (m), w : force (m).
     souffle: vec4<f32>,
     // Carte des ombres de nuages : xy centre (x, z), z : 1 / côté, w : force.
@@ -323,8 +325,15 @@ fn vertex(s: Sommet) -> Brin {
     let temps = herbe.vent.x;
     let rafale = sin(temps * 1.6 + phase) + 0.5 * sin(temps * 2.9 + phase * 2.1 + 1.3);
     let prise = herbe.vent.y * t * t * min(hauteur * 6.0, 1.0);
-    p.x += prise * rafale;
-    p.z += prise * 0.6 * sin(temps * 1.2 + phase * 0.8);
+    // Vagues de rafales qui descendent le vent (12 m de crête à crête, NON VÉRIFIÉ) : l'herbe se couche avec elles.
+    let le_long = dot(p.xz, herbe.brise.xy);
+    let en_travers = dot(p.xz, vec2<f32>(-herbe.brise.y, herbe.brise.x));
+    let vague = sin((le_long - herbe.brise.z) * 0.5235988 + 2.0 * sin(en_travers * 0.19));
+    let couche = prise * herbe.brise.w * (2.6 + 2.0 * vague);
+    let agite = prise * (0.3 + 0.7 * herbe.brise.w);
+    p.x += herbe.brise.x * couche + agite * rafale;
+    p.z += herbe.brise.y * couche + agite * 0.6 * sin(temps * 1.2 + phase * 0.8);
+    p.y -= 0.3 * couche;
     if herbe.souffle.w > 0.001 && herbe.souffle.z > 0.5 {
         let v = p.xz - herbe.souffle.xy;
         let dist = length(v);

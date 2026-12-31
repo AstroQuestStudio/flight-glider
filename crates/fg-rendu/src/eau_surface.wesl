@@ -8,9 +8,10 @@ import bevy_pbr::render::pbr_functions::{apply_pbr_lighting, main_pass_post_ligh
 import bevy_pbr::render::mesh_view_bindings::view;
 
 struct Water {
-    // x : temps (s), y : pente des vagues (1 nominale, 0 eau plate), z : force du reflet (0 = ancien rendu), w : réservé.
+    // x : temps (s), y : pente des vagues (1 nominale, 0 eau plate), z : force du reflet (0 = ancien rendu),
+    // w : angle (rad) vers où souffle le vent, dans le plan (est, nord).
     params: vec4<f32>,
-    // xy : origine de rendu en repère local (m, est puis nord), ramenée modulo 8192 ; zw : réservé.
+    // xy : origine de rendu en repère local (m, est puis nord), ramenée modulo 8192 ; z : force du vent (0 à 1).
     origin: vec4<f32>,
     // xyz : direction du soleil (repère de rendu : x est, y haut, z sud) ; w : 1 s'il est au-dessus de l'horizon, sinon 0.
     sun: vec4<f32>,
@@ -28,10 +29,11 @@ fn wave(p: vec2<f32>, t: f32, angle: f32, wl: f32, slope: f32, speed: f32, fw: f
 
 fn wave_gradient(p: vec2<f32>, t: f32, fw: f32) -> vec2<f32> {
     var g = vec2<f32>(0.0);
-    g += wave(p, t, 0.35, 3.1, 0.040, 1.1, fw);
-    g += wave(p, t, 1.75, 1.7, 0.030, 0.8, fw);
-    g += wave(p, t, 2.90, 0.9, 0.020, 0.6, fw);
-    g += wave(p, t, 4.60, 0.5, 0.010, 0.5, fw);
+    let vent = water.params.w;
+    g += wave(p, t, vent + 0.15, 3.1, 0.040, 1.1, fw);
+    g += wave(p, t, vent - 0.55, 1.7, 0.030, 0.8, fw);
+    g += wave(p, t, vent + 0.75, 0.9, 0.020, 0.6, fw);
+    g += wave(p, t, vent - 0.2, 0.5, 0.010, 0.5, fw);
     return g;
 }
 
@@ -72,7 +74,9 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let far = 1.0 - smoothstep(300.0, 1500.0, dist);
     let capillary = wave(p, water.params.x, 5.4, 0.28, 0.008, 0.35, fw)
         + wave(p, water.params.x, 0.95, 0.19, 0.006, 0.28, fw);
-    let g = (wave_gradient(p, water.params.x, fw) + capillary) * water.params.y * far;
+    // Par calme l'eau fait miroir ; le vent la ride et la creuse (NON VÉRIFIÉ : réglage).
+    let houle = water.params.y * (0.3 + 1.6 * water.origin.z);
+    let g = (wave_gradient(p, water.params.x, fw) + capillary) * houle * far;
     let n = normalize(vec3<f32>(-g.x, 1.0, g.y));
 
     var r = reflect(-v, n);

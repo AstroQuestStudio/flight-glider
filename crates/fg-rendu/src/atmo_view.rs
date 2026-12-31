@@ -1,7 +1,7 @@
 //! Touche **O** : affiche l'activité atmosphérique réelle autour du planeur, c'est-à-dire les ascendances du modèle
-//! (`fg_atmo::Atmosphere::thermal_views_in`), pas un décor. Chaque thermique est une colonne verticale colorée par la force de
+//! (`fg_atmo::Atmosphere::thermal_views_in`), pas un décor. Chaque thermique est une colonne colorée par la force de
 //! sa montée au centre (vert faible, jaune, rouge fort), avec des cercles à son rayon à trois hauteurs, la base du nuage
-//! qui le surmonte, et un anneau bleu clair à deux rayons où l'air descend (compensation).
+//! qui le surmonte, penchée par le vent comme dans le modèle, des chevrons qui montent à la vitesse de l'air, et un anneau bleu clair à deux rayons où l'air descend (compensation).
 //!
 //! C'est une aide à la lecture de la masse d'air, utile pour apprendre et pour mettre au point le modèle ; en vol réel on ne
 //! voit pas les thermiques. Les lignes sont dessinées par les « gizmos » de Bevy : coût négligeable (quelques dizaines
@@ -49,47 +49,76 @@ pub fn thermal_color(core_w: f64, alpha: f32) -> Color {
     Color::srgba(r, g, 0.15, alpha)
 }
 
+/// Nombre de segments de l'axe dessiné.
+const SEGMENTS: usize = 10;
+/// Chevrons qui montent le long de chaque colonne.
+const CHEVRONS: usize = 4;
+
+/// Hauteur (fraction de la colonne) du chevron `rang` à l'instant `t` : ils montent à la vitesse de l'air et repartent
+/// d'en bas.
+fn chevron(t: f64, w: f64, hauteur: f64, rang: usize) -> f64 {
+    (t * w / hauteur.max(1.0) + rang as f64 / CHEVRONS as f64).rem_euclid(1.0)
+}
+
 pub fn draw(o: Res<AtmoOverlay>, clock: Res<Clock>, origin: Res<RenderOrigin>, mut gizmos: Gizmos) {
     if !o.on {
         return;
     }
     let _prof = crate::prof::scope("atmo_view::draw");
     let g = clock.cur.pos;
+    let atmo = &clock.sim.atmo;
     let rect = (g.x - RANGE_M, g.y - RANGE_M, g.x + RANGE_M, g.y + RANGE_M);
     // Les cercles sont dans le plan horizontal : la normale par défaut des gizmos est +Z, on la couche sur +Y (haut).
     let flat = Quat::from_rotation_arc(Vec3::Z, Vec3::Y);
-    for th in clock.sim.atmo.thermal_views_in(rect, clock.cur.time) {
+    for th in atmo.thermal_views_in(rect, clock.cur.time) {
         if th.core_w < MIN_W || (th.x - g.x).hypot(th.y - g.y) > RANGE_M {
             continue;
         }
         let ground = clock.sim.ground.height(th.x, th.y);
-        let top = ground + th.top_agl;
         // Le sommet du dessin : la base du nuage s'il y en a un, sinon 90 % de la couche.
-        let draw_top = ground + th.cloud_base_agl.unwrap_or(0.9 * th.top_agl);
-        let color = thermal_color(th.core_w, 0.55);
-        let at = |z: f64| to_render(DVec3::new(th.x, th.y, z), origin.0);
-        gizmos.line(at(ground), at(draw_top), color);
+        let haut = th.cloud_base_agl.unwrap_or(0.9 * th.top_agl);
+        // Point de l'axe à la fraction `f` de la hauteur, penché par le vent comme dans le modèle d'air.
+        let axe = |f: f64| {
+            let agl = f * haut;
+            let (ax, ay) = atmo.axe_thermique(th.force, agl);
+            to_render(DVec3::new(th.x + ax, th.y + ay, ground + agl), origin.0)
+        };
+        let points: [Vec3; SEGMENTS + 1] = std::array::from_fn(|i| axe(i as f64 / SEGMENTS as f64));
+        gizmos.linestrip(points, thermal_color(th.core_w, 0.55));
         for frac in [0.30, 0.60, 0.85] {
-            let z = ground + frac * (draw_top - ground);
             gizmos.circle(
-                Isometry3d::new(at(z), flat),
+                Isometry3d::new(axe(frac), flat),
                 th.radius_mid as f32,
                 thermal_color(th.core_w, 0.34),
             );
         }
+        // Chevrons montants : sens et force de l'ascendance d'un coup d'œil.
+        let taille = 0.3 * th.radius_mid as f32;
+        for rang in 0..CHEVRONS {
+            let f = chevron(clock.cur.time, th.core_w, haut, rang);
+            let pointe = axe(f);
+            let dos = (pointe - axe((f - 0.04).max(0.0))).normalize_or(Vec3::Y);
+            let cote = dos.cross(Vec3::X).normalize_or(Vec3::Z) * taille;
+            let base = pointe - dos * taille;
+            let couleur = thermal_color(th.core_w, 0.8);
+            for bord in [cote, -cote, dos.cross(cote), -dos.cross(cote)] {
+                gizmos.line(base + bord, pointe, couleur);
+            }
+        }
         // Anneau de compensation (l'air descend autour du noyau), à mi-hauteur.
-        let z_mid = ground + 0.55 * (draw_top - ground);
         gizmos.circle(
-            Isometry3d::new(at(z_mid), flat),
+            Isometry3d::new(axe(0.55), flat),
             2.0 * th.radius_mid as f32,
             Color::srgba(0.35, 0.65, 1.0, 0.18),
         );
         // Sommet de la couche (trait court) : jusqu'où le thermique monte, nuage ou non.
-        gizmos.line(
-            at(draw_top),
-            at(top.max(draw_top)),
-            thermal_color(th.core_w, 0.25),
-        );
+        if th.top_agl > haut {
+            gizmos.line(
+                axe(1.0),
+                axe(th.top_agl / haut),
+                thermal_color(th.core_w, 0.25),
+            );
+        }
     }
 }
 
@@ -111,6 +140,15 @@ mod tests {
             let s = c(w);
             assert!(s.red.is_finite() && s.green.is_finite());
         }
+    }
+
+    #[test]
+    fn les_chevrons_montent_et_repartent_d_en_bas() {
+        let h = 1_000.0;
+        assert_eq!(chevron(0.0, 2.0, h, 0), 0.0);
+        assert!((chevron(100.0, 2.0, h, 0) - 0.2).abs() < 1e-9);
+        assert!((chevron(600.0, 2.0, h, 0) - 0.2).abs() < 1e-9);
+        assert!((chevron(0.0, 2.0, h, 1) - 0.25).abs() < 1e-9);
     }
 
     #[test]

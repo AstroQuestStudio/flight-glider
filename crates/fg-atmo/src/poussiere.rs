@@ -79,8 +79,10 @@ impl Atmosphere {
             }
             // Parti près du cœur du thermique, il file avec le vent au sol.
             let glisse = age - 0.5 * duree;
-            let x = th.x + 120.0 * (u(2) - 0.5) + wx * glisse;
-            let y = th.y + 120.0 * (u(3) - 0.5) + wy * glisse;
+            // La source est au pied de l'axe, au vent du centre quand il penche.
+            let (ax, ay) = self.axe_thermique(th.strength, 0.0);
+            let x = th.x + ax + 120.0 * (u(2) - 0.5) + wx * glisse;
+            let y = th.y + ay + 120.0 * (u(3) - 0.5) + wy * glisse;
             // Terrain découvert seulement : la forêt, le village et l'eau s'écartent du facteur 1.
             if let Some(sol) = &self.surface
                 && !(0.98..=1.03).contains(&sol.chauffe(x, y))

@@ -67,9 +67,11 @@ impl Atmosphere {
                     // Ailes relevées en V léger.
                     0.12
                 };
+                // Elles spiralent autour de l'axe, penché par le vent à leur hauteur.
+                let (ax, ay) = self.axe_thermique(th.strength, agl);
                 buses.push(Buse {
-                    x: th.x + rayon * phase.cos(),
-                    y: th.y + rayon * phase.sin(),
+                    x: th.x + ax + rayon * phase.cos(),
+                    y: th.y + ay + rayon * phase.sin(),
                     agl,
                     cap: phase + sens * PI / 2.0,
                     roulis: -sens * (VITESSE * VITESSE / (rayon * 9.81)).atan(),

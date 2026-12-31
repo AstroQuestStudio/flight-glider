@@ -31,6 +31,25 @@ const MAX_LIFE: f64 = 1_500.0;
 const CLASSES: usize = 8;
 /// Un thermique dérive à cette fraction du vent moyen de la couche (hypothèse).
 const DRIFT: f64 = 0.8;
+/// Hauteur (fraction de la couche) où l'axe d'une ascendance passe par son centre `(x, y)` : le maximum du profil.
+const AXE_REF: f64 = 0.4;
+/// Pas d'intégration de la penche de l'axe.
+const AXE_PAS: usize = 8;
+
+/// Décalage horizontal de l'axe d'une ascendance d'intensité `force` à la hauteur `agl`, à partir de la penche `p`
+/// (voir [`Atmosphere::penche`]) ; `ecart` = hauteur depuis la référence. Borné à 45°.
+fn decalage_axe(p: (f64, f64), force: f64, ecart: f64) -> (f64, f64) {
+    // L'air monte dans la colonne à une fraction de l'intensité de référence, jamais moins de 1 m/s (hypothèses).
+    let w = (0.8 * force).max(1.0);
+    let (x, y) = (p.0 / w, p.1 / w);
+    let d = libm::hypot(x, y);
+    let max = ecart.abs();
+    if d > max {
+        (x * max / d, y * max / d)
+    } else {
+        (x, y)
+    }
+}
 /// Organisation à moyenne échelle de la convection : des paquets de cumulus et des trouées bleues, portés par le vent.
 /// Taille des paquets (m) et bornes du facteur, de moyenne 1, sur le déclenchement et la force (réglés à l'œil, NON
 /// VÉRIFIÉS).
@@ -154,6 +173,8 @@ pub struct ThermalView {
     /// Sommet de la couche convective (m au-dessus du sol) et base du nuage (m au-dessus du sol), s'il y en a un.
     pub top_agl: f64,
     pub cloud_base_agl: Option<f64>,
+    /// Intensité de référence (m/s) : elle fixe la penche de l'axe, voir [`Atmosphere::axe_thermique`].
+    pub force: f64,
 }
 
 /// Nombre de tranches qui décrivent la silhouette d'un nuage.
@@ -354,6 +375,26 @@ impl Atmosphere {
         }
     }
 
+    /// Intégrale, de la hauteur de référence jusqu'à `agl`, du vent relatif à la dérive du thermique (m²/s). Divisée par
+    /// la vitesse de montée de l'air, elle donne de combien l'axe s'écarte : l'air qui monte est emporté par le vent plus
+    /// vite que la structure thermique ne se déplace. Cinématique du modèle, **non validée** contre des mesures.
+    fn penche(&self, agl: f64) -> (f64, f64) {
+        let zref = AXE_REF * self.cond.zi;
+        let (ux, uy) = self.mean_wind(0.5 * self.cond.zi);
+        let (dx, dy) = (DRIFT * ux, DRIFT * uy);
+        let pas = (agl - zref) / AXE_PAS as f64;
+        (0..AXE_PAS).fold((0.0, 0.0), |(x, y), i| {
+            let (vx, vy) = self.mean_wind(zref + (i as f64 + 0.5) * pas);
+            (x + (vx - dx) * pas, y + (vy - dy) * pas)
+        })
+    }
+
+    /// Décalage (est, nord) en mètres de l'axe d'une ascendance d'intensité `force` à la hauteur `agl`, par rapport à son
+    /// centre `(x, y)`. Nul par air calme.
+    pub fn axe_thermique(&self, force: f64, agl: f64) -> (f64, f64) {
+        decalage_axe(self.penche(agl), force, agl - AXE_REF * self.cond.zi)
+    }
+
     /// Appelle `f` pour chaque thermique vivant à l'instant `t` dont le centre est dans le rectangle.
     ///
     /// Un thermique naît dans une cellule puis dérive : on cherche donc ses cellules de naissance en remontant le
@@ -513,9 +554,10 @@ impl Atmosphere {
             let epaisseur = (epaisseur * taille.powf(0.6)).clamp(60.0, 3_000.0);
             let large = 1.6 * th.envelope.sqrt() * taille;
             let rayon = col.a(col.base() + 0.4 * epaisseur).rayon * large;
+            let (ax, ay) = self.axe_thermique(th.strength, col.base());
             let mut n = Cloud::depuis(
                 th.id,
-                (th.x, th.y),
+                (th.x + ax, th.y + ay),
                 col.base(),
                 epaisseur,
                 rayon,
@@ -541,6 +583,7 @@ impl Atmosphere {
             }
             let prof = allen_profile(0.4);
             out.push(ThermalView {
+                force: th.strength,
                 id: th.id,
                 x: th.x,
                 y: th.y,
@@ -564,11 +607,16 @@ impl Atmosphere {
             return 0.0;
         }
         let r = allen_radius(s, c.zi);
+        // Avec du vent l'axe penche : à cette hauteur il n'est plus à l'aplomb du centre du thermique.
+        let p = self.penche(agl);
+        let ecart = agl - AXE_REF * c.zi;
         // L'anneau de compensation s'étend à 2r ; au-delà de 5r la contribution est négligeable.
-        let reach = 5.0 * r;
+        let reach = 5.0 * r + libm::hypot(p.0, p.1).min(ecart.abs());
         let mut w = 0.0;
         self.for_each_thermal((x - reach, y - reach, x + reach, y + reach), t, |th| {
-            let d2 = (x - th.x) * (x - th.x) + (y - th.y) * (y - th.y);
+            let (ax, ay) = decalage_axe(p, th.strength, ecart);
+            let (cx, cy) = (th.x + ax, th.y + ay);
+            let d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
             let q = d2 / (r * r);
             // Cœur gaussien moins anneau de compensation (intégrale nulle : coefficient 1/k² pour k = 2).
             let shape = libm::exp(-q) - 0.25 * libm::exp(-q / 4.0);
@@ -615,6 +663,45 @@ mod tests {
         fn height(&self, _x: f64, _y: f64) -> f64 {
             0.0
         }
+    }
+
+    #[test]
+    fn avec_du_vent_l_ascendance_penche_sous_le_vent() {
+        let mut cond = Conditions::belle_journee();
+        cond.wind = (8.0, 0.0);
+        let atm = Atmosphere::new(11, cond);
+        let haut = 0.8 * atm.cond.zi;
+        let (dx, dy) = atm.axe_thermique(2.5, haut);
+        assert!(dx > 100.0, "sous le vent en haut : {dx}");
+        assert!(dy.abs() < 1e-9);
+        assert!(
+            atm.axe_thermique(2.5, 20.0).0 < 0.0,
+            "la source est au vent"
+        );
+        // Plus l'ascendance est forte, plus elle reste droite.
+        assert!(atm.axe_thermique(4.0, haut).0 < dx);
+        // La physique suit l'axe : en haut, on monte mieux sur l'axe penché qu'à l'aplomb du centre.
+        let t = 3_600.0;
+        let vues = atm.thermal_views_in((-6_000.0, -6_000.0, 6_000.0, 6_000.0), t);
+        let v = vues
+            .iter()
+            .max_by(|a, b| a.core_w.total_cmp(&b.core_w))
+            .unwrap();
+        let (ax, _) = atm.axe_thermique(v.force, haut);
+        let w = |x: f64| atm.air(DVec3::new(x, v.y, haut), t, &Plat).thermal_w;
+        assert!(w(v.x + ax) > w(v.x), "{} contre {}", w(v.x + ax), w(v.x));
+    }
+
+    #[test]
+    fn sans_vent_l_axe_reste_vertical() {
+        let atm = Atmosphere::new(
+            11,
+            Conditions {
+                wind: (0.0, 0.0),
+                ..Conditions::belle_journee()
+            },
+        );
+        assert_eq!(atm.axe_thermique(2.0, 900.0), (0.0, 0.0));
     }
 
     #[test]

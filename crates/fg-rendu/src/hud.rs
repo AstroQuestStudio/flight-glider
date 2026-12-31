@@ -1004,8 +1004,10 @@ pub fn beginner_guidance(
             da.total_cmp(&db)
         })
     {
-        let dx = best.x - s.pos.x;
-        let dy = best.y - s.pos.y;
+        // Le cœur à viser est sur l'axe, à la hauteur du planeur.
+        let (ax, ay) = atmo.axe_thermique(best.force, s.agl.max(0.0));
+        let dx = best.x + ax - s.pos.x;
+        let dy = best.y + ay - s.pos.y;
         let dist_km = dx.hypot(dy) / 1000.0;
         let brg = (90.0_f64 - dy.atan2(dx).to_degrees()).rem_euclid(360.0);
         let delta = (brg - hdg_deg + 540.0).rem_euclid(360.0) - 180.0;

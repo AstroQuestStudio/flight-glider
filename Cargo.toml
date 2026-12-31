@@ -12,6 +12,8 @@ members = [
     "crates/fg-lan",
     "crates/fg-rendu",
 ]
+# Modules de Bevy recopiés et corrigés ici (voir vendor/README.md) : hors de l'espace de travail, donc hors de ses lints.
+exclude = ["vendor"]
 
 [workspace.package]
 edition = "2024"
@@ -51,3 +53,6 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 4
+
+[patch.crates-io]
+bevy_pbr = { path = "vendor/bevy_pbr" }

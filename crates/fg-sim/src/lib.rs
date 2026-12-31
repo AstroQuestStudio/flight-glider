@@ -1954,44 +1954,46 @@ mod tests {
         // 18/12/2026 (CA-06) : la traînée aérodynamique du câble n'applique plus le coefficient transversal à la vitesse le long
         // de son axe (`fg_vol::cable::CABLE_CD_AXIAL`) : tension côté planeur et force sur le remorqueur changent dans tous
         // les remorquages, donc les sept empreintes ont été relevées de nouveau (changement voulu, pas une dérive).
+        // 31/12/2026 : le remorqueur vole par rapport à l'air (d310c71) ; les sept empreintes ont été relevées de nouveau
+        // (changement voulu avec le vent, jamais vérifié sous Windows avant ce relevé).
         let cas = [
             (
                 "remorquage",
                 empreinte_remorquage(scenario_remorque(), 40.0, None, true),
-                0x1747_0465_7e55_8c26_u64,
+                0x8890_7b31_09cf_509e_u64,
             ),
             (
                 "panne moteur",
                 empreinte_remorquage(scenario_panne(15.0), 50.0, None, true),
-                0x12ee_4c1b_c993_88cd,
+                0x65c5_b8b8_59c2_8c73,
             ),
             (
                 "panne sans réaction",
                 empreinte_remorquage(scenario_panne(15.0), 45.0, None, false),
-                0x7fd3_dacb_8faf_0359,
+                0xe983_ee57_aa38_ae8f,
             ),
             (
                 "largage",
                 empreinte_remorquage(scenario_remorque(), 40.0, Some(15.0), true),
-                0xa17c_d5b5_6302_be37,
+                0xb26a_31bf_f7ed_0adb,
             ),
             (
                 "décollage au sol",
                 empreinte_remorquage(scenario_decollage(), 40.0, None, true),
                 // NG-06 : le câble au roulage touche et frotte (Coulomb) sur la piste au lieu de traverser le sol.
-                0xa456_ef29_befb_7ec7,
+                0xaf1e_6608_1eb9_be73,
             ),
             (
                 "ballast 140 kg",
                 empreinte_remorquage(eau, 40.0, None, true),
-                0xa25c_2497_20f8_5772,
+                0xec8a_2378_d5a3_41ce,
             ),
             (
                 "Pawnee",
                 empreinte_remorquage(pawnee, 40.0, None, true),
                 // CA-06 (18/12/2026) : le crochet du modèle simple vient désormais du profil du type (Pawnee : 3,8 m derrière le
                 // centre, au lieu des 3,5 m communs codés en dur) : seul ce cas change, les autres types testés ici ont la même valeur.
-                0x3ac1_b89a_bff5_8380,
+                0xd624_d438_a21e_607c,
             ),
         ];
         for (nom, obtenu, attendu) in cas {

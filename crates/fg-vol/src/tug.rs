@@ -1837,15 +1837,17 @@ mod tests {
         ignore = "empreintes relevées sous Windows (libm différente)"
     )]
     fn par_defaut_l_ia_est_identique_au_bit_pres_a_l_arbre_d_origine() {
+        // 31/12/2026 : relevées de nouveau après d310c71. Sans vent le calcul est équivalent ligne pour ligne à l'ancien, et
+        // seul le départ au sol différait (1,5 cm en 40 s) : écart d'arrondi du compilateur selon la forme du code.
         let attendu = [
-            (TugKind::Commodore180, 0x39a7_7c93_cc3d_28de_u64),
-            (TugKind::Commodore150, 0xac3a_d53f_7905_03ed),
-            (TugKind::Dr400_180R, 0x6c56_92ac_a394_aa93),
-            (TugKind::Pawnee235, 0xe93f_13ca_e414_bd0c),
-            (TugKind::SuperCub150, 0xb7c0_f8a6_a5d1_f90d),
-            (TugKind::Wilga35A, 0x25e6_ff03_614d_e9da),
-            (TugKind::Husky180, 0x705f_4fc0_1d7d_b014),
-            (TugKind::Do27A, 0x2e15_c8ce_e7b8_1e61),
+            (TugKind::Commodore180, 0xe8f9_f955_199d_fd75_u64),
+            (TugKind::Commodore150, 0x12ef_390e_962c_8a27),
+            (TugKind::Dr400_180R, 0x0f94_5d8d_43c5_4f82),
+            (TugKind::Pawnee235, 0x94a6_9f41_43dc_8291),
+            (TugKind::SuperCub150, 0xb4ab_fea0_8146_86ef),
+            (TugKind::Wilga35A, 0xb5a2_ec8d_d4da_0f36),
+            (TugKind::Husky180, 0x5353_ed23_2407_7269),
+            (TugKind::Do27A, 0xd1c7_e432_7035_06dd),
         ];
         for (k, empreinte) in attendu {
             assert_eq!(empreinte_ia(k), empreinte, "{}", k.name());

@@ -144,6 +144,14 @@ Ambition : dépasser Condor sur le **réalisme** et les **graphismes**, tout en 
 - **Forêts** avec sept espèces d'arbres générées par script, **nuages volumétriques par défaut** ([forêts](#forêts-en-3d), [nuages](#nuages-volumétriques-par-défaut-06122026)).
 - **Reste à faire** (honnêtement) : réaffectation des touches et axes de joystick ([recherche](docs/recherche/25-axes-joystick-palonnier-bevy.md)), matériau commun du sol (≈ −1,8 ms), vrille et remorqueur 6 ddl (données manquantes), LAN sur deux machines, écoute des sons de vario ; voir [`TODO.md`](TODO.md).
 
+## Version jouable (31/12/2026)
+
+- Touche O : la colonne d'ascendance penche avec le vent.
+- Fluidité sur carte intégrée (Iris Xe, 1920×1080, qualité moyenne) : herbe découpée en tuiles, éclairage allégé des arbres et des toits. 3D en pleine résolution par défaut.
+- Herbe continue jusqu'à l'horizon.
+- Remorqueur WT9 : le train rentre une fois en montée.
+- Tests : `cargo test --workspace` en debug. En `--release`, les empreintes de remorquage (`fg-sim`) diffèrent, car elles sont comparées au bit près.
+
 ## Pause et graphismes refaits (30/12/2026)
 
 - **Menu de pause** : la fiche du vol (durée, distance au terrain, altitude, hauteur sol, vitesse, vario), Reprendre, Réglages, Retour au menu, Quitter. Les réglages s'ouvrent à côté, l'image restant visible à droite pour juger leur effet.

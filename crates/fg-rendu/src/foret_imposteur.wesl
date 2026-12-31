@@ -260,7 +260,11 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
     // Sur un arbre nu, ce grain ferait onduler les troncs et les branches : il ne sert qu'aux feuilles.
     let nu = f32((u32(foret.nues.x) >> (u32(cas) % 8u)) & 1u);
     let net = (1.0 - smoothstep(0.45, 1.1, par_pixel)) * (1.0 - nu);
-    let grain = (feuilles(cases) + 0.5 * feuilles(cases * 2.7 + 11.0)) * net;
+    // Le bruit n'est calculé que s'il se voit : de loin, `net` est nul et le résultat le même.
+    var grain = vec2<f32>(0.0);
+    if net > 0.0 {
+        grain = (feuilles(cases) + 0.5 * feuilles(cases * 2.7 + 11.0)) * net;
+    }
     let tremble = grain * 0.045;
     var a = 0.0;
     var rgb = vec3<f32>(0.0);

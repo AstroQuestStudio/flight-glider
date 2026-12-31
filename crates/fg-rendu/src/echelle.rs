@@ -1,5 +1,5 @@
 //! Échelle de rendu : la 3D est dessinée dans une image plus petite que la fenêtre puis agrandie, l'interface reste à la
-//! résolution de l'écran. À 100 % rien ne change : la caméra principale dessine directement dans la fenêtre. Sur une
+//! résolution de l'écran. C'est une option : par défaut la 3D est en pleine résolution. À 100 % rien ne change : la caméra principale dessine directement dans la fenêtre. Sur une
 //! carte intégrée le coût suit surtout le nombre de pixels (mesuré le 31/12 sur Iris Xe, qualité moyenne à Corbas :
 //! 26 i/s à 2400×1350, 41 à 1600×900, 66 à 800×450 pixels réels).
 

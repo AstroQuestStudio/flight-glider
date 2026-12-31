@@ -212,7 +212,8 @@ pub struct GfxSettings {
     /// Préférences personnelles, conservées quand on change de préréglage : champ de vision vertical (degrés),
     /// synchronisation verticale, compteur d'images.
     pub champ: f32,
-    /// Échelle de rendu de la 3D, de 0,5 à 1 ; 0 = automatique (voir `echelle.rs`).
+    /// Échelle de rendu de la 3D, de 0,5 à 1 ; 0 = automatique. Pleine résolution par défaut : réduire est un choix (voir
+    /// `echelle.rs`).
     pub echelle_rendu: f32,
     pub vsync: bool,
     pub compteur: bool,
@@ -242,7 +243,7 @@ impl GfxSettings {
             nuages: q,
             eclat: true,
             champ: CHAMP_DEFAUT,
-            echelle_rendu: 0.0,
+            echelle_rendu: 1.0,
             vsync: false,
             compteur: false,
         };

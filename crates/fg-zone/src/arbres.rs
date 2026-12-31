@@ -568,11 +568,16 @@ fn hasard_de_plante(essence: usize, variante: usize) -> Hasard {
     Hasard(melange(0x0A2B_0000 + (essence * 16 + variante) as u64))
 }
 
+/// Vrai quand l'essence a perdu ses feuilles ce mois-là (les résineux jamais).
+pub fn est_nue(essence: usize, mois: u32) -> bool {
+    let essence = essence.min(ESSENCES - 1);
+    !matches!(essence, EPICEA | PIN | SAPIN) && saison(essence, mois).0 < 0.1
+}
+
 /// L'arbre vu de près au mois `mois` : un feuillu dépouillé montre sa ramure au lieu de cartes de feuillage.
 pub fn plante_du_mois(essence: usize, variante: usize, mois: u32) -> Plante {
     let essence = essence.min(ESSENCES - 1);
-    let resineux = matches!(essence, EPICEA | PIN | SAPIN);
-    if resineux || saison(essence, mois).0 >= 0.1 {
+    if !est_nue(essence, mois) {
         return plante(essence, variante, false);
     }
     let mut h = hasard_de_plante(essence, variante);
@@ -1516,6 +1521,12 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn les_resineux_gardent_leurs_aiguilles_et_le_chene_perd_ses_feuilles() {
+        assert!(est_nue(0, 1) && !est_nue(0, 6));
+        assert!([EPICEA, PIN, SAPIN].iter().all(|&e| !est_nue(e, 1)));
     }
 
     #[test]

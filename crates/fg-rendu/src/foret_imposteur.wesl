@@ -19,6 +19,8 @@ struct Foret {
     ombre: vec4<f32>,
     // xyz : origine du rendu, à retrancher de la place des instances.
     origine: vec4<f32>,
+    // x : les essences sans feuilles ce mois-ci, un bit chacune.
+    nues: vec4<f32>,
 }
 @group(3) @binding(100) var<uniform> foret: Foret;
 @group(3) @binding(112) var ombre_tex: texture_2d<f32>;
@@ -255,7 +257,9 @@ fn fragment(in: Sortie) -> @location(0) vec4<f32> {
     // Grain de feuillage : bords déchiquetés et taches claires et sombres, tant qu'une case couvre plus d'un pixel.
     let cases = in.uv01.xy * 17.0 + vec2<f32>(cas * 7.3, in.teinte.g * 41.0);
     let par_pixel = fwidth(in.uv01.x + in.uv01.y) * 17.0;
-    let net = 1.0 - smoothstep(0.45, 1.1, par_pixel);
+    // Sur un arbre nu, ce grain ferait onduler les troncs et les branches : il ne sert qu'aux feuilles.
+    let nu = f32((u32(foret.nues.x) >> (u32(cas) % 8u)) & 1u);
+    let net = (1.0 - smoothstep(0.45, 1.1, par_pixel)) * (1.0 - nu);
     let grain = (feuilles(cases) + 0.5 * feuilles(cases * 2.7 + 11.0)) * net;
     let tremble = grain * 0.045;
     var a = 0.0;

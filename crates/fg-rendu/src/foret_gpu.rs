@@ -96,6 +96,8 @@ pub struct Uniformes {
     pub ombre: Vec4,
     /// xyz : origine du rendu, à retrancher de la place des instances.
     pub origine: Vec4,
+    /// x : les essences sans feuilles ce mois-ci, un bit chacune.
+    pub nues: Vec4,
 }
 
 /// Réglages de l'image en cours et images communes à toutes les cellules.

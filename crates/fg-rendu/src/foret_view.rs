@@ -255,6 +255,14 @@ struct Sources {
 }
 
 /// Mois pendant lesquels les arbres ont la couleur que montre la photo aérienne.
+/// Un bit par essence sans feuilles : ses imposteurs gardent des branches nettes (voir `foret_imposteur.wesl`).
+fn essences_nues(mois: u32) -> f32 {
+    (0..arbres::ESSENCES)
+        .filter(|&e| arbres::est_nue(e, mois))
+        .map(|e| (1u32 << e) as f32)
+        .sum()
+}
+
 fn belle_saison(mois: Option<u32>) -> bool {
     (5..=9).contains(&mois.unwrap_or(7))
 }
@@ -927,6 +935,7 @@ pub fn update(
     view: Option<ResMut<TreesView>>,
     mut reglages: ResMut<ReglagesForet>,
     mut proches: ResMut<Assets<ProcheMaterial>>,
+    args: Res<crate::Args>,
     ts: Res<TerrainSeed>,
     cam: Res<CameraSim>,
     origin: Res<RenderOrigin>,
@@ -960,6 +969,12 @@ pub fn update(
         portee: limites,
         ombre,
         origine: o.extend(0.0),
+        nues: Vec4::new(
+            essences_nues(args.lancement.month.unwrap_or(7)),
+            0.0,
+            0.0,
+            0.0,
+        ),
     };
     for h in &view.materiaux_proches {
         if let Some(mut m) = proches.get_mut(h) {

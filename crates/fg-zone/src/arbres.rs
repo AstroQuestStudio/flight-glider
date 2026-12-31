@@ -772,19 +772,31 @@ fn rameau_feuillu(d: &mut Toile, h: &mut Hasard, essence: usize, vert: [f32; 3],
     let ramille = if nu { 1.6 } else { 2.0 };
     let sur = SUR as f32;
     let branche_mere = if nu { sur * 1.6 } else { sur * 4.0 };
+    // Une couronne superpose des milliers de grappes : entièrement nue avec neuf branches par grappe, elle restait
+    // bouchée à plus de moitié et formait au loin une masse brune. Une branche sur trois l'hiver : le cœur d'un chêne
+    // passe de 56 à 30 % de vide bouché (mesuré sur les photos des arbres ; la cible elle-même est réglée à l'œil, NON
+    // VÉRIFIÉE).
+    let depouille = densite < 0.1;
     let bouts: Vec<((f32, f32), f32)> = (0..9)
         .map(|k| {
             let a = -std::f32::consts::FRAC_PI_2 + (k as f32 - 4.0) * 0.52 + h.entre(-0.15, 0.15);
             let r = t * h.entre(0.22, 0.34);
             let fin = (cx + a.cos() * r, cy + a.sin() * r);
-            d.trait_((cx, t * 0.9), (cx, cy), branche_mere, bois);
-            d.trait_((cx, cy), fin, branche_mere, bois);
+            // Les tirages se font même pour une branche non dessinée : les autres saisons ne changent pas.
+            let dessine = !depouille || k % 3 == 0;
+            if dessine {
+                d.trait_((cx, t * 0.9), (cx, cy), branche_mere, bois);
+                d.trait_((cx, cy), fin, branche_mere, bois);
+            }
             // Ramilles latérales : la grappe reste ajourée, le bois se devine entre les feuilles.
             for u in [0.35, 0.6, 0.85] {
                 let p = (cx + (fin.0 - cx) * u, cy + (fin.1 - cy) * u);
                 let signe = if h.un() < 0.5 { -1.0 } else { 1.0 };
                 let b = a + signe * h.entre(0.6, 1.2);
                 let bout = (p.0 + b.cos() * t * 0.09, p.1 + b.sin() * t * 0.09);
+                if !dessine {
+                    continue;
+                }
                 d.trait_(p, bout, sur * ramille, bois);
                 if nu {
                     let c = b + signe * 0.7;
@@ -1390,6 +1402,24 @@ mod tests {
                 (r + u64::from(p[0]), v + u64::from(p[1]))
             });
         assert!(r > v, "{r} {v}");
+    }
+
+    #[test]
+    fn l_hiver_on_voit_a_travers_la_couronne_d_un_chene() {
+        // Part bouchée du cœur de la couronne, vue de côté, sur les photos qui servent au loin.
+        let (vues, _) = atlas_vues(&atlas_feuillage_du_mois(1));
+        let (mut opaques, mut total) = (0u32, 0u32);
+        for i in 0..VUES {
+            for y in VUE_PX / 8..5 * VUE_PX / 8 {
+                for x in VUE_PX / 4..3 * VUE_PX / 4 {
+                    let k = (((VUES - 1) * VUE_PX + y) * vues.largeur + i * VUE_PX + x) * 4;
+                    opaques += u32::from(vues.px[k + 3] > 107);
+                    total += 1;
+                }
+            }
+        }
+        let part = f64::from(opaques) / f64::from(total);
+        assert!((0.15..0.36).contains(&part), "{part}");
     }
 
     #[test]

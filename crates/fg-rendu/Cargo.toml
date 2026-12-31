@@ -27,3 +27,7 @@ wgpu-types = "30"
 wesl = "=0.6.0"
 # Validation des shaders du ciel et exécution du codec des distances (même version que Bevy, déjà dans Cargo.lock).
 naga = { version = "=30.0.2", features = ["wgsl-in"] }
+
+# Voix de l'instructeur par la synthèse vocale de Windows (SAPI) ; même version que celle déjà dans Cargo.lock.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_Media_Speech", "Win32_System_Com"] }

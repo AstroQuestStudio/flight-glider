@@ -446,7 +446,18 @@ pub struct SiteProgress {
     pub done: AtomicUsize,
     pub total: AtomicUsize,
     pub bytes: std::sync::atomic::AtomicU64,
+    /// Rang (à partir de 1) du jeu de détails en cours, avant le téléchargement principal ; 0 : aucun.
+    pub detail: AtomicUsize,
 }
+
+/// Jeux de détails repris avant le relief, les bâtiments et les photos : ils ne comptent pas en fichiers.
+pub const DETAILS: [&str; 5] = [
+    "photo proche du terrain",
+    "occupation du sol",
+    "sols fins",
+    "haies, murs et lignes",
+    "parcelles agricoles",
+];
 
 pub const ESTIMATED_SITE_MIB: u64 = 70;
 
@@ -470,12 +481,19 @@ pub fn install_site(
         }
         return Ok(lease);
     }
+    let detail = |rang| progress.detail.store(rang, Ordering::Relaxed);
+    detail(1);
     photo_fine(&base, lat, lon, cancel);
+    detail(2);
     occupation_du_sol(&base, lat, lon, cancel);
+    detail(3);
     sols_fins(&base, lat, lon, cancel);
+    detail(4);
     reperes(&base, lat, lon, cancel);
+    detail(5);
     parcelles(&base, lat, lon, cancel);
     fiches_bati(&base, lat, lon, cancel);
+    detail(0);
     let (origins, jobs) = site_plan(&base, lat, lon);
     if ready(&base)
         && origins

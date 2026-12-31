@@ -272,9 +272,12 @@ pub fn tick(
     let total = state.progress.total.load(Ordering::Relaxed);
     let done = state.progress.done.load(Ordering::Relaxed);
     let mib = state.progress.bytes.load(Ordering::Relaxed) as f64 / (1024.0 * 1024.0);
+    let detail = state.progress.detail.load(Ordering::Relaxed);
     let active = state.active.is_some();
     let text = if let Some(error) = &state.error {
         error.clone()
+    } else if active && total == 0 {
+        texte_preparation(detail)
     } else if active {
         format!("Téléchargement IGN · {done}/{total} fichiers · {mib:.1} Mio reçus")
     } else {
@@ -296,10 +299,39 @@ pub fn tick(
     }
 }
 
+/// Ligne affichée tant que le nombre de fichiers du téléchargement principal n'est pas connu.
+fn texte_preparation(detail: usize) -> String {
+    match detail
+        .checked_sub(1)
+        .and_then(|i| ign_stream::DETAILS.get(i))
+    {
+        Some(nom) => format!(
+            "Détails du terrain {detail}/{} · {nom}…",
+            ign_stream::DETAILS.len()
+        ),
+        None => "Préparation du téléchargement…".into(),
+    }
+}
+
 fn download_error(err: &io::Error) -> String {
     if err.kind() == io::ErrorKind::StorageFull {
         "Disque plein. Libérez de l’espace, puis reprenez le téléchargement.".into()
     } else {
         format!("Téléchargement interrompu. Réessayez. {err}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_preparation_nomme_l_etape_au_lieu_d_afficher_zero_sur_zero() {
+        assert_eq!(texte_preparation(0), "Préparation du téléchargement…");
+        assert_eq!(
+            texte_preparation(1),
+            "Détails du terrain 1/5 · photo proche du terrain…"
+        );
+        assert_eq!(texte_preparation(9), "Préparation du téléchargement…");
     }
 }

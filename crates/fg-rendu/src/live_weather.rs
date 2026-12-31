@@ -126,19 +126,22 @@ pub fn parse_open_meteo(json: &str) -> Option<LiveWeather> {
     })
 }
 
-/// Télécharge la météo en direct Open-Meteo pour `(lat, lon)` via `curl` (sans clé API).
+/// Télécharge la météo en direct Open-Meteo pour `(lat, lon)` (sans clé API).
 pub fn fetch_live_weather(lat: f64, lon: f64) -> Option<LiveWeather> {
     let url = format!(
         "https://api.open-meteo.com/v1/forecast?latitude={lat:.3}&longitude={lon:.3}&current=temperature_2m,dew_point_2m,cloud_cover,wind_speed_10m,wind_direction_10m&hourly=boundary_layer_height,temperature_850hPa,temperature_500hPa,relative_humidity_700hPa,wind_speed_900hPa,wind_direction_900hPa,wind_speed_700hPa,wind_direction_700hPa,wind_speed_300hPa,wind_direction_300hPa&forecast_hours=1"
     );
-    let out = std::process::Command::new("curl")
-        .args(["-fsSL", "--max-time", "5", &url])
-        .output()
+    let mut reponse = crate::telechargement::agent()
+        .get(&url)
+        .config()
+        .timeout_global(Some(std::time::Duration::from_secs(5)))
+        .build()
+        .call()
         .ok()?;
-    if !out.status.success() {
+    if !reponse.status().is_success() {
         return None;
     }
-    let body = String::from_utf8(out.stdout).ok()?;
+    let body = reponse.body_mut().read_to_string().ok()?;
     parse_open_meteo(&body)
 }
 

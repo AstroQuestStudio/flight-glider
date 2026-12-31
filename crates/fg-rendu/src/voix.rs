@@ -1,52 +1,82 @@
-//! Voix du système pour les répliques de l'instructeur : aucune dépendance, aucun fichier audio. Sous Windows, un
-//! PowerShell reste ouvert et lit les phrases sur son entrée ; ailleurs, `spd-say` (Linux) ou `say` (macOS), s'ils
-//! sont installés. Sans voix disponible, rien ne se passe : le texte reste à l'écran.
-//!
-//! Limite : la voie Windows est vérifiée à la compilation seulement, **pas encore entendue sur un PC**.
+//! Voix du système pour les répliques de l'instructeur : aucun fichier audio. Sous Windows, la synthèse vocale (SAPI)
+//! est appelée directement depuis un fil à part, sans lancer de programme ; ailleurs, `spd-say` (Linux) ou `say`
+//! (macOS), s'ils sont installés. Sans voix disponible, rien ne se passe : le texte reste à l'écran.
 
+#[cfg(not(windows))]
 use std::process::{Child, Command, Stdio};
-
-/// Lit une phrase UTF-8 par ligne et la dit avec une voix française si Windows en a une. Script fixe : le texte ne
-/// passe que par l'entrée standard.
 #[cfg(windows)]
-const SCRIPT: &str = "Add-Type -AssemblyName System.Speech; \
-$v = New-Object System.Speech.Synthesis.SpeechSynthesizer; \
-try { $v.SelectVoiceByHints('NotSet', 'NotSet', 0, [Globalization.CultureInfo]'fr-FR') } catch {}; \
-$r = New-Object IO.StreamReader([Console]::OpenStandardInput(), [Text.Encoding]::UTF8); \
-while (($l = $r.ReadLine()) -ne $null) { $v.Speak($l) }";
+use std::sync::mpsc::{self, Receiver, Sender};
 
 #[derive(Default)]
 pub struct Voix {
+    #[cfg(windows)]
+    fil: Option<Sender<String>>,
+    #[cfg(not(windows))]
     enfant: Option<Child>,
     muette: bool,
+}
+
+/// La phrase en XML SAPI, marquée française (langid 40C) pour que Windows prenne une voix française s'il en a une.
+#[cfg(windows)]
+fn en_francais(texte: &str) -> String {
+    let texte = texte
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    format!("<lang langid=\"40C\">{texte}</lang>")
+}
+
+/// Fil de la voix : COM y est initialisé, les phrases sont dites l'une après l'autre. Rend une erreur si Windows n'a
+/// pas de synthèse vocale utilisable ; le canal se ferme alors et la voix se tait.
+#[cfg(windows)]
+fn parler(phrases: Receiver<String>) -> windows::core::Result<()> {
+    use windows::Win32::Media::Speech::{ISpVoice, SPF_DEFAULT, SPF_IS_XML, SpVoice};
+    use windows::Win32::System::Com::{
+        CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    };
+    use windows::core::HSTRING;
+
+    // SAFETY: COM est initialisé sur ce fil, qui ne sert qu'à la voix ; l'objet vocal ne le quitte pas.
+    let voix: ISpVoice = unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
+        CoCreateInstance(&SpVoice, None, CLSCTX_ALL)?
+    };
+    for phrase in phrases {
+        let xml = HSTRING::from(en_francais(&phrase));
+        // SAFETY: les chaînes UTF-16 vivent jusqu'au retour de `Speak`, qui est synchrone.
+        unsafe {
+            if voix.Speak(&xml, SPF_IS_XML.0 as u32, None).is_err() {
+                // Pas de voix française installée : la voix par défaut vaut mieux que le silence.
+                voix.Speak(&HSTRING::from(phrase.as_str()), SPF_DEFAULT.0 as u32, None)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 impl Voix {
     #[cfg(windows)]
     pub fn dire(&mut self, texte: &str) {
-        use std::io::Write;
-        use std::os::windows::process::CommandExt;
-
         if self.muette {
             return;
         }
-        if self.enfant.is_none() {
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            self.enfant = Command::new("powershell")
-                .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
-                .creation_flags(CREATE_NO_WINDOW)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .spawn()
-                .ok();
+        if self.fil.is_none() {
+            let (envoi, reception) = mpsc::channel();
+            self.fil = std::thread::Builder::new()
+                .name("voix".into())
+                .spawn(move || {
+                    if let Err(e) = parler(reception) {
+                        eprintln!("voix : synthèse vocale indisponible ({e})");
+                    }
+                })
+                .ok()
+                .map(|_| envoi);
         }
-        let ecrit = self
-            .enfant
-            .as_mut()
-            .and_then(|e| e.stdin.as_mut())
-            .is_some_and(|entree| writeln!(entree, "{texte}").is_ok());
-        self.muette = !ecrit;
+        let envoye = self
+            .fil
+            .as_ref()
+            .is_some_and(|fil| fil.send(texte.to_owned()).is_ok());
+        self.muette = !envoye;
     }
 
     #[cfg(not(windows))]
@@ -73,5 +103,28 @@ impl Voix {
             .spawn()
             .ok();
         self.muette = self.enfant.is_none();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn la_phrase_ne_peut_pas_ajouter_de_balise() {
+        assert_eq!(
+            en_francais("a < b & <silence/>"),
+            "<lang langid=\"40C\">a &lt; b &amp; &lt;silence/&gt;</lang>"
+        );
+    }
+
+    /// Parle vraiment : `cargo test -p fg-rendu --release -- --ignored la_synthese_vocale`.
+    #[test]
+    #[ignore = "émet du son sur la machine"]
+    fn la_synthese_vocale_repond() {
+        let (envoi, reception) = mpsc::channel();
+        envoi.send("Essai de la voix.".to_owned()).unwrap();
+        drop(envoi);
+        parler(reception).unwrap();
     }
 }

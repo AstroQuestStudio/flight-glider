@@ -185,7 +185,8 @@ pub fn setup(
             .with_relief(args.relief.unwrap_or(crate::ground_detail::DEFAULT_RELIEF))
             .with_textures(matieres, 1.0)
             .with_alpine(rock, snow)
-            .with_eclairage(variant != "unlit"),
+            .with_eclairage(variant != "unlit")
+            .with_saison(args.lancement.month.unwrap_or(7)),
     });
     commands.insert_resource(make_terrain(&ts, ground_mat));
 

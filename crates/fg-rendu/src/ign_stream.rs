@@ -200,20 +200,87 @@ fn valid_file(path: &Path, job: &Job) -> bool {
                 && image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).is_ok()
         }
         Some("png") => image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).is_ok(),
-        Some("geojson") => serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|value| {
-            value["type"] == "FeatureCollection"
+        Some("geojson" | "page") => {
+            serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|value| {
+                value["type"] == "FeatureCollection"
+                // Une réponse coupée par le service (5 000 objets au plus) n'est qu'une page : elle est à reprendre.
+                && (job.url.contains("&startIndex=") || !tronquee(&value))
                 && value["features"].as_array().is_some_and(|f| {
                     // Les bâtiments d'un cache d'avant la fiche (matériaux, faîtage) sont à reprendre.
                     !job.url.contains(FICHE_TEMOIN)
                         || f.first()
                             .is_none_or(|f| f["properties"].get(FICHE_TEMOIN).is_some())
                 })
-        }),
+            })
+        }
         _ => false,
     }
 }
 
+/// Vrai si le service annonce plus d'objets que la réponse n'en porte.
+fn tronquee(value: &serde_json::Value) -> bool {
+    value["numberMatched"].as_u64().is_some_and(|total| {
+        value["features"]
+            .as_array()
+            .is_some_and(|f| (f.len() as u64) < total)
+    })
+}
+
+/// Une couche WFS se demande page par page, puis s'écrit d'un bloc : sans cela un gros village perd des bâtiments.
 fn download(job: &Job, cancel: &AtomicBool, progress: impl Fn(u64)) -> io::Result<()> {
+    if !job.url.contains("REQUEST=GetFeature") {
+        return download_un(job, cancel, progress);
+    }
+    if valid_file(&job.dest, job) {
+        return Ok(());
+    }
+    let mut tout: Option<serde_json::Value> = None;
+    let mut debut = 0;
+    loop {
+        let page = Job {
+            url: format!("{}&startIndex={debut}", job.url),
+            dest: job.dest.with_extension(format!("{debut}.page")),
+            min_bytes: job.min_bytes,
+            exact_bytes: None,
+        };
+        let lue = download_un(&page, cancel, &progress).and_then(|()| {
+            serde_json::from_slice::<serde_json::Value>(&fs::read(&page.dest)?)
+                .map_err(io::Error::other)
+        });
+        let _ = fs::remove_file(&page.dest);
+        let lue = lue?;
+        let recus = lue["features"].as_array().map_or(0, Vec::len);
+        let total = lue["numberMatched"].as_u64();
+        debut += recus;
+        ajouter_page(&mut tout, lue);
+        if recus == 0 || total.is_none_or(|t| debut as u64 >= t) {
+            break;
+        }
+    }
+    let tout = tout.ok_or_else(|| io::Error::other("réponse vide"))?;
+    telechargement::write_atomic(&job.dest, |f| {
+        serde_json::to_writer(f, &tout).map_err(io::Error::other)
+    })
+}
+
+/// Ajoute les objets d'une page aux précédentes ; les compteurs disent ensuite ce que le fichier porte vraiment.
+fn ajouter_page(tout: &mut Option<serde_json::Value>, mut page: serde_json::Value) {
+    let Some(tout) = tout else {
+        *tout = Some(page);
+        return;
+    };
+    if let (Some(a), Some(b)) = (
+        tout["features"].as_array_mut(),
+        page["features"].as_array_mut(),
+    ) {
+        a.append(b);
+        let n = a.len();
+        tout["numberReturned"] = n.into();
+        tout["numberMatched"] = n.into();
+    }
+}
+
+fn download_un(job: &Job, cancel: &AtomicBool, progress: impl Fn(u64)) -> io::Result<()> {
     telechargement::fetch(
         &job.url,
         &job.dest,
@@ -1236,6 +1303,21 @@ pub fn start_region_pack(sites: Vec<(String, f64, f64)>, progress: Arc<RegionPac
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn les_pages_d_une_couche_se_recollent_et_une_page_seule_est_dite_tronquee() {
+        let page = |n: usize| {
+            serde_json::json!({ "type": "FeatureCollection", "numberMatched": 5, "numberReturned": n,
+                "features": vec![serde_json::json!({}); n] })
+        };
+        assert!(tronquee(&page(3)) && !tronquee(&page(5)));
+        let mut tout = None;
+        ajouter_page(&mut tout, page(3));
+        ajouter_page(&mut tout, page(2));
+        let tout = tout.unwrap();
+        assert_eq!(tout["features"].as_array().map(Vec::len), Some(5));
+        assert!(!tronquee(&tout));
+    }
 
     #[test]
     fn la_photo_fine_entoure_le_planeur_et_le_point_vise() {

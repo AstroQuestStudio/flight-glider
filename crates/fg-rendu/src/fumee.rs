@@ -28,8 +28,8 @@ const RAYON_M: f64 = 2_200.0;
 const PAS_M: f64 = 350.0;
 /// Panaches dessinés au plus, les plus proches d'abord.
 const AU_PLUS: usize = 700;
-/// Segments le long d'un panache.
-const SEGMENTS: u32 = 12;
+/// Bouffées d'un panache (le shader compte de même).
+const BOUFFEES: u32 = 26;
 
 /// Part (%) des maisons à cheminée qui fument, selon le mois. NON VÉRIFIÉ : réglée pour se lire sans enfumer le village.
 fn part_allumee(mois: u32) -> u64 {
@@ -43,9 +43,12 @@ fn part_allumee(mois: u32) -> u64 {
 
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
 pub struct Fumee {
-    /// xy : direction du vent (rendu), z : chemin parcouru (m), w : vitesse (m/s).
+    /// xy : direction du vent (rendu), z : chemin parcouru par l'air (m), w : vitesse (m/s).
     #[uniform(0)]
     vent: Vec4,
+    /// x : temps (s, en boucle de 1200 s) : les bouffées naissent et meurent même par calme plat.
+    #[uniform(0)]
+    temps: Vec4,
 }
 
 impl Material for Fumee {
@@ -91,6 +94,13 @@ pub struct Fumees {
     pour: usize,
 }
 
+impl Fumees {
+    /// En quittant le vol : le maillage a été retiré avec la scène, le prochain vol refait le sien.
+    pub fn oublier(&mut self) {
+        (self.vue, self.tache, self.pour) = (None, None, 0);
+    }
+}
+
 pub fn plugin(app: &mut App) {
     embedded_asset!(app, "fumee.wesl");
     app.add_plugins(MaterialPlugin::<Fumee>::default())
@@ -101,29 +111,25 @@ pub fn plugin(app: &mut App) {
 fn setup(mut matieres: ResMut<Assets<Fumee>>, mut fumees: ResMut<Fumees>) {
     fumees.matiere = matieres.add(Fumee {
         vent: Vec4::new(1.0, 0.0, 0.0, 0.0),
+        temps: Vec4::ZERO,
     });
 }
 
-/// Les rubans des bouches `foyers` (repère local autour de `centre`, rendu), chacun avec son tirage.
-fn rubans(foyers: &[([f32; 3], f32)]) -> Option<Mesh> {
+/// Les chapelets de bouffées des bouches `foyers` (repère local autour de `centre`, rendu), chacun avec son tirage.
+fn panaches(foyers: &[([f32; 3], f32)]) -> Option<Mesh> {
     if foyers.is_empty() {
         return None;
     }
-    let (mut positions, mut ages, mut tirages, mut indices) =
+    let (mut positions, mut coins, mut tirages, mut indices) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for &(bouche, tirage) in foyers {
-        let premier = positions.len() as u32;
-        for k in 0..=SEGMENTS {
-            // Plus de segments près de la bouche, où le panache tourne.
-            let age = (k as f32 / SEGMENTS as f32).powf(1.6);
-            for cote in [-1.0f32, 1.0] {
+        for k in 0..BOUFFEES {
+            let a = positions.len() as u32;
+            for coin in [[-1.0f32, -1.0], [-1.0, 1.0], [1.0, -1.0], [1.0, 1.0]] {
                 positions.push(bouche);
-                ages.push([age, cote]);
-                tirages.push([tirage, 0.0]);
+                coins.push(coin);
+                tirages.push([tirage, k as f32]);
             }
-        }
-        for k in 0..SEGMENTS {
-            let a = premier + 2 * k;
             indices.extend([a, a + 1, a + 3, a, a + 3, a + 2]);
         }
     }
@@ -133,7 +139,7 @@ fn rubans(foyers: &[([f32; 3], f32)]) -> Option<Mesh> {
             RenderAssetUsages::RENDER_WORLD,
         )
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, ages)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, coins)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, tirages)
         .with_inserted_indices(Indices::U32(indices)),
     )
@@ -177,6 +183,7 @@ pub fn update(
     brise: Res<Brise>,
     data: Res<BatiData>,
     ts: Res<TerrainSeed>,
+    time: Res<Time>,
     cam: Res<CameraSim>,
     origin: Res<RenderOrigin>,
     mut q: Query<&mut Transform>,
@@ -187,6 +194,7 @@ pub fn update(
     }
     if let Some(mut m) = matieres.get_mut(&fumees.matiere) {
         m.vent = Vec4::new(brise.dir.x, brise.dir.y, brise.avance, brise.ms);
+        m.temps = Vec4::new((time.elapsed_secs_f64() % 1200.0) as f32, 0.0, 0.0, 0.0);
     }
     let ici = [cam.pos.x, cam.pos.y];
     let liste = Arc::as_ptr(&data.buildings) as usize;
@@ -214,8 +222,9 @@ pub fn update(
         proches.sort_by(|a, b| a.0.total_cmp(&b.0));
         let maisons: Vec<usize> = proches.into_iter().map(|p| p.1).collect();
         let (buildings, ground) = (data.buildings.clone(), ts.ground.clone());
-        let tache = AsyncComputeTaskPool::get()
-            .spawn(async move { rubans(&foyers(&buildings, maisons, ground.as_ref(), ici, part)) });
+        let tache = AsyncComputeTaskPool::get().spawn(async move {
+            panaches(&foyers(&buildings, maisons, ground.as_ref(), ici, part))
+        });
         fumees.tache = Some((tache, ici));
         fumees.pour = liste;
     }
@@ -261,15 +270,15 @@ mod tests {
     }
 
     #[test]
-    fn un_ruban_par_foyer_de_la_bouche_au_bout() {
-        assert!(rubans(&[]).is_none());
-        let m = rubans(&[([1.0, 2.0, 3.0], 0.5), ([4.0, 5.0, 6.0], 0.25)]).unwrap();
-        let sommets = 2 * (SEGMENTS as usize + 1) * 2;
+    fn un_chapelet_de_bouffees_par_foyer() {
+        assert!(panaches(&[]).is_none());
+        let m = panaches(&[([1.0, 2.0, 3.0], 0.5), ([4.0, 5.0, 6.0], 0.25)]).unwrap();
+        let sommets = 2 * BOUFFEES as usize * 4;
         assert_eq!(m.count_vertices(), sommets);
         let Some(Indices::U32(i)) = m.indices() else {
             panic!("indices attendus");
         };
-        assert_eq!(i.len(), 2 * SEGMENTS as usize * 6);
+        assert_eq!(i.len(), 2 * BOUFFEES as usize * 6);
         assert_eq!(i.iter().max(), Some(&(sommets as u32 - 1)));
     }
 }

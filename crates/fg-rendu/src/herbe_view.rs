@@ -181,7 +181,11 @@ pub fn setup(
         });
     let material = materials.add(GrassMaterial {
         base: StandardMaterial {
-            base_color: Color::WHITE,
+            // Les touffes prennent la teinte du mois, comme les brins du sol.
+            base_color: {
+                let t = crate::saison::Saison::du_mois(args.lancement.month.unwrap_or(7)).teinte;
+                Color::linear_rgb(t.x, t.y, t.z)
+            },
             perceptual_roughness: 1.0,
             reflectance: 0.05,
             // Comme le sol, qui est cuit : la couleur de la photo sans éclairage par pixel, sinon les brins pâlissent.

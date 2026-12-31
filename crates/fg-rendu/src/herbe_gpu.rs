@@ -48,6 +48,7 @@ pub struct Reglage {
     piste_dim: Vec4,
     /// x : 1 / côté de la carte des champs (m), y : 1 si elle est là, z : part de la floraison.
     parc: Vec4,
+    saison: Vec4,
     cultures: [Vec4; CULTURES],
     plantes: [Vec4; CULTURES],
 }
@@ -272,6 +273,7 @@ pub fn poser(
     let mut entites = 0;
     let portee = data.portee.clamp(0.5, 2.0);
     let floraison = floraison(args.lancement.month.unwrap_or(7));
+    let saison = crate::saison::Saison::du_mois(args.lancement.month.unwrap_or(7));
     for [ecart, dedans, dehors, largeur] in ANNEAUX {
         let ecart = ecart * serre;
         let (dedans, dehors) = (dedans * portee, dehors * portee);
@@ -294,8 +296,9 @@ pub fn poser(
                         (1.0 / PARCELLES_COTE_M) as f32,
                         f32::from(u8::from(champs.is_some())),
                         floraison,
-                        0.0,
+                        saison.hauteur,
                     ),
+                    saison: saison.uniforme(),
                     cultures: champs
                         .as_ref()
                         .map_or([Vec4::ZERO; CULTURES], |c| c.cultures),

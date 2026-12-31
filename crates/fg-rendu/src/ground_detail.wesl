@@ -46,6 +46,8 @@ struct Detail {
     proche: vec4<f32>,
     // xy : décalage torique de la fenêtre dans ses textures (voir `fenetre_sol.rs`) ; zw : réservé.
     proche_tore: vec4<f32>,
+    // Le mois : xyz teinte du sol végétalisé, w part d'herbe sèche.
+    saison: vec4<f32>,
 }
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> detail: Detail;
 
@@ -451,7 +453,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let srvb = pow(net, vec3<f32>(1.0 / 2.2)) * 255.0;
     let vert = smoothstep(3.0, 11.0, srvb.g - 0.5 * (srvb.r + srvb.b)) * smoothstep(-9.0, -1.0, srvb.g - srvb.r);
     let pre = detail.fin.w * vert * (1.0 - smoothstep(30.0, 110.0, dist)) * (1.0 - smoothstep(0.40, 0.49, bord));
-    rgb = mix(rgb, vec3<f32>(0.72, 1.22, 0.30) * dot(rgb, lum_w), 0.5 * pre);
+    rgb = mix(rgb, vec3<f32>(0.72, 1.22, 0.30) * dot(rgb, lum_w), 0.5 * pre * (1.0 - detail.saison.w));
     // Bande en herbe tondue : la photo y ressemble à un champ, elle doit se lire comme une pelouse.
     var tondu = 0.0;
     var plateforme = 0.0;
@@ -636,6 +638,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let w_sols = detail.revet.x * (1.0 - smoothstep(0.7, 1.8, fw_m)) * (1.0 - step(0.49, bord));
     if w_sols > 0.0 {
         rgb = mix(rgb, revetements(rgb, uv_f, p_t, dpx, dpy, fw_m, lumiere, regard), w_sols);
+    }
+
+    // La saison fane ce qui est vert, hors des champs (leur culture a déjà la couleur du mois) : herbe terne et plaques
+    // de paille, à toute distance.
+    let verdure = smoothstep(0.0, 0.22, (rgb.g - 0.5 * (rgb.r + rgb.b)) / max(rgb.g, 1.0e-4)) * (1.0 - champ_part);
+    if verdure > 0.01 {
+        let plaques = 0.65 * vnoise(p_t * 0.19) + 0.35 * vnoise(p_t * 1.3);
+        let paille = smoothstep(0.75 - 0.45 * detail.saison.w, 0.9 - 0.3 * detail.saison.w, plaques) * detail.saison.w;
+        let fane = mix(rgb * detail.saison.xyz, vec3<f32>(1.35, 1.05, 0.55) * dot(rgb, lum_w), paille);
+        rgb = mix(rgb, fane, verdure);
     }
 
     // Détail rocheux triplanaire sur pentes fortes (falaises alpines / crêtes). Lu seulement là où il sert : les

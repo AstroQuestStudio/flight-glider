@@ -256,7 +256,8 @@ impl Monde {
         let t0 = ta.min(tb).max(0.0);
         let t1 = ta.max(tb).min(PORTEE_M);
         if t1 <= t0 {
-            return rien;
+            // Le rayon ne croise jamais la couche : rien, très loin.
+            return (Vec3::ZERO, 0.0, PORTEE_M);
         }
         let cos_t = dir.dot(self.soleil);
         let croissance = 1.1 / self.pas as f32;

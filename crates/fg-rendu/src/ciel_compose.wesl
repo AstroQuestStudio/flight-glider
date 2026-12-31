@@ -100,7 +100,10 @@ fn lire(c: texture_2d<f32>, dist: texture_2d<u32>, centre: vec3<f32>, d: vec3<f3
     let point = view.world_position.xyz + d * t + vue.ancre.xyz;
     let n = textureSampleLevel(bruit, smp_bruit, point / 310.0, 0.0);
     let deplace = normalize(d0 + (n.gba - 0.5) * (55.0 / max(t, 1800.0)));
-    return Lu(textureSampleLevel(c, smp, uv_de(deplace), 0.0), t);
+    // La distance suit la couleur : un nuage pris à côté du rayon se place à SA distance, pas à celle du vide, sinon il
+    // passe devant le sol, sans brume.
+    let z = distance_en(dist, large, deplace);
+    return Lu(textureSampleLevel(c, smp, uv_de(deplace), 0.0), max(dot(deplace * z - ecart, d), 1.0));
 }
 
 struct Sortie {

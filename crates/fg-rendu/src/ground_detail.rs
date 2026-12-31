@@ -172,6 +172,9 @@ pub struct GroundDetail {
     /// xy : décalage torique de la fenêtre dans ses textures ; zw : réservé.
     #[uniform(100)]
     pub proche_tore: Vec4,
+    /// Ce que le mois fait au sol végétalisé ([`crate::saison::Saison::uniforme`]).
+    #[uniform(100)]
+    pub saison: Vec4,
     #[texture(120)]
     pub proche_photo: Option<Handle<Image>>,
     /// Occupation du sol de la même fenêtre (voir [`crate::occupation`]).
@@ -243,6 +246,7 @@ impl GroundDetail {
             teintes: None,
             proche: Vec4::ZERO,
             proche_tore: Vec4::ZERO,
+            saison: Vec4::new(1.0, 1.0, 1.0, 0.0),
             proche_photo: None,
             proche_sol: None,
         }
@@ -268,6 +272,12 @@ impl GroundDetail {
         (self.soil, self.soil_normal) = split(soil);
         (self.paved, self.paved_normal) = split(paved);
         (self.gravel, self.gravel_normal) = split(gravel);
+        self
+    }
+
+    /// Le mois (1 à 12) : il fane l'herbe de la photo aérienne, prise à la belle saison.
+    pub fn with_saison(mut self, mois: u32) -> Self {
+        self.saison = crate::saison::Saison::du_mois(mois).uniforme();
         self
     }
 

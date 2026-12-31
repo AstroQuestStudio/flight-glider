@@ -256,7 +256,8 @@ fn marcher(o: vec3<f32>, dir: vec3<f32>, alea: f32) -> Rayon {
     let t0 = max(min(ta, tb), 0.0);
     let t1 = min(max(ta, tb), p.carte.w);
     if t1 <= t0 {
-        return r;
+        // Le rayon ne croise jamais la couche (sous l'horizon, vu d'en dessous) : rien, très loin.
+        return Rayon(vec3<f32>(0.0), 0.0, p.carte.w);
     }
     let cos_t = dot(dir, p.soleil.xyz);
     // Croissance des pas avec la distance, proportionnée au budget, qui ne compte que les pas dans les cases occupées.

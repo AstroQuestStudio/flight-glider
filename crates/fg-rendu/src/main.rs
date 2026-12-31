@@ -76,6 +76,7 @@ mod reperes_view;
 mod ressenti;
 mod retour_view;
 mod routes_view;
+mod saison;
 mod salon;
 mod scene;
 mod session;

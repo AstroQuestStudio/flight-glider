@@ -33,8 +33,11 @@ struct Herbe {
     piste: vec4<f32>,
     // x : demi-longueur, y : demi-largeur, w : marge de la plateforme (m) ; y = 0 sans bande.
     piste_dim: vec4<f32>,
-    // x : 1 / côté de la carte des champs (m), y : 1 si elle est là, z : part de la floraison (0 à 1, selon le mois).
+    // x : 1 / côté de la carte des champs (m), y : 1 si elle est là, z : part de la floraison (0 à 1, selon le mois),
+    // w : hauteur des brins au mois (1 en juin).
     parc: vec4<f32>,
+    // Le mois : xyz teinte de l'herbe, w part d'herbe sèche.
+    saison: vec4<f32>,
     // Par famille de culture : couleur du mois (linéaire) et motif (w).
     cultures: array<vec4<f32>, 12>,
     // Plante debout : x hauteur (m), y largeur des brins, z écart entre rangs (m).
@@ -230,7 +233,7 @@ fn vertex(s: Sommet) -> Brin {
     }
     let haute = smoothstep(0.55, 0.95, h3.x);
     var hauteur = mix(mix(0.13, 0.32, h2.y) * (0.7 + 0.9 * tf.w * tf.w) + 0.16 * haute,
-        mix(0.09, 0.19, h2.y) * (0.8 + 0.4 * tf.w), tondu);
+        mix(0.09, 0.19, h2.y) * (0.8 + 0.4 * tf.w), tondu) * herbe.parc.w;
     // Au loin, les brins restants représentent des touffes.
     if herbe.anneau.y > 0.0 {
         hauteur *= 1.15;
@@ -348,12 +351,12 @@ fn vertex(s: Sommet) -> Brin {
     let n = hache(id, sel + 3u);
     // La photo aérienne est voilée et grise : de près, l'herbe retrouve son vert, à clarté égale.
     let clarte = dot(photo, vec3<f32>(0.2126, 0.7152, 0.0722));
-    let franc = mix(photo, vec3<f32>(0.72, 1.22, 0.30) * clarte, 0.6);
+    let franc = mix(photo, vec3<f32>(0.72, 1.22, 0.30) * clarte, 0.6 * (1.0 - herbe.saison.w)) * herbe.saison.xyz;
     var moyen = franc;
     var couleur = franc * mix(0.58, 1.52, t) * (0.86 + 0.28 * n.x) * (0.84 + 0.32 * tf.y);
     couleur *= mix(vec3<f32>(0.84, 1.04, 0.98), vec3<f32>(1.20, 1.04, 0.74), tf.x * 0.75 + n.y * 0.25);
     let sec = smoothstep(0.6, 1.0, h3.z);
-    if n.z > 0.975 - 0.22 * sec {
+    if n.z > 0.975 - 0.22 * sec - 0.5 * herbe.saison.w {
         couleur = mix(couleur, vec3<f32>(1.30, 1.08, 0.55) * dot(couleur, vec3<f32>(0.3, 0.6, 0.1)), 0.45);
     }
     if cultive {

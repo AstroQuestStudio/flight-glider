@@ -853,6 +853,9 @@ pub fn teardown(world: &mut World) {
             em.despawn();
         }
     }
+    if let Some(mut fumees) = world.get_resource_mut::<crate::fumee::Fumees>() {
+        fumees.oublier();
+    }
     world.remove_resource::<Clock>();
     world.remove_resource::<crate::Instruments>();
     world.remove_resource::<fai_task::FaiTask>();
